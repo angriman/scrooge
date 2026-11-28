@@ -6,7 +6,7 @@ the day under the pointer is handed out (`hovered`), and the page writes its fig
 reader is already looking, in the headline and the legend.
 -->
 <script lang="ts">
-	import { AreaChart, Spline, type ChartState } from 'layerchart';
+	import { AreaChart, Rule, Spline, type ChartState } from 'layerchart';
 	import { approximate, shortTick } from '#lib/format/number.js';
 	import { addDays, dayOf, monthTickOf, toDate } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -33,6 +33,8 @@ reader is already looking, in the headline and the legend.
 		hovered?: Day | null;
 		/** Screen-reader name for the chart figure. */
 		label?: string;
+		zeroLine?: boolean;
+		signedTicks?: boolean;
 		class?: string;
 	}
 
@@ -45,6 +47,8 @@ reader is already looking, in the headline and the legend.
 		hidden = new Set(),
 		hovered = $bindable(null),
 		label = t('chart.netWorth'),
+		zeroLine = false,
+		signedTicks = false,
 		class: className
 	}: Props = $props();
 
@@ -104,8 +108,20 @@ reader is already looking, in the headline and the legend.
 		hovered = context?.tooltip.data ?? null;
 	});
 
-	// Avoid passing scientific notation (e.g. D3 ticks near zero) to the decimal parser.
-	const formatY = (value: number) => shortTick(Math.abs(value) < 1e-6 ? '0' : String(value));
+	const yDomain = $derived.by((): [number, number] | undefined => {
+		if (!series.first || !total.length) return undefined;
+		const first = back === null ? 0 : Math.max(0, total.length - 1 - back);
+		const visible = parts.length
+			? [...line.slice(first), ...parts.flatMap((part) => part.values.slice(first))]
+			: total.slice(first);
+		return visible.length && visible.every((val) => Math.abs(val) < 1e-6) ? [-1, 1] : undefined;
+	});
+
+	const formatY = (value: number) => {
+		if (Math.abs(value) < 1e-6) return '0';
+		const text = shortTick(String(value));
+		return signedTicks && value > 0 ? `+${text}` : text;
+	};
 </script>
 
 <div class={className}>
@@ -115,6 +131,7 @@ reader is already looking, in the headline and the legend.
 		x="date"
 		series={drawn}
 		seriesLayout="stackDiverging"
+		{yDomain}
 		padding={{ left: 28, right: 60, bottom: 24, top: 8 }}
 		{motion}
 		grid={{ x: false, y: true }}
@@ -146,6 +163,9 @@ reader is already looking, in the headline and the legend.
 		}}
 	>
 		{#snippet aboveMarks()}
+			{#if zeroLine}
+				<Rule y={0} class="stroke-line-strong [stroke-dasharray:3_3]" />
+			{/if}
 			{#if parts.length}
 				<Spline y={(row: Day) => line[row.index]} class="fill-none stroke-ink stroke-[1.5]" />
 			{/if}

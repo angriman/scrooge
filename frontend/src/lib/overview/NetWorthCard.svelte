@@ -7,7 +7,8 @@ headline and the legend. The chart can give way to a table of the month-ends.
 -->
 <script lang="ts" module>
 	export const VIEWS = [
-		{ value: 'chart', label: 'Chart' },
+		{ value: 'chart', label: 'Net worth' },
+		{ value: 'performance', label: 'Performance' },
 		{ value: 'table', label: 'Table' }
 	] as const;
 	export type View = (typeof VIEWS)[number]['value'];
@@ -138,7 +139,8 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	);
 
 	const views = $derived([
-		{ value: 'chart' as const, label: t('overview.chart') },
+		{ value: 'chart' as const, label: t('overview.viewNetWorth') },
+		{ value: 'performance' as const, label: t('overview.viewPerformance') },
 		{ value: 'table' as const, label: t('overview.table') }
 	]);
 	const ranges = $derived(rangeOptions());

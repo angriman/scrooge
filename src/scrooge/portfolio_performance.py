@@ -1,0 +1,941 @@
+"""Portfolio performance over a range, broken down by account or by holding/return source."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from scrooge import categories, networth, payouts, query
+from scrooge.models import CERTIFICATE_SOURCES
+from scrooge.networth import (
+    BILLS,
+    CARD,
+    DEFAULT_CURRENCY,
+    ETFS,
+    PENSION,
+    PILLAR2,
+    STOCKS,
+    MissingRateError,
+    Series,
+    Valued,
+    closes_on,
+    convert,
+    rates_on,
+    shared_out,
+)
+from scrooge.performance import DEFAULT_RANGE, Days, base_day, floors, measure, on_day
+from scrooge.storage.money import from_nano
+
+INVESTMENT = "investment"
+PILLAR3A = "pillar3a"
+PILLAR2_KIND = "pillar2"
+BANK = "bank"
+CARD_KIND = "card"
+ACCOUNT_KINDS = (INVESTMENT, PILLAR3A, BANK, PILLAR2_KIND, CARD_KIND)
+DEFAULT_INCLUDED = frozenset({INVESTMENT, PILLAR3A})
+
+SLICE_ACCOUNT = "account"
+SLICE_HOLDING = "holding"
+SLICE_BILLS = "bills"
+SLICE_TRADING = "trading"
+SLICE_CASH = "cash"
+SLICE_OTHERS = "others"
+
+ALL_ACCOUNTS = "*"
+DEFAULT_TOP = 5
+MAX_TOP = 50
+
+_CENT = Decimal("0.01")
+_ZERO = Decimal("0.00")
+_ONE_DAY = timedelta(days=1)
+_BROKERS = frozenset({"broker_cash", "broker_securities"})
+_PENSION_SOURCE = "finpension"
+_BILLS_TYPES = frozenset({"bill", "bond"})
+_ASSET_BY_TYPE = {"etf": ETFS, "stock": STOCKS, "bill": BILLS, "bond": BILLS, "fund": PENSION}
+_INVESTING_KEYS = (categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountChoice:
+    key: str
+    owner: str
+    name: str
+    accounts: tuple[str, ...]
+    kind: str
+    default_included: bool
+    included: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+    start: Decimal
+    end: Decimal
+    net_flows: Decimal
+    gain: Decimal
+    twr: Decimal | None
+    mwr: Decimal | None
+    a_year: bool = False
+    since: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Slice:
+    key: str
+    kind: str
+    name: str
+    gain: Decimal
+    values: tuple[Decimal, ...]
+    symbol: str | None = None
+    asset: str | None = None
+    currency: str | None = None
+    owner: str | None = None
+    twr: Decimal | None = None
+    twr_since: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PortfolioPerformance:
+    currency: str
+    range: str
+    first: date | None
+    base: date | None
+    last: date | None
+    through: date | None
+    accounts: tuple[AccountChoice, ...]
+    totals: Totals | None
+    values: tuple[Decimal, ...]
+    by_account: tuple[Slice, ...]
+    by_holding: tuple[Slice, ...]
+    notes: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    left_out: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _AccountRow:
+    id: int
+    owner: str
+    name: str
+    kind: str
+    currency: str | None
+    source: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Flow:
+    day: date
+    currency: str
+    amount: Decimal
+    at_close: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Instrument:
+    id: int
+    symbol: str
+    name: str
+    kind: str
+    currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Span:
+    valued: Valued
+    accounts: Mapping[int, _AccountRow]
+    rates: Mapping[str, Sequence[Decimal]]
+    currency: str
+    start: int
+    first: date
+    floor: Sequence[Decimal]
+
+
+@dataclass(frozen=True, slots=True)
+class _SecurityBuckets:
+    instruments: Mapping[int, _Instrument]
+    holding_series: dict[tuple[str, str, str], list[Series]]
+    holding_flows: dict[tuple[str, str, str], list[_Flow]]
+    bill_flows: list[_Flow]
+
+
+@dataclass(frozen=True, slots=True)
+class _ExactSlice:
+    key: str
+    kind: str
+    name: str
+    exact: list[Decimal]
+    symbol: str | None = None
+    asset: str | None = None
+    currency: str | None = None
+    owner: str | None = None
+    twr: Decimal | None = None
+    twr_since: date | None = None
+
+
+def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, ...]:
+    """Keep the `top` slices with the largest absolute gain and sum the rest into `Others`."""
+    limit = max(1, top)
+    if len(slices) <= limit:
+        return tuple(slices)
+    kept = slices[:limit]
+    rest = slices[limit:]
+    combined = tuple(
+        sum(day_values, Decimal(0)).quantize(_CENT)
+        for day_values in zip(*(item.values for item in rest), strict=True)
+    )
+    others = Slice(
+        key=SLICE_OTHERS,
+        kind=SLICE_OTHERS,
+        name="Others",
+        gain=combined[-1] if combined else _ZERO,
+        values=combined,
+    )
+    return (*kept, others)
+
+
+def run(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None = None,
+    currency: str = DEFAULT_CURRENCY,
+    range_: str = DEFAULT_RANGE,
+    selected: Collection[str] | None = None,
+) -> PortfolioPerformance:
+    """Measure portfolio cumulative gain and returns over `range_`, by account and by holding."""
+    valued = networth.value(conn, owner)
+    all_accounts = _load_accounts(conn)
+    known_keys = _all_account_keys(all_accounts)
+    if selected is not None and ALL_ACCOUNTS not in selected:
+        _validate_selected(selected, known_keys)
+    if valued is None:
+        return PortfolioPerformance(currency, range_, None, None, None, None, (), None, (), (), ())
+    grouped = _group_accounts(all_accounts, valued.series)
+    if not grouped:
+        return PortfolioPerformance(currency, range_, None, None, None, None, (), None, (), (), ())
+    choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, selected)
+    days = valued.days
+    base = base_day(range_, days[0], days[-1])
+    first = base + _ONE_DAY
+    through = _covered_through(valued, active_groups)
+    empty = PortfolioPerformance(
+        currency=currency,
+        range=range_,
+        first=first,
+        base=base,
+        last=days[-1],
+        through=through,
+        accounts=choices,
+        totals=None,
+        values=(),
+        by_account=(),
+        by_holding=(),
+    )
+    if not active_groups:
+        return empty
+    start = (base - days[0]).days
+    rates = rates_on(conn, days)
+    span = _Span(
+        valued=valued,
+        accounts=all_accounts,
+        rates=rates,
+        currency=currency,
+        start=start,
+        first=first,
+        floor=floors(currency, rates, days).after(start).values,
+    )
+    return _compute(conn, span, choices, active_groups, range_)
+
+
+def _load_accounts(conn: sqlite3.Connection) -> dict[int, _AccountRow]:
+    rows = conn.execute(
+        "SELECT a.id, o.name, a.name, a.kind, a.currency, a.source "
+        "FROM accounts a JOIN owners o ON o.id = a.owner_id ORDER BY a.id"
+    )
+    return {
+        int(r[0]): _AccountRow(int(r[0]), str(r[1]), str(r[2]), str(r[3]), r[4], r[5]) for r in rows
+    }
+
+
+def _holder_name(account: _AccountRow, raw_names: set[tuple[str, str]]) -> str:
+    if account.source is not None and account.currency:
+        suffix = f" {account.currency}"
+        if account.name.endswith(suffix):
+            stem = account.name.removesuffix(suffix)
+            if (account.owner, stem) not in raw_names:
+                return stem
+    return account.name
+
+
+def _all_account_keys(accounts: Mapping[int, _AccountRow]) -> set[str]:
+    raw_names = {(row.owner, row.name) for row in accounts.values()}
+    keys: set[str] = set()
+    by_stem: dict[str, set[str]] = defaultdict(set)
+    for row in accounts.values():
+        stem = _holder_name(row, raw_names)
+        keys.add(f"{row.owner}:{stem}")
+        by_stem[stem].add(row.owner)
+    for stem, owners in by_stem.items():
+        if len(owners) == 1:
+            keys.add(stem)
+    return keys
+
+
+def _validate_selected(selected: Collection[str], known_keys: set[str]) -> None:
+    for token in selected:
+        if token not in known_keys:
+            msg = f"No account named {token!r}"
+            raise query.QueryError(msg)
+
+
+def _group_accounts(
+    accounts: Mapping[int, _AccountRow], series: Sequence[Series]
+) -> dict[tuple[str, str], list[int]]:
+    raw_names = {(row.owner, row.name) for row in accounts.values()}
+    seen_ids = sorted({each.account_id for each in series if each.account_id in accounts})
+    grouped: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for account_id in seen_ids:
+        row = accounts[account_id]
+        grouped[row.owner, _holder_name(row, raw_names)].append(account_id)
+    return grouped
+
+
+def _account_kind(
+    members: Sequence[int],
+    accounts: Mapping[int, _AccountRow],
+    by_account: Mapping[int, list[Series]],
+) -> str:
+    assets = {each.asset for member in members for each in by_account.get(member, ())}
+    has_security = any(
+        each.instrument_id is not None for member in members for each in by_account.get(member, ())
+    )
+    if PILLAR2 in assets or any(accounts[m].source in CERTIFICATE_SOURCES for m in members):
+        return PILLAR2_KIND
+    if CARD in assets or any(accounts[m].kind == "card" for m in members):
+        return CARD_KIND
+    if PENSION in assets or any(accounts[m].source == _PENSION_SOURCE for m in members):
+        return PILLAR3A
+    if has_security or any(accounts[m].kind in _BROKERS for m in members):
+        return INVESTMENT
+    return BANK
+
+
+def _resolve_choices(
+    grouped: Mapping[tuple[str, str], list[int]],
+    accounts: Mapping[int, _AccountRow],
+    series: Sequence[Series],
+    selected: Collection[str] | None,
+) -> tuple[tuple[AccountChoice, ...], list[tuple[AccountChoice, list[int]]]]:
+    by_account: dict[int, list[Series]] = defaultdict(list)
+    for each in series:
+        by_account[each.account_id].append(each)
+    stem_owners: dict[str, set[str]] = defaultdict(set)
+    for acct_owner, name in grouped:
+        stem_owners[name].add(acct_owner)
+    matched_keys = _matched_keys(grouped, stem_owners, selected)
+    provisional: list[tuple[AccountChoice, list[int]]] = []
+    for (acct_owner, name), members in grouped.items():
+        kind = _account_kind(members, accounts, by_account)
+        default_in = kind in DEFAULT_INCLUDED
+        key = f"{acct_owner}:{name}"
+        included = default_in if matched_keys is None else key in matched_keys
+        choice = AccountChoice(
+            key=key,
+            owner=acct_owner,
+            name=name,
+            accounts=tuple(sorted(accounts[m].name for m in members)),
+            kind=kind,
+            default_included=default_in,
+            included=included,
+        )
+        provisional.append((choice, members))
+    provisional.sort(
+        key=lambda item: (
+            not item[0].default_included,
+            ACCOUNT_KINDS.index(item[0].kind),
+            item[0].owner,
+            item[0].name,
+        )
+    )
+    choices = tuple(choice for choice, _ in provisional)
+    active = [(choice, members) for choice, members in provisional if choice.included]
+    return choices, active
+
+
+def _matched_keys(
+    grouped: Mapping[tuple[str, str], list[int]],
+    stem_owners: Mapping[str, set[str]],
+    selected: Collection[str] | None,
+) -> set[str] | None:
+    if selected is None:
+        return None
+    if ALL_ACCOUNTS in selected:
+        return {f"{acct_owner}:{name}" for acct_owner, name in grouped}
+    if not selected:
+        return set()
+    matched: set[str] = set()
+    for acct_owner, name in grouped:
+        key = f"{acct_owner}:{name}"
+        if key in selected or (name in selected and len(stem_owners[name]) == 1):
+            matched.add(key)
+    return matched or None
+
+
+def _covered_through(valued: Valued, active: Sequence[tuple[AccountChoice, list[int]]]) -> date:
+    owners = {choice.owner for choice, _ in active if choice.owner in valued.through}
+    if not owners:
+        return valued.covered
+    return min(valued.through[name] for name in owners)
+
+
+def _compute(
+    conn: sqlite3.Connection,
+    span: _Span,
+    choices: tuple[AccountChoice, ...],
+    active_groups: Sequence[tuple[AccountChoice, list[int]]],
+    range_: str,
+) -> PortfolioPerformance:
+    days = span.valued.days
+    active_ids = {member for _, members in active_groups for member in members}
+    ext_flows = _external_flows(conn, active_ids, days)
+    by_account_series: dict[int, list[Series]] = defaultdict(list)
+    for each in span.valued.series:
+        by_account_series[each.account_id].append(each)
+    measured_accounts: list[tuple[AccountChoice, list[int], Days]] = []
+    missing: set[str] = set()
+    left_out: list[str] = []
+    for choice, members in active_groups:
+        try:
+            daily = _daily_worth(members, by_account_series, ext_flows, span)
+        except MissingRateError as exc:
+            missing.add(str(exc))
+            left_out.append(f"{choice.name} ({choice.owner})")
+            continue
+        measured_accounts.append((choice, members, daily.after(span.start)))
+    through = _covered_through(
+        span.valued, [(c, m) for c, m, _ in measured_accounts] or active_groups
+    )
+    base = span.first - _ONE_DAY
+    if not measured_accounts:
+        return PortfolioPerformance(
+            currency=span.currency,
+            range=range_,
+            first=span.first,
+            base=base,
+            last=days[-1],
+            through=through,
+            accounts=choices,
+            totals=None,
+            values=(),
+            by_account=(),
+            by_holding=(),
+            missing=tuple(sorted(missing)),
+            left_out=tuple(left_out),
+        )
+    every = _sum_days([daily for _, _, daily in measured_accounts])
+    exact_total = _cumulative_gains(every)
+    rounded_total = tuple(val.quantize(_CENT) + 0 for val in exact_total)
+    raw_totals = measure(every.values, every.flows, span.first, late=every.late, floor=span.floor)
+    totals = Totals(
+        start=raw_totals.start.quantize(_CENT) + 0,
+        end=raw_totals.end.quantize(_CENT) + 0,
+        net_flows=raw_totals.net_flows.quantize(_CENT) + 0,
+        gain=rounded_total[-1],
+        twr=raw_totals.twr,
+        mwr=raw_totals.mwr,
+        a_year=raw_totals.a_year,
+        since=raw_totals.since,
+    )
+    account_slices = _build_account_slices(measured_accounts, span, rounded_total)
+    kept_ids = {member for _, members, _ in measured_accounts for member in members}
+    holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, rounded_total)
+    notes = _pillar2_notes(measured_accounts)
+    return PortfolioPerformance(
+        currency=span.currency,
+        range=range_,
+        first=span.first,
+        base=base,
+        last=days[-1],
+        through=through,
+        accounts=choices,
+        totals=totals,
+        values=rounded_total,
+        by_account=account_slices,
+        by_holding=holding_slices,
+        notes=notes,
+        missing=tuple(sorted(missing)),
+        left_out=tuple(left_out),
+    )
+
+
+def _pillar2_notes(
+    measured_accounts: Sequence[tuple[AccountChoice, list[int], Days]],
+) -> tuple[str, ...]:
+    pillar2 = [choice.name for choice, _, _ in measured_accounts if choice.kind == PILLAR2_KIND]
+    if not pillar2:
+        return ()
+    note = (
+        "Pillar 2 certificates state balances only: employer and employee contributions "
+        "cannot be separated from interest."
+    )
+    return (note,)
+
+
+def _external_flows(
+    conn: sqlite3.Connection, ids: set[int], days: Sequence[date]
+) -> dict[int, list[_Flow]]:
+    if not ids:
+        return {}
+    encoded_ids = json.dumps(sorted(ids))
+    fed_rows = conn.execute(
+        "SELECT DISTINCT t.account_id FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN statement_files f ON f.id = t.statement_file_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND f.committed_at IS NOT NULL AND f.source IS NOT a.source",
+        (encoded_ids,),
+    )
+    fed_by_another = {int(r[0]) for r in fed_rows}
+    rows = conn.execute(
+        "SELECT t.account_id, t.booking_date, t.currency, t.amount_nano, t.kind "
+        "FROM transactions t "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        "LEFT JOIN categories p ON p.id = c.parent_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND t.booking_date BETWEEN ? AND ? "
+        "AND (t.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
+        "AND sf.committed_at IS NOT NULL)) "
+        "AND t.amount_nano <> 0 "
+        "AND (t.kind IN ('transfer', 'internal') OR (t.kind IN ('income', 'expense') "
+        "AND coalesce(p.key, c.key, '') NOT IN (?, ?, ?)))",
+        (encoded_ids, days[0].isoformat(), days[-1].isoformat(), *_INVESTING_KEYS),
+    )
+    found: dict[int, list[_Flow]] = defaultdict(list)
+    for account_id, day_text, row_currency, nano, kind in rows:
+        acct = int(account_id)
+        if kind == "internal" and acct in fed_by_another:
+            continue
+        found[acct].append(_Flow(date.fromisoformat(day_text), str(row_currency), from_nano(nano)))
+    moved = conn.execute(
+        "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "
+        "tr.cost_nano FROM trades tr "
+        "JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN instruments i ON i.id = tr.instrument_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND t.booking_date BETWEEN ? AND ? AND t.kind = 'transfer' "
+        "AND (t.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
+        "AND sf.committed_at IS NOT NULL))",
+        (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
+    ).fetchall()
+    when = sorted({date.fromisoformat(r[1]) for r in moved})
+    closes = closes_on(conn, when) if when else {}
+    when_index = {d: idx for idx, d in enumerate(when)}
+    for account_id, day_text, instrument_id, inst_currency, quantity, cost_nano in moved:
+        booked = date.fromisoformat(day_text)
+        on = closes.get(int(instrument_id))
+        worth = Decimal(quantity) * on[when_index[booked]] if on else from_nano(cost_nano)
+        found[int(account_id)].append(_Flow(booked, str(inst_currency), worth, True))
+    return found
+
+
+def _daily_worth(
+    members: Sequence[int],
+    series: Mapping[int, Sequence[Series]],
+    flows: Mapping[int, Sequence[_Flow]],
+    span: _Span,
+) -> Days:
+    days = span.valued.days
+    values = [Decimal(0)] * len(days)
+    put_in = [Decimal(0)] * len(days)
+    late = [Decimal(0)] * len(days)
+    for account_id in members:
+        for each in series.get(account_id, ()):
+            converted = convert(each.values, each.currency, span.currency, span.rates)
+            values = [a + b for a, b in zip(values, converted, strict=True)]
+            if each.arrival is not None and each.arrival[0] >= days[0]:
+                at = (each.arrival[0] - days[0]).days
+                amount = on_day(each.arrival[1], each.currency, span.currency, span.rates, at)
+                put_in[at] += amount
+                if each.instrument_id is not None:
+                    late[at] += amount
+        for flow in flows.get(account_id, ()):
+            at = (flow.day - days[0]).days
+            amount = on_day(flow.amount, flow.currency, span.currency, span.rates, at)
+            put_in[at] += amount
+            if flow.at_close:
+                late[at] += amount
+    return Days(values, put_in, late)
+
+
+def _sum_days(items: Sequence[Days]) -> Days:
+    return Days(
+        [sum(col, Decimal(0)) for col in zip(*(d.values for d in items), strict=True)],
+        [sum(col, Decimal(0)) for col in zip(*(d.flows for d in items), strict=True)],
+        [sum(col, Decimal(0)) for col in zip(*(d.late for d in items), strict=True)],
+    )
+
+
+def _cumulative_gains(daily: Days) -> list[Decimal]:
+    base_worth = daily.values[0]
+    net_flow = Decimal(0)
+    gains = [Decimal(0)]
+    for idx in range(1, len(daily.values)):
+        net_flow += daily.flows[idx]
+        gains.append(daily.values[idx] - base_worth - net_flow)
+    return gains
+
+
+def _build_account_slices(
+    measured_accounts: Sequence[tuple[AccountChoice, list[int], Days]],
+    span: _Span,
+    rounded_total: Sequence[Decimal],
+) -> tuple[Slice, ...]:
+    exact_items: list[_ExactSlice] = []
+    for choice, _, daily in measured_accounts:
+        measured = measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
+        exact_items.append(
+            _ExactSlice(
+                key=choice.key,
+                kind=SLICE_ACCOUNT,
+                name=choice.name,
+                owner=choice.owner,
+                exact=_cumulative_gains(daily),
+                twr=measured.twr,
+                twr_since=measured.since,
+            )
+        )
+    return _finalize_slices(exact_items, rounded_total, drop_zero_cash=False)
+
+
+def _build_holding_slices(
+    conn: sqlite3.Connection,
+    span: _Span,
+    kept_ids: set[int],
+    exact_total: Sequence[Decimal],
+    rounded_total: Sequence[Decimal],
+) -> tuple[Slice, ...]:
+    instruments = _load_instruments(conn)
+    holding_series, bill_series = _partition_security_series(span, kept_ids, instruments)
+    holding_flows, bill_flows = _security_flows(conn, span, kept_ids, instruments, holding_series)
+    exact_items: list[_ExactSlice] = []
+    for (symbol, inst_currency, asset), item_series in sorted(holding_series.items()):
+        daily = _series_days(item_series, holding_flows[symbol, inst_currency, asset], span)
+        if not _has_range_activity(daily):
+            continue
+        measured = measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
+        inst_name = _instrument_label(instruments, symbol, inst_currency)
+        exact_items.append(
+            _ExactSlice(
+                key=f"holding:{symbol}:{inst_currency}:{asset}",
+                kind=SLICE_HOLDING,
+                name=inst_name,
+                symbol=symbol,
+                asset=asset,
+                currency=inst_currency,
+                exact=_cumulative_gains(daily),
+                twr=measured.twr,
+                twr_since=measured.since,
+            )
+        )
+    if bill_series or bill_flows:
+        daily_bills = _series_days(bill_series, bill_flows, span)
+        if _has_range_activity(daily_bills):
+            measured_bills = measure(
+                daily_bills.values,
+                daily_bills.flows,
+                span.first,
+                late=daily_bills.late,
+                floor=span.floor,
+            )
+            exact_items.append(
+                _ExactSlice(
+                    key=SLICE_BILLS,
+                    kind=SLICE_BILLS,
+                    name=BILLS,
+                    asset=BILLS,
+                    exact=_cumulative_gains(daily_bills),
+                    twr=measured_bills.twr,
+                    twr_since=measured_bills.since,
+                )
+            )
+    trading_exact = _trading_gains(conn, span, kept_ids)
+    if any(trading_exact):
+        exact_items.append(
+            _ExactSlice(
+                key=SLICE_TRADING,
+                kind=SLICE_TRADING,
+                name="Trading",
+                exact=trading_exact,
+            )
+        )
+    non_cash = (
+        [
+            sum(day_vals, Decimal(0))
+            for day_vals in zip(*(item.exact for item in exact_items), strict=True)
+        ]
+        if exact_items
+        else [Decimal(0)] * len(exact_total)
+    )
+    cash_exact = [tot - part for tot, part in zip(exact_total, non_cash, strict=True)]
+    if any(cash_exact):
+        exact_items.append(
+            _ExactSlice(
+                key=SLICE_CASH,
+                kind=SLICE_CASH,
+                name="Cash, interest & fees",
+                exact=cash_exact,
+            )
+        )
+    return _finalize_slices(exact_items, rounded_total, drop_zero_cash=True)
+
+
+def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
+    rows = conn.execute("SELECT id, symbol, name, type, currency FROM instruments")
+    return {
+        int(r[0]): _Instrument(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])) for r in rows
+    }
+
+
+def _instrument_label(
+    instruments: Mapping[int, _Instrument], symbol: str, inst_currency: str
+) -> str:
+    for inst in instruments.values():
+        if inst.symbol == symbol and inst.currency == inst_currency and inst.name:
+            return inst.name
+    return symbol
+
+
+def _partition_security_series(
+    span: _Span, kept_ids: set[int], instruments: Mapping[int, _Instrument]
+) -> tuple[dict[tuple[str, str, str], list[Series]], list[Series]]:
+    holdings: dict[tuple[str, str, str], list[Series]] = defaultdict(list)
+    bills: list[Series] = []
+    for each in span.valued.series:
+        if each.instrument_id is None or each.account_id not in kept_ids:
+            continue
+        inst = instruments[each.instrument_id]
+        if inst.kind in _BILLS_TYPES:
+            bills.append(each)
+        else:
+            holdings[inst.symbol, each.currency, each.asset].append(each)
+    return holdings, bills
+
+
+def _security_flows(
+    conn: sqlite3.Connection,
+    span: _Span,
+    kept_ids: set[int],
+    instruments: Mapping[int, _Instrument],
+    holding_series: dict[tuple[str, str, str], list[Series]],
+) -> tuple[dict[tuple[str, str, str], list[_Flow]], list[_Flow]]:
+    days = span.valued.days
+    encoded_ids = json.dumps(sorted(kept_ids))
+    trade_rows = conn.execute(
+        "SELECT t.account_id, tr.instrument_id, t.booking_date, tr.quantity, tr.cost_nano, "
+        "t.kind = 'transfer' "
+        "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND t.booking_date BETWEEN ? AND ? "
+        "AND (t.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
+        "AND sf.committed_at IS NOT NULL))",
+        (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
+    ).fetchall()
+    when = sorted({date.fromisoformat(r[2]) for r in trade_rows if r[5]})
+    closes = closes_on(conn, when) if when else {}
+    when_index = {d: idx for idx, d in enumerate(when)}
+    holding_flows: dict[tuple[str, str, str], list[_Flow]] = defaultdict(list)
+    bill_flows: list[_Flow] = []
+    for account_id, inst_id, day_text, qty, cost_nano, in_kind in trade_rows:
+        acct = span.accounts[int(account_id)]
+        booked = date.fromisoformat(day_text)
+        if booked > span.valued.through.get(acct.owner, days[-1]):
+            continue
+        inst = instruments[int(inst_id)]
+        on = closes.get(inst.id) if in_kind else None
+        worth = Decimal(qty) * on[when_index[booked]] if on else from_nano(cost_nano)
+        flow = _Flow(booked, inst.currency, worth, bool(in_kind))
+        if inst.kind in _BILLS_TYPES:
+            bill_flows.append(flow)
+        else:
+            asset = PENSION if acct.source == _PENSION_SOURCE else _ASSET_BY_TYPE[inst.kind]
+            key = (inst.symbol, inst.currency, asset)
+            holding_series.setdefault(key, [])
+            holding_flows[key].append(flow)
+    buckets = _SecurityBuckets(instruments, holding_series, holding_flows, bill_flows)
+    _add_payout_flows(conn, span, kept_ids, buckets)
+    return holding_flows, bill_flows
+
+
+def _add_payout_flows(
+    conn: sqlite3.Connection,
+    span: _Span,
+    kept_ids: set[int],
+    buckets: _SecurityBuckets,
+) -> None:
+    days = span.valued.days
+    named = payouts.named_instruments(conn)
+    raw_names = {(row.owner, row.name) for row in span.accounts.values()}
+    by_acct, by_holder = _holding_lookup(span, raw_names, buckets, kept_ids)
+    bill_symbols = {
+        inst.symbol.upper() for inst in buckets.instruments.values() if inst.kind in _BILLS_TYPES
+    }
+    encoded_ids = json.dumps(sorted(kept_ids))
+    rows = conn.execute(
+        "SELECT t.account_id, t.booking_date, t.currency, t.amount_nano, t.counterparty, "
+        "c.key, t.split_of IS NOT NULL "
+        "FROM transactions t JOIN categories c ON c.id = t.category_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND t.booking_date BETWEEN ? AND ? "
+        "AND c.key IN (?, ?, ?) "
+        "AND (t.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
+        "AND sf.committed_at IS NOT NULL))",
+        (
+            encoded_ids,
+            days[0].isoformat(),
+            days[-1].isoformat(),
+            categories.DIVIDENDS,
+            categories.WITHHOLDING_TAX,
+            categories.INTEREST,
+        ),
+    )
+    for account_id, day_text, row_ccy, nano, counterparty, cat_key, is_split in rows:
+        acct = span.accounts[int(account_id)]
+        booked = date.fromisoformat(day_text)
+        if booked > span.valued.through.get(acct.owner, days[-1]):
+            continue
+        ccy = str(row_ccy)
+        if ccy != span.currency and not {ccy, span.currency} <= span.rates.keys():
+            continue
+        matched_symbol = payouts.holding_of(str(counterparty or ""), named)
+        if not matched_symbol:
+            continue
+        amount = from_nano(nano)
+        if cat_key == categories.INTEREST:
+            if not is_split and amount > 0 and matched_symbol in bill_symbols:
+                buckets.bill_flows.append(_Flow(booked, ccy, -amount))
+            continue
+        holder = (acct.owner, _holder_name(acct, raw_names))
+        targets = by_acct.get((acct.id, matched_symbol)) or by_holder.get((holder, matched_symbol))
+        if targets:
+            buckets.holding_flows[targets[0]].append(_Flow(booked, ccy, -amount))
+
+
+def _holding_lookup(
+    span: _Span,
+    raw_names: set[tuple[str, str]],
+    buckets: _SecurityBuckets,
+    kept_ids: set[int],
+) -> tuple[
+    dict[tuple[int, str], list[tuple[str, str, str]]],
+    dict[tuple[tuple[str, str], str], list[tuple[str, str, str]]],
+]:
+    by_acct: dict[tuple[int, str], list[tuple[str, str, str]]] = defaultdict(list)
+    by_holder: dict[tuple[tuple[str, str], str], list[tuple[str, str, str]]] = defaultdict(list)
+    for key, series_list in buckets.holding_series.items():
+        symbol_upper = key[0].upper()
+        seen_accts = {s.account_id for s in series_list}
+        for acct_id in seen_accts:
+            acct = span.accounts[acct_id]
+            by_acct[acct_id, symbol_upper].append(key)
+            holder = (acct.owner, _holder_name(acct, raw_names))
+            if key not in by_holder[holder, symbol_upper]:
+                by_holder[holder, symbol_upper].append(key)
+        if not seen_accts and key in buckets.holding_flows:
+            for acct_id in kept_ids:
+                acct = span.accounts[acct_id]
+                holder = (acct.owner, _holder_name(acct, raw_names))
+                if key not in by_holder[holder, symbol_upper]:
+                    by_holder[holder, symbol_upper].append(key)
+    return by_acct, by_holder
+
+
+def _series_days(series_list: Sequence[Series], flow_list: Sequence[_Flow], span: _Span) -> Days:
+    return _daily_worth([0], {0: series_list}, {0: flow_list}, span).after(span.start)
+
+
+def _has_range_activity(daily: Days) -> bool:
+    return any(daily.values) or any(daily.flows[1:])
+
+
+def _trading_gains(conn: sqlite3.Connection, span: _Span, kept_ids: set[int]) -> list[Decimal]:
+    days = span.valued.days
+    first_in_range = span.first
+    encoded_ids = json.dumps(sorted(kept_ids))
+    rows = conn.execute(
+        "SELECT t.account_id, t.booking_date, t.currency, t.amount_nano "
+        "FROM transactions t "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        "LEFT JOIN categories p ON p.id = c.parent_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND t.booking_date BETWEEN ? AND ? "
+        "AND t.amount_nano <> 0 "
+        "AND (t.kind = 'trading' OR (t.kind IN ('income', 'expense') "
+        "AND coalesce(p.key, c.key, '') = ?)) "
+        "AND (t.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
+        "AND sf.committed_at IS NOT NULL))",
+        (encoded_ids, first_in_range.isoformat(), days[-1].isoformat(), categories.TRADING),
+    )
+    length = (days[-1] - (first_in_range - _ONE_DAY)).days + 1
+    daily_pnl = [Decimal(0)] * length
+    for account_id, day_text, row_ccy, nano in rows:
+        acct = span.accounts[int(account_id)]
+        booked = date.fromisoformat(day_text)
+        if booked > span.valued.through.get(acct.owner, days[-1]):
+            continue
+        ccy = str(row_ccy)
+        if ccy != span.currency and not {ccy, span.currency} <= span.rates.keys():
+            continue
+        rate_idx = (booked - days[0]).days
+        range_idx = (booked - first_in_range).days + 1
+        daily_pnl[range_idx] += on_day(from_nano(nano), ccy, span.currency, span.rates, rate_idx)
+    cumulative = [Decimal(0)]
+    running = Decimal(0)
+    for idx in range(1, length):
+        running += daily_pnl[idx]
+        cumulative.append(running)
+    return cumulative
+
+
+def _finalize_slices(
+    items: Sequence[_ExactSlice],
+    rounded_total: Sequence[Decimal],
+    *,
+    drop_zero_cash: bool,
+) -> tuple[Slice, ...]:
+    if not items:
+        return ()
+    length = len(rounded_total)
+    by_day = [
+        shared_out([item.exact[day_idx] for item in items], _CENT) for day_idx in range(length)
+    ]
+    per_slice = list(zip(*by_day, strict=True))
+    slices: list[Slice] = []
+    for item, values in zip(items, per_slice, strict=True):
+        if drop_zero_cash and item.kind == SLICE_CASH and not any(values):
+            continue
+        normalized = tuple(v + 0 for v in values)
+        slices.append(
+            Slice(
+                key=item.key,
+                kind=item.kind,
+                name=item.name,
+                gain=normalized[-1],
+                values=normalized,
+                symbol=item.symbol,
+                asset=item.asset,
+                currency=item.currency,
+                owner=item.owner,
+                twr=item.twr,
+                twr_since=item.twr_since,
+            )
+        )
+    slices.sort(key=lambda s: (-abs(s.gain), -s.gain, s.key))
+    return tuple(slices)

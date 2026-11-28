@@ -16,6 +16,8 @@ export function netWorthChartLabel(
 		if (by === 'asset') subject = t('overview.chartByAsset', { title });
 		else if (by === 'owner') subject = t('overview.chartByOwner', { title });
 		else if (by === 'liquidity') subject = t('overview.chartByLiquidity', { title });
+		else if (by === 'holding') subject = t('overview.chartByHolding', { title });
+		else if (by === 'account') subject = t('overview.chartByAccount', { title });
 	}
 	if (!first || !last) return subject;
 	if (first === last) return t('overview.chartDay', { subject, date: day(first) });

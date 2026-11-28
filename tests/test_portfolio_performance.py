@@ -1,0 +1,384 @@
+"""Portfolio performance over a range, with account selection and holding/account breakdowns."""
+
+import sqlite3
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from scrooge import categories, portfolio_performance, query, staging
+from scrooge.models import Kind, SecurityTrade, Transaction
+from scrooge.portfolio_performance import (
+    ALL_ACCOUNTS,
+    BANK,
+    CARD_KIND,
+    INVESTMENT,
+    PILLAR2_KIND,
+    PILLAR3A,
+    SLICE_BILLS,
+    SLICE_CASH,
+    SLICE_HOLDING,
+    SLICE_OTHERS,
+    SLICE_TRADING,
+    top_slices,
+)
+from scrooge.storage import db
+from tests.storage.helpers import OWNER, PARTNER, certificate, certified
+from tests.test_networth import (
+    NOW,
+    account,
+    bought,
+    close,
+    day,
+    ibkr,
+    price,
+    rate,
+    spent,
+)
+
+D = Decimal
+
+
+@pytest.fixture
+def conn() -> Iterator[sqlite3.Connection]:
+    connection = db.connect(":memory:")
+    db.migrate(connection, NOW)
+    yield connection
+    connection.close()
+
+
+def deposit(amount: str, on: date, **fields: object) -> Transaction:
+    fields.setdefault("account", "IBKR USD")
+    fields.setdefault("currency", "USD")
+    return spent(amount, on, kind=Kind.TRANSFER, category=categories.OWN_TRANSFER, **fields)
+
+
+def option_trade(amount: str, on: date, symbol: str = "WIDG") -> Transaction:
+    return spent(
+        amount,
+        on,
+        account="IBKR USD",
+        currency="USD",
+        kind=Kind.TRADING,
+        category=categories.TRADING,
+        counterparty=symbol,
+    )
+
+
+def bill_buy(cusip: str, face: str, cost: str, maturity: date, on: date) -> SecurityTrade:
+    base = spent(
+        f"-{cost}",
+        on,
+        account="IBKR USD",
+        currency="USD",
+        kind=Kind.SECURITY_TRADE,
+        category=categories.INVESTMENTS,
+    )
+    return SecurityTrade.from_transaction(
+        base,
+        ticker=cusip,
+        quantity=D(face),
+        price=D("98"),
+        cost=D(cost),
+        asset_tab="Bonds",
+        maturity=maturity,
+    )
+
+
+def ibkr_bill_maturity(
+    cusip: str, face: str, principal: str, interest: str, on: date
+) -> tuple[Transaction, ...]:
+    prin_txn = spent(
+        principal,
+        on,
+        account="IBKR USD",
+        currency="USD",
+        kind=Kind.INCOME,
+        category=categories.INVESTMENTS,
+        counterparty=cusip,
+    )
+    trade = SecurityTrade.from_transaction(
+        prin_txn,
+        ticker=cusip,
+        quantity=-D(face),
+        price=D("100"),
+        cost=-D(principal),
+        asset_tab="Bonds",
+        maturity=on,
+    )
+    int_txn = spent(
+        interest,
+        on,
+        account="IBKR USD",
+        currency="USD",
+        kind=Kind.INTEREST,
+        category=categories.INTEREST,
+        counterparty=cusip,
+    )
+    return (trade, int_txn)
+
+
+def test_empty_database_returns_empty_portfolio_performance(conn: sqlite3.Connection) -> None:
+    shown = portfolio_performance.run(conn, currency="CHF")
+    assert shown.first is None
+    assert shown.totals is None
+    assert shown.accounts == ()
+    assert shown.values == ()
+    assert shown.by_account == ()
+    assert shown.by_holding == ()
+
+
+def test_default_selection_includes_investments_and_pillar3a_and_excludes_bank_card_pillar2(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            deposit("5000", day(10)),
+            bought("WIDG", "10", "-500", day(12)),
+            option_trade("150", day(18)),
+        ),
+        account(
+            "finpension",
+            "Pillar 3a",
+            "CHF",
+            "4000",
+            bought(
+                "CH0000000011",
+                "2",
+                "-2000",
+                day(10),
+                account="Pillar 3a",
+                currency="CHF",
+                asset_tab="Funds",
+            ),
+        ),
+        account("migros", "Migros", "CHF", "2000", spent("-100", day(14))),
+        account(
+            "swisscard",
+            "Swisscard",
+            "CHF",
+            "0",
+            spent("-80", day(15), account="Swisscard", currency="CHF"),
+        ),
+    )
+    staging.stage(conn, certified(certificate(day(15), "25000")), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    price(conn, "WIDG", day(12), "50")
+    price(conn, "WIDG", day(25), "60")
+    price(conn, "CH0000000011", day(10), "1000")
+    price(conn, "CH0000000011", day(25), "1100")
+    rate(conn, "USD", day(1, 8), "1.00")
+
+    shown = portfolio_performance.run(conn, currency="CHF", range_="all")
+    by_kind = {
+        choice.name: (choice.kind, choice.default_included, choice.included)
+        for choice in shown.accounts
+    }
+    assert by_kind == {
+        "IBKR": (INVESTMENT, True, True),
+        "Pillar 3a": (PILLAR3A, True, True),
+        "Migros": (BANK, False, False),
+        "Pillar 2 AXA": (PILLAR2_KIND, False, False),
+        "Swisscard": (CARD_KIND, False, False),
+    }
+    assert shown.totals is not None
+    assert shown.totals.gain == D("450.00")
+    assert shown.values[0] == D("0.00")
+    assert shown.values[-1] == D("450.00")
+    assert {s.name: s.gain for s in shown.by_account} == {
+        "IBKR": D("250.00"),
+        "Pillar 3a": D("200.00"),
+    }
+    assert {s.key: s.gain for s in shown.by_holding} == {
+        "holding:CH0000000011:CHF:Pillar 3a": D("200.00"),
+        SLICE_TRADING: D("150.00"),
+        "holding:WIDG:USD:ETFs": D("100.00"),
+    }
+    assert shown.notes == ()
+
+
+def test_holding_and_account_slices_sum_exactly_to_total_every_day(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            bought("WIDG", "10", "-1000", day(5)),
+            bought("ACME", "20", "-2000", day(6)),
+            bought("ACME", "-20", "1850", day(18)),
+            bought("DAYT", "5", "-500", day(11)),
+            bought("DAYT", "-5", "540", day(11)),
+            bill_buy("912797AA1", "1000", "980", day(24), day(4)),
+            *ibkr_bill_maturity("912797AA1", "1000", "980", "20", day(24)),
+            option_trade("240", day(12)),
+            option_trade("-60", day(19)),
+            spent(
+                "25",
+                day(20),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.DIVIDEND,
+                category=categories.DIVIDENDS,
+                counterparty="WIDG",
+            ),
+            spent(
+                "-3.75",
+                day(20),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.TAX,
+                category=categories.WITHHOLDING_TAX,
+                counterparty="WIDG",
+            ),
+            spent(
+                "-4.50",
+                day(12),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+        ),
+    )
+    price(conn, "WIDG", day(5), "100")
+    price(conn, "WIDG", day(25), "112")
+    price(conn, "ACME", day(6), "100")
+    price(conn, "ACME", day(18), "92.50")
+    rate(conn, "USD", day(1, 8), "0.88")
+    rate(conn, "USD", day(22), "0.91")
+
+    shown = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert shown.totals is not None
+    for idx, day_total in enumerate(shown.values):
+        assert sum((s.values[idx] for s in shown.by_account), D(0)) == day_total
+        assert sum((s.values[idx] for s in shown.by_holding), D(0)) == day_total
+
+    kinds = {s.kind for s in shown.by_holding}
+    assert {SLICE_HOLDING, SLICE_BILLS, SLICE_TRADING, SLICE_CASH} <= kinds
+    assert any(s.symbol == "ACME" and s.gain < 0 for s in shown.by_holding)
+    assert any(s.symbol == "DAYT" and s.gain > 0 for s in shown.by_holding)
+
+
+def test_selecting_specific_accounts_or_all_accounts_filters_portfolio(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(option_trade("300", day(10))),
+        account(
+            "migros",
+            "Migros",
+            "CHF",
+            "5000",
+            spent(
+                "12",
+                day(20),
+                account="Migros",
+                currency="CHF",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-400",
+                day(22),
+                account="Migros",
+                currency="CHF",
+                kind=Kind.INTERNAL,
+            ),
+        ),
+    )
+    close(
+        conn,
+        account(
+            "tastytrade",
+            "Tastytrade",
+            "USD",
+            "2000",
+            spent(
+                "-90",
+                day(15),
+                account="Tastytrade",
+                currency="USD",
+                kind=Kind.TRADING,
+                category=categories.TRADING,
+            ),
+        ),
+        owner=PARTNER,
+    )
+    staging.stage(conn, certified(certificate(day(10), "20000")), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    rate(conn, "USD", day(1, 8), "1.00")
+
+    ibkr_only = portfolio_performance.run(
+        conn, currency="CHF", range_="all", selected={f"{OWNER}:IBKR"}
+    )
+    assert ibkr_only.totals is not None
+    assert ibkr_only.totals.gain == D("300.00")
+    assert [s.name for s in ibkr_only.by_account] == ["IBKR"]
+
+    partner_fallback = portfolio_performance.run(
+        conn, owner=PARTNER, currency="CHF", range_="all", selected={f"{OWNER}:IBKR"}
+    )
+    assert partner_fallback.totals is not None
+    assert partner_fallback.totals.gain == D("-90.00")
+
+    everyone_all = portfolio_performance.run(
+        conn, currency="CHF", range_="all", selected={ALL_ACCOUNTS}
+    )
+    assert everyone_all.totals is not None
+    assert everyone_all.totals.gain == D("222.00")
+    assert len(everyone_all.notes) == 1
+
+    none_chosen = portfolio_performance.run(conn, currency="CHF", range_="all", selected=set())
+    assert none_chosen.totals is None
+    assert len(none_chosen.accounts) == 4
+
+    with pytest.raises(query.QueryError, match="No account named"):
+        portfolio_performance.run(conn, currency="CHF", selected={"Unknown"})
+
+
+def test_missing_exchange_rate_leaves_out_affected_account_without_failing(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(option_trade("120", day(10))),
+        account("finpension", "Pillar 3a", "CHF", "4000"),
+    )
+    shown = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert shown.totals is not None
+    assert shown.totals.gain == D("0.00")
+    assert shown.left_out == (f"IBKR ({OWNER})",)
+    assert len(shown.missing) == 1
+
+
+def test_top_slices_ranks_by_largest_magnitude_and_aggregates_others(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            bought("AAA", "10", "-1000", day(5)),
+            bought("BBB", "10", "-1000", day(5)),
+            bought("CCC", "10", "-1000", day(5)),
+            option_trade("-450", day(12)),
+        ),
+    )
+    for ticker, end_price in (("AAA", "130"), ("BBB", "105"), ("CCC", "98")):
+        price(conn, ticker, day(5), "100")
+        price(conn, ticker, day(25), end_price)
+
+    shown = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert [s.symbol or s.kind for s in shown.by_holding] == [
+        SLICE_TRADING,
+        "AAA",
+        "BBB",
+        "CCC",
+    ]
+    cut = top_slices(shown.by_holding, top=2)
+    assert [s.symbol or s.kind for s in cut] == [SLICE_TRADING, "AAA", SLICE_OTHERS]
+    assert cut[-1].gain == D("30.00")
+    for idx, total_val in enumerate(shown.values):
+        assert sum((s.values[idx] for s in cut), D(0)) == total_val

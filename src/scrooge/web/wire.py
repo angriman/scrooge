@@ -33,6 +33,7 @@ from scrooge import (
     pensions,
     performance,
     portfolio,
+    portfolio_performance,
     query,
     recap,
     recurring,
@@ -1097,6 +1098,62 @@ def performance_report(shown: performance.Performance) -> JSON:
             {"symbol": each.symbol, "return": number(each.returned)} for each in shown.benchmarks
         ],
         "missing_benchmarks": list(shown.missing_benchmarks),
+    }
+
+
+def _portfolio_slice(item: portfolio_performance.Slice) -> JSON:
+    return {
+        "key": item.key,
+        "kind": item.kind,
+        "name": item.name,
+        "symbol": item.symbol,
+        "asset": item.asset,
+        "currency": item.currency,
+        "owner": item.owner,
+        "gain": number(item.gain),
+        "twr": number(item.twr),
+        "twr_since": day(item.twr_since),
+        "values": [number(value) for value in item.values],
+    }
+
+
+def portfolio_performance_report(shown: portfolio_performance.PortfolioPerformance) -> JSON:
+    """Portfolio cumulative gain and returns over a range, by account and by holding."""
+    return {
+        "currency": shown.currency,
+        "range": shown.range,
+        "first": day(shown.first),
+        "base": day(shown.base),
+        "last": day(shown.last),
+        "through": day(shown.through),
+        "accounts": [
+            {
+                "key": acct.key,
+                "owner": acct.owner,
+                "name": acct.name,
+                "accounts": list(acct.accounts),
+                "kind": acct.kind,
+                "default_included": acct.default_included,
+                "included": acct.included,
+            }
+            for acct in shown.accounts
+        ],
+        "totals": None
+        if shown.totals is None
+        else {
+            "start": number(shown.totals.start),
+            "end": number(shown.totals.end),
+            "net_flows": number(shown.totals.net_flows),
+            "gain": number(shown.totals.gain),
+            "twr": number(shown.totals.twr),
+            "mwr": number(shown.totals.mwr),
+            "mwr_a_year": shown.totals.a_year,
+            "twr_since": day(shown.totals.since),
+        },
+        "values": [number(value) for value in shown.values],
+        "by_account": [_portfolio_slice(item) for item in shown.by_account],
+        "by_holding": [_portfolio_slice(item) for item in shown.by_holding],
+        "notes": list(shown.notes),
     }
 
 

@@ -832,6 +832,54 @@ export interface InvestmentPerformance {
 	errors: string[];
 }
 
+export type PortfolioAccountKind = 'investment' | 'pillar3a' | 'bank' | 'pillar2' | 'card';
+
+export interface PortfolioAccountChoice {
+	key: string;
+	owner: string;
+	name: string;
+	accounts: string[];
+	kind: PortfolioAccountKind;
+	default_included: boolean;
+	included: boolean;
+}
+
+export type PortfolioSliceKind = 'account' | 'holding' | 'bills' | 'trading' | 'cash' | 'others';
+
+export interface PortfolioSlice {
+	key: string;
+	kind: PortfolioSliceKind;
+	name: string;
+	symbol: string | null;
+	asset: string | null;
+	currency: string | null;
+	owner: string | null;
+	gain: Amount;
+	twr: Amount | null;
+	twr_since: Day | null;
+	values: Amount[];
+}
+
+export interface PortfolioPerformanceReport {
+	currency: string;
+	range: string;
+	first: Day | null;
+	base: Day | null;
+	last: Day | null;
+	through: Day | null;
+	accounts: PortfolioAccountChoice[];
+	totals: Measured | null;
+	values: Amount[];
+	by_account: PortfolioSlice[];
+	by_holding: PortfolioSlice[];
+	notes: string[];
+}
+
+export interface PortfolioPerformanceResponse {
+	performance: PortfolioPerformanceReport;
+	errors: string[];
+}
+
 /** Net worth at a month's end in one currency, and how it moved since the month before, less
  * what accounts brought when they came into view (src/scrooge/networth.py `Figure`). */
 export interface MonthEndFigure {

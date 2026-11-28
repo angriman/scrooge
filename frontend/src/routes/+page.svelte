@@ -28,9 +28,20 @@
 	import MonthSection from '#lib/overview/MonthSection.svelte';
 	import NetWorthCard, { VIEWS, type View } from '#lib/overview/NetWorthCard.svelte';
 	import Notices from '#lib/overview/Notices.svelte';
+	import PortfolioPerformanceCard from '#lib/overview/PortfolioPerformanceCard.svelte';
+	import {
+		DEFAULT_PERF_BREAKDOWN,
+		parseTop,
+		PERF_BREAKDOWNS,
+		perfCacheKey,
+		sanitizeAccountsParam,
+		topParam,
+		type PerfBreakdown,
+		type PortfolioPerfLoader
+	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { daysBack, DEFAULT_RANGE, RANGES, rangeLabel, type Range } from '#lib/overview/range.js';
-	import type { Month, NetWorth } from '#lib/types.js';
+	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { here, oneOf, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -50,6 +61,13 @@
 			: owner
 				? t('overview.ownerTitle', { owner })
 				: t('overview.householdTitle')
+	);
+	const perfTitle = $derived(
+		single
+			? t('overview.perfTitle')
+			: owner
+				? t('overview.perfOwnerTitle', { owner })
+				: t('overview.perfHouseholdTitle')
 	);
 
 	// The breakdown and month live in the address via shallow updates: switching them fetches
@@ -240,6 +258,79 @@
 			'chart'
 		)
 	);
+	const perfBy = $derived(oneOf(here(), 'perf_by', PERF_BREAKDOWNS, DEFAULT_PERF_BREAKDOWN));
+	const perfTop = $derived(parseTop(here().searchParams.get('top')));
+	const perfAccounts = $derived(sanitizeAccountsParam(here().searchParams.get('accounts'), owner));
+	const currentPerfKey = $derived(perfCacheKey(range, perfAccounts));
+
+	let perfOverride = $state.raw<{
+		loader: PortfolioPerfLoader;
+		key: string;
+		response: PortfolioPerformanceResponse | null;
+		loading: boolean;
+		error: string | null;
+	} | null>(null);
+
+	const activePerfResponse = $derived(
+		perfOverride?.loader === data.perfLoader ? perfOverride.response : data.initialPerf
+	);
+	const perfLoading = $derived(
+		perfOverride?.loader === data.perfLoader ? perfOverride.loading : false
+	);
+	const perfErrors = $derived.by(() => {
+		const inlineError = perfOverride?.loader === data.perfLoader ? perfOverride.error : null;
+		return [
+			...new Set([...(activePerfResponse?.errors ?? []), ...(inlineError ? [inlineError] : [])])
+		];
+	});
+
+	let perfRunner: LatestRunner<string> | null = null;
+	$effect(() => {
+		const loader = data.perfLoader;
+		const fallbackKey = data.initialPerfKey;
+		const fallbackResponse = data.initialPerf;
+		const currentPerf = () =>
+			perfOverride?.loader === loader
+				? { key: perfOverride.key, response: perfOverride.response }
+				: { key: fallbackKey, response: fallbackResponse };
+		const runner = createLatestRunner<string, PortfolioPerformanceResponse>(loader, {
+			subject: () => t('overview.perfSubject'),
+			onImmediate(chosenKey, sent) {
+				perfOverride = { loader, key: chosenKey, response: sent, loading: false, error: null };
+			},
+			onLoading() {
+				perfOverride = { loader, ...currentPerf(), loading: true, error: null };
+			},
+			onSuccess(chosenKey, sent) {
+				perfOverride = { loader, key: chosenKey, response: sent, loading: false, error: null };
+			},
+			onError(_chosenKey, message) {
+				perfOverride = { loader, ...currentPerf(), loading: false, error: message };
+			},
+			onRedirect(target) {
+				location.assign(target);
+			}
+		});
+		perfRunner = runner;
+		return () => {
+			runner.dispose();
+			if (perfRunner === runner) perfRunner = null;
+		};
+	});
+
+	$effect(() => {
+		const loader = data.perfLoader;
+		const activeView = view;
+		const key = currentPerfKey;
+		const initialKey = data.initialPerfKey;
+		const initialResponse = data.initialPerf;
+		untrack(() => {
+			if (activeView !== 'performance') return;
+			if (perfOverride?.loader !== loader && initialResponse !== null && key === initialKey) return;
+			perfRunner?.run(key);
+		});
+	});
+
 	const months = $derived(view === 'table' ? data.monthEnds() : null);
 	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
 	const back = $derived(lastDay ? daysBack(range, lastDay) : null);
@@ -308,26 +399,59 @@
 	/>
 {:else}
 	<div class="grid grid-cols-1 gap-4">
-		<NetWorthCard
-			{series}
-			{seriesBy}
-			{colors}
-			{nameOf}
-			{title}
-			{currency}
-			through={statementsUpTo(figures.through, figures.day, covered)}
-			{range}
-			onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
-			{breakdowns}
-			{by}
-			onby={(chosen) => show(here(), { by: chosen === 'asset' ? null : chosen }, { shallow: true })}
-			loading={worthLoading}
-			error={worthError}
-			{view}
-			onview={(chosen: View) =>
-				show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
-			{months}
-		/>
+		{#if view === 'performance'}
+			<PortfolioPerformanceCard
+				report={activePerfResponse?.performance ?? null}
+				title={perfTitle}
+				{currency}
+				through={statementsUpTo(
+					activePerfResponse?.performance.through ?? figures.through,
+					activePerfResponse?.performance.last ?? figures.day,
+					covered
+				)}
+				multiplePeople={Boolean(data.people)}
+				{range}
+				onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
+				{view}
+				onview={(chosen: View) =>
+					show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
+				by={perfBy}
+				onby={(chosen: PerfBreakdown) =>
+					show(
+						here(),
+						{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
+						{ shallow: true }
+					)}
+				top={perfTop}
+				ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
+				onaccounts={(chosen: string | null) =>
+					show(here(), { accounts: chosen }, { shallow: true })}
+				loading={perfLoading}
+				errors={perfErrors}
+			/>
+		{:else}
+			<NetWorthCard
+				{series}
+				{seriesBy}
+				{colors}
+				{nameOf}
+				{title}
+				{currency}
+				through={statementsUpTo(figures.through, figures.day, covered)}
+				{range}
+				onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
+				{breakdowns}
+				{by}
+				onby={(chosen) =>
+					show(here(), { by: chosen === 'asset' ? null : chosen }, { shallow: true })}
+				loading={worthLoading}
+				error={worthError}
+				{view}
+				onview={(chosen: View) =>
+					show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
+				{months}
+			/>
+		{/if}
 
 		<div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
 			<Allocation

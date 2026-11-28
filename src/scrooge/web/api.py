@@ -48,6 +48,7 @@ from scrooge import (
     pensions,
     performance,
     portfolio,
+    portfolio_performance,
     query,
     recap,
     recurring,
@@ -1162,6 +1163,29 @@ def _performance(request: Request) -> Response:
     return JSONResponse({"performance": wire.performance_report(shown), "errors": errors})
 
 
+def _portfolio_performance(request: Request) -> Response:
+    """Portfolio cumulative gain and returns over `range` in `currency`, cut by account and
+    by holding, for the chosen `accounts` (investment and Pillar 3a accounts when left out)."""
+    asked = forms.portfolio_performance_view(_asked(request))
+    if asked.errors:
+        return _refused(asked.errors)
+    with db.reading(request.app.state.database) as conn:
+        try:
+            shown = portfolio_performance.run(
+                conn,
+                owner=asked.owner,
+                currency=asked.currency,
+                range_=asked.range,
+                selected=None if asked.selected is None else set(asked.selected),
+            )
+        except query.QueryError as exc:
+            return _refused((wire.sentence(exc),))
+    errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
+    if shown.left_out:
+        errors.append(f"Left out for want of a rate: {', '.join(shown.left_out)}.")
+    return JSONResponse({"performance": wire.portfolio_performance_report(shown), "errors": errors})
+
+
 async def _fetch_prices(request: Request) -> Response:
     """Fetch closes, splits and exchange rates not stored yet, up to yesterday, as `scrooge
     prices` does."""
@@ -1364,6 +1388,7 @@ routes = [
     Route("/cashflow", _cashflow, name="api_cashflow"),
     Route("/income", _income, name="api_income"),
     Route("/performance", _performance, name="api_performance"),
+    Route("/portfolio-performance", _portfolio_performance, name="api_portfolio_performance"),
     Route("/prices", _fetch_prices, methods=["POST"], name="api_prices"),
     Route("/costs", _costs, name="api_costs"),
     Route("/recurring", _recurring, name="api_recurring"),

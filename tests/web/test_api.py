@@ -1006,3 +1006,39 @@ def test_holding_detail_validation_and_not_found(client: TestClient) -> None:
         == 400
     )
     assert client.get("/api/holdings/detail", params={"symbol": "UNKNOWN"}).status_code == 404
+
+
+def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/portfolio-performance", params={"range": "all"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["errors"] == []
+    perf = body["performance"]
+    assert perf["currency"] == "CHF"
+    assert perf["range"] == "all"
+    assert perf["totals"] is not None
+    assert perf["values"][0] == "0.00"
+    assert perf["values"][-1] == perf["totals"]["gain"]
+    assert perf["accounts"]
+    assert perf["by_account"]
+    assert perf["by_holding"]
+    assert sum(Decimal(s["gain"]) for s in perf["by_account"]) == Decimal(perf["totals"]["gain"])
+    assert sum(Decimal(s["gain"]) for s in perf["by_holding"]) == Decimal(perf["totals"]["gain"])
+
+    all_accts = client.get(
+        "/api/portfolio-performance", params={"range": "all", "accounts": "*"}
+    ).json()["performance"]
+    assert all(acct["included"] for acct in all_accts["accounts"])
+
+    none_accts = client.get(
+        "/api/portfolio-performance", params={"range": "all", "accounts": "none"}
+    ).json()["performance"]
+    assert none_accts["totals"] is None
+
+    assert client.get("/api/portfolio-performance", params={"range": "9y"}).status_code == 400
+    assert (
+        client.get("/api/portfolio-performance", params={"accounts": "Nonexistent"}).status_code
+        == 400
+    )
