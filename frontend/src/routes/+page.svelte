@@ -25,6 +25,7 @@
 		type MonthLoader,
 		type WorthLoader
 	} from '#lib/overview/lazy.js';
+	import type { Day as ChartDay } from '#lib/charts/NetWorthChart.svelte';
 	import MonthSection from '#lib/overview/MonthSection.svelte';
 	import NetWorthCard, { VIEWS, type View } from '#lib/overview/NetWorthCard.svelte';
 	import Notices from '#lib/overview/Notices.svelte';
@@ -332,6 +333,17 @@
 	});
 
 	const months = $derived(view === 'table' ? data.monthEnds() : null);
+
+	let perfHidden = $state<ReadonlySet<string>>(new Set());
+	let perfHovered = $state<ChartDay | null>(null);
+	$effect.pre(() => {
+		void perfBy;
+		void perfTop;
+		void activePerfResponse;
+		void view;
+		perfHidden = new Set();
+		perfHovered = null;
+	});
 	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
 	const back = $derived(lastDay ? daysBack(range, lastDay) : null);
 
@@ -399,59 +411,115 @@
 	/>
 {:else}
 	<div class="grid grid-cols-1 gap-4">
-		{#if view === 'performance'}
-			<PortfolioPerformanceCard
-				report={activePerfResponse?.performance ?? null}
-				title={perfTitle}
-				{currency}
-				through={statementsUpTo(
-					activePerfResponse?.performance.through ?? figures.through,
-					activePerfResponse?.performance.last ?? figures.day,
-					covered
-				)}
-				multiplePeople={Boolean(data.people)}
-				{range}
-				onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
-				{view}
-				onview={(chosen: View) =>
-					show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
-				by={perfBy}
-				onby={(chosen: PerfBreakdown) =>
-					show(
-						here(),
-						{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
-						{ shallow: true }
+		<NetWorthCard
+			{series}
+			{seriesBy}
+			{colors}
+			{nameOf}
+			{title}
+			{currency}
+			through={statementsUpTo(figures.through, figures.day, covered)}
+			{range}
+			onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
+			{breakdowns}
+			{by}
+			onby={(chosen) => show(here(), { by: chosen === 'asset' ? null : chosen }, { shallow: true })}
+			loading={worthLoading}
+			error={worthError}
+			{view}
+			onview={(chosen: View) =>
+				show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
+			{months}
+		>
+			{#snippet performanceHeader()}
+				<PortfolioPerformanceCard
+					part="header"
+					report={activePerfResponse?.performance ?? null}
+					title={perfTitle}
+					{currency}
+					through={statementsUpTo(
+						activePerfResponse?.performance.through ?? figures.through,
+						(activePerfResponse?.performance.last ?? figures.day)!,
+						covered
 					)}
-				top={perfTop}
-				ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
-				onaccounts={(chosen: string | null) =>
-					show(here(), { accounts: chosen }, { shallow: true })}
-				loading={perfLoading}
-				errors={perfErrors}
-			/>
-		{:else}
-			<NetWorthCard
-				{series}
-				{seriesBy}
-				{colors}
-				{nameOf}
-				{title}
-				{currency}
-				through={statementsUpTo(figures.through, figures.day, covered)}
-				{range}
-				onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}
-				{breakdowns}
-				{by}
-				onby={(chosen) =>
-					show(here(), { by: chosen === 'asset' ? null : chosen }, { shallow: true })}
-				loading={worthLoading}
-				error={worthError}
-				{view}
-				onview={(chosen: View) =>
-					show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
-				{months}
-			/>
-		{/if}
+					multiplePeople={Boolean(data.people)}
+					{range}
+					by={perfBy}
+					onby={(chosen: PerfBreakdown) =>
+						show(
+							here(),
+							{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
+							{ shallow: true }
+						)}
+					top={perfTop}
+					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
+					onaccounts={(chosen: string | null) =>
+						show(here(), { accounts: chosen }, { shallow: true })}
+					hidden={perfHidden}
+					onhidden={(next) => (perfHidden = next)}
+					hovered={perfHovered}
+					onhover={(next) => (perfHovered = next)}
+					loading={perfLoading}
+					errors={perfErrors}
+				/>
+			{/snippet}
+			{#snippet performanceControls()}
+				<PortfolioPerformanceCard
+					part="controls"
+					report={activePerfResponse?.performance ?? null}
+					title={perfTitle}
+					{currency}
+					through={null}
+					multiplePeople={Boolean(data.people)}
+					{range}
+					by={perfBy}
+					onby={(chosen: PerfBreakdown) =>
+						show(
+							here(),
+							{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
+							{ shallow: true }
+						)}
+					top={perfTop}
+					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
+					onaccounts={(chosen: string | null) =>
+						show(here(), { accounts: chosen }, { shallow: true })}
+					hidden={perfHidden}
+					onhidden={(next) => (perfHidden = next)}
+					hovered={perfHovered}
+					onhover={(next) => (perfHovered = next)}
+					loading={perfLoading}
+					errors={perfErrors}
+				/>
+			{/snippet}
+			{#snippet performanceBody()}
+				<PortfolioPerformanceCard
+					part="body"
+					report={activePerfResponse?.performance ?? null}
+					title={perfTitle}
+					{currency}
+					through={null}
+					multiplePeople={Boolean(data.people)}
+					{range}
+					by={perfBy}
+					onby={(chosen: PerfBreakdown) =>
+						show(
+							here(),
+							{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
+							{ shallow: true }
+						)}
+					top={perfTop}
+					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
+					onaccounts={(chosen: string | null) =>
+						show(here(), { accounts: chosen }, { shallow: true })}
+					hidden={perfHidden}
+					onhidden={(next) => (perfHidden = next)}
+					hovered={perfHovered}
+					onhover={(next) => (perfHovered = next)}
+					loading={perfLoading}
+					errors={perfErrors}
+				/>
+			{/snippet}
+		</NetWorthCard>
 
 		<div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
 			<Allocation

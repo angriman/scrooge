@@ -4,7 +4,7 @@ An amount of money as the app writes it: `1’592’896.43 CHF`. Its cents and i
 quieter than the francs, so a column of amounts is read by its whole numbers.
 -->
 <script lang="ts">
-	import { money } from '#lib/format/number.js';
+	import { money, signed } from '#lib/format/number.js';
 	import type { Amount } from '#lib/types.js';
 	import { cn } from './cn.js';
 
@@ -13,12 +13,13 @@ quieter than the francs, so a column of amounts is read by its whole numbers.
 		currency?: string;
 		/** Decimals shown: 2 for cents, 0 for whole francs. */
 		places?: number;
+		sign?: boolean;
 		class?: string;
 	}
 
-	let { value, currency, places = 2, class: className }: Props = $props();
+	let { value, currency, places = 2, sign = false, class: className }: Props = $props();
 
-	const written = $derived(money(value, places));
+	const written = $derived((sign ? signed : money)(value, places));
 	const point = $derived(written.indexOf('.'));
 </script>
 

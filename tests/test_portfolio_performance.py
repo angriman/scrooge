@@ -382,3 +382,52 @@ def test_top_slices_ranks_by_largest_magnitude_and_aggregates_others(
     assert cut[-1].gain == D("30.00")
     for idx, total_val in enumerate(shown.values):
         assert sum((s.values[idx] for s in cut), D(0)) == total_val
+
+
+def test_pre_history_bill_unpaired_fx_and_pillar2_certificate_steps(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            bill_buy("912797ZZ1", "1000", "990", day(30), day(1)),
+            *ibkr_bill_maturity("912797YY2", "5000", "4900", "100", day(15)),
+        ),
+        account(
+            "revolut",
+            "Revolut CHF",
+            "CHF",
+            "1000",
+            spent(
+                "-50",
+                day(10),
+                account="Revolut CHF",
+                currency="CHF",
+                kind=Kind.FX,
+                category=categories.buy("EUR"),
+            ),
+            spent(
+                "-0.50",
+                day(10),
+                account="Revolut CHF",
+                currency="CHF",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+        ),
+    )
+    staging.stage(conn, certified(certificate(day(5), "30000")), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    staging.stage(conn, certified(certificate(day(20), "35000")), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    rate(conn, "USD", day(1, 8), "1.00")
+
+    shown = portfolio_performance.run(conn, currency="CHF", range_="all", selected={ALL_ACCOUNTS})
+    by_acct = {s.name: (s.gain, s.twr) for s in shown.by_account}
+    assert by_acct["Revolut"] == (D("-0.50"), D("-0.05"))
+    assert by_acct["Pillar 2 AXA"] == (D("0.00"), None)
+
+    bills_slice = next(s for s in shown.by_holding if s.kind == SLICE_BILLS)
+    assert D("9.00") < bills_slice.gain <= D("10.00")
+    assert bills_slice.twr is not None
+    assert bills_slice.twr < D("2.00")

@@ -29,6 +29,7 @@ from scrooge.networth import (
     shared_out,
 )
 from scrooge.performance import DEFAULT_RANGE, Days, base_day, floors, measure, on_day
+from scrooge.storage.bills import Event, fifo_costs
 from scrooge.storage.money import from_nano
 
 INVESTMENT = "investment"
@@ -399,8 +400,7 @@ def _compute(
     range_: str,
 ) -> PortfolioPerformance:
     days = span.valued.days
-    active_ids = {member for _, members in active_groups for member in members}
-    ext_flows = _external_flows(conn, active_ids, days)
+    ext_flows = _external_flows(conn, active_groups, days)
     by_account_series: dict[int, list[Series]] = defaultdict(list)
     for each in span.valued.series:
         by_account_series[each.account_id].append(each)
@@ -478,15 +478,18 @@ def _pillar2_notes(
     if not pillar2:
         return ()
     note = (
-        "Pillar 2 certificates state balances only: employer and employee contributions "
-        "cannot be separated from interest."
+        "Pillar 2 certificates do not separate contributions from interest: "
+        "certificate balance changes are excluded as flows."
     )
     return (note,)
 
 
 def _external_flows(
-    conn: sqlite3.Connection, ids: set[int], days: Sequence[date]
+    conn: sqlite3.Connection,
+    active_groups: Sequence[tuple[AccountChoice, list[int]]],
+    days: Sequence[date],
 ) -> dict[int, list[_Flow]]:
+    ids = {member for _, members in active_groups for member in members}
     if not ids:
         return {}
     encoded_ids = json.dumps(sorted(ids))
@@ -510,16 +513,34 @@ def _external_flows(
         "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
         "AND sf.committed_at IS NOT NULL)) "
         "AND t.amount_nano <> 0 "
-        "AND (t.kind IN ('transfer', 'internal') OR (t.kind IN ('income', 'expense') "
+        "AND (t.kind IN ('transfer', 'internal', 'fx') OR (t.kind IN ('income', 'expense') "
         "AND coalesce(p.key, c.key, '') NOT IN (?, ?, ?)))",
         (encoded_ids, days[0].isoformat(), days[-1].isoformat(), *_INVESTING_KEYS),
-    )
+    ).fetchall()
+    member_holder = {member: choice.key for choice, members in active_groups for member in members}
+    fx_signs: dict[tuple[str, str], set[bool]] = defaultdict(set)
+    for account_id, day_text, _, nano, kind in rows:
+        if kind == "fx":
+            fx_signs[member_holder[int(account_id)], str(day_text)].add(int(nano) > 0)
     found: dict[int, list[_Flow]] = defaultdict(list)
     for account_id, day_text, row_currency, nano, kind in rows:
         acct = int(account_id)
         if kind == "internal" and acct in fed_by_another:
             continue
+        if kind == "fx" and len(fx_signs[member_holder[acct], str(day_text)]) > 1:
+            continue
         found[acct].append(_Flow(date.fromisoformat(day_text), str(row_currency), from_nano(nano)))
+    _add_in_kind_flows(conn, encoded_ids, days, found)
+    _add_pillar2_step_flows(conn, active_groups, days, found)
+    return found
+
+
+def _add_in_kind_flows(
+    conn: sqlite3.Connection,
+    encoded_ids: str,
+    days: Sequence[date],
+    found: dict[int, list[_Flow]],
+) -> None:
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "
         "tr.cost_nano FROM trades tr "
@@ -540,7 +561,42 @@ def _external_flows(
         on = closes.get(int(instrument_id))
         worth = Decimal(quantity) * on[when_index[booked]] if on else from_nano(cost_nano)
         found[int(account_id)].append(_Flow(booked, str(inst_currency), worth, True))
-    return found
+
+
+def _add_pillar2_step_flows(
+    conn: sqlite3.Connection,
+    active_groups: Sequence[tuple[AccountChoice, list[int]]],
+    days: Sequence[date],
+    found: dict[int, list[_Flow]],
+) -> None:
+    pillar2_ids = sorted(
+        member
+        for choice, members in active_groups
+        if choice.kind == PILLAR2_KIND
+        for member in members
+    )
+    if not pillar2_ids:
+        return
+    rows = conn.execute(
+        "SELECT b.account_id, b.date, a.currency, b.amount_nano "
+        "FROM balances b JOIN accounts a ON a.id = b.account_id "
+        "WHERE b.account_id IN (SELECT value FROM json_each(?)) "
+        "AND (b.statement_file_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM statement_files sf WHERE sf.id = b.statement_file_id "
+        "AND sf.committed_at IS NOT NULL)) "
+        "ORDER BY b.account_id, b.date",
+        (json.dumps(pillar2_ids),),
+    )
+    prev_by_acct: dict[int, int] = {}
+    for account_id, day_text, currency, nano in rows:
+        acct = int(account_id)
+        amount_nano = int(nano)
+        on = date.fromisoformat(day_text)
+        if acct in prev_by_acct and days[0] <= on <= days[-1]:
+            delta = amount_nano - prev_by_acct[acct]
+            if delta:
+                found[acct].append(_Flow(on, str(currency), from_nano(delta), True))
+        prev_by_acct[acct] = amount_nano
 
 
 def _daily_worth(
@@ -597,7 +653,12 @@ def _build_account_slices(
 ) -> tuple[Slice, ...]:
     exact_items: list[_ExactSlice] = []
     for choice, _, daily in measured_accounts:
-        measured = measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
+        is_pillar2 = choice.kind == PILLAR2_KIND
+        measured = (
+            None
+            if is_pillar2
+            else measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
+        )
         exact_items.append(
             _ExactSlice(
                 key=choice.key,
@@ -605,8 +666,8 @@ def _build_account_slices(
                 name=choice.name,
                 owner=choice.owner,
                 exact=_cumulative_gains(daily),
-                twr=measured.twr,
-                twr_since=measured.since,
+                twr=None if measured is None else measured.twr,
+                twr_since=None if measured is None else measured.since,
             )
         )
     return _finalize_slices(exact_items, rounded_total, drop_zero_cash=False)
@@ -736,27 +797,31 @@ def _security_flows(
     days = span.valued.days
     encoded_ids = json.dumps(sorted(kept_ids))
     trade_rows = conn.execute(
-        "SELECT t.account_id, tr.instrument_id, t.booking_date, tr.quantity, tr.cost_nano, "
-        "t.kind = 'transfer' "
+        "SELECT t.id, t.account_id, tr.instrument_id, t.booking_date, tr.quantity, "
+        "tr.cost_nano, t.kind = 'transfer' "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
         "AND t.booking_date BETWEEN ? AND ? "
         "AND (t.statement_file_id IS NULL OR EXISTS ("
         "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
-        "AND sf.committed_at IS NOT NULL))",
+        "AND sf.committed_at IS NOT NULL)) "
+        "ORDER BY t.booking_date, tr.quantity LIKE '-%', t.id",
         (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
     ).fetchall()
-    when = sorted({date.fromisoformat(r[2]) for r in trade_rows if r[5]})
+    unlotted_bills = _unlotted_bill_disposals(trade_rows, instruments)
+    when = sorted({date.fromisoformat(r[3]) for r in trade_rows if r[6]})
     closes = closes_on(conn, when) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
     holding_flows: dict[tuple[str, str, str], list[_Flow]] = defaultdict(list)
     bill_flows: list[_Flow] = []
-    for account_id, inst_id, day_text, qty, cost_nano, in_kind in trade_rows:
+    for txn_id, account_id, inst_id, day_text, qty, cost_nano, in_kind in trade_rows:
         acct = span.accounts[int(account_id)]
         booked = date.fromisoformat(day_text)
         if booked > span.valued.through.get(acct.owner, days[-1]):
             continue
         inst = instruments[int(inst_id)]
+        if str(txn_id) in unlotted_bills:
+            continue
         on = closes.get(inst.id) if in_kind else None
         worth = Decimal(qty) * on[when_index[booked]] if on else from_nano(cost_nano)
         flow = _Flow(booked, inst.currency, worth, bool(in_kind))
@@ -768,8 +833,25 @@ def _security_flows(
             holding_series.setdefault(key, [])
             holding_flows[key].append(flow)
     buckets = _SecurityBuckets(instruments, holding_series, holding_flows, bill_flows)
-    _add_payout_flows(conn, span, kept_ids, buckets)
+    _add_payout_flows(conn, span, kept_ids, buckets, unlotted_bills)
     return holding_flows, bill_flows
+
+
+def _unlotted_bill_disposals(
+    trade_rows: Sequence[sqlite3.Row], instruments: Mapping[int, _Instrument]
+) -> set[str]:
+    events_by_pos: dict[tuple[int, int], list[Event]] = defaultdict(list)
+    for txn_id, account_id, inst_id, _, qty, cost_nano, _ in trade_rows:
+        if instruments[int(inst_id)].kind in _BILLS_TYPES:
+            events_by_pos[int(account_id), int(inst_id)].append(
+                Event(str(txn_id), Decimal(qty), int(cost_nano))
+            )
+    unlotted: set[str] = set()
+    for events in events_by_pos.values():
+        for txn_id, cost in fifo_costs(events).items():
+            if cost is None:
+                unlotted.add(txn_id)
+    return unlotted
 
 
 def _add_payout_flows(
@@ -777,11 +859,13 @@ def _add_payout_flows(
     span: _Span,
     kept_ids: set[int],
     buckets: _SecurityBuckets,
+    unlotted_bills: set[str],
 ) -> None:
     days = span.valued.days
     named = payouts.named_instruments(conn)
     raw_names = {(row.owner, row.name) for row in span.accounts.values()}
     by_acct, by_holder = _holding_lookup(span, raw_names, buckets, kept_ids)
+    lotted_bill_accts = _lotted_bill_accounts(conn, kept_ids, unlotted_bills)
     bill_symbols = {
         inst.symbol.upper() for inst in buckets.instruments.values() if inst.kind in _BILLS_TYPES
     }
@@ -818,13 +902,36 @@ def _add_payout_flows(
             continue
         amount = from_nano(nano)
         if cat_key == categories.INTEREST:
-            if not is_split and amount > 0 and matched_symbol in bill_symbols:
+            if (
+                not is_split
+                and amount > 0
+                and matched_symbol in bill_symbols
+                and (acct.id, matched_symbol, booked) in lotted_bill_accts
+            ):
                 buckets.bill_flows.append(_Flow(booked, ccy, -amount))
             continue
         holder = (acct.owner, _holder_name(acct, raw_names))
         targets = by_acct.get((acct.id, matched_symbol)) or by_holder.get((holder, matched_symbol))
         if targets:
             buckets.holding_flows[targets[0]].append(_Flow(booked, ccy, -amount))
+
+
+def _lotted_bill_accounts(
+    conn: sqlite3.Connection, kept_ids: set[int], unlotted_bills: set[str]
+) -> set[tuple[int, str, date]]:
+    rows = conn.execute(
+        "SELECT t.id, t.account_id, i.symbol, t.booking_date "
+        "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN instruments i ON i.id = tr.instrument_id "
+        "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
+        "AND i.type IN ('bill', 'bond') AND tr.quantity LIKE '-%'",
+        (json.dumps(sorted(kept_ids)),),
+    )
+    return {
+        (int(acct_id), str(symbol).upper(), date.fromisoformat(day_text))
+        for txn_id, acct_id, symbol, day_text in rows
+        if str(txn_id) not in unlotted_bills
+    }
 
 
 def _holding_lookup(
