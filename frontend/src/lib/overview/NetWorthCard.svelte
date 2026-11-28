@@ -7,13 +7,15 @@ headline and the legend. The chart can give way to a table of the month-ends.
 -->
 <script lang="ts" module>
 	export const VIEWS = [
-		{ value: 'chart', label: 'Chart' },
+		{ value: 'chart', label: 'Net worth' },
+		{ value: 'performance', label: 'Performance' },
 		{ value: 'table', label: 'Table' }
 	] as const;
 	export type View = (typeof VIEWS)[number]['value'];
 </script>
 
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
@@ -63,6 +65,9 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		onview: (view: View) => void;
 		/** The month-ends, asked for once the table is shown. */
 		months: Promise<NetWorthMonths> | null;
+		performanceHeader?: Snippet;
+		performanceControls?: Snippet;
+		performanceBody?: Snippet;
 	}
 
 	let {
@@ -82,7 +87,10 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		error = null,
 		view,
 		onview,
-		months
+		months,
+		performanceHeader,
+		performanceControls,
+		performanceBody
 	}: Props = $props();
 
 	const activeSeriesBy = $derived(seriesBy ?? by);
@@ -138,7 +146,8 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	);
 
 	const views = $derived([
-		{ value: 'chart' as const, label: t('overview.chart') },
+		{ value: 'chart' as const, label: t('overview.viewNetWorth') },
+		{ value: 'performance' as const, label: t('overview.viewPerformance') },
 		{ value: 'table' as const, label: t('overview.table') }
 	]);
 	const ranges = $derived(rangeOptions());
@@ -152,44 +161,51 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	}
 </script>
 
-<section class="rounded-lead border border-line bg-panel" aria-labelledby="net-worth">
-	<!-- Net worth and how it moved, side by side: their names on one line, their figures on one
-	     baseline. On a phone, the one under the other. -->
-	<div
-		class="grid grid-cols-1 gap-x-10 px-5 pt-5 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']"
-	>
-		<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
-			{shownTitle}
-		</h1>
-		<p
-			class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]"
-			aria-live="polite"
+<section
+	class="rounded-lead border border-line bg-panel"
+	aria-labelledby={view === 'performance' ? 'portfolio-performance' : 'net-worth'}
+>
+	{#if view === 'performance' && performanceHeader}
+		{@render performanceHeader()}
+	{:else}
+		<!-- Net worth and how it moved, side by side: their names on one line, their figures on one
+		     baseline. On a phone, the one under the other. -->
+		<div
+			class="grid grid-cols-1 gap-x-10 px-5 pt-5 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']"
 		>
-			<Amount value={headline} {currency} />
-		</p>
-		<p class="mt-1 text-small text-ink-muted [grid-area:when]">
-			{#if hovered}
-				{t('overview.onDay', { date: day(hovered.day) })}
-			{:else}
-				{t('overview.asOf', { date: day(lastDay) })}{#if through}{t('overview.statementsUpTo', {
-						date: day(through)
-					})}{/if}
-			{/if}
-		</p>
-		<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
-			{rangeLabel(range, series.first)}
-		</p>
-		<Performance
-			amount={change?.amount ?? null}
-			percent={change?.percent ?? null}
-			class="mt-1 [grid-area:moved] sm:justify-end sm:text-right"
-		/>
-		{#if leftOut}
-			<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
-				{t('overview.leavesOutArrived', { amount: money(leftOut, 0), currency })}
+			<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
+				{shownTitle}
+			</h1>
+			<p
+				class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]"
+				aria-live="polite"
+			>
+				<Amount value={headline} {currency} />
 			</p>
-		{/if}
-	</div>
+			<p class="mt-1 text-small text-ink-muted [grid-area:when]">
+				{#if hovered}
+					{t('overview.onDay', { date: day(hovered.day) })}
+				{:else}
+					{t('overview.asOf', { date: day(lastDay) })}{#if through}{t('overview.statementsUpTo', {
+							date: day(through)
+						})}{/if}
+				{/if}
+			</p>
+			<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
+				{rangeLabel(range, series.first)}
+			</p>
+			<Performance
+				amount={change?.amount ?? null}
+				percent={change?.percent ?? null}
+				class="mt-1 [grid-area:moved] sm:justify-end sm:text-right"
+			/>
+			{#if leftOut}
+				<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
+					{t('overview.leavesOutArrived', { amount: money(leftOut, 0), currency })}
+				</p>
+			{/if}
+		</div>
+	{/if}
 
 	<div class="mt-4 flex flex-wrap items-center justify-end gap-2 px-5">
 		<Segmented
@@ -209,12 +225,16 @@ headline and the legend. The chart can give way to a table of the month-ends.
 				options={breakdowns}
 				onchange={onby}
 			/>
+		{:else if view === 'performance' && performanceControls}
+			{@render performanceControls()}
 		{/if}
 		<Segmented label={t('overview.rangeAria')} value={range} options={ranges} onchange={onrange} />
 	</div>
 
 	{#if view === 'table' && months}
 		<MonthEnds {months} {currency} class="mt-3 pb-3" />
+	{:else if view === 'performance' && performanceBody}
+		{@render performanceBody()}
 	{:else}
 		{#if error}
 			<p

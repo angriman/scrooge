@@ -1,0 +1,520 @@
+<script lang="ts">
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import Minus from '@lucide/svelte/icons/minus';
+	import Plus from '@lucide/svelte/icons/plus';
+	import { Popover } from 'bits-ui';
+	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
+	import { day } from '#lib/format/date.js';
+	import { money, shortSigned, signedPercent, sum } from '#lib/format/number.js';
+	import { joinList, t } from '#lib/i18n/index.svelte.js';
+	import { direction, twrSinceNote } from '#lib/investments/performance.js';
+	import type { PortfolioAccountChoice, PortfolioPerformanceReport } from '#lib/types.js';
+	import Amount from '#lib/ui/Amount.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
+	import Swatch from '#lib/ui/Swatch.svelte';
+	import { cn } from '#lib/ui/cn.js';
+	import {
+		accountKindLabel,
+		accountsButtonLabel,
+		accountsParamFor,
+		clampTop,
+		MAX_TOP,
+		MIN_TOP,
+		parseTop,
+		shownTwr,
+		sliceColors,
+		sliceLabel,
+		toChartSeries,
+		TOP_PRESETS,
+		type PerfBreakdown
+	} from './portfolioPerformance.js';
+	import { rangeLabel, type Range } from './range.js';
+
+	interface Props {
+		part: 'header' | 'controls' | 'body';
+		report: PortfolioPerformanceReport | null;
+		title: string;
+		currency: string;
+		through: string | null;
+		multiplePeople: boolean;
+		range: Range;
+		by: PerfBreakdown;
+		onby: (by: PerfBreakdown) => void;
+		top: number;
+		ontop: (top: number) => void;
+		onaccounts: (accountsParam: string | null) => void;
+		hidden: ReadonlySet<string>;
+		onhidden: (hidden: ReadonlySet<string>) => void;
+		hovered: Day | null;
+		onhover: (hovered: Day | null) => void;
+		loading?: boolean;
+		errors?: readonly string[];
+	}
+
+	let {
+		part,
+		report,
+		title,
+		currency,
+		through,
+		multiplePeople,
+		range,
+		by,
+		onby,
+		top,
+		ontop,
+		onaccounts,
+		hidden,
+		onhidden,
+		hovered,
+		onhover,
+		loading = false,
+		errors = []
+	}: Props = $props();
+
+	let accountsOpen = $state(false);
+	let topOpen = $state(false);
+
+	const breakdowns = $derived([
+		{ value: 'holding' as const, label: t('overview.perfByHolding') },
+		{ value: 'account' as const, label: t('overview.perfByAccount') },
+		{ value: 'total' as const, label: t('overview.total') }
+	]);
+
+	const chartData = $derived(report ? toChartSeries(report, by, top) : null);
+	const slices = $derived(chartData?.slices ?? []);
+	const series = $derived(chartData?.series ?? null);
+	const colors = $derived(sliceColors(slices));
+	const byKey = $derived(new Map(slices.map((slice) => [slice.key, slice])));
+	const nameOf = $derived((key: string) => {
+		const found = byKey.get(key);
+		return found ? sliceLabel(found, slices, multiplePeople) : key;
+	});
+
+	const visibleSlices = $derived(slices.filter((slice) => !hidden.has(slice.key)));
+	const lastIndex = $derived(series ? Math.max(0, series.total.length - 1) : 0);
+	const at = $derived(hovered?.index ?? lastIndex);
+
+	const headlineGain = $derived.by(() => {
+		if (!series || !series.total.length) return null;
+		if (!hidden.size) return series.total[at];
+		return sum(visibleSlices.map((slice) => slice.values[at]));
+	});
+
+	const activeReturn = $derived(
+		report ? shownTwr(report, slices, hidden) : { twr: null, twrSince: null }
+	);
+	const sinceNote = $derived(report ? twrSinceNote(report.first, activeReturn.twrSince) : null);
+
+	const shownTitle = $derived(
+		hidden.size === 0
+			? title
+			: hidden.size <= visibleSlices.length
+				? t('overview.without', { title, excluded: joinList([...hidden].map(nameOf)) })
+				: joinList(visibleSlices.map((slice) => nameOf(slice.key)))
+	);
+
+	const chartLabel = $derived(
+		netWorthChartLabel(
+			shownTitle,
+			by,
+			visibleSlices.length > 0 && hidden.size <= visibleSlices.length,
+			report?.first ?? null,
+			report?.last ?? null
+		)
+	);
+
+	const choices = $derived(report?.accounts ?? []);
+	const isDefaultAccounts = $derived(
+		choices.every((choice) => choice.included === choice.default_included)
+	);
+	const isAllAccounts = $derived(choices.length > 0 && choices.every((choice) => choice.included));
+
+	const gainWay = $derived(direction(headlineGain, 2));
+	const twrWay = $derived(direction(activeReturn.twr, 1));
+
+	let localHovered = $state<Day | null>(null);
+	$effect(() => {
+		if (part === 'body') onhover(localHovered);
+	});
+	$effect(() => {
+		if (part === 'body' && hovered === null && localHovered !== null) {
+			localHovered = null;
+		}
+	});
+
+	function toggleLegend(key: string) {
+		const next = new Set(hidden);
+		if (next.has(key)) next.delete(key);
+		else next.add(key);
+		onhidden(next.size >= slices.length ? new Set() : next);
+	}
+
+	function toggleAccount(target: PortfolioAccountChoice) {
+		const next = new Set(choices.filter((c) => c.included).map((c) => c.key));
+		if (next.has(target.key)) next.delete(target.key);
+		else next.add(target.key);
+		onaccounts(accountsParamFor(choices, next));
+	}
+
+	function selectOnlyAccount(target: PortfolioAccountChoice) {
+		onaccounts(accountsParamFor(choices, new Set([target.key])));
+		accountsOpen = false;
+	}
+
+	function selectDefaultAccounts() {
+		onaccounts(null);
+		accountsOpen = false;
+	}
+
+	function selectAllAccounts() {
+		onaccounts(accountsParamFor(choices, new Set(choices.map((c) => c.key))));
+		accountsOpen = false;
+	}
+</script>
+
+{#if part === 'header'}
+	<div
+		class="grid grid-cols-1 gap-x-10 px-5 pt-5 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']"
+	>
+		<h1 id="portfolio-performance" class="truncate text-small text-ink-secondary [grid-area:title]">
+			{shownTitle}
+		</h1>
+		<p
+			class={cn(
+				'mt-1 text-hero font-medium tracking-tight [grid-area:figure]',
+				headlineGain === null
+					? 'text-ink-muted'
+					: gainWay === 'up'
+						? 'text-gain'
+						: gainWay === 'down'
+							? 'text-loss'
+							: 'text-ink'
+			)}
+			aria-live="polite"
+		>
+			{#if headlineGain === null}
+				–
+			{:else}
+				<Amount value={headlineGain} {currency} sign />
+			{/if}
+		</p>
+		<p class="mt-1 text-small text-ink-muted [grid-area:when]">
+			{#if hovered}
+				{t('overview.onDay', { date: day(hovered.day) })}
+			{:else if report?.first && report?.last}
+				{t('overview.perfSpanFromTo', {
+					from: day(report.first),
+					to: day(report.last)
+				})}{#if through}{t('overview.statementsUpTo', { date: day(through) })}{/if}
+			{:else if loading}
+				{t('overview.perfLoading')}
+			{/if}
+		</p>
+		<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
+			{rangeLabel(range, report?.first ?? null)}
+		</p>
+		<p
+			class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:moved] sm:justify-end sm:text-right"
+		>
+			{#if activeReturn.twr !== null}
+				<span
+					class={cn(
+						'rounded-control px-2 py-0.5 text-figure font-medium tracking-tight tabular-nums',
+						twrWay === 'up' && 'bg-gain-soft text-gain',
+						twrWay === 'down' && 'bg-loss-soft text-loss',
+						twrWay === 'flat' && 'bg-sunken text-ink-secondary dark:bg-raised'
+					)}
+				>
+					{signedPercent(activeReturn.twr)}
+				</span>
+			{:else if report?.totals && !hidden.size}
+				<span class="text-body text-ink-muted">{t('overview.nothingInvested')}</span>
+			{/if}
+		</p>
+		{#if sinceNote}
+			<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
+				{sinceNote}
+			</p>
+		{:else if report?.totals && !hidden.size}
+			<p class="mt-1 text-small text-ink-muted tabular-nums [grid-area:arrived] sm:text-right">
+				{t('overview.perfWorthNow', { amount: money(report.totals.end, 0), currency })}
+			</p>
+		{/if}
+	</div>
+{:else if part === 'controls'}
+	{#if choices.length > 0}
+		<Popover.Root bind:open={accountsOpen}>
+			<Popover.Trigger
+				aria-label={t('overview.perfAccountsAria')}
+				class={cn(
+					'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors sm:h-8',
+					isDefaultAccounts
+						? 'border-line bg-sunken text-ink hover:border-line-strong'
+						: 'border-brand/40 bg-brand-soft text-ink'
+				)}
+			>
+				<span class="max-w-44 truncate">{accountsButtonLabel(choices, multiplePeople)}</span>
+				<ChevronDown class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Content
+					sideOffset={6}
+					align="end"
+					class="z-50 max-h-[min(26rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto rounded-panel border border-line bg-raised p-2 shadow-float"
+				>
+					<ul class="grid gap-0.5" aria-label={t('overview.perfAccountsAria')}>
+						{#each choices as choice (choice.key)}
+							{@const displayName = multiplePeople
+								? `${choice.name} (${choice.owner})`
+								: choice.name}
+							<li
+								class="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
+							>
+								<button
+									type="button"
+									role="checkbox"
+									aria-checked={choice.included}
+									onclick={() => toggleAccount(choice)}
+									class="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 text-left text-small sm:min-h-0"
+								>
+									<span
+										class={cn(
+											'grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors',
+											choice.included
+												? 'border-brand bg-brand text-on-brand'
+												: 'border-line-strong bg-panel'
+										)}
+										aria-hidden="true"
+									>
+										{#if choice.included}
+											<Check class="size-3 stroke-[2.5]" />
+										{/if}
+									</span>
+									<span class="min-w-0 flex-1">
+										<span class="block truncate text-ink">{displayName}</span>
+										<span class="block text-caption text-ink-muted">
+											{accountKindLabel(choice.kind)}
+										</span>
+									</span>
+								</button>
+								<button
+									type="button"
+									onclick={() => selectOnlyAccount(choice)}
+									class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
+								>
+									{t('overview.perfAccountOnly')}
+								</button>
+							</li>
+						{/each}
+					</ul>
+					<div
+						class="mt-2 flex items-center justify-between border-t border-line px-2 pt-2 text-small"
+					>
+						<button
+							type="button"
+							disabled={isDefaultAccounts}
+							onclick={selectDefaultAccounts}
+							class="font-medium text-brand hover:text-brand-hover disabled:text-ink-muted"
+						>
+							{t('overview.perfAccountsDefault')}
+						</button>
+						<button
+							type="button"
+							disabled={isAllAccounts}
+							onclick={selectAllAccounts}
+							class="font-medium text-brand hover:text-brand-hover disabled:text-ink-muted"
+						>
+							{t('overview.perfAccountsAll')}
+						</button>
+					</div>
+				</Popover.Content>
+			</Popover.Portal>
+		</Popover.Root>
+	{/if}
+
+	<Segmented label={t('overview.cutChartByAria')} value={by} options={breakdowns} onchange={onby} />
+
+	{#if by !== 'total'}
+		<Popover.Root bind:open={topOpen}>
+			<Popover.Trigger
+				aria-label={t('overview.perfTopAria')}
+				class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 text-small text-ink hover:border-line-strong sm:h-8"
+			>
+				<span class="tabular-nums">{t('overview.perfTopButton', { count: top })}</span>
+				<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Content
+					sideOffset={6}
+					align="end"
+					class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
+				>
+					<div class="grid grid-cols-4 gap-1">
+						{#each TOP_PRESETS as preset (preset)}
+							<button
+								type="button"
+								onclick={() => {
+									ontop(preset);
+									topOpen = false;
+								}}
+								class={cn(
+									'min-h-9 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
+									top === preset
+										? 'bg-brand text-on-brand'
+										: 'bg-sunken text-ink-secondary hover:text-ink'
+								)}
+							>
+								{preset}
+							</button>
+						{/each}
+					</div>
+					<div class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+						<label for="perf-top-custom" class="text-small text-ink-secondary">
+							{t('overview.perfTopCustomLabel')}
+						</label>
+						<div class="inline-flex items-center rounded-control border border-line bg-sunken">
+							<button
+								type="button"
+								aria-label={t('overview.perfDecreaseTopAria')}
+								disabled={top <= MIN_TOP}
+								onclick={() => ontop(clampTop(top - 1))}
+								class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+							>
+								<Minus class="size-3.5" aria-hidden="true" />
+							</button>
+							<input
+								id="perf-top-custom"
+								type="number"
+								min={MIN_TOP}
+								max={MAX_TOP}
+								value={top}
+								onchange={(event) =>
+									ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
+								class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
+							/>
+							<button
+								type="button"
+								aria-label={t('overview.perfIncreaseTopAria')}
+								disabled={top >= MAX_TOP}
+								onclick={() => ontop(clampTop(top + 1))}
+								class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+							>
+								<Plus class="size-3.5" aria-hidden="true" />
+							</button>
+						</div>
+					</div>
+				</Popover.Content>
+			</Popover.Portal>
+		</Popover.Root>
+	{/if}
+{:else}
+	{#each errors as problem (problem)}
+		<p
+			class="mx-5 mt-3 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-3 py-2 text-small text-ink"
+			role="alert"
+		>
+			<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+			{problem}
+		</p>
+	{/each}
+
+	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+		{#if series && series.total.length >= 2}
+			<NetWorthChart
+				{series}
+				{colors}
+				{nameOf}
+				back={null}
+				{hidden}
+				zeroLine
+				signedTicks
+				label={chartLabel}
+				bind:hovered={localHovered}
+				class="h-[clamp(220px,38vh,380px)] px-2 pt-2 pb-1"
+			/>
+			<div class="min-h-17 px-5 pb-3">
+				{#if slices.length}
+					<ul
+						class="flex flex-wrap items-center gap-x-1 gap-y-1"
+						aria-label={t('overview.partsShownAria')}
+					>
+						{#each slices as slice (slice.key)}
+							{@const shown = !hidden.has(slice.key)}
+							{@const label = nameOf(slice.key)}
+							<li>
+								<button
+									type="button"
+									aria-pressed={shown}
+									title={shown
+										? t('overview.leaveOut', { name: label })
+										: t('overview.showPart', { name: label })}
+									onclick={() => toggleLegend(slice.key)}
+									class={cn(
+										'flex items-center gap-2 rounded-control px-2 py-1 text-small hover:bg-sunken dark:hover:bg-raised',
+										!shown && 'opacity-45'
+									)}
+								>
+									<Swatch
+										color={shown ? (colors.get(slice.key) ?? 'var(--data-other)') : 'transparent'}
+										class={shown ? undefined : 'ring-1 ring-ink-muted ring-inset'}
+									/>
+									<span class={shown ? 'text-ink-secondary' : 'text-ink-muted line-through'}>
+										{label}
+									</span>
+									<span class="text-ink tabular-nums">{shortSigned(slice.values[at])}</span>
+								</button>
+							</li>
+						{/each}
+						{#if hidden.size}
+							<li>
+								<button
+									type="button"
+									onclick={() => onhidden(new Set())}
+									class="flex items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover"
+								>
+									{t('overview.showAll')}
+								</button>
+							</li>
+						{/if}
+					</ul>
+				{/if}
+				{#if report?.notes.length}
+					<div class="mt-2 grid gap-0.5 text-caption text-ink-muted">
+						{#each report.notes as note (note)}
+							<p>{note}</p>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{:else if report && !report.totals}
+			<div
+				class="flex h-[clamp(220px,38vh,380px)] flex-col items-center justify-center gap-3 px-5 text-center"
+			>
+				<p class="max-w-md text-body text-ink-muted">
+					{choices.some((c) => c.included)
+						? t('investments.noAccountsBody')
+						: t('overview.perfNoAccountsSelected')}
+				</p>
+				{#if choices.length > 0 && !isDefaultAccounts}
+					<button
+						type="button"
+						onclick={selectDefaultAccounts}
+						class="rounded-control bg-brand px-3 py-1.5 text-small font-medium text-on-brand hover:bg-brand-hover"
+					>
+						{t('overview.perfUseDefaultAccounts')}
+					</button>
+				{/if}
+			</div>
+			<div class="min-h-17 px-5 pb-3"></div>
+		{:else}
+			<div class="flex h-[clamp(220px,38vh,380px)] items-center justify-center px-5">
+				<p class="text-body text-ink-muted">{t('overview.perfLoading')}</p>
+			</div>
+			<div class="min-h-17 px-5 pb-3"></div>
+		{/if}
+	</div>
+{/if}

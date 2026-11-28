@@ -158,3 +158,17 @@ def test_performance_is_over_the_year_to_date_unless_another_range_is_asked() ->
     assert asked == forms.PerformanceView("Anna", "USD", "3y", ())
     wrong = forms.performance_view({"range": "5y"})
     assert (wrong.range, wrong.errors) == ("ytd", ("'5y' is not one of 1m, 3m, ytd, 1y, 3y, all.",))
+
+
+def test_portfolio_performance_reads_account_selection() -> None:
+    assert forms.portfolio_performance_view({}) == forms.PortfolioPerformanceView(
+        None, "EUR", "ytd", None, ()
+    )
+    assert forms.portfolio_performance_view({"accounts": "*"}) == forms.PortfolioPerformanceView(
+        None, "EUR", "ytd", ("*",), ()
+    )
+    assert forms.portfolio_performance_view({"accounts": "none"}) == forms.PortfolioPerformanceView(
+        None, "EUR", "ytd", (), ()
+    )
+    chosen = forms.portfolio_performance_view({"accounts": " Lukas:IBKR | Anna:Tastytrade "})
+    assert chosen.selected == ("Lukas:IBKR", "Anna:Tastytrade")

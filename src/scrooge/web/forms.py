@@ -311,3 +311,29 @@ def performance_view(params: Mapping[str, str]) -> PerformanceView:
         errors.append(f"'{asked}' is not one of {', '.join(performance.RANGES)}.")
         asked = performance.DEFAULT_RANGE
     return PerformanceView(_text(params, "owner"), currency, asked, tuple(errors))
+
+
+@dataclass(frozen=True, slots=True)
+class PortfolioPerformanceView:
+    owner: str | None
+    currency: str
+    range: str
+    selected: tuple[str, ...] | None
+    errors: tuple[str, ...]
+
+
+def portfolio_performance_view(params: Mapping[str, str]) -> PortfolioPerformanceView:
+    """`owner`, `currency`, `range`, and optional `accounts` (`*`, `none`, or `|`-separated)."""
+    base = performance_view(params)
+    raw = _text(params, "accounts")
+    selected: tuple[str, ...] | None
+    if raw is None:
+        selected = None
+    elif raw == "none":
+        selected = ()
+    elif raw == "*":
+        selected = ("*",)
+    else:
+        parts = tuple(part.strip() for part in raw.split("|") if part.strip())
+        selected = parts or None
+    return PortfolioPerformanceView(base.owner, base.currency, base.range, selected, base.errors)

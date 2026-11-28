@@ -7,6 +7,11 @@ import {
 	totalWorth,
 	type LazyBreakdown
 } from '#lib/overview/lazy.js';
+import {
+	createPortfolioPerfLoader,
+	perfCacheKey,
+	sanitizeAccountsParam
+} from '#lib/overview/portfolioPerformance.js';
 import { DEFAULT_RANGE, RANGES, type Range } from '#lib/overview/range.js';
 import type {
 	Attention,
@@ -15,7 +20,8 @@ import type {
 	Month,
 	NetWorth,
 	NetWorthMonths,
-	Overview
+	Overview,
+	PortfolioPerformanceResponse
 } from '#lib/types.js';
 import { oneOf, pick } from '#lib/view.js';
 import type { PageLoad } from './$types';
@@ -27,7 +33,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	const whose = pick(url, ['owner', 'currency']);
 	// The chart is cut by person only when there are several and they are all shown.
 	const people = session.people.length > 1 && !whose.get('owner');
-	const { by, monthParam, range } = untrack(() => {
+	const { by, monthParam, range, view, accountsParam } = untrack(() => {
 		const asked = oneOf(url, 'by', BREAKDOWNS, 'asset');
 		return {
 			by: asked === 'owner' && !people ? ('asset' as const) : asked,
@@ -37,7 +43,9 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 				'range',
 				RANGES.map((option) => option.value),
 				DEFAULT_RANGE
-			)
+			),
+			view: url.searchParams.get('view'),
+			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner'))
 		};
 	});
 	const fetchCut = (cut: LazyBreakdown) =>
@@ -47,6 +55,16 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 			fetch,
 			'/api/month',
 			asked ? new URLSearchParams([...whose, ['month', asked]]) : whose
+		);
+	const fetchPortfolioPerf = (over: Range, accounts: string | null) =>
+		get<PortfolioPerformanceResponse>(
+			fetch,
+			'/api/portfolio-performance',
+			new URLSearchParams([
+				...whose,
+				['range', over],
+				...(accounts ? ([['accounts', accounts]] as [string, string][]) : [])
+			])
 		);
 	// What the investments returned over a range, asked once a range is first looked at: the
 	// range changes only the address, so another is asked when it is chosen. Neither that nor
@@ -66,12 +84,13 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	const paid = loaded(get<InvestmentIncome>(fetch, '/api/income', whose), paidLabel());
 	// The allocation sets each type against the range: the chart's own series, when cut by type.
 	// `total` is derived in memory from `asset`; only `owner` and `liquidity` need a second call.
-	const [shown, assets, cut, month, attention] = await Promise.all([
+	const [shown, assets, cut, month, attention, initialPerf] = await Promise.all([
 		get<Overview>(fetch, '/api/overview', whose),
 		get<NetWorth>(fetch, '/api/networth', new URLSearchParams([...whose, ['by', 'asset']])),
 		by === 'owner' || by === 'liquidity' ? fetchCut(by) : null,
 		fetchMonth(monthParam),
-		get<Attention>(fetch, '/api/attention', new URLSearchParams([...whose, ['recurring', '1']]))
+		get<Attention>(fetch, '/api/attention', new URLSearchParams([...whose, ['recurring', '1']])),
+		view === 'performance' ? fetchPortfolioPerf(range, accountsParam) : null
 	]);
 	const worth = cut ?? (by === 'total' ? totalWorth(assets) : assets);
 	const worthLoader = createWorthLoader(
@@ -80,6 +99,11 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		cut ? { by: by as LazyBreakdown, worth: cut } : undefined
 	);
 	const monthLoader = createMonthLoader(monthParam, month, fetchMonth);
+	const initialPerfKey = perfCacheKey(range, accountsParam);
+	const perfLoader = createPortfolioPerfLoader(
+		fetchPortfolioPerf,
+		initialPerf ? { key: initialPerfKey, response: initialPerf } : undefined
+	);
 	// The month-end table values everything once more, in each of its currencies: it is asked
 	// for only once it is shown (`view=table`, a view of the page that loads nothing else), and
 	// kept until the page loads again.
@@ -95,6 +119,9 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		monthParam,
 		worthLoader,
 		monthLoader,
+		perfLoader,
+		initialPerf,
+		initialPerfKey,
 		attention,
 		monthEnds,
 		returnsOver,

@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import type {
+	PortfolioAccountChoice,
+	PortfolioPerformanceReport,
+	PortfolioSlice
+} from '#lib/types.js';
+import {
+	accountsButtonLabel,
+	accountsParamFor,
+	parseTop,
+	sanitizeAccountsParam,
+	shownTwr,
+	sliceColors,
+	sliceLabel,
+	toChartSeries,
+	topParam,
+	topSlices
+} from './portfolioPerformance.js';
+
+function makeSlice(
+	overrides: Partial<PortfolioSlice> & Pick<PortfolioSlice, 'key' | 'kind'>
+): PortfolioSlice {
+	return {
+		name: overrides.key,
+		symbol: null,
+		asset: null,
+		currency: null,
+		owner: null,
+		gain: '0.00',
+		twr: null,
+		twr_since: null,
+		values: ['0.00', '0.00'],
+		...overrides
+	};
+}
+
+const CHOICES: PortfolioAccountChoice[] = [
+	{
+		key: 'Lukas:IBKR',
+		owner: 'Lukas',
+		name: 'IBKR',
+		accounts: ['IBKR USD'],
+		kind: 'investment',
+		default_included: true,
+		included: true
+	},
+	{
+		key: 'Anna:Pillar 3a',
+		owner: 'Anna',
+		name: 'Pillar 3a',
+		accounts: ['Pillar 3a'],
+		kind: 'pillar3a',
+		default_included: true,
+		included: true
+	},
+	{
+		key: 'Lukas:Migros',
+		owner: 'Lukas',
+		name: 'Migros',
+		accounts: ['Migros'],
+		kind: 'bank',
+		default_included: false,
+		included: false
+	}
+];
+
+describe('portfolioPerformance helpers', () => {
+	it('parses and formats customizable top-X limits', () => {
+		expect(parseTop(null)).toBe(5);
+		expect(parseTop('abc')).toBe(5);
+		expect(parseTop('0')).toBe(1);
+		expect(parseTop('99')).toBe(50);
+		expect(parseTop('7')).toBe(7);
+		expect(topParam(5)).toBeNull();
+		expect(topParam(3)).toBe('3');
+	});
+
+	it('encodes and sanitizes account filter parameters cleanly', () => {
+		expect(accountsParamFor(CHOICES, new Set(['Lukas:IBKR', 'Anna:Pillar 3a']))).toBeNull();
+		expect(accountsParamFor(CHOICES, new Set())).toBe('none');
+		expect(
+			accountsParamFor(CHOICES, new Set(['Lukas:IBKR', 'Anna:Pillar 3a', 'Lukas:Migros']))
+		).toBe('*');
+		expect(accountsParamFor(CHOICES, new Set(['Lukas:IBKR']))).toBe('Lukas:IBKR');
+
+		expect(sanitizeAccountsParam('Lukas:IBKR|Anna:Pillar 3a', 'Anna')).toBe('Anna:Pillar 3a');
+		expect(sanitizeAccountsParam('Lukas:IBKR', 'Anna')).toBeNull();
+		expect(sanitizeAccountsParam('*', 'Anna')).toBe('*');
+	});
+
+	it('formats the accounts trigger label for default, single, and partial selections', () => {
+		expect(accountsButtonLabel(CHOICES, true)).toBe('Accounts');
+		const solo = CHOICES.map((c) => ({ ...c, included: c.key === 'Lukas:IBKR' }));
+		expect(accountsButtonLabel(solo, true)).toBe('IBKR (Lukas)');
+		expect(accountsButtonLabel(solo, false)).toBe('IBKR');
+		const customTwo = CHOICES.map((c) => ({ ...c, included: c.key !== 'Anna:Pillar 3a' }));
+		expect(accountsButtonLabel(customTwo, true)).toBe('2 of 3 accounts');
+	});
+
+	it('aggregates slices beyond top-X into Others with exact cent sums', () => {
+		const items = [
+			makeSlice({
+				key: 'a',
+				kind: 'holding',
+				symbol: 'AAA',
+				gain: '300.00',
+				values: ['0.00', '100.00', '300.00']
+			}),
+			makeSlice({
+				key: 't',
+				kind: 'trading',
+				name: 'Trading',
+				gain: '-150.00',
+				values: ['0.00', '-50.00', '-150.00']
+			}),
+			makeSlice({
+				key: 'b',
+				kind: 'holding',
+				symbol: 'BBB',
+				gain: '40.25',
+				values: ['0.00', '10.10', '40.25']
+			}),
+			makeSlice({
+				key: 'c',
+				kind: 'cash',
+				name: 'Cash',
+				gain: '-5.05',
+				values: ['0.00', '-2.00', '-5.05']
+			})
+		];
+		const cut = topSlices(items, 2);
+		expect(cut.map((s) => s.key)).toEqual(['a', 't', 'others']);
+		expect(cut[2].values).toEqual(['0.00', '8.10', '35.20']);
+		expect(cut[2].gain).toBe('35.20');
+
+		const colors = sliceColors(cut);
+		expect(colors.get('others')).toBe('var(--data-other)');
+		expect(colors.get('a')).toBe('var(--data-1)');
+	});
+
+	it('builds localized slice labels and resolves headline TWR on legend filtering', () => {
+		const isinFund = makeSlice({
+			key: 'h1',
+			kind: 'holding',
+			symbol: 'CH0000000011',
+			name: 'Alpha World',
+			twr: '12.40',
+			values: ['0.00', '200.00'],
+			gain: '200.00'
+		});
+		const trading = makeSlice({
+			key: 'trading',
+			kind: 'trading',
+			name: 'Trading',
+			twr: null,
+			values: ['0.00', '80.00'],
+			gain: '80.00'
+		});
+		expect(sliceLabel(isinFund, [isinFund, trading], true)).toBe('Alpha World');
+		expect(sliceLabel(trading, [isinFund, trading], true)).toBe('Trading');
+
+		const report: PortfolioPerformanceReport = {
+			currency: 'CHF',
+			range: 'ytd',
+			first: '2026-01-01',
+			base: '2025-12-31',
+			last: '2026-09-30',
+			through: '2026-09-30',
+			accounts: CHOICES,
+			totals: {
+				start: '1000.00',
+				end: '1280.00',
+				net_flows: '0.00',
+				gain: '280.00',
+				twr: '28.00',
+				mwr: '28.00',
+				mwr_a_year: false,
+				twr_since: null
+			},
+			values: ['0.00', '280.00'],
+			by_account: [],
+			by_holding: [isinFund, trading],
+			notes: []
+		};
+
+		const built = toChartSeries(report, 'holding', 5);
+		expect(built.series.parts).toHaveLength(2);
+		expect(shownTwr(report, built.slices, new Set()).twr).toBe('28.00');
+		expect(shownTwr(report, built.slices, new Set(['trading'])).twr).toBe('12.40');
+		expect(shownTwr(report, built.slices, new Set(['h1'])).twr).toBeNull();
+	});
+});
