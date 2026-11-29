@@ -293,24 +293,33 @@ def month_view(params: Mapping[str, str]) -> MonthView:
     return MonthView(_text(params, "owner"), currency, month, tuple(errors))
 
 
+def _pipe_list(params: Mapping[str, str], name: str) -> tuple[str, ...]:
+    raw = _text(params, name)
+    if raw is None:
+        return ()
+    return tuple(dict.fromkeys(part.strip() for part in raw.split("|") if part.strip()))
+
+
 @dataclass(frozen=True, slots=True)
 class PerformanceView:
     owner: str | None
     currency: str
     range: str  # one of `performance.RANGES`
     errors: tuple[str, ...]
+    compare: tuple[str, ...] = ()
 
 
 def performance_view(params: Mapping[str, str]) -> PerformanceView:
-    """`owner`, `currency` (euros when left out) and `range` (1m, 3m, ytd, 1y, 3y or all, as
-    the overview offers them; the year to date when left out)."""
+    """`owner`, `currency` (euros when left out), `range`, and optional `compare`."""
     errors: list[str] = []
     currency = _currency(params, errors)
     asked = (_text(params, "range") or performance.DEFAULT_RANGE).lower()
     if asked not in performance.RANGES:
         errors.append(f"'{asked}' is not one of {', '.join(performance.RANGES)}.")
         asked = performance.DEFAULT_RANGE
-    return PerformanceView(_text(params, "owner"), currency, asked, tuple(errors))
+    return PerformanceView(
+        _text(params, "owner"), currency, asked, tuple(errors), _pipe_list(params, "compare")
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,10 +329,11 @@ class PortfolioPerformanceView:
     range: str
     selected: tuple[str, ...] | None
     errors: tuple[str, ...]
+    compare: tuple[str, ...] = ()
 
 
 def portfolio_performance_view(params: Mapping[str, str]) -> PortfolioPerformanceView:
-    """`owner`, `currency`, `range`, and optional `accounts` (`*`, `none`, or `|`-separated)."""
+    """`owner`, `currency`, `range`, optional `accounts`, and optional `compare`."""
     base = performance_view(params)
     raw = _text(params, "accounts")
     selected: tuple[str, ...] | None
@@ -336,4 +346,6 @@ def portfolio_performance_view(params: Mapping[str, str]) -> PortfolioPerformanc
     else:
         parts = tuple(part.strip() for part in raw.split("|") if part.strip())
         selected = parts or None
-    return PortfolioPerformanceView(base.owner, base.currency, base.range, selected, base.errors)
+    return PortfolioPerformanceView(
+        base.owner, base.currency, base.range, selected, base.errors, base.compare
+    )

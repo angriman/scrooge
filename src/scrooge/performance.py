@@ -148,6 +148,7 @@ class Performance:
     benchmarks: tuple[benchmark.Benchmark, ...] = ()  # what holding each returned instead
     unbenchmarked: tuple[str, ...] = ()  # why a benchmark asked for is left out
     missing_benchmarks: tuple[str, ...] = ()  # symbols of benchmarks asked for and left out
+    available_baselines: tuple[benchmark.BaselineSpec, ...] = benchmark.PRESETS
 
 
 # ---------------------------------------------------------------------------- rates of return
@@ -401,17 +402,19 @@ def external_flows(
 # -------------------------------------------------------------------------------- results
 
 
-def run(
+def run(  # noqa: PLR0913  # who, in what currency, over what range, and which baselines
     conn: sqlite3.Connection,
     *,
     owner: str | None = None,
     currency: str = networth.DEFAULT_CURRENCY,
     range_: str = DEFAULT_RANGE,
     benchmarks: Sequence[str] = (),
+    extra_benchmarks: Sequence[str] = (),
 ) -> Performance:
     """What the investment accounts of `owner`, or of everyone, returned over `range_` (one of
     RANGES, ending with the last day net worth is known for), in `currency`; and beside them
-    the `benchmarks`, by symbol (`benchmark.follow`)."""
+    the `benchmarks`, by symbol or preset key (`benchmark.follow`)."""
+    offered = benchmark.available(extra_benchmarks)
     valued = networth.value(conn, owner)
     accounts = {
         int(r[0]): _Account(int(r[0]), str(r[1]), str(r[2]), str(r[3]), r[4], r[5])
@@ -422,11 +425,9 @@ def run(
     }
     holders = {} if valued is None else _invested(accounts, valued.series)
     if valued is None or not holders:
-        return Performance(currency, range_, None, None, None, (), ())
+        return Performance(currency, range_, None, None, None, (), (), available_baselines=offered)
     days = valued.days
     base = base_day(range_, days[0], days[-1])
-    # The range's values start with the day before it: for all of the history, a day before
-    # the first one, that held nothing.
     start = (base - days[0]).days
     rates = rates_on(conn, days)
     flows = external_flows(conn, {i for members in holders.values() for i in members}, days)
@@ -454,6 +455,7 @@ def run(
         (),
         tuple(sorted(missing)),
         tuple(left_out),
+        available_baselines=offered,
     )
     if not measured:
         return found
@@ -503,25 +505,28 @@ def _followed(  # noqa: PLR0913  # the benchmarks, and the days and money of the
     """Each benchmark over the range's `days`, its return counted from where the time-weighted
     return is; why each one that cannot be is left out; and those symbols."""
     start = 0 if totals.since is None else (totals.since - days[0]).days - 1
+    fx = rates_on(conn, days) if symbols else {}
     followed: list[benchmark.Followed] = []
     unbenchmarked: list[str] = []
     missing_benchmarks: list[str] = []
     for symbol in symbols:
+        spec = benchmark.resolve(symbol)
         try:
             followed.append(
                 benchmark.follow(
                     conn,
-                    symbol,
+                    spec,
                     days,
                     [every.values[0], *every.flows[1:]],
                     currency=currency,
                     late=every.late,
                     start=start,
+                    rates=fx,
                 )
             )
         except (benchmark.BenchmarkError, MissingRateError) as exc:
-            unbenchmarked.append(f"{symbol} is left out: {exc}")
-            missing_benchmarks.append(symbol)
+            unbenchmarked.append(f"{spec.key} is left out: {exc}")
+            missing_benchmarks.append(spec.key)
     return followed, unbenchmarked, missing_benchmarks
 
 

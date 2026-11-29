@@ -20,6 +20,7 @@ from typing import TypeVar
 
 from scrooge import (
     attention,
+    benchmark,
     categories,
     costs,
     holding_returns,
@@ -1061,6 +1062,14 @@ def _measured(measured: performance.Measured) -> JSON:
     }
 
 
+def _baseline_spec(spec: benchmark.BaselineSpec) -> JSON:
+    return {
+        "key": spec.key,
+        "kind": spec.kind,
+        "symbols": list(spec.symbols),
+    }
+
+
 def performance_report(shown: performance.Performance) -> JSON:
     """What the investment accounts returned over a range, in one currency: in all and account
     by account, and day by day (week by week over a long range) what they were worth against
@@ -1098,6 +1107,7 @@ def performance_report(shown: performance.Performance) -> JSON:
             {"symbol": each.symbol, "return": number(each.returned)} for each in shown.benchmarks
         ],
         "missing_benchmarks": list(shown.missing_benchmarks),
+        "available_baselines": [_baseline_spec(spec) for spec in shown.available_baselines],
     }
 
 
@@ -1153,6 +1163,19 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
         "values": [number(value) for value in shown.values],
         "by_account": [_portfolio_slice(item) for item in shown.by_account],
         "by_holding": [_portfolio_slice(item) for item in shown.by_holding],
+        "baselines": [
+            {
+                "key": item.key,
+                "kind": item.kind,
+                "return": number(item.returned),
+                "gain": number(item.gain),
+                "end": number(item.end),
+                "values": [number(value) for value in item.values],
+            }
+            for item in shown.baselines
+        ],
+        "missing_baselines": list(shown.missing_baselines),
+        "available_baselines": [_baseline_spec(spec) for spec in shown.available_baselines],
         "notes": list(shown.notes),
     }
 

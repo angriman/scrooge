@@ -464,7 +464,7 @@ export const en = {
 		' In {first} and {last} are what that money would be worth had it gone into each instead, on the same days.',
 	'investments.notInvested': 'Not known: nothing was invested',
 	'investments.benchmarkPriceNote':
-		'What holding each returned over the days the return above counts, in {currency}: its price alone, without what it paid out.',
+		'What holding each returned over the days the return above counts, in {currency}, with dividends reinvested and model portfolios rebalanced yearly.',
 	'investments.benchmarksMissingOne': '{benchmarks} will show once its prices are fetched.',
 	'investments.benchmarksMissingMany': '{benchmarks} will show once their prices are fetched.',
 	'investments.fetchPricesNow': 'Fetch prices now',
@@ -1024,7 +1024,38 @@ export const en = {
 	'typed.keep': 'Save figure',
 	'typed.remove': 'Remove typed',
 	'typed.kept': 'Saved for {account} on {day}.',
-	'typed.removed': 'Removed what was typed for {account} on {day}.'
+	'typed.removed': 'Removed what was typed for {account} on {day}.',
+
+	'baselines.button': 'Compare',
+	'baselines.count': 'Compare ({count})',
+	'baselines.aria': 'Compare against market baselines',
+	'baselines.groupAssets': 'Assets',
+	'baselines.groupPortfolios': 'Model portfolios',
+	'baselines.groupCustom': 'Custom',
+	'baselines.only': 'Only',
+	'baselines.clear': 'Clear comparison',
+	'baselines.legendAria': 'Compared baselines',
+	'baselines.rebalanceNote': 'Dividends reinvested; model portfolios rebalanced annually.',
+	'baselines.name.sp500': 'S&P 500',
+	'baselines.name.nasdaq': 'Nasdaq-100',
+	'baselines.name.msci_world': 'MSCI World',
+	'baselines.name.all_world': 'FTSE All-World',
+	'baselines.name.gold': 'Gold',
+	'baselines.name.tbills': 'US T-Bills',
+	'baselines.name.global_bonds': 'Global Bonds',
+	'baselines.name.60_40': '60/40 Global',
+	'baselines.name.80_20': '80/20 Growth',
+	'baselines.name.permanent': 'Permanent Portfolio',
+	'baselines.sub.sp500': 'US large-cap equities · VOO',
+	'baselines.sub.nasdaq': 'US tech & large-cap growth · QQQ',
+	'baselines.sub.msci_world': 'Developed-market equities · URTH',
+	'baselines.sub.all_world': 'Global developed & emerging equities · VT',
+	'baselines.sub.gold': 'Physical gold bullion · GLD',
+	'baselines.sub.tbills': '1–3 month US Treasury bills · BIL',
+	'baselines.sub.global_bonds': 'Global investment-grade bonds · BNDW',
+	'baselines.sub.60_40': '60% MSCI World · 40% Global Bonds',
+	'baselines.sub.80_20': '80% MSCI World · 20% Global Bonds',
+	'baselines.sub.permanent': '25% US Stocks · 25% Long Bonds · 25% Gold · 25% T-Bills'
 } as const;
 
 export type MessageKey = keyof typeof en;

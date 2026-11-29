@@ -123,9 +123,10 @@ def test_a_field_that_cannot_be_read_is_refused(client: TestClient) -> None:
     assert client.get("/api/performance", params={"range": "5y"}).status_code == 400
     assert client.get("/api/performance", params={"owner": "Zoe"}).status_code == 400
     assert client.get("/api/performance", params={"currency": "XYZ"}).status_code == 400
+    assert client.get("/api/performance", params={"compare": "unknown_index"}).status_code == 400
 
 
-def test_the_benchmarks_of_the_config_are_set_beside_and_one_without_closes_said(
+def test_the_benchmarks_are_off_by_default_and_computed_when_compared(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "scrooge.db"
@@ -140,11 +141,22 @@ def test_the_benchmarks_of_the_config_are_set_beside_and_one_without_closes_said
     price(conn, "VT", day(30), "110")
     conn.commit()
     conn.close()
-    app = webapp.create_app(path, benchmarks=("VT", "VOO"))
-    sent = TestClient(app, base_url=SITE).get("/api/performance", params={"currency": "USD"})
-    shown = sent.json()
-    assert shown["performance"]["benchmarks"] == [{"symbol": "VT", "return": "10.00"}]
-    assert shown["performance"]["missing_benchmarks"] == ["VOO"]
+    app = webapp.create_app(path, benchmarks=("VT", "VOO", "CHSPI.SW"))
+    web = TestClient(app, base_url=SITE)
+
+    default_shown = web.get("/api/performance", params={"currency": "USD"}).json()
+    assert default_shown["performance"]["benchmarks"] == []
+    assert default_shown["performance"]["missing_benchmarks"] == []
+    offered_keys = [item["key"] for item in default_shown["performance"]["available_baselines"]]
+    assert "sp500" in offered_keys
+    assert "60_40" in offered_keys
+    assert "CHSPI.SW" in offered_keys
+
+    shown = web.get(
+        "/api/performance", params={"currency": "USD", "compare": "all_world|sp500"}
+    ).json()
+    assert shown["performance"]["benchmarks"] == [{"symbol": "all_world", "return": "10.00"}]
+    assert shown["performance"]["missing_benchmarks"] == ["sp500"]
     assert shown["performance"]["series"][-1]["benchmarks"] == ["1100.00"]
     assert shown["errors"] == []
 
@@ -158,11 +170,13 @@ def test_missing_benchmarks_are_listed_on_performance_without_error_banners(
     close(conn, account("ibkr", "IBKR USD", "USD", "1000"))
     conn.close()
     app = webapp.create_app(path, benchmarks=("VT", "VOO"))
-    sent = TestClient(app, base_url=SITE).get("/api/performance", params={"currency": "USD"})
+    sent = TestClient(app, base_url=SITE).get(
+        "/api/performance", params={"currency": "USD", "compare": "all_world|sp500"}
+    )
     shown = sent.json()
     assert shown["errors"] == []
     assert shown["performance"]["benchmarks"] == []
-    assert shown["performance"]["missing_benchmarks"] == ["VT", "VOO"]
+    assert shown["performance"]["missing_benchmarks"] == ["all_world", "sp500"]
 
 
 def _fx_closes(on: date) -> dict[str, list[tuple[date, str]]]:
@@ -204,20 +218,24 @@ def test_posting_prices_fetches_missing_benchmarks_and_honors_price_symbol(
     session = web.get("/api/session").json()
     assert session["prices"] is True
 
-    before = web.get("/api/performance", params={"currency": "USD"}).json()
+    before = web.get(
+        "/api/performance", params={"currency": "USD", "compare": "all_world|sp500"}
+    ).json()
     assert before["errors"] == []
-    assert before["performance"]["missing_benchmarks"] == ["VT", "VOO"]
+    assert before["performance"]["missing_benchmarks"] == ["all_world", "sp500"]
 
     fetched = web.post("/api/prices", headers={"X-Token": session["token"]})
     assert fetched.status_code == 200
     assert fetched.json() == {"closes": 6, "rates": 4, "splits": 0, "errors": []}
 
-    after = web.get("/api/performance", params={"currency": "USD"}).json()
+    after = web.get(
+        "/api/performance", params={"currency": "USD", "compare": "all_world|sp500"}
+    ).json()
     assert after["errors"] == []
     assert after["performance"]["missing_benchmarks"] == []
     assert after["performance"]["benchmarks"] == [
-        {"symbol": "VT", "return": "10.00"},
-        {"symbol": "VOO", "return": "5.00"},
+        {"symbol": "all_world", "return": "10.00"},
+        {"symbol": "sp500", "return": "5.00"},
     ]
     assert any(symbol == "WIDG.US" for symbol, _, _ in source.asked)
 
@@ -233,8 +251,6 @@ def test_posting_prices_reports_partial_errors_and_handles_later_inception(
     close(conn, account("ibkr", "IBKR USD", "USD", "1000", month=august), month=august)
     close(conn, account("ibkr", "IBKR USD", "USD", "1000"))
     conn.close()
-    # VT starts on 31 Aug (after the 31 Jul history start: missing on `all`, fine on `1m`).
-    # VOO is absent from the source so fetching reports an error while keeping VT's closes.
     source = FakeSource(
         {
             "VT": [(day(31, 8), "100"), (day(30), "110")],
@@ -256,11 +272,15 @@ def test_posting_prices_reports_partial_errors_and_handles_later_inception(
     assert body["rates"] == 4
     assert body["errors"] == ["VOO: no prices (VOO: No data found)."]
 
-    all_range = web.get("/api/performance", params={"currency": "USD", "range": "all"}).json()
-    assert all_range["performance"]["missing_benchmarks"] == ["VT", "VOO"]
-    short_range = web.get("/api/performance", params={"currency": "USD", "range": "1m"}).json()
-    assert short_range["performance"]["benchmarks"] == [{"symbol": "VT", "return": "10.00"}]
-    assert short_range["performance"]["missing_benchmarks"] == ["VOO"]
+    all_range = web.get(
+        "/api/performance", params={"currency": "USD", "range": "all", "compare": "all_world|sp500"}
+    ).json()
+    assert all_range["performance"]["missing_benchmarks"] == ["all_world", "sp500"]
+    short_range = web.get(
+        "/api/performance", params={"currency": "USD", "range": "1m", "compare": "all_world|sp500"}
+    ).json()
+    assert short_range["performance"]["benchmarks"] == [{"symbol": "all_world", "return": "10.00"}]
+    assert short_range["performance"]["missing_benchmarks"] == ["sp500"]
 
     # Subsequent fetch makes no redundant call for VT because asked_from was recorded.
     vt_calls_before = sum(1 for sym, _, _ in source.asked if sym == "VT")

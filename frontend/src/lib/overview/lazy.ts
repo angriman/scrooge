@@ -24,6 +24,7 @@ export interface LazyCache<K, V> {
 	peek(key: K): V | undefined;
 	seed(key: K, value: V, aliases?: readonly K[]): void;
 	load(key: K): LazyResult<V>;
+	clear(): void;
 }
 
 /** Derive the `by=total` net worth response in memory from the already-loaded `by=asset` series. */
@@ -78,7 +79,12 @@ export function createLazyCache<K, V>(
 		return { cached: false, promise };
 	}
 
-	return { peek, seed, load };
+	function clear(): void {
+		resolved.clear();
+		inflight.clear();
+	}
+
+	return { peek, seed, load, clear };
 }
 
 export interface WorthLoader {

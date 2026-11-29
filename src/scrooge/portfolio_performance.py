@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from scrooge import categories, networth, payouts, query
+from scrooge import benchmark, categories, networth, payouts, query
 from scrooge.models import CERTIFICATE_SOURCES
 from scrooge.networth import (
     BILLS,
@@ -100,6 +100,16 @@ class Slice:
 
 
 @dataclass(frozen=True, slots=True)
+class Baseline:
+    key: str
+    kind: str
+    returned: Decimal
+    gain: Decimal
+    end: Decimal
+    values: tuple[Decimal, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PortfolioPerformance:
     currency: str
     range: str
@@ -112,6 +122,9 @@ class PortfolioPerformance:
     values: tuple[Decimal, ...]
     by_account: tuple[Slice, ...]
     by_holding: tuple[Slice, ...]
+    baselines: tuple[Baseline, ...] = ()
+    missing_baselines: tuple[str, ...] = ()
+    available_baselines: tuple[benchmark.BaselineSpec, ...] = ()
     notes: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
@@ -153,6 +166,9 @@ class _Span:
     start: int
     first: date
     floor: Sequence[Decimal]
+    range_: str = DEFAULT_RANGE
+    wanted_baselines: tuple[str, ...] = ()
+    offered_baselines: tuple[benchmark.BaselineSpec, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,25 +214,55 @@ def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, 
     return (*kept, others)
 
 
-def run(
+def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts and baselines
     conn: sqlite3.Connection,
     *,
     owner: str | None = None,
     currency: str = DEFAULT_CURRENCY,
     range_: str = DEFAULT_RANGE,
     selected: Collection[str] | None = None,
+    compare: Sequence[str] = (),
+    extra_benchmarks: Sequence[str] = (),
 ) -> PortfolioPerformance:
     """Measure portfolio cumulative gain and returns over `range_`, by account and by holding."""
+    offered = benchmark.available(extra_benchmarks)
+    wanted_baselines = benchmark.validate_requested(conn, compare, extra_benchmarks)
     valued = networth.value(conn, owner)
     all_accounts = _load_accounts(conn)
     known_keys = _all_account_keys(all_accounts)
     if selected is not None and ALL_ACCOUNTS not in selected:
         _validate_selected(selected, known_keys)
     if valued is None:
-        return PortfolioPerformance(currency, range_, None, None, None, None, (), None, (), (), ())
+        return PortfolioPerformance(
+            currency,
+            range_,
+            None,
+            None,
+            None,
+            None,
+            (),
+            None,
+            (),
+            (),
+            (),
+            available_baselines=offered,
+        )
     grouped = _group_accounts(all_accounts, valued.series)
     if not grouped:
-        return PortfolioPerformance(currency, range_, None, None, None, None, (), None, (), (), ())
+        return PortfolioPerformance(
+            currency,
+            range_,
+            None,
+            None,
+            None,
+            None,
+            (),
+            None,
+            (),
+            (),
+            (),
+            available_baselines=offered,
+        )
     choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, selected)
     days = valued.days
     base = base_day(range_, days[0], days[-1])
@@ -234,6 +280,7 @@ def run(
         values=(),
         by_account=(),
         by_holding=(),
+        available_baselines=offered,
     )
     if not active_groups:
         return empty
@@ -247,8 +294,11 @@ def run(
         start=start,
         first=first,
         floor=floors(currency, rates, days).after(start).values,
+        range_=range_,
+        wanted_baselines=wanted_baselines,
+        offered_baselines=offered,
     )
-    return _compute(conn, span, choices, active_groups, range_)
+    return _compute(conn, span, choices, active_groups)
 
 
 def _load_accounts(conn: sqlite3.Connection) -> dict[int, _AccountRow]:
@@ -397,7 +447,6 @@ def _compute(
     span: _Span,
     choices: tuple[AccountChoice, ...],
     active_groups: Sequence[tuple[AccountChoice, list[int]]],
-    range_: str,
 ) -> PortfolioPerformance:
     days = span.valued.days
     ext_flows = _external_flows(conn, active_groups, days)
@@ -422,7 +471,7 @@ def _compute(
     if not measured_accounts:
         return PortfolioPerformance(
             currency=span.currency,
-            range=range_,
+            range=span.range_,
             first=span.first,
             base=base,
             last=days[-1],
@@ -432,6 +481,7 @@ def _compute(
             values=(),
             by_account=(),
             by_holding=(),
+            available_baselines=span.offered_baselines,
             missing=tuple(sorted(missing)),
             left_out=tuple(left_out),
         )
@@ -449,13 +499,15 @@ def _compute(
         a_year=raw_totals.a_year,
         since=raw_totals.since,
     )
+    range_days = [base, *days[span.start + 1 :]]
+    baselines, missing_baselines = _compute_baselines(conn, span, range_days, every, totals)
     account_slices = _build_account_slices(measured_accounts, span, rounded_total)
     kept_ids = {member for _, members, _ in measured_accounts for member in members}
     holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, rounded_total)
     notes = _pillar2_notes(measured_accounts)
     return PortfolioPerformance(
         currency=span.currency,
-        range=range_,
+        range=span.range_,
         first=span.first,
         base=base,
         last=days[-1],
@@ -465,10 +517,56 @@ def _compute(
         values=rounded_total,
         by_account=account_slices,
         by_holding=holding_slices,
+        baselines=baselines,
+        missing_baselines=missing_baselines,
+        available_baselines=span.offered_baselines,
         notes=notes,
         missing=tuple(sorted(missing)),
         left_out=tuple(left_out),
     )
+
+
+def _compute_baselines(
+    conn: sqlite3.Connection,
+    span: _Span,
+    range_days: Sequence[date],
+    every: Days,
+    totals: Totals,
+) -> tuple[tuple[Baseline, ...], tuple[str, ...]]:
+    if not span.wanted_baselines:
+        return (), ()
+    twr_start = 0 if totals.since is None else (totals.since - range_days[0]).days - 1
+    fx = rates_on(conn, range_days)
+    money = [every.values[0], *every.flows[1:]]
+    found: list[Baseline] = []
+    missing: list[str] = []
+    for key in span.wanted_baselines:
+        spec = benchmark.resolve(key)
+        try:
+            followed = benchmark.follow(
+                conn,
+                spec,
+                range_days,
+                money,
+                currency=span.currency,
+                late=every.late,
+                start=twr_start,
+                rates=fx,
+            )
+        except (benchmark.BenchmarkError, MissingRateError):
+            missing.append(spec.key)
+            continue
+        found.append(
+            Baseline(
+                key=spec.key,
+                kind=spec.kind,
+                returned=followed.benchmark.returned,
+                gain=followed.gains[-1],
+                end=followed.values[-1],
+                values=followed.gains,
+            )
+        )
+    return tuple(found), tuple(missing)
 
 
 def _pillar2_notes(

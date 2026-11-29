@@ -156,6 +156,12 @@ describe('the benchmarks', () => {
 	it('are set beside the time-weighted return over the same days', () => {
 		expect(compared('10.00', [vt, voo])).toBe('VT +12.3%, VOO −3.1% over the same period');
 		expect(compared('10.00', [vt])).toBe('VT +12.3% over the same period');
+		expect(
+			compared('10.00', [
+				{ symbol: 'sp500', return: '14.20' },
+				{ symbol: '60_40', return: '8.50' }
+			])
+		).toBe('S&P 500 +14.2%, 60/40 Global +8.5% over the same period');
 	});
 
 	it('are not set beside a return there is not, nor said when there are none', () => {

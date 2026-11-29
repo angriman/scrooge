@@ -431,3 +431,48 @@ def test_pre_history_bill_unpaired_fx_and_pillar2_certificate_steps(
     assert D("9.00") < bills_slice.gain <= D("10.00")
     assert bills_slice.twr is not None
     assert bills_slice.twr < D("2.00")
+
+
+def test_baselines_are_off_by_default_and_simulate_selected_account_flows_when_chosen(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, ibkr(deposit("1000", day(10)), option_trade("250", day(20))))
+    for sym, start_p, end_p in (
+        ("VOO", "100", "110"),
+        ("URTH", "100", "120"),
+        ("BNDW", "100", "105"),
+    ):
+        conn.execute(
+            "INSERT INTO instruments (symbol, type, currency, price_symbol) "
+            "VALUES (?, 'etf', 'USD', ?)",
+            (sym, sym),
+        )
+        price(conn, sym, day(28, 8), start_p)
+        price(conn, sym, day(30), end_p)
+
+    by_default = portfolio_performance.run(
+        conn, currency="USD", range_="1m", extra_benchmarks=("CHSPI.SW",)
+    )
+    assert by_default.baselines == ()
+    assert by_default.missing_baselines == ()
+    assert any(spec.key == "CHSPI.SW" for spec in by_default.available_baselines)
+
+    compared = portfolio_performance.run(
+        conn,
+        currency="USD",
+        range_="1m",
+        compare=("sp500", "60_40", "nasdaq", "chspi.sw"),
+        extra_benchmarks=("CHSPI.SW",),
+    )
+    assert [b.key for b in compared.baselines] == ["sp500", "60_40"]
+    assert compared.missing_baselines == ("nasdaq", "CHSPI.SW")
+    sp500, sixty_forty = compared.baselines
+    assert sp500.values[0] == D("0.00")
+    assert sp500.gain == D("1100.00")
+    assert sp500.end == D("12100.00")
+    assert sp500.returned == D("10.00")
+    assert sixty_forty.gain == D("1540.00")
+    assert sixty_forty.returned == D("14.00")
+
+    with pytest.raises(query.QueryError, match="No baseline named"):
+        portfolio_performance.run(conn, currency="USD", compare=("unknown_index",))

@@ -471,7 +471,7 @@ export const it: Messages = {
 		' Le linee {first} e {last} mostrano quanto varrebbe lo stesso capitale investito in ciascun indice negli stessi giorni.',
 	'investments.notInvested': 'Non noto: nulla era investito',
 	'investments.benchmarkPriceNote':
-		'Rendimento dei titoli nel periodo sopra indicato, in {currency}: solo variazione di prezzo, esclusi i dividendi.',
+		'Rendimento nel periodo sopra indicato, in {currency}, con dividendi reinvestiti e portafogli modello ribilanciati annualmente.',
 	'investments.benchmarksMissingOne':
 		'{benchmarks} apparirà non appena i suoi prezzi verranno scaricati.',
 	'investments.benchmarksMissingMany':
@@ -1039,5 +1039,36 @@ export const it: Messages = {
 	'typed.keep': 'Salva dato',
 	'typed.remove': 'Rimuovi inserito',
 	'typed.kept': 'Salvato per {account} al {day}.',
-	'typed.removed': 'Rimosso il dato inserito per {account} al {day}.'
+	'typed.removed': 'Rimosso il dato inserito per {account} al {day}.',
+
+	'baselines.button': 'Confronta',
+	'baselines.count': 'Confronta ({count})',
+	'baselines.aria': 'Confronta con riferimenti di mercato',
+	'baselines.groupAssets': 'Indici e attivi',
+	'baselines.groupPortfolios': 'Portafogli modello',
+	'baselines.groupCustom': 'Personalizzati',
+	'baselines.only': 'Solo',
+	'baselines.clear': 'Rimuovi confronto',
+	'baselines.legendAria': 'Riferimenti confrontati',
+	'baselines.rebalanceNote': 'Dividendi reinvestiti; portafogli modello ribilanciati annualmente.',
+	'baselines.name.sp500': 'S&P 500',
+	'baselines.name.nasdaq': 'Nasdaq-100',
+	'baselines.name.msci_world': 'MSCI World',
+	'baselines.name.all_world': 'FTSE All-World',
+	'baselines.name.gold': 'Oro',
+	'baselines.name.tbills': 'T-Bill USA',
+	'baselines.name.global_bonds': 'Obbligazioni globali',
+	'baselines.name.60_40': '60/40 Globale',
+	'baselines.name.80_20': '80/20 Crescita',
+	'baselines.name.permanent': 'Portafoglio Permanente',
+	'baselines.sub.sp500': 'Azioni USA large-cap · VOO',
+	'baselines.sub.nasdaq': 'Tecnologia e crescita USA · QQQ',
+	'baselines.sub.msci_world': 'Azioni mercati sviluppati · URTH',
+	'baselines.sub.all_world': 'Azioni globali sviluppati ed emergenti · VT',
+	'baselines.sub.gold': 'Oro fisico · GLD',
+	'baselines.sub.tbills': 'Buoni del Tesoro USA 1–3 mesi · BIL',
+	'baselines.sub.global_bonds': 'Obbligazioni globali investment-grade · BNDW',
+	'baselines.sub.60_40': '60% MSCI World · 40% Obbligazioni globali',
+	'baselines.sub.80_20': '80% MSCI World · 20% Obbligazioni globali',
+	'baselines.sub.permanent': '25% Azioni USA · 25% Obbl. lunghe · 25% Oro · 25% T-Bill'
 };

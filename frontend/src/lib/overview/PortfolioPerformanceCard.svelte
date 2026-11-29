@@ -5,13 +5,21 @@
 	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { Popover } from 'bits-ui';
+	import { errorMessage, send } from '#lib/api.js';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
+	import { benchmarkColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { money, shortSigned, signedPercent, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
-	import { direction, twrSinceNote } from '#lib/investments/performance.js';
-	import type { PortfolioAccountChoice, PortfolioPerformanceReport } from '#lib/types.js';
+	import BaselinePicker from '#lib/investments/BaselinePicker.svelte';
+	import { baselineLabel } from '#lib/investments/baselines.js';
+	import { direction, missingBenchmarksNote, twrSinceNote } from '#lib/investments/performance.js';
+	import type {
+		PortfolioAccountChoice,
+		PortfolioPerformanceReport,
+		PricesFetched
+	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
@@ -46,6 +54,10 @@
 		top: number;
 		ontop: (top: number) => void;
 		onaccounts: (accountsParam: string | null) => void;
+		compare?: readonly string[];
+		oncompare?: (compareParam: string | null) => void;
+		token?: string | null;
+		onfetched?: () => Promise<void> | void;
 		hidden: ReadonlySet<string>;
 		onhidden: (hidden: ReadonlySet<string>) => void;
 		hovered: Day | null;
@@ -67,6 +79,10 @@
 		top,
 		ontop,
 		onaccounts,
+		compare = [],
+		oncompare,
+		token = null,
+		onfetched,
 		hidden,
 		onhidden,
 		hovered,
@@ -135,6 +151,42 @@
 
 	const gainWay = $derived(direction(headlineGain, 2));
 	const twrWay = $derived(direction(activeReturn.twr, 1));
+	const baselines = $derived(report?.baselines ?? []);
+	const overlays = $derived(
+		baselines.map((baseline, index) => ({
+			key: baseline.key,
+			label: baselineLabel(baseline.key),
+			color: benchmarkColor(index),
+			values: baseline.values
+		}))
+	);
+	const missingNote = $derived(missingBenchmarksNote(report?.missing_baselines ?? []));
+
+	let fetching = $state(false);
+	let fetchErrors = $state<string[]>([]);
+	$effect.pre(() => {
+		void range;
+		void compare;
+		fetchErrors = [];
+	});
+
+	async function fetchPrices() {
+		if (!token || fetching) return;
+		fetching = true;
+		fetchErrors = [];
+		try {
+			const answer = await send<PricesFetched>('/api/prices', {}, token);
+			const problem = errorMessage(answer);
+			if (problem !== null) {
+				fetchErrors = [problem];
+				return;
+			}
+			fetchErrors = [...new Set(answer.sent.errors ?? [])];
+			await onfetched?.();
+		} finally {
+			fetching = false;
+		}
+	}
 
 	let localHovered = $state<Day | null>(null);
 	$effect(() => {
@@ -336,6 +388,12 @@
 		</Popover.Root>
 	{/if}
 
+	<BaselinePicker
+		options={report?.available_baselines ?? []}
+		selected={compare}
+		onchange={(next) => oncompare?.(next)}
+	/>
+
 	<Segmented label={t('overview.cutChartByAria')} value={by} options={breakdowns} onchange={onby} />
 
 	{#if by !== 'total'}
@@ -430,6 +488,7 @@
 				{nameOf}
 				back={null}
 				{hidden}
+				{overlays}
 				zeroLine
 				signedTicks
 				label={chartLabel}
@@ -481,6 +540,57 @@
 							</li>
 						{/if}
 					</ul>
+				{/if}
+				{#if baselines.length}
+					<ul
+						class={cn(
+							'flex flex-wrap items-center gap-x-4 gap-y-1 text-small',
+							slices.length && 'mt-1.5 border-t border-line/60 pt-1.5'
+						)}
+						aria-label={t('baselines.legendAria')}
+					>
+						{#each baselines as baseline, index (baseline.key)}
+							<li class="flex items-center gap-1.5 py-0.5">
+								<span
+									class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
+									style:border-color={benchmarkColor(index)}
+									aria-hidden="true"
+								></span>
+								<span class="text-ink-secondary">{baselineLabel(baseline.key)}</span>
+								<span class="text-ink tabular-nums">
+									{shortSigned(baseline.values[at] ?? baseline.gain)}
+								</span>
+								{#if !hovered}
+									<span class="text-caption text-ink-muted tabular-nums">
+										({signedPercent(baseline.return)})
+									</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+					<p class="mt-1 text-caption text-ink-muted">{t('baselines.rebalanceNote')}</p>
+				{/if}
+				{#if missingNote}
+					<p class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption text-ink-muted">
+						<span>{missingNote}</span>
+						{#if token}
+							<button
+								type="button"
+								class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+								disabled={fetching}
+								onclick={fetchPrices}
+							>
+								{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+							</button>
+						{/if}
+					</p>
+				{/if}
+				{#if fetchErrors.length}
+					<div class="mt-1 grid gap-0.5 text-caption text-loss" role="alert">
+						{#each fetchErrors as problem (problem)}
+							<p>{problem}</p>
+						{/each}
+					</div>
 				{/if}
 				{#if report?.notes.length}
 					<div class="mt-2 grid gap-0.5 text-caption text-ink-muted">

@@ -45,6 +45,7 @@ class Refreshed:
     rates: int
     splits: int
     problems: tuple[str, ...]
+    dividends: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +78,7 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and thre
     fetched = _closes(conn, source, through, (symbols or {}, benchmarks), problems)
     rates = _rates(conn, source, through, currencies, problems)
     stamp, name = db.timestamp(now), f"fetched:{source.name}"
-    added = [0, 0, 0]
+    added = [0, 0, 0, 0]
     with db.transaction(conn):
         for item in fetched:
             instrument = _instrument_of(conn, item)
@@ -90,12 +91,15 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and thre
                 added[2] += store.add_split(
                     conn, instrument, split.day, split.numerator, split.denominator
                 )
+            for dividend in item.history.dividends:
+                added[3] += store.add_dividend(conn, instrument, dividend.day, dividend.amount)
             store.set_asked_from(conn, _close_series(instrument), name, item.asked)
+            store.set_asked_from(conn, _dividend_series(instrument), name, item.asked)
         for currency, (history, asked) in rates.items():
             store.set_asked_from(conn, _rate_series(currency), name, asked)
             for day, rate in history.closes:
                 added[1] += store.add_rate(conn, day, currency, rate, source=name, fetched_at=stamp)
-    return Refreshed(added[0], added[1], added[2], tuple(problems))
+    return Refreshed(added[0], added[1], added[2], tuple(problems), added[3])
 
 
 def stale(conn: sqlite3.Connection, today: date, currencies: Collection[str] = ()) -> list[str]:
@@ -146,7 +150,8 @@ def _closes(
         first, last = spans[instrument.id]
         stored = store.price_days(conn, instrument.id, name)
         asked = store.asked_from(conn, _close_series(instrument.id), name)
-        wanted = _missing(first, last, stored, asked)
+        div_asked = store.asked_from(conn, _dividend_series(instrument.id), name)
+        wanted = _missing(first, last, stored if div_asked else None, div_asked and asked)
         if not wanted:
             continue
         try:
@@ -227,6 +232,10 @@ def _close_series(instrument: int) -> str:
     return f"close:{instrument}"
 
 
+def _dividend_series(instrument: int) -> str:
+    return f"dividend:{instrument}"
+
+
 def _rate_series(currency: str) -> str:
     return f"rate:{currency}"
 
@@ -259,7 +268,10 @@ def _history(source: PriceSource, symbol: str, spans: list[tuple[date, date]]) -
             {split for history in found for split in history.splits}, key=lambda split: split.day
         )
     )
-    return History(found[0].currency, closes, splits)
+    dividends = tuple(
+        sorted({div for history in found for div in history.dividends}, key=lambda div: div.day)
+    )
+    return History(found[0].currency, closes, splits, dividends)
 
 
 def _held_spans(conn: sqlite3.Connection, through: date) -> dict[int, tuple[date, date]]:

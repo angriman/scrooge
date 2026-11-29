@@ -50,7 +50,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 		performance: await get<InvestmentPerformance>(
 			fetch,
 			'/api/performance',
-			pick(url, ['owner', 'currency', 'range'])
+			pick(url, ['owner', 'currency', 'range', 'compare'])
 		)
 	};
 };

@@ -14,6 +14,7 @@
 	} from '#lib/design/data.js';
 	import { addDays } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { parseCompareParam, sanitizeCompareParam } from '#lib/investments/baselines.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Investments from '#lib/overview/Investments.svelte';
 	import { incomeQuery, returnsQuery } from '#lib/overview/investments.js';
@@ -262,7 +263,9 @@
 	const perfBy = $derived(oneOf(here(), 'perf_by', PERF_BREAKDOWNS, DEFAULT_PERF_BREAKDOWN));
 	const perfTop = $derived(parseTop(here().searchParams.get('top')));
 	const perfAccounts = $derived(sanitizeAccountsParam(here().searchParams.get('accounts'), owner));
-	const currentPerfKey = $derived(perfCacheKey(range, perfAccounts));
+	const perfCompareSelected = $derived(parseCompareParam(here().searchParams.get('compare')));
+	const perfCompareParam = $derived(sanitizeCompareParam(here().searchParams.get('compare')));
+	const currentPerfKey = $derived(perfCacheKey(range, perfAccounts, perfCompareParam));
 
 	let perfOverride = $state.raw<{
 		loader: PortfolioPerfLoader;
@@ -483,6 +486,9 @@
 					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
 					onaccounts={(chosen: string | null) =>
 						show(here(), { accounts: chosen }, { shallow: true })}
+					compare={perfCompareSelected}
+					oncompare={(chosen: string | null) =>
+						show(here(), { compare: chosen }, { shallow: true })}
 					hidden={perfHidden}
 					onhidden={(next) => (perfHidden = next)}
 					hovered={perfHovered}
@@ -511,6 +517,14 @@
 					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
 					onaccounts={(chosen: string | null) =>
 						show(here(), { accounts: chosen }, { shallow: true })}
+					compare={perfCompareSelected}
+					oncompare={(chosen: string | null) =>
+						show(here(), { compare: chosen }, { shallow: true })}
+					token={data.session.prices ? data.session.token : null}
+					onfetched={() => {
+						data.perfLoader.clear();
+						perfRunner?.run(currentPerfKey);
+					}}
 					hidden={perfHidden}
 					onhidden={(next) => (perfHidden = next)}
 					hovered={perfHovered}

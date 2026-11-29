@@ -1024,8 +1024,17 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
     assert perf["accounts"]
     assert perf["by_account"]
     assert perf["by_holding"]
+    assert perf["baselines"] == []
+    assert perf["missing_baselines"] == []
+    assert any(item["key"] == "60_40" for item in perf["available_baselines"])
     assert sum(Decimal(s["gain"]) for s in perf["by_account"]) == Decimal(perf["totals"]["gain"])
     assert sum(Decimal(s["gain"]) for s in perf["by_holding"]) == Decimal(perf["totals"]["gain"])
+
+    with_missing = client.get(
+        "/api/portfolio-performance", params={"range": "all", "compare": "sp500|60_40"}
+    ).json()["performance"]
+    assert with_missing["baselines"] == []
+    assert with_missing["missing_baselines"] == ["sp500", "60_40"]
 
     all_accts = client.get(
         "/api/portfolio-performance", params={"range": "all", "accounts": "*"}
@@ -1040,5 +1049,9 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
     assert client.get("/api/portfolio-performance", params={"range": "9y"}).status_code == 400
     assert (
         client.get("/api/portfolio-performance", params={"accounts": "Nonexistent"}).status_code
+        == 400
+    )
+    assert (
+        client.get("/api/portfolio-performance", params={"compare": "Nonexistent"}).status_code
         == 400
     )

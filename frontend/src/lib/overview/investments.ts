@@ -123,7 +123,7 @@ export function incomeShown(shown: Loaded<InvestmentIncome>): IncomeShown {
 /** The query of the investments page's returns over `range`, for whom and in what currency
  * `url` shows; the range left out when it is the page's own. */
 export function returnsQuery(url: Address, range: Range): URLSearchParams {
-	const query = pick(url, ['owner', 'currency']);
+	const query = pick(url, ['owner', 'currency', 'compare']);
 	if (range !== RETURNS_RANGE) query.set('range', range);
 	return query;
 }

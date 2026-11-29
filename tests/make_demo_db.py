@@ -105,7 +105,16 @@ FUNDS = {
     "CH0000000029": ("ALPHAWLD.SW", "Equities World ex CH", "1158", 0.09, 0.14),
 }
 # The benchmarks the investments are set beside (`benchmark.DEFAULT`), in dollars: held by no one.
-BENCHMARKS = {"VT": ("112.30", 0.08, 0.15), "VOO": ("468.50", 0.10, 0.16)}
+BENCHMARKS = {
+    "VT": ("112.30", 0.08, 0.15),
+    "VOO": ("468.50", 0.10, 0.16),
+    "QQQ": ("425.00", 0.13, 0.21),
+    "URTH": ("142.00", 0.09, 0.15),
+    "GLD": ("198.00", 0.11, 0.14),
+    "BIL": ("91.50", 0.045, 0.005),
+    "BNDW": ("68.40", 0.035, 0.05),
+    "TLT": ("94.00", 0.02, 0.13),
+}
 RATES = {
     "USD": ("0.8850", -0.04, 0.06),
     "EUR": ("0.9420", -0.01, 0.04),

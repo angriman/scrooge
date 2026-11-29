@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 from starlette.applications import Starlette
 
-from scrooge import categories, cli, dbcli, networth, prices
+from scrooge import benchmark, categories, cli, dbcli, networth, prices
 from scrooge.extractors import ocr
 from scrooge.storage import db, holdings, store
 from scrooge.web import auth
@@ -2281,7 +2281,7 @@ def test_frozen_accounts_not_listed_by_name_are_refused(run: Run, named: str) ->
 
 @pytest.mark.parametrize(
     ("named", "benchmarks"),
-    [("", ("VT", "VOO")), ("benchmarks: [' vwrl.l', ^GSPC, VWRL.L]\n", ("VWRL.L", "^GSPC"))],
+    [("", benchmark.DEFAULT), ("benchmarks: [' vwrl.l', ^GSPC, VWRL.L]\n", ("VWRL.L", "^GSPC"))],
 )
 def test_the_investments_are_compared_with_the_benchmarks_of_the_config(
     run: Run, monkeypatch: pytest.MonkeyPatch, named: str, benchmarks: tuple[str, ...]

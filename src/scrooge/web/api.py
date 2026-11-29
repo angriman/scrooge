@@ -30,6 +30,7 @@ from starlette.routing import Route
 from scrooge import (
     analysis,
     attention,
+    benchmark,
     cashflow,
     categories,
     classification,
@@ -1140,20 +1141,24 @@ def _income(request: Request) -> Response:
 
 def _performance(request: Request) -> Response:
     """What the investment accounts of `owner`, or of everyone, returned over `range` (the year
-    to date when left out), in `currency`, beside the benchmarks of the config. Accounts with
-    a currency without a rate are left out, each such currency said in `errors`; benchmarks
-    without the closes or the rate they need are named in `performance.missing_benchmarks`."""
+    to date when left out), in `currency`, beside any baselines chosen via `compare` (none by
+    default). Accounts with a currency without a rate are left out, each such currency said in
+    `errors`; baselines without the closes or rate they need are named in
+    `performance.missing_benchmarks`."""
     asked = forms.performance_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
-    with db.reading(request.app.state.database) as conn:
+    state = request.app.state
+    with db.reading(state.database) as conn:
         try:
+            wanted = benchmark.validate_requested(conn, asked.compare, state.benchmarks)
             shown = performance.run(
                 conn,
                 owner=asked.owner,
                 currency=asked.currency,
                 range_=asked.range,
-                benchmarks=request.app.state.benchmarks,
+                benchmarks=wanted,
+                extra_benchmarks=state.benchmarks,
             )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
@@ -1165,11 +1170,12 @@ def _performance(request: Request) -> Response:
 
 def _portfolio_performance(request: Request) -> Response:
     """Portfolio cumulative gain and returns over `range` in `currency`, cut by account and
-    by holding, for the chosen `accounts` (investment and Pillar 3a accounts when left out)."""
+    by holding, for the chosen `accounts` and optional `compare` baselines."""
     asked = forms.portfolio_performance_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
-    with db.reading(request.app.state.database) as conn:
+    state = request.app.state
+    with db.reading(state.database) as conn:
         try:
             shown = portfolio_performance.run(
                 conn,
@@ -1177,6 +1183,8 @@ def _portfolio_performance(request: Request) -> Response:
                 currency=asked.currency,
                 range_=asked.range,
                 selected=None if asked.selected is None else set(asked.selected),
+                compare=asked.compare,
+                extra_benchmarks=state.benchmarks,
             )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))

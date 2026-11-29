@@ -46,6 +46,7 @@ const report = (changes: Partial<PerformanceReport> = {}): PerformanceReport => 
 	accounts: [],
 	benchmarks: [],
 	missing_benchmarks: [],
+	available_baselines: [],
 	...changes
 });
 

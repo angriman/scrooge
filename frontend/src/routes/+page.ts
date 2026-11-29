@@ -1,4 +1,5 @@
 import { get } from '#lib/api.js';
+import { sanitizeCompareParam } from '#lib/investments/baselines.js';
 import { loaded, paidLabel, returnedLabel, type Loaded } from '#lib/overview/investments.js';
 import {
 	BREAKDOWNS,
@@ -33,7 +34,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	const whose = pick(url, ['owner', 'currency']);
 	// The chart is cut by person only when there are several and they are all shown.
 	const people = session.people.length > 1 && !whose.get('owner');
-	const { by, monthParam, range, view, accountsParam } = untrack(() => {
+	const { by, monthParam, range, view, accountsParam, compareParam } = untrack(() => {
 		const asked = oneOf(url, 'by', BREAKDOWNS, 'asset');
 		return {
 			by: asked === 'owner' && !people ? ('asset' as const) : asked,
@@ -45,7 +46,8 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 				DEFAULT_RANGE
 			),
 			view: url.searchParams.get('view'),
-			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner'))
+			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner')),
+			compareParam: sanitizeCompareParam(url.searchParams.get('compare'))
 		};
 	});
 	const fetchCut = (cut: LazyBreakdown) =>
@@ -56,14 +58,15 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 			'/api/month',
 			asked ? new URLSearchParams([...whose, ['month', asked]]) : whose
 		);
-	const fetchPortfolioPerf = (over: Range, accounts: string | null) =>
+	const fetchPortfolioPerf = (over: Range, accounts: string | null, compare: string | null) =>
 		get<PortfolioPerformanceResponse>(
 			fetch,
 			'/api/portfolio-performance',
 			new URLSearchParams([
 				...whose,
 				['range', over],
-				...(accounts ? ([['accounts', accounts]] as [string, string][]) : [])
+				...(accounts ? ([['accounts', accounts]] as [string, string][]) : []),
+				...(compare ? ([['compare', compare]] as [string, string][]) : [])
 			])
 		);
 	// What the investments returned over a range, asked once a range is first looked at: the
@@ -90,7 +93,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		by === 'owner' || by === 'liquidity' ? fetchCut(by) : null,
 		fetchMonth(monthParam),
 		get<Attention>(fetch, '/api/attention', new URLSearchParams([...whose, ['recurring', '1']])),
-		view === 'performance' ? fetchPortfolioPerf(range, accountsParam) : null
+		view === 'performance' ? fetchPortfolioPerf(range, accountsParam, compareParam) : null
 	]);
 	const worth = cut ?? (by === 'total' ? totalWorth(assets) : assets);
 	const worthLoader = createWorthLoader(
@@ -99,7 +102,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		cut ? { by: by as LazyBreakdown, worth: cut } : undefined
 	);
 	const monthLoader = createMonthLoader(monthParam, month, fetchMonth);
-	const initialPerfKey = perfCacheKey(range, accountsParam);
+	const initialPerfKey = perfCacheKey(range, accountsParam, compareParam);
 	const perfLoader = createPortfolioPerfLoader(
 		fetchPortfolioPerf,
 		initialPerf ? { key: initialPerfKey, response: initialPerf } : undefined
