@@ -1033,6 +1033,7 @@ export const en = {
 	'baselines.groupPortfolios': 'Model portfolios',
 	'baselines.groupCustom': 'Custom',
 	'baselines.only': 'Only',
+	'baselines.onlyAria': 'Compare only {name}',
 	'baselines.clear': 'Clear comparison',
 	'baselines.legendAria': 'Compared baselines',
 	'baselines.rebalanceNote': 'Dividends reinvested; model portfolios rebalanced annually.',

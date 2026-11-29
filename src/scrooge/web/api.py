@@ -1195,12 +1195,17 @@ def _portfolio_performance(request: Request) -> Response:
 
 
 async def _fetch_prices(request: Request) -> Response:
-    """Fetch closes, splits and exchange rates not stored yet, up to yesterday, as `scrooge
-    prices` does."""
-    _writable(request, request.headers.get("x-token", ""))
+    """Fetch closes, splits, dividends and exchange rates not stored yet, up to yesterday."""
+    sent = await _sent(request)
     state = request.app.state
     if state.price_source is None:
         raise HTTPException(404)
+    raw_compare = sent.get("compare") if sent else None
+    asked_compare = (
+        tuple(item.strip() for item in raw_compare if isinstance(item, str) and item.strip())
+        if isinstance(raw_compare, list)
+        else ()
+    )
 
     def fetch() -> marketdata.Refreshed:
         typed_instruments = (
@@ -1211,6 +1216,9 @@ async def _fetch_prices(request: Request) -> Response:
         through = now.date() - timedelta(days=1)
         conn = db.connect(state.database)
         try:
+            validated = benchmark.validate_requested(conn, asked_compare, state.benchmarks)
+            extra_syms = [sym for key in validated for sym in benchmark.resolve(key).symbols]
+            wanted_benchmarks = tuple(dict.fromkeys((*state.benchmarks, *extra_syms)))
             return marketdata.refresh(
                 conn,
                 state.price_source,
@@ -1218,13 +1226,15 @@ async def _fetch_prices(request: Request) -> Response:
                 now=now,
                 symbols=symbols,
                 currencies=networth.CURRENCIES,
-                benchmarks=state.benchmarks,
+                benchmarks=wanted_benchmarks,
             )
         finally:
             conn.close()
 
     try:
         refreshed = await run_in_threadpool(fetch)
+    except query.QueryError as exc:
+        return _refused((wire.sentence(exc),))
     except (ConfigError, yaml.YAMLError) as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
     return JSONResponse(
@@ -1232,6 +1242,7 @@ async def _fetch_prices(request: Request) -> Response:
             "closes": refreshed.closes,
             "rates": refreshed.rates,
             "splits": refreshed.splits,
+            "dividends": refreshed.dividends,
             "errors": [wire.sentence(Exception(problem)) for problem in refreshed.problems],
         }
     )

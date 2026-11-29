@@ -1223,10 +1223,16 @@ def _prices(
         benchmarks=_benchmarks(config, args.config),
     )
     out = console.out
-    out.write(
-        f"{refreshed.closes} closes, {refreshed.rates} exchange rates and "
-        f"{refreshed.splits} splits stored.\n"
-    )
+    if refreshed.dividends:
+        out.write(
+            f"{refreshed.closes} closes, {refreshed.rates} exchange rates, "
+            f"{refreshed.splits} splits and {refreshed.dividends} dividends stored.\n"
+        )
+    else:
+        out.write(
+            f"{refreshed.closes} closes, {refreshed.rates} exchange rates and "
+            f"{refreshed.splits} splits stored.\n"
+        )
     out.writelines(f"  missing: {problem}\n" for problem in refreshed.problems)
     return NEEDS_REVIEW if refreshed.problems else OK
 

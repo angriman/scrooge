@@ -235,6 +235,17 @@ def test_dividends_are_stored_once_and_backfilled_when_closes_predate_dividend_t
     assert marketdata.refresh(conn, idle, through=END, now=LATER) == Refreshed(0, 0, 0, ())
     assert idle.asked == []
 
+    inst_id = int(conn.execute("SELECT id FROM instruments WHERE symbol = 'WIDG'").fetchone()[0])
+    conn.execute("DELETE FROM dividends WHERE date = '2026-09-15'")
+    conn.execute("DELETE FROM asked_from WHERE series = ?", (f"dividend:{inst_id}",))
+    store.set_asked_from(conn, f"dividend:{inst_id}", "fetched:fake", day(25))
+    earlier = marketdata.refresh(conn, backfill, through=END, now=LATER)
+    assert earlier.dividends == 1
+    assert rows(conn, "SELECT date, amount FROM dividends ORDER BY date") == [
+        ("2026-09-15", "0.42"),
+        ("2026-09-29", "0.45"),
+    ]
+
 
 def test_an_empty_database_asks_for_nothing(conn: sqlite3.Connection) -> None:
     source = FakeSource()

@@ -23,7 +23,11 @@
 
 	let open = $state(false);
 	const selectedSet = $derived(new Set(selected));
-	const groups = $derived(groupBaselines(options));
+	const groups = $derived(groupBaselines(options, selected));
+	const buttonLabel = $derived(compareButtonLabel(selected));
+	const triggerAria = $derived(
+		selected.length === 0 ? t('baselines.aria') : `${buttonLabel} — ${t('baselines.aria')}`
+	);
 
 	function toggle(key: string) {
 		const next = new Set(selectedSet);
@@ -43,10 +47,10 @@
 	}
 </script>
 
-{#if options.length > 0}
+{#if groups.length > 0}
 	<Popover.Root bind:open>
 		<Popover.Trigger
-			aria-label={t('baselines.aria')}
+			aria-label={triggerAria}
 			class={cn(
 				'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors sm:h-8',
 				selected.length === 0
@@ -54,7 +58,7 @@
 					: 'border-brand/40 bg-brand-soft text-ink'
 			)}
 		>
-			<span class="max-w-44 truncate">{compareButtonLabel(selected)}</span>
+			<span class="max-w-44 truncate">{buttonLabel}</span>
 			<ChevronDown class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 		</Popover.Trigger>
 		<Popover.Portal>
@@ -69,6 +73,7 @@
 						<ul class="grid gap-0.5" aria-label={group.heading}>
 							{#each group.items as option (option.key)}
 								{@const active = selectedSet.has(option.key)}
+								{@const label = baselineLabel(option.key)}
 								<li
 									class="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
 								>
@@ -93,7 +98,7 @@
 											{/if}
 										</span>
 										<span class="min-w-0 flex-1">
-											<span class="block truncate text-ink">{baselineLabel(option.key)}</span>
+											<span class="block truncate text-ink">{label}</span>
 											<span class="block truncate text-caption text-ink-muted">
 												{baselineSubtitle(option)}
 											</span>
@@ -101,8 +106,9 @@
 									</button>
 									<button
 										type="button"
+										aria-label={t('baselines.onlyAria', { name: label })}
 										onclick={() => selectOnly(option.key)}
-										class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
+										class="min-h-9 shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover sm:min-h-0"
 									>
 										{t('baselines.only')}
 									</button>

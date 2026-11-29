@@ -65,7 +65,10 @@ worth in each benchmark, and the same figures account by account.
 		fetching = true;
 		fetchErrors = [];
 		try {
-			const answer = await send<PricesFetched>('/api/prices', {}, token);
+			const payload = performance.missing_benchmarks.length
+				? { compare: performance.missing_benchmarks }
+				: {};
+			const answer = await send<PricesFetched>('/api/prices', payload, token);
 			const problem = errorMessage(answer);
 			if (problem !== null) {
 				fetchErrors = [problem];

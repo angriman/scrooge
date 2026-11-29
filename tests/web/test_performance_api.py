@@ -226,7 +226,7 @@ def test_posting_prices_fetches_missing_benchmarks_and_honors_price_symbol(
 
     fetched = web.post("/api/prices", headers={"X-Token": session["token"]})
     assert fetched.status_code == 200
-    assert fetched.json() == {"closes": 6, "rates": 4, "splits": 0, "errors": []}
+    assert fetched.json() == {"closes": 6, "rates": 4, "splits": 0, "dividends": 0, "errors": []}
 
     after = web.get(
         "/api/performance", params={"currency": "USD", "compare": "all_world|sp500"}
@@ -238,6 +238,20 @@ def test_posting_prices_fetches_missing_benchmarks_and_honors_price_symbol(
         {"symbol": "sp500", "return": "5.00"},
     ]
     assert any(symbol == "WIDG.US" for symbol, _, _ in source.asked)
+
+    source.closes["GLD"] = [(day(30, 8), "200"), (day(30), "210")]
+    extra_fetch = web.post(
+        "/api/prices", json={"compare": ["gold"]}, headers={"X-Token": session["token"]}
+    )
+    assert extra_fetch.status_code == 200
+    assert extra_fetch.json()["closes"] == 2
+    gold_perf = web.get("/api/performance", params={"currency": "USD", "compare": "gold"}).json()
+    assert gold_perf["performance"]["benchmarks"] == [{"symbol": "gold", "return": "5.00"}]
+
+    bad_fetch = web.post(
+        "/api/prices", json={"compare": ["NOPE"]}, headers={"X-Token": session["token"]}
+    )
+    assert bad_fetch.status_code == 400
 
 
 def test_posting_prices_reports_partial_errors_and_handles_later_inception(

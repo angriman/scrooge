@@ -47,8 +47,8 @@ currency: $currency
 # frozen: [Deposito affitto, {Anna: Risparmio}]
 
 # Symbols fetched by `scrooge prices` for optional performance baseline comparisons (as Yahoo
-# knows them). Built-in baselines (VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT) without it;
-# [] to skip fetching baseline tickers.
+# knows them). Built-in baseline ETFs (VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT) without it;
+# [] to skip fetching baseline tickers; include any extra tickers alongside the ones you use.
 # benchmarks: [VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT]
 
 $serve

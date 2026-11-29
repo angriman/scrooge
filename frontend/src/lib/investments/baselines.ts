@@ -93,14 +93,26 @@ export interface BaselineGroup {
 	items: BaselineOption[];
 }
 
-export function groupBaselines(options: readonly BaselineOption[]): BaselineGroup[] {
+export function groupBaselines(
+	options: readonly BaselineOption[],
+	selected: readonly string[] = []
+): BaselineGroup[] {
 	const buckets: Record<BaselineKind, BaselineOption[]> = {
 		asset: [],
 		portfolio: [],
 		custom: []
 	};
+	const known = new Set<string>();
 	for (const option of options) {
+		known.add(option.key);
 		buckets[option.kind].push(option);
+	}
+	for (const raw of selected) {
+		const key = normalizeBaselineKey(raw);
+		if (key && !known.has(key)) {
+			known.add(key);
+			buckets.custom.push({ key, kind: 'custom', symbols: [key] });
+		}
 	}
 	const headings: Record<BaselineKind, string> = {
 		asset: t('baselines.groupAssets'),

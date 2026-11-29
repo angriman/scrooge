@@ -175,5 +175,5 @@ def test_portfolio_performance_reads_account_selection() -> None:
     )
     assert chosen.selected == ("Lukas:IBKR", "Anna:Tastytrade")
     assert chosen.compare == ("sp500", "60_40")
-    perf_compare = forms.performance_view({"compare": "gold|tbills"})
-    assert perf_compare.compare == ("gold", "tbills")
+    perf_compare = forms.performance_view({"compare": "gold|tbills, sp500, gold"})
+    assert perf_compare.compare == ("gold", "tbills", "sp500")

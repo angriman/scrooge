@@ -1048,6 +1048,7 @@ export const it: Messages = {
 	'baselines.groupPortfolios': 'Portafogli modello',
 	'baselines.groupCustom': 'Personalizzati',
 	'baselines.only': 'Solo',
+	'baselines.onlyAria': 'Confronta solo con {name}',
 	'baselines.clear': 'Rimuovi confronto',
 	'baselines.legendAria': 'Riferimenti confrontati',
 	'baselines.rebalanceNote': 'Dividendi reinvestiti; portafogli modello ribilanciati annualmente.',

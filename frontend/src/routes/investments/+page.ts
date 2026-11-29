@@ -1,5 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { get } from '#lib/api.js';
+import { sanitizeCompareParam } from '#lib/investments/baselines.js';
 import { whyNot } from '#lib/investments/costs.js';
 import type {
 	Holdings,
@@ -42,15 +43,14 @@ export const load: PageLoad = async ({ fetch, url }) => {
 		]);
 		return { held: null, pensions: null, income, costs, performance: null };
 	}
+	const perfQuery = pick(url, ['owner', 'currency', 'range']);
+	const compare = sanitizeCompareParam(url.searchParams.get('compare'));
+	if (compare) perfQuery.set('compare', compare);
 	return {
 		held: null,
 		pensions: null,
 		income: null,
 		costs: null,
-		performance: await get<InvestmentPerformance>(
-			fetch,
-			'/api/performance',
-			pick(url, ['owner', 'currency', 'range', 'compare'])
-		)
+		performance: await get<InvestmentPerformance>(fetch, '/api/performance', perfQuery)
 	};
 };

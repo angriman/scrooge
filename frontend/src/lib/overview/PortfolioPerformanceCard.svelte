@@ -175,7 +175,9 @@
 		fetching = true;
 		fetchErrors = [];
 		try {
-			const answer = await send<PricesFetched>('/api/prices', {}, token);
+			const missing = report?.missing_baselines ?? [];
+			const payload = missing.length ? { compare: missing } : {};
+			const answer = await send<PricesFetched>('/api/prices', payload, token);
 			const problem = errorMessage(answer);
 			if (problem !== null) {
 				fetchErrors = [problem];

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { isRedirect } from '@sveltejs/kit';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { page } from '$app/state';
@@ -521,9 +522,13 @@
 					oncompare={(chosen: string | null) =>
 						show(here(), { compare: chosen }, { shallow: true })}
 					token={data.session.prices ? data.session.token : null}
-					onfetched={() => {
+					onfetched={async () => {
 						data.perfLoader.clear();
-						perfRunner?.run(currentPerfKey);
+						const current = here();
+						if (current !== page.url) {
+							await show(current, {}, { replace: true });
+						}
+						await invalidateAll();
 					}}
 					hidden={perfHidden}
 					onhidden={(next) => (perfHidden = next)}

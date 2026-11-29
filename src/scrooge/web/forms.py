@@ -293,11 +293,13 @@ def month_view(params: Mapping[str, str]) -> MonthView:
     return MonthView(_text(params, "owner"), currency, month, tuple(errors))
 
 
-def _pipe_list(params: Mapping[str, str], name: str) -> tuple[str, ...]:
-    raw = _text(params, name)
+def _compare_list(params: Mapping[str, str]) -> tuple[str, ...]:
+    raw = _text(params, "compare")
     if raw is None:
         return ()
-    return tuple(dict.fromkeys(part.strip() for part in raw.split("|") if part.strip()))
+    return tuple(
+        dict.fromkeys(part.strip() for part in raw.replace(",", "|").split("|") if part.strip())
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,7 +320,7 @@ def performance_view(params: Mapping[str, str]) -> PerformanceView:
         errors.append(f"'{asked}' is not one of {', '.join(performance.RANGES)}.")
         asked = performance.DEFAULT_RANGE
     return PerformanceView(
-        _text(params, "owner"), currency, asked, tuple(errors), _pipe_list(params, "compare")
+        _text(params, "owner"), currency, asked, tuple(errors), _compare_list(params)
     )
 
 

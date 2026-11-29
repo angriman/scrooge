@@ -41,6 +41,8 @@ describe('baselines helpers', () => {
 
 		const groups = groupBaselines(OPTIONS);
 		expect(groups.map((g) => g.heading)).toEqual(['Assets', 'Model portfolios', 'Custom']);
+		const withExtra = groupBaselines(OPTIONS.slice(0, 3), ['sp500', 'VT']);
+		expect(withExtra.find((g) => g.kind === 'custom')?.items.map((i) => i.key)).toEqual(['VT']);
 
 		setLanguage('it');
 		try {

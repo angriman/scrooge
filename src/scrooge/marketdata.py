@@ -151,7 +151,8 @@ def _closes(
         stored = store.price_days(conn, instrument.id, name)
         asked = store.asked_from(conn, _close_series(instrument.id), name)
         div_asked = store.asked_from(conn, _dividend_series(instrument.id), name)
-        wanted = _missing(first, last, stored if div_asked else None, div_asked and asked)
+        both_asked = max(asked, div_asked) if asked and div_asked else None
+        wanted = _missing(first, last, stored if div_asked else None, both_asked)
         if not wanted:
             continue
         try:
@@ -202,13 +203,17 @@ def _benchmark_spans(
         return []
     new: list[tuple[str, date]] = []
     for symbol in dict.fromkeys(benchmarks):
+        target = symbol.upper()
         found = next(
             (
                 instrument.id
                 for instrument in instruments
                 if instrument.type in PRICED
-                and symbol
-                in (instrument.symbol, symbols.get(instrument.symbol) or instrument.price_symbol)
+                and target
+                in (
+                    instrument.symbol.upper(),
+                    (symbols.get(instrument.symbol) or instrument.price_symbol or "").upper(),
+                )
             ),
             None,
         )

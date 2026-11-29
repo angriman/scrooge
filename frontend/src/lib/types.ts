@@ -794,9 +794,6 @@ export interface InvestedDay {
 	benchmarks: Amount[];
 }
 
-/** What holding a benchmark returned in percent, over the days the time-weighted return
- * counts, in the currency asked for; its price alone, what it paid out left out
- * (src/scrooge/benchmark.py). */
 export type BaselineKind = 'asset' | 'portfolio' | 'custom';
 
 export interface BaselineOption {
@@ -814,6 +811,8 @@ export interface PortfolioBaseline {
 	values: Amount[];
 }
 
+/** What holding a baseline returned in percent, over the days the time-weighted return
+ * counts, in the currency asked for, with dividends reinvested (src/scrooge/benchmark.py). */
 export interface BenchmarkReturn {
 	symbol: string;
 	return: Amount;
@@ -840,6 +839,7 @@ export interface PricesFetched {
 	closes: number;
 	rates: number;
 	splits: number;
+	dividends: number;
 	errors: string[];
 }
 

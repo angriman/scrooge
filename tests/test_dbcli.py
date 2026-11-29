@@ -1864,6 +1864,16 @@ def test_prices_fetches_what_is_held_and_says_what_it_stored(closed: Run) -> Non
     assert closed("prices", "--through", "2026-09-30", *paths) == dbcli.OK
     assert closed.output == "0 closes, 0 exchange rates and 0 splits stored.\n"
 
+    closed.source = FakeSource(
+        {"ACME": [(date(2026, 10, 2), "100")], "USDCHF=X": [(date(2026, 10, 2), "0.85")]},
+        dividends={"ACME": [prices.Dividend(date(2026, 10, 2), Decimal("1.25"))]},
+    )
+    assert closed("prices", "--through", "2026-10-05", *paths) == dbcli.NEEDS_REVIEW
+    assert (
+        closed.output.splitlines()[0]
+        == "1 closes, 1 exchange rates, 0 splits and 1 dividends stored."
+    )
+
 
 def test_prices_lists_what_it_could_not_fetch_and_fetches_up_to_yesterday(closed: Run) -> None:
     # Today's close is not final while a market is open, and it would never be fetched again.

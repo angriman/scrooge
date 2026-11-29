@@ -103,7 +103,7 @@ class Followed:
 
 def available(extra_symbols: Sequence[str] = ()) -> tuple[BaselineSpec, ...]:
     """Built-in presets followed by any extra configured ticker symbols."""
-    covered = {spec.weights[0][0] for spec in PRESETS if len(spec.weights) == 1}
+    covered = {sym for spec in PRESETS for sym, _ in spec.weights}
     extras: list[BaselineSpec] = []
     seen = set(covered)
     for raw in extra_symbols:
@@ -185,7 +185,8 @@ def _leg_series(
     rates: Mapping[str, Sequence[Decimal]],
 ) -> list[Decimal]:
     found = conn.execute(
-        "SELECT id, currency FROM instruments WHERE ? IN (symbol, price_symbol) "
+        "SELECT id, currency FROM instruments "
+        "WHERE upper(?) IN (upper(symbol), upper(price_symbol)) "
         "AND type IN ('etf', 'stock', 'fund') ORDER BY id LIMIT 1",
         (symbol,),
     ).fetchone()

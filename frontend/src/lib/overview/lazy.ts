@@ -44,6 +44,7 @@ export function createLazyCache<K, V>(
 	const resolved = new Map<K, V>();
 	const inflight = new Map<K, Promise<V>>();
 	const { aliasesOf, shouldCache } = options;
+	let epoch = 0;
 
 	function seed(key: K, value: V, aliases: readonly K[] = []): void {
 		resolved.set(key, value);
@@ -62,16 +63,21 @@ export function createLazyCache<K, V>(
 		if (pending) {
 			return { cached: false, promise: pending };
 		}
+		const startedAt = epoch;
 		const promise = fetchValue(key).then(
 			(value) => {
-				inflight.delete(key);
-				if (!shouldCache || shouldCache(value)) {
-					seed(key, value, aliasesOf ? aliasesOf(key, value) : []);
+				if (startedAt === epoch) {
+					inflight.delete(key);
+					if (!shouldCache || shouldCache(value)) {
+						seed(key, value, aliasesOf ? aliasesOf(key, value) : []);
+					}
 				}
 				return value;
 			},
 			(failure) => {
-				inflight.delete(key);
+				if (startedAt === epoch) {
+					inflight.delete(key);
+				}
 				throw failure;
 			}
 		);
@@ -80,6 +86,7 @@ export function createLazyCache<K, V>(
 	}
 
 	function clear(): void {
+		epoch += 1;
 		resolved.clear();
 		inflight.clear();
 	}

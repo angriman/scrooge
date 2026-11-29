@@ -242,7 +242,12 @@ def test_multi_asset_portfolio_splits_flows_withdraws_pro_rata_and_rebalances_an
 def test_available_and_validate_requested_presets_and_custom_symbols(
     conn: sqlite3.Connection,
 ) -> None:
-    fund(conn, "SPY", "SPY")
+    assert all(
+        spec.kind != benchmark.KIND_CUSTOM for spec in benchmark.available(benchmark.DEFAULT)
+    )
+    fund(conn, "spy", "spy.us")
+    price(conn, "spy", day(1), "100")
+    price(conn, "spy", day(2), "105")
     offered = benchmark.available(("VT", "chspi.sw", "vt", "sp500"))
     keys = [spec.key for spec in offered]
     assert keys[:3] == ["sp500", "nasdaq", "msci_world"]
@@ -254,6 +259,8 @@ def test_available_and_validate_requested_presets_and_custom_symbols(
         conn, ("SP500", "60_40", "spy", "chspi.sw", "sp500"), ("chspi.sw",)
     )
     assert validated == ("sp500", "60_40", "SPY", "CHSPI.SW")
+    followed_mixed = benchmark.follow(conn, "SPY", days(1, 2), money(100, 0), currency="USD")
+    assert followed_mixed.benchmark == Benchmark("SPY", D("5.00"))
     assert benchmark.validate_requested(conn, ()) == ()
     with pytest.raises(query.QueryError, match="No baseline named 'UNKNOWN'"):
         benchmark.validate_requested(conn, ("UNKNOWN",))
