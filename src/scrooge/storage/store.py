@@ -1018,6 +1018,14 @@ def add_split(
     ).rowcount
 
 
+def add_dividend(conn: sqlite3.Connection, instrument: int, day: date, amount: Decimal) -> int:
+    """Keep a cash dividend per share, unless one is stored for that day already."""
+    return conn.execute(
+        "INSERT OR IGNORE INTO dividends (instrument_id, date, amount) VALUES (?, ?, ?)",
+        (instrument, day.isoformat(), to_text(amount)),
+    ).rowcount
+
+
 def currencies(conn: sqlite3.Connection) -> list[str]:
     return [str(row[0]) for row in conn.execute("SELECT code FROM currencies ORDER BY code")]
 

@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 from starlette.applications import Starlette
 
-from scrooge import categories, cli, dbcli, networth, prices
+from scrooge import benchmark, categories, cli, dbcli, networth, prices
 from scrooge.extractors import ocr
 from scrooge.storage import db, holdings, store
 from scrooge.web import auth
@@ -1864,6 +1864,16 @@ def test_prices_fetches_what_is_held_and_says_what_it_stored(closed: Run) -> Non
     assert closed("prices", "--through", "2026-09-30", *paths) == dbcli.OK
     assert closed.output == "0 closes, 0 exchange rates and 0 splits stored.\n"
 
+    closed.source = FakeSource(
+        {"ACME": [(date(2026, 10, 2), "100")], "USDCHF=X": [(date(2026, 10, 2), "0.85")]},
+        dividends={"ACME": [prices.Dividend(date(2026, 10, 2), Decimal("1.25"))]},
+    )
+    assert closed("prices", "--through", "2026-10-05", *paths) == dbcli.NEEDS_REVIEW
+    assert (
+        closed.output.splitlines()[0]
+        == "1 closes, 1 exchange rates, 0 splits and 1 dividends stored."
+    )
+
 
 def test_prices_lists_what_it_could_not_fetch_and_fetches_up_to_yesterday(closed: Run) -> None:
     # Today's close is not final while a market is open, and it would never be fetched again.
@@ -2281,7 +2291,7 @@ def test_frozen_accounts_not_listed_by_name_are_refused(run: Run, named: str) ->
 
 @pytest.mark.parametrize(
     ("named", "benchmarks"),
-    [("", ("VT", "VOO")), ("benchmarks: [' vwrl.l', ^GSPC, VWRL.L]\n", ("VWRL.L", "^GSPC"))],
+    [("", benchmark.DEFAULT), ("benchmarks: [' vwrl.l', ^GSPC, VWRL.L]\n", ("VWRL.L", "^GSPC"))],
 )
 def test_the_investments_are_compared_with_the_benchmarks_of_the_config(
     run: Run, monkeypatch: pytest.MonkeyPatch, named: str, benchmarks: tuple[str, ...]

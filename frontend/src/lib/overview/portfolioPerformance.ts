@@ -222,27 +222,34 @@ export function shownTwr(
 	return { twr: null, twrSince: null };
 }
 
-export function perfCacheKey(range: Range, accounts: string | null): string {
-	return `${range}\n${accounts ?? ''}`;
+export function perfCacheKey(
+	range: Range,
+	accounts: string | null,
+	compare: string | null = null
+): string {
+	return `${range}\n${accounts ?? ''}\n${compare ?? ''}`;
 }
 
 export interface PortfolioPerfLoader {
 	peek(key: string): PortfolioPerformanceResponse | undefined;
 	load(key: string): LazyResult<PortfolioPerformanceResponse>;
+	clear(): void;
 }
 
 export function createPortfolioPerfLoader(
-	fetchPerf: (range: Range, accounts: string | null) => Promise<PortfolioPerformanceResponse>,
+	fetchPerf: (
+		range: Range,
+		accounts: string | null,
+		compare: string | null
+	) => Promise<PortfolioPerformanceResponse>,
 	initial?: { key: string; response: PortfolioPerformanceResponse }
 ): PortfolioPerfLoader {
 	const cache = createLazyCache<string, PortfolioPerformanceResponse>((key) => {
-		const sep = key.indexOf('\n');
-		const range = (sep === -1 ? key : key.slice(0, sep)) as Range;
-		const accounts = sep === -1 || !key.slice(sep + 1) ? null : key.slice(sep + 1);
-		return fetchPerf(range, accounts);
+		const [rawRange = '', rawAccounts = '', rawCompare = ''] = key.split('\n');
+		return fetchPerf(rawRange as Range, rawAccounts || null, rawCompare || null);
 	});
 	if (initial) {
 		cache.seed(initial.key, initial.response);
 	}
-	return { peek: cache.peek, load: cache.load };
+	return { peek: cache.peek, load: cache.load, clear: cache.clear };
 }

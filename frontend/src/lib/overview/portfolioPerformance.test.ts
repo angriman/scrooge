@@ -180,6 +180,9 @@ describe('portfolioPerformance helpers', () => {
 			values: ['0.00', '280.00'],
 			by_account: [],
 			by_holding: [isinFund, trading],
+			baselines: [],
+			missing_baselines: [],
+			available_baselines: [],
 			notes: []
 		};
 

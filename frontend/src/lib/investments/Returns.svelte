@@ -16,6 +16,7 @@ worth in each benchmark, and the same figures account by account.
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { benchmarkColor } from '#lib/design/data.js';
+	import { baselineLabel } from './baselines.js';
 	import {
 		compared,
 		described,
@@ -64,7 +65,10 @@ worth in each benchmark, and the same figures account by account.
 		fetching = true;
 		fetchErrors = [];
 		try {
-			const answer = await send<PricesFetched>('/api/prices', {}, token);
+			const payload = performance.missing_benchmarks.length
+				? { compare: performance.missing_benchmarks }
+				: {};
+			const answer = await send<PricesFetched>('/api/prices', payload, token);
 			const problem = errorMessage(answer);
 			if (problem !== null) {
 				fetchErrors = [problem];
@@ -287,7 +291,9 @@ worth in each benchmark, and the same figures account by account.
 							class="h-0 w-3 border-t-[1.5px] border-dashed"
 							style:border-color={benchmarkColor(index)}
 							aria-hidden="true"
-						></span>{t('investments.inBenchmarkLegend', { symbol: benchmark.symbol })}
+						></span>{t('investments.inBenchmarkLegend', {
+							symbol: baselineLabel(benchmark.symbol)
+						})}
 						<Amount value={shown.benchmarks[index]} {currency} places={0} class="text-ink" />
 					</span>
 				{/each}

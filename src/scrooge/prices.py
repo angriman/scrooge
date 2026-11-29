@@ -45,12 +45,22 @@ class Split:
 
 
 @dataclass(frozen=True, slots=True)
+class Dividend:
+    """Cash paid per share held before `day` (its ex-dividend day), in the instrument's
+    currency, as paid on `day` (not adjusted for later splits)."""
+
+    day: date
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class History:
     """What a symbol closed at, day by day, as it traded: not adjusted for later splits."""
 
     currency: str
     closes: tuple[tuple[date, Decimal], ...]  # oldest first; days without a close are absent
     splits: tuple[Split, ...] = ()
+    dividends: tuple[Dividend, ...] = ()
 
 
 class PriceSource(Protocol):
@@ -116,12 +126,13 @@ class Yahoo:
                 "period1": _epoch(first),
                 "period2": _epoch(max(last, self._today()) + timedelta(days=1)),
                 "interval": "1d",
-                "events": "split",
+                "events": "div,split",
             }
         )
         found = parse_chart(self._fetch(f"{_CHART}{quote(symbol, safe='')}?{query}"), symbol)
         closes = tuple((day, close) for day, close in found.closes if first <= day <= last)
-        return History(found.currency, closes, found.splits)
+        dividends = tuple(div for div in found.dividends if first <= div.day <= last)
+        return History(found.currency, closes, found.splits, dividends)
 
     def find(self, isin: str) -> str | None:
         query = urlencode({"q": isin, "quotesCount": 5, "newsCount": 0})
@@ -179,10 +190,29 @@ def parse_chart(payload: bytes, symbol: str) -> History:
             for day, close in zip(days, closes, strict=True)
             if close is not None
         ]
-        return History(str(meta["currency"]), tuple(history), tuple(splits))
+        dividends = _dividends(result, zone, splits, symbol)
+        return History(str(meta["currency"]), tuple(history), tuple(splits), dividends)
     except (KeyError, IndexError, TypeError, ValueError, InvalidOperation):
         msg = f"{symbol}: the price source's answer is not in the expected form"
         raise PriceError(msg) from None
+
+
+def _dividends(
+    result: dict[str, Any], zone: tzinfo, splits: list[Split], symbol: str
+) -> tuple[Dividend, ...]:
+    found = (result.get("events") or {}).get("dividends", {}).values()
+    by_day: dict[date, Decimal] = {}
+    for item in found:
+        amount = Decimal(str(item["amount"]))
+        if not amount.is_finite() or amount < 0:
+            msg = f"{symbol}: cannot store a dividend of {amount}"
+            raise PriceError(msg)
+        if amount > 0:
+            day = _day(item["date"], zone)
+            by_day[day] = by_day.get(day, Decimal(0)) + amount
+    return tuple(
+        Dividend(day, _unadjusted(amount, day, splits)) for day, amount in sorted(by_day.items())
+    )
 
 
 def parse_search(payload: bytes, isin: str) -> str | None:

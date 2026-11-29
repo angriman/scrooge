@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { isRedirect } from '@sveltejs/kit';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { page } from '$app/state';
@@ -14,6 +15,7 @@
 	} from '#lib/design/data.js';
 	import { addDays } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { parseCompareParam, sanitizeCompareParam } from '#lib/investments/baselines.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Investments from '#lib/overview/Investments.svelte';
 	import { incomeQuery, returnsQuery } from '#lib/overview/investments.js';
@@ -262,7 +264,9 @@
 	const perfBy = $derived(oneOf(here(), 'perf_by', PERF_BREAKDOWNS, DEFAULT_PERF_BREAKDOWN));
 	const perfTop = $derived(parseTop(here().searchParams.get('top')));
 	const perfAccounts = $derived(sanitizeAccountsParam(here().searchParams.get('accounts'), owner));
-	const currentPerfKey = $derived(perfCacheKey(range, perfAccounts));
+	const perfCompareSelected = $derived(parseCompareParam(here().searchParams.get('compare')));
+	const perfCompareParam = $derived(sanitizeCompareParam(here().searchParams.get('compare')));
+	const currentPerfKey = $derived(perfCacheKey(range, perfAccounts, perfCompareParam));
 
 	let perfOverride = $state.raw<{
 		loader: PortfolioPerfLoader;
@@ -483,6 +487,9 @@
 					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
 					onaccounts={(chosen: string | null) =>
 						show(here(), { accounts: chosen }, { shallow: true })}
+					compare={perfCompareSelected}
+					oncompare={(chosen: string | null) =>
+						show(here(), { compare: chosen }, { shallow: true })}
 					hidden={perfHidden}
 					onhidden={(next) => (perfHidden = next)}
 					hovered={perfHovered}
@@ -511,6 +518,18 @@
 					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
 					onaccounts={(chosen: string | null) =>
 						show(here(), { accounts: chosen }, { shallow: true })}
+					compare={perfCompareSelected}
+					oncompare={(chosen: string | null) =>
+						show(here(), { compare: chosen }, { shallow: true })}
+					token={data.session.prices ? data.session.token : null}
+					onfetched={async () => {
+						data.perfLoader.clear();
+						const current = here();
+						if (current !== page.url) {
+							await show(current, {}, { replace: true });
+						}
+						await invalidateAll();
+					}}
 					hidden={perfHidden}
 					onhidden={(next) => (perfHidden = next)}
 					hovered={perfHovered}

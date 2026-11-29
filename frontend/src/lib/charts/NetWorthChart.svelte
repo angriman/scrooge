@@ -19,6 +19,13 @@ reader is already looking, in the headline and the legend.
 		date: Date;
 	}
 
+	export interface Overlay {
+		key: string;
+		label: string;
+		color: string;
+		values: readonly string[];
+	}
+
 	interface Props {
 		series: Series;
 		/** The colour of each part, by name; a series without parts is drawn in `color`. */
@@ -29,6 +36,7 @@ reader is already looking, in the headline and the legend.
 		back: number | null;
 		/** Parts left out: the others are drawn, and the line is what they add up to. */
 		hidden?: ReadonlySet<string>;
+		overlays?: readonly Overlay[];
 		/** The day under the pointer, null when there is none. */
 		hovered?: Day | null;
 		/** Screen-reader name for the chart figure. */
@@ -45,6 +53,7 @@ reader is already looking, in the headline and the legend.
 		color = 'var(--brand)',
 		back,
 		hidden = new Set(),
+		overlays = [],
 		hovered = $bindable(null),
 		label = t('chart.netWorth'),
 		zeroLine = false,
@@ -108,13 +117,49 @@ reader is already looking, in the headline and the legend.
 		hovered = context?.tooltip.data ?? null;
 	});
 
+	const overlayLines = $derived(
+		overlays.map((overlay) => ({ ...overlay, numbers: overlay.values.map(approximate) }))
+	);
+
 	const yDomain = $derived.by((): [number, number] | undefined => {
 		if (!series.first || !total.length) return undefined;
 		const first = back === null ? 0 : Math.max(0, total.length - 1 - back);
-		const visible = parts.length
-			? [...line.slice(first), ...parts.flatMap((part) => part.values.slice(first))]
-			: total.slice(first);
-		return visible.length && visible.every((val) => Math.abs(val) < 1e-6) ? [-1, 1] : undefined;
+		if (!overlayLines.length) {
+			const visible = parts.length
+				? [...line.slice(first), ...parts.flatMap((part) => part.values.slice(first))]
+				: total.slice(first);
+			return visible.length && visible.every((val) => Math.abs(val) < 1e-6) ? [-1, 1] : undefined;
+		}
+		let low = zeroLine ? 0 : Infinity;
+		let high = zeroLine ? 0 : -Infinity;
+		for (let idx = first; idx < total.length; ++idx) {
+			if (parts.length) {
+				let pos = 0;
+				let neg = 0;
+				for (const part of parts) {
+					const val = part.values[idx] ?? 0;
+					if (val >= 0) pos += val;
+					else neg += val;
+				}
+				low = Math.min(low, neg, line[idx] ?? 0);
+				high = Math.max(high, pos, line[idx] ?? 0);
+			} else {
+				const val = total[idx] ?? 0;
+				low = Math.min(low, val);
+				high = Math.max(high, val);
+			}
+			for (const overlay of overlayLines) {
+				const val = overlay.numbers[idx];
+				if (val !== undefined) {
+					low = Math.min(low, val);
+					high = Math.max(high, val);
+				}
+			}
+		}
+		if (!Number.isFinite(low) || !Number.isFinite(high)) return undefined;
+		if (Math.abs(high - low) < 1e-6 && Math.abs(high) < 1e-6) return [-1, 1];
+		const pad = (high - low) * 0.05 || Math.abs(high) * 0.05 || 1;
+		return [zeroLine || low < 0 ? low - pad : Math.max(0, low - pad), high + pad];
 	});
 
 	const formatY = (value: number) => {
@@ -169,6 +214,13 @@ reader is already looking, in the headline and the legend.
 			{#if parts.length}
 				<Spline y={(row: Day) => line[row.index]} class="fill-none stroke-ink stroke-[1.5]" />
 			{/if}
+			{#each overlayLines as overlay (overlay.key)}
+				<Spline
+					y={(row: Day) => overlay.numbers[row.index]}
+					stroke={overlay.color}
+					class="fill-none stroke-[1.75] [stroke-dasharray:6_3]"
+				/>
+			{/each}
 		{/snippet}
 		{#snippet tooltip()}{/snippet}
 	</AreaChart>

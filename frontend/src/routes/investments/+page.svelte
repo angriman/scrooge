@@ -15,6 +15,8 @@
 	import { findHolding, holdingKey, holdingParam } from '#lib/holdings/returns.js';
 	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import BaselinePicker from '#lib/investments/BaselinePicker.svelte';
+	import { parseCompareParam } from '#lib/investments/baselines.js';
 	import Costs from '#lib/investments/Costs.svelte';
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
@@ -99,6 +101,7 @@
 				: t('investments.pageTitlePerformance')
 	);
 	const range = $derived(returns.rangeOf(page.url.searchParams.get('range')));
+	const compareSelected = $derived(parseCompareParam(page.url.searchParams.get('compare')));
 	const ranges = $derived(data.income?.ranges ?? []);
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
 	const showBills = $derived(Boolean(held && held.ladder.length >= 2 && held.ladder_day));
@@ -169,12 +172,19 @@
 			)}
 	/>
 	{#if view === 'performance' && data.performance?.performance.totals}
-		<Segmented
-			label={t('overview.rangeAria')}
-			value={range}
-			options={perfRanges}
-			onchange={(value) => show(page.url, { range: value })}
-		/>
+		<div class="flex flex-wrap items-center gap-2">
+			<BaselinePicker
+				options={data.performance.performance.available_baselines}
+				selected={compareSelected}
+				onchange={(next) => show(page.url, { compare: next })}
+			/>
+			<Segmented
+				label={t('overview.rangeAria')}
+				value={range}
+				options={perfRanges}
+				onchange={(value) => show(page.url, { range: value })}
+			/>
+		</div>
 	{/if}
 	{#if view === 'payouts' && ranges.length}
 		<Segmented

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Month, MonthRecap, NetWorth, Series } from '#lib/types.js';
 import {
 	createLatestRunner,
+	createLazyCache,
 	createMonthLoader,
 	createWorthLoader,
 	totalWorth,
@@ -437,6 +438,31 @@ describe('createLatestRunner', () => {
 		// No-ops after dispose().
 		runner.run('total');
 		expect(callbacks.onImmediate).not.toHaveBeenCalled();
+	});
+
+	it('clears cached entries and ignores pre-clear in-flight resolutions', async () => {
+		const stalePending = deferred<string>();
+		const freshPending = deferred<string>();
+		const fetchVal = vi
+			.fn<(key: string) => Promise<string>>()
+			.mockReturnValueOnce(stalePending.promise)
+			.mockReturnValueOnce(freshPending.promise);
+		const cache = createLazyCache(fetchVal);
+
+		const first = cache.load('ytd');
+		expect(first.cached).toBe(false);
+		cache.clear();
+		expect(cache.peek('ytd')).toBeUndefined();
+
+		const second = cache.load('ytd');
+		expect(second.cached).toBe(false);
+		stalePending.resolve('stale');
+		await flushMicrotasks();
+		expect(cache.peek('ytd')).toBeUndefined();
+
+		freshPending.resolve('fresh');
+		await flushMicrotasks();
+		expect(cache.peek('ytd')).toBe('fresh');
 	});
 });
 

@@ -794,9 +794,25 @@ export interface InvestedDay {
 	benchmarks: Amount[];
 }
 
-/** What holding a benchmark returned in percent, over the days the time-weighted return
- * counts, in the currency asked for; its price alone, what it paid out left out
- * (src/scrooge/benchmark.py). */
+export type BaselineKind = 'asset' | 'portfolio' | 'custom';
+
+export interface BaselineOption {
+	key: string;
+	kind: BaselineKind;
+	symbols: string[];
+}
+
+export interface PortfolioBaseline {
+	key: string;
+	kind: BaselineKind;
+	return: Amount;
+	gain: Amount;
+	end: Amount;
+	values: Amount[];
+}
+
+/** What holding a baseline returned in percent, over the days the time-weighted return
+ * counts, in the currency asked for, with dividends reinvested (src/scrooge/benchmark.py). */
 export interface BenchmarkReturn {
 	symbol: string;
 	return: Amount;
@@ -815,6 +831,7 @@ export interface PerformanceReport {
 	benchmarks: BenchmarkReturn[];
 	/** Benchmarks of the config without the closes or rate they need over this range. */
 	missing_benchmarks: string[];
+	available_baselines: BaselineOption[];
 }
 
 /** What `/api/prices` stored, and any symbols or currencies it could not fetch. */
@@ -822,6 +839,7 @@ export interface PricesFetched {
 	closes: number;
 	rates: number;
 	splits: number;
+	dividends: number;
 	errors: string[];
 }
 
@@ -872,6 +890,9 @@ export interface PortfolioPerformanceReport {
 	values: Amount[];
 	by_account: PortfolioSlice[];
 	by_holding: PortfolioSlice[];
+	baselines: PortfolioBaseline[];
+	missing_baselines: string[];
+	available_baselines: BaselineOption[];
 	notes: string[];
 }
 

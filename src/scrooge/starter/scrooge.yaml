@@ -46,9 +46,9 @@ currency: $currency
 # A bare name is every account so called; {<owner>: <name>} is that person's alone.
 # frozen: [Deposito affitto, {Anna: Risparmio}]
 
-# What the investments' returns are set beside, by their symbols as Yahoo knows them:
-# `scrooge prices` fetches their closes. VT (the world) and VOO (the S&P 500) without it;
-# [] for none.
-# benchmarks: [VT, VOO]
+# Symbols fetched by `scrooge prices` for optional performance baseline comparisons (as Yahoo
+# knows them). Built-in baseline ETFs (VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT) without it;
+# [] to skip fetching baseline tickers; include any extra tickers alongside the ones you use.
+# benchmarks: [VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT]
 
 $serve

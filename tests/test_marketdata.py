@@ -11,7 +11,7 @@ import pytest
 from scrooge import marketdata, staging
 from scrooge.marketdata import Refreshed
 from scrooge.models import CashBalance, Holding, SecurityTrade
-from scrooge.prices import Split
+from scrooge.prices import Dividend, Split
 from scrooge.storage import db, store
 from tests.fakes import FakeMaturities, FakeSource
 from tests.storage.helpers import AUGUST, SEPTEMBER, batch, rows, statement, trade
@@ -204,6 +204,47 @@ def test_splits_are_stored_once(conn: sqlite3.Connection) -> None:
     assert marketdata.refresh(conn, source, through=day(20), now=NOW).splits == 1
     assert marketdata.refresh(conn, source, through=END, now=LATER).splits == 0
     assert rows(conn, "SELECT date, numerator, denominator FROM splits") == [("2026-09-10", 4, 1)]
+
+
+def test_dividends_are_stored_once_and_backfilled_when_closes_predate_dividend_tracking(
+    conn: sqlite3.Connection,
+) -> None:
+    hold(conn, bought("WIDG", "10", day(3)))
+    divs = [Dividend(day(15), D("0.42")), Dividend(day(29), D("0.45"))]
+    source = FakeSource({"WIDG": WEEK, "USDCHF=X": USD}, dividends={"WIDG": divs})
+    first_run = marketdata.refresh(conn, source, through=day(20), now=NOW)
+    assert first_run.dividends == 1
+    second_run = marketdata.refresh(conn, source, through=END, now=LATER)
+    assert second_run.dividends == 1
+    assert marketdata.refresh(conn, source, through=END, now=LATER).dividends == 0
+    assert rows(conn, "SELECT date, amount FROM dividends ORDER BY date") == [
+        ("2026-09-15", "0.42"),
+        ("2026-09-29", "0.45"),
+    ]
+
+    conn.execute("DELETE FROM dividends")
+    conn.execute("DELETE FROM asked_from WHERE series LIKE 'dividend:%'")
+    backfill = FakeSource(
+        {"WIDG": [(day(15), "999"), *WEEK], "USDCHF=X": USD},
+        dividends={"WIDG": divs},
+    )
+    done = marketdata.refresh(conn, backfill, through=END, now=LATER)
+    assert (done.closes, done.dividends) == (0, 2)
+    assert dict(rows(conn, "SELECT date, close FROM prices"))["2026-09-15"] == "51"
+    idle = FakeSource()
+    assert marketdata.refresh(conn, idle, through=END, now=LATER) == Refreshed(0, 0, 0, ())
+    assert idle.asked == []
+
+    inst_id = int(conn.execute("SELECT id FROM instruments WHERE symbol = 'WIDG'").fetchone()[0])
+    conn.execute("DELETE FROM dividends WHERE date = '2026-09-15'")
+    conn.execute("DELETE FROM asked_from WHERE series = ?", (f"dividend:{inst_id}",))
+    store.set_asked_from(conn, f"dividend:{inst_id}", "fetched:fake", day(25))
+    earlier = marketdata.refresh(conn, backfill, through=END, now=LATER)
+    assert earlier.dividends == 1
+    assert rows(conn, "SELECT date, amount FROM dividends ORDER BY date") == [
+        ("2026-09-15", "0.42"),
+        ("2026-09-29", "0.45"),
+    ]
 
 
 def test_an_empty_database_asks_for_nothing(conn: sqlite3.Connection) -> None:

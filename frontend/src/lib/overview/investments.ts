@@ -7,6 +7,7 @@ import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { day } from '#lib/format/date.js';
 import { approximate } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
+import { sanitizeCompareParam } from '#lib/investments/baselines.js';
 import { net, withheld } from '#lib/investments/income.js';
 import { DEFAULT_RANGE as RETURNS_RANGE, over } from '#lib/investments/performance.js';
 import type {
@@ -125,6 +126,8 @@ export function incomeShown(shown: Loaded<InvestmentIncome>): IncomeShown {
 export function returnsQuery(url: Address, range: Range): URLSearchParams {
 	const query = pick(url, ['owner', 'currency']);
 	if (range !== RETURNS_RANGE) query.set('range', range);
+	const compare = sanitizeCompareParam(url.searchParams.get('compare'));
+	if (compare) query.set('compare', compare);
 	return query;
 }
 

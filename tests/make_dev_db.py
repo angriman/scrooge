@@ -89,7 +89,19 @@ SHOPS = """  - {match: 'ALPENBAHN', category: Trains}
 """
 FALLBACK = "\n  # make dev-db: whatever is left\n  - {match: '.', category: Gifts}\n"
 # Invented closes, in the instrument's currency, from the first day prices are asked for.
-CLOSES = {"ACME": "113.1", "GOOG": "204.3", "WIDG": "54.25", "VT": "130", "VOO": "560"}
+CLOSES = {
+    "ACME": "113.1",
+    "GOOG": "204.3",
+    "WIDG": "54.25",
+    "VT": "130",
+    "VOO": "560",
+    "QQQ": "510",
+    "URTH": "165",
+    "GLD": "245",
+    "BIL": "91.6",
+    "BNDW": "69.5",
+    "TLT": "92.4",
+}
 FUNDS = {"CH0000000011": ("ALPHACH.SW", "1510"), "CH0000000029": ("ALPHAWLD.SW", "1310")}
 RATES = {"USD": "0.80", "EUR": "0.94", "GBP": "1.07", "JPY": "0.0054"}
 FIRST = date(2024, 12, 1)

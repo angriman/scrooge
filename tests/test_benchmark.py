@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import benchmark, performance
+from scrooge import benchmark, performance, query
 from scrooge.benchmark import Benchmark, BenchmarkError
 from scrooge.networth import MissingRateError
 from scrooge.storage import db, store
@@ -185,3 +185,82 @@ def test_a_benchmark_s_return_counts_from_where_the_time_weighted_return_does(
         currency="USD",
     )
     assert followed[0].benchmark.returned == D("25.00")  # from the end of the 2nd
+
+
+def test_dividends_are_reinvested_on_ex_date_and_across_splits(conn: sqlite3.Connection) -> None:
+    bil = fund(conn, "BIL", "BIL")
+    price(conn, "BIL", day(1), "100")
+    store.add_dividend(conn, bil, day(1), D("0.50"))
+    price(conn, "BIL", day(2), "99")
+    store.add_dividend(conn, bil, day(2), D("1"))
+    price(conn, "BIL", day(4), "50")
+    store.add_split(conn, bil, day(4), 2, 1)
+    store.add_dividend(conn, bil, day(4), D("0.50"))
+
+    followed = benchmark.follow(conn, "tbills", days(1, 4), money(990, 0, 0, 0), currency="USD")
+    assert followed.benchmark == Benchmark("tbills", D("2.02"))
+    assert followed.values == (D("990.00"), D("990.00"), D("990.00"), D("1010.00"))
+    assert followed.gains == (D("0.00"), D("0.00"), D("0.00"), D("20.00"))
+
+
+def test_multi_asset_portfolio_splits_flows_withdraws_pro_rata_and_rebalances_annually(
+    conn: sqlite3.Connection,
+) -> None:
+    fund(conn, "URTH", "URTH")
+    fund(conn, "BNDW", "BNDW")
+    d0 = date(2025, 12, 30)
+    d1 = date(2025, 12, 31)
+    d2 = date(2026, 1, 1)
+    d3 = date(2026, 1, 2)
+    span = [d0, d1, d2, d3]
+    price(conn, "URTH", d0, "100")
+    price(conn, "URTH", d1, "200")
+    price(conn, "URTH", d2, "220")
+    price(conn, "URTH", d3, "220")
+    price(conn, "BNDW", d0, "100")
+    price(conn, "BNDW", d1, "100")
+    price(conn, "BNDW", d2, "100")
+    price(conn, "BNDW", d3, "100")
+
+    followed = benchmark.follow(
+        conn,
+        "60_40",
+        span,
+        [D(1000), D(0), D(100), D(-200)],
+        late=[D(0), D(0), D(100), D(0)],
+        currency="USD",
+    )
+    assert followed.values == (D("1000.00"), D("1600.00"), D("1796.00"), D("1596.00"))
+    assert followed.gains == (D("0.00"), D("600.00"), D("696.00"), D("696.00"))
+    assert followed.benchmark == Benchmark("60_40", D("69.60"))
+
+    wiped = benchmark.follow(conn, "60_40", [d0, d1], [D(100), D(-500)], currency="USD")
+    assert wiped.values == (D("100.00"), D("0.00"))
+    assert wiped.gains == (D("0.00"), D("60.00"))
+
+
+def test_available_and_validate_requested_presets_and_custom_symbols(
+    conn: sqlite3.Connection,
+) -> None:
+    assert all(
+        spec.kind != benchmark.KIND_CUSTOM for spec in benchmark.available(benchmark.DEFAULT)
+    )
+    fund(conn, "spy", "spy.us")
+    price(conn, "spy", day(1), "100")
+    price(conn, "spy", day(2), "105")
+    offered = benchmark.available(("VT", "chspi.sw", "vt", "sp500"))
+    keys = [spec.key for spec in offered]
+    assert keys[:3] == ["sp500", "nasdaq", "msci_world"]
+    assert "CHSPI.SW" in keys
+    assert keys.count("all_world") == 1
+    assert "VT" not in keys
+
+    validated = benchmark.validate_requested(
+        conn, ("SP500", "60_40", "spy", "chspi.sw", "sp500"), ("chspi.sw",)
+    )
+    assert validated == ("sp500", "60_40", "SPY", "CHSPI.SW")
+    followed_mixed = benchmark.follow(conn, "SPY", days(1, 2), money(100, 0), currency="USD")
+    assert followed_mixed.benchmark == Benchmark("SPY", D("5.00"))
+    assert benchmark.validate_requested(conn, ()) == ()
+    with pytest.raises(query.QueryError, match="No baseline named 'UNKNOWN'"):
+        benchmark.validate_requested(conn, ("UNKNOWN",))

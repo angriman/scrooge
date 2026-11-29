@@ -821,3 +821,21 @@ def test_migrations_can_be_applied_up_to_a_version_and_each_is_named_by_its_file
     names = db.names()
     assert sorted(names) == every
     assert names[1] == "0001_initial"
+
+
+def test_dividends_enforce_instrument_reference_and_iso_date_and_ignore_duplicates(
+    conn: sqlite3.Connection,
+) -> None:
+    store.ensure_currency(conn, "USD")
+    inst_id = store.instrument_id(conn, "BIL", "ETFs", "USD")
+    ex_day = datetime(2026, 9, 1, tzinfo=NOW.tzinfo).date()
+    assert store.add_dividend(conn, inst_id, ex_day, Decimal("0.38")) == 1
+    assert store.add_dividend(conn, inst_id, ex_day, Decimal("0.99")) == 0
+    stored = conn.execute(
+        "SELECT date, amount FROM dividends WHERE instrument_id = ?", (inst_id,)
+    ).fetchall()
+    assert [tuple(row) for row in stored] == [("2026-09-01", "0.38")]
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        conn.execute("INSERT INTO dividends VALUES (999, '2026-09-02', '0.10')")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute("INSERT INTO dividends VALUES (?, '2026-09-31', '0.10')", (inst_id,))

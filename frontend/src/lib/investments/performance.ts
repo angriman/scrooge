@@ -15,6 +15,7 @@ import type {
 	Measured,
 	MeasuredAccount
 } from '#lib/types.js';
+import { baselineLabel } from './baselines.js';
 
 export { RANGES, rangeOptions, type Range };
 
@@ -149,23 +150,19 @@ export function plot(series: readonly InvestedDay[], frame: Frame): Plot | null 
 	};
 }
 
-/** How the benchmarks did over the days the time-weighted return counts, to set beside it:
- * `VT +12.3%, VOO +15.0% over the same period`. Null without a return or a benchmark. */
 export function compared(
 	twr: Amount | null,
 	benchmarks: readonly BenchmarkReturn[]
 ): string | null {
 	if (twr === null || !benchmarks.length) return null;
 	const each = benchmarks.map(
-		(benchmark) => `${benchmark.symbol} ${signedPercent(benchmark.return)}`
+		(benchmark) => `${baselineLabel(benchmark.symbol)} ${signedPercent(benchmark.return)}`
 	);
 	return t('investments.benchmarksCompared', { list: each.join(', ') });
 }
 
-/** What the chart's caption says of the benchmarks' lines, after what it says of the others;
- * nothing without a benchmark. */
 export function instead(benchmarks: readonly BenchmarkReturn[]): string {
-	const symbols = benchmarks.map((benchmark) => benchmark.symbol);
+	const symbols = benchmarks.map((benchmark) => baselineLabel(benchmark.symbol));
 	if (!symbols.length) return '';
 	if (symbols.length === 1) return t('investments.benchmarkSingle', { symbol: symbols[0] });
 	const rest = symbols.slice(1).map((symbol) => t('investments.inSymbolPhrase', { symbol }));
@@ -176,13 +173,11 @@ export function instead(benchmarks: readonly BenchmarkReturn[]): string {
 	});
 }
 
-/** A single quiet note naming the benchmarks without stored closes or rates for this range.
- * Null when every benchmark asked for is shown (or none are configured). */
 export function missingBenchmarksNote(missing: readonly string[]): string | null {
 	if (!missing.length) return null;
 	return t(
 		missing.length === 1 ? 'investments.benchmarksMissingOne' : 'investments.benchmarksMissingMany',
-		{ benchmarks: joinList(missing) }
+		{ benchmarks: joinList(missing.map(baselineLabel)) }
 	);
 }
 

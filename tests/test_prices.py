@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from scrooge import prices
-from scrooge.prices import History, PriceError, Split, TreasuryDirect, Yahoo, significant
+from scrooge.prices import Dividend, History, PriceError, Split, TreasuryDirect, Yahoo, significant
 
 FIXTURES = Path(__file__).parent / "fixtures" / "yahoo"
 CHART = (FIXTURES / "chart.json").read_bytes()
@@ -72,8 +72,36 @@ def test_history_is_asked_up_to_today_and_cut_to_the_days_wanted() -> None:
         "period1": ["1757289600"],  # 8 September 2025, 00:00 UTC
         "period2": ["1759363200"],  # the end of today, 1 October
         "interval": ["1d"],
-        "events": ["split"],
+        "events": ["div,split"],
     }
+
+
+def test_dividends_are_unadjusted_for_later_splits_summed_by_day_and_cut_to_the_range() -> None:
+    chart = json.loads(CHART)
+    chart["chart"]["result"][0]["events"]["dividends"] = {
+        "1757338200": {"amount": 0.5, "date": 1757338200},
+        "1757338201": {"amount": 0.125, "date": 1757338200},
+        "1757511000": {"amount": 0.3, "date": 1757511000},
+        "1757683800": {"amount": 0.0, "date": 1757683800},
+        "1759320000": {"amount": 0.4, "date": 1759320000},
+    }
+    history = yahoo(json.dumps(chart).encode())[0].history(
+        "WIDG", date(2025, 9, 8), date(2025, 9, 30)
+    )
+    assert history.dividends == (
+        Dividend(date(2025, 9, 8), D("2.5")),
+        Dividend(date(2025, 9, 10), D("0.3")),
+    )
+
+
+@pytest.mark.parametrize("bad", [-0.25, "NaN", "Infinity"])
+def test_a_negative_or_non_finite_dividend_is_refused(bad: object) -> None:
+    chart = json.loads(CHART)
+    chart["chart"]["result"][0]["events"]["dividends"] = {
+        "1757338200": {"amount": bad, "date": 1757338200}
+    }
+    with pytest.raises(PriceError, match="WIDG:"):
+        yahoo(json.dumps(chart).encode())[0].history("WIDG", date(2025, 9, 1), date(2025, 9, 30))
 
 
 def test_a_day_after_today_is_asked_for_as_it_is() -> None:
