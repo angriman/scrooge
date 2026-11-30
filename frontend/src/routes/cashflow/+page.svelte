@@ -2,7 +2,6 @@
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import AsPaid from '#lib/cashflow/AsPaid.svelte';
 	import Flow from '#lib/cashflow/Flow.svelte';
 	import Income from '#lib/cashflow/Income.svelte';
 	import Lead from '#lib/cashflow/Lead.svelte';
@@ -152,8 +151,4 @@
 			<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
 		</div>
 	{/if}
-
-	<div class="mt-6">
-		<AsPaid {report} />
-	</div>
 {/if}

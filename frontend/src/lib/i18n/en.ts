@@ -421,10 +421,6 @@ export const en = {
 	'cashflow.recurringEmpty': 'Nothing is paid at a steady pace now.',
 	'cashflow.hideStopped': 'Hide the {count} that stopped',
 	'cashflow.showStopped': 'Show the {count} that stopped',
-	'cashflow.asPaidSummary': 'In each currency, as paid',
-	'cashflow.asPaidNote':
-		'What came in and went out in each currency, before anything is converted. Investing is what went into securities, or came back out of them.',
-	'cashflow.colInvesting': 'Investing',
 
 	'investments.pageTitle': 'Investments · scrooge',
 	'investments.pageTitlePerformance': 'Performance · scrooge',

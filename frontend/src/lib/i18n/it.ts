@@ -428,10 +428,6 @@ export const it: Messages = {
 	'cashflow.recurringEmpty': 'Nessuna spesa ricorrente attiva al momento.',
 	'cashflow.hideStopped': 'Nascondi i {count} cessati',
 	'cashflow.showStopped': 'Mostra i {count} cessati',
-	'cashflow.asPaidSummary': 'Per ciascuna valuta, al cambio originale',
-	'cashflow.asPaidNote':
-		'Entrate e uscite per valuta prima della conversione. Investimenti indica i flussi da e verso i titoli.',
-	'cashflow.colInvesting': 'Investimenti',
 
 	'investments.pageTitle': 'Investimenti · scrooge',
 	'investments.pageTitlePerformance': 'Rendimento · scrooge',
