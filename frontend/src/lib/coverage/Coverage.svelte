@@ -7,6 +7,7 @@ over time, statements, typed figures) in the side panel.
 -->
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import type { Snippet } from 'svelte';
 	import { addDays, day, daysBetween } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
 	import { isYearRange, parseRange, standardRangeOptions, type Range } from '#lib/period.js';
@@ -35,6 +36,8 @@ over time, statements, typed figures) in the side panel.
 		registerRow?: (key: string, el: HTMLButtonElement | null) => void;
 		/** What the list is called; how many accounts it has unless given. */
 		title?: string;
+		/** Optional action rendered in the section header beside the timeline controls. */
+		headerAction?: Snippet;
 	}
 
 	let {
@@ -46,7 +49,8 @@ over time, statements, typed figures) in the side panel.
 		selected = null,
 		onchoose,
 		registerRow,
-		title
+		title,
+		headerAction
 	}: Props = $props();
 	const titleId = $props.id();
 
@@ -118,7 +122,7 @@ over time, statements, typed figures) in the side panel.
 					? t('accounts.countOne')
 					: t('accounts.countMany', { count: accounts.length }))}
 		</h2>
-		<div class="flex flex-wrap items-center gap-4">
+		<div class="flex flex-wrap items-center gap-3 sm:gap-4">
 			<span class="flex items-center gap-3 text-caption text-ink-muted" aria-hidden="true">
 				<span class="flex items-center gap-1.5"
 					><span class="h-2 w-4 rounded-mark bg-data-7"></span>{t('accounts.legendCommitted')}</span
@@ -133,6 +137,9 @@ over time, statements, typed figures) in the side panel.
 				options={ranges}
 				onchange={(chosen) => show(here(), { range: chosen }, { shallow: true })}
 			/>
+			{#if headerAction}
+				{@render headerAction()}
+			{/if}
 		</div>
 	</header>
 

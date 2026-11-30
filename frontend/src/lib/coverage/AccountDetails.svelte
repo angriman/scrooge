@@ -230,15 +230,23 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 	</section>
 {/if}
 
-<!-- Typed figures -->
+<!-- Manual balances -->
 {#if showTypedSection}
 	<section class="mb-6">
-		<div class="mb-2 flex items-baseline justify-between gap-2">
+		<div
+			class={cn(
+				'flex items-baseline justify-between gap-2',
+				account.typable !== 'none' ? 'mb-1' : 'mb-2'
+			)}
+		>
 			<h3 class="text-small font-medium text-ink-secondary">{t('accounts.typedHeading')}</h3>
 			{#if account.typed.length}
 				<span class="text-caption text-ink-muted tabular-nums">{account.typed.length}</span>
 			{/if}
 		</div>
+		{#if account.typable !== 'none'}
+			<p class="mb-3 text-caption text-ink-muted">{t('typed.note')}</p>
+		{/if}
 
 		{#if account.typed.length}
 			<ul class="mb-4 grid gap-1">
@@ -288,7 +296,9 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 
 		{#if canType && token && account.typable !== 'none'}
 			<div class="rounded-control border border-line bg-sunken/40 dark:bg-raised/30 p-3">
-				<p class="mb-2 text-caption font-medium text-ink-secondary">{t('typed.addHeading')}</p>
+				<p class="mb-2 text-caption font-medium text-ink-secondary">
+					{t(account.typable === 'both' ? 'typed.title' : 'typed.addHeading')}
+				</p>
 				<TypedFigure
 					owners={[account.owner]}
 					owner={account.owner}
