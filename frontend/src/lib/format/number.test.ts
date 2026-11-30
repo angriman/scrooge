@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	approximate,
+	currencySymbol,
 	difference,
 	exact,
 	negate,
@@ -176,5 +177,32 @@ describe('approximate', () => {
 
 	it('refuses what is not a decimal', () => {
 		expect(() => approximate('NaN')).toThrow(RangeError);
+	});
+});
+
+describe('currencySymbol', () => {
+	it('maps unambiguous ISO codes to their standard symbols', () => {
+		expect(currencySymbol('USD')).toBe('$');
+		expect(currencySymbol('EUR')).toBe('€');
+		expect(currencySymbol('GBP')).toBe('£');
+	});
+
+	it('normalizes case and surrounding whitespace', () => {
+		expect(currencySymbol(' usd ')).toBe('$');
+		expect(currencySymbol('eur')).toBe('€');
+		expect(currencySymbol(' gbp')).toBe('£');
+		expect(currencySymbol(' chf ')).toBe('CHF');
+	});
+
+	it('keeps CHF and ambiguous or unknown codes readable as uppercase ISO codes', () => {
+		expect(currencySymbol('CHF')).toBe('CHF');
+		expect(currencySymbol('CAD')).toBe('CAD');
+		expect(currencySymbol('AUD')).toBe('AUD');
+		expect(currencySymbol('HKD')).toBe('HKD');
+		expect(currencySymbol('SGD')).toBe('SGD');
+		expect(currencySymbol('JPY')).toBe('JPY');
+		expect(currencySymbol('XYZ')).toBe('XYZ');
+		expect(currencySymbol('')).toBe('');
+		expect(currencySymbol('   ')).toBe('');
 	});
 });

@@ -8,6 +8,19 @@ export const GROUP = '’';
 /** Before a negative figure: a minus, as wide as a plus, not a hyphen. */
 export const MINUS = '−';
 
+const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map([
+	['USD', '$'],
+	['EUR', '€'],
+	['GBP', '£']
+]);
+
+/** Display symbol for an unambiguous currency (`USD` → `$`, `EUR` → `€`, `GBP` → `£`), keeping
+ * `CHF` and ambiguous or unmapped codes (`CAD`, `AUD`, `JPY`, …) as their uppercase ISO code. */
+export function currencySymbol(currency: string): string {
+	const code = currency.trim().toUpperCase();
+	return CURRENCY_SYMBOLS.get(code) ?? code;
+}
+
 type Rounding = 'half-even' | 'half-up';
 
 /** A decimal exactly: its magnitude is `units` / 10^`scale`. */

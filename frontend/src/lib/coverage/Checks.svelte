@@ -5,7 +5,7 @@ worked out here for the same accounts and day. Folded away unless asked for (`#c
 -->
 <script lang="ts">
 	import { day } from '#lib/format/date.js';
-	import { approximate, money } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money } from '#lib/format/number.js';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { Check } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
@@ -66,7 +66,7 @@ worked out here for the same accounts and day. Folded away unless asked for (`#c
 						<td class="py-2 text-ink-secondary">{lineLabel(check.label)}</td>
 						<td class="py-2 text-right whitespace-nowrap">
 							{money(check.printed)}
-							<span class="text-caption text-ink-muted">{check.currency}</span>
+							<span class="text-caption text-ink-muted">{currencySymbol(check.currency)}</span>
 						</td>
 						<td class="py-2 text-right whitespace-nowrap">
 							{#if check.derived === null}<span class="text-ink-muted"

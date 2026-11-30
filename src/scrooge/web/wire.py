@@ -44,6 +44,7 @@ from scrooge import (
     suggestions,
     typed,
 )
+from scrooge import build as build_
 from scrooge import holding_detail as holding_detail_
 from scrooge.context import Context
 from scrooge.merchants import Merchants
@@ -79,6 +80,15 @@ def unless_rate_missing(errors: list[str], compute: Callable[[], _T], fallback: 
     except networth.MissingRateError as exc:
         errors.append(sentence(exc))
         return fallback
+
+
+def build(info: build_.Info) -> JSON:
+    """Which version, commit, and build date this app is running."""
+    return {
+        "version": info.version,
+        "sha": info.sha,
+        "date": info.date,
+    }
 
 
 def person(shown: query.Person, covered: date | None = None) -> JSON:

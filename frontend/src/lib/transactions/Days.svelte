@@ -5,13 +5,13 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 -->
 <script lang="ts">
 	import { weekday } from '#lib/format/date.js';
-	import { signed } from '#lib/format/number.js';
+	import { currencySymbol, signed } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Transaction } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import TransactionRow from './TransactionRow.svelte';
 	import type { DetailKind } from './detail.js';
-	import { groupByDay, ROW_GRID } from './summary.js';
+	import { groupByDay, hasWideCurrency, ROW_GRID } from './summary.js';
 
 	interface Props {
 		rows: Transaction[];
@@ -29,6 +29,8 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 		$props();
 
 	const days = $derived(groupByDay(rows, booking));
+	const wideCurrency = $derived(hasWideCurrency(rows.map((row) => row.currency)));
+	const slotWidth = $derived(wideCurrency ? 'w-[3.2ch]' : 'w-[1.5ch]');
 </script>
 
 <div class="space-y-3">
@@ -51,10 +53,13 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 			<header class="flex items-baseline justify-between gap-4 px-3 pb-1">
 				<h3 class="text-small font-medium text-ink-secondary">{weekday(group.day, thisYear)}</h3>
 				<p class="text-right text-caption text-ink-muted tabular-nums">
-					{#each group.totals as total, index (total.currency)}{#if index}, {' '}{/if}<span
+					{#each group.totals as total, index (total.currency)}{@const last =
+							index === group.totals.length - 1}{#if index}, {' '}{/if}<span
 							class="whitespace-nowrap"
-							>{signed(total.total)}<span class="ml-1.5 inline-block w-[3.2ch] text-left"
-								>{total.currency}</span
+							>{signed(total.total)}<span
+								class={last
+									? cn('ml-1.5 inline-block text-left text-[0.6875rem]', slotWidth)
+									: 'ml-1 text-[0.6875rem]'}>{currencySymbol(total.currency)}</span
 							></span
 						>{/each}
 				</p>
@@ -67,6 +72,7 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 						{thisYear}
 						{people}
 						{changeable}
+						{wideCurrency}
 						{activeDetail}
 						{ondetail}
 						{onedit}

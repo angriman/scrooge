@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { money } from '#lib/format/number.js';
-import { setLanguage } from '#lib/i18n/index.svelte.js';
+import { setLanguage, t } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, HoldingReturns, Position } from '#lib/types.js';
 import {
+	HOLDINGS_GRID,
 	columnsOf,
 	dashNotes,
 	findHolding,
@@ -10,6 +11,7 @@ import {
 	holdingParam,
 	periodLines,
 	realisedText,
+	returnHeaderKey,
 	sortHoldings,
 	sortOptions,
 	withheldNote,
@@ -237,6 +239,11 @@ describe('dashNotes', () => {
 		setLanguage('it');
 		try {
 			expect(sortOptions().map((o) => o.label)).toEqual(['Valore', 'Guadagno', 'Rendimento', '1A']);
+			expect(t(returnHeaderKey('value'))).toBe('Guadagno / Rend.');
+			expect(t(returnHeaderKey('gain'))).toBe('Guadagno / Rend.');
+			expect(t(returnHeaderKey('return'))).toBe('Guadagno / Rend.');
+			expect(t(returnHeaderKey('year'))).toBe('Rendimento 1A');
+			expect(t('holdings.colShare')).toBe('Quota');
 			const columns = columnsOf(holding('ACME'), false);
 			expect(columns[0].label).toBe('Rendimento');
 			expect(periodLines(columns)[3]).toMatchObject({
@@ -248,5 +255,22 @@ describe('dashNotes', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('HOLDINGS_GRID and returnHeaderKey', () => {
+	it('exports the shared 5-column desktop grid template', () => {
+		expect(HOLDINGS_GRID).toBe('sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]');
+	});
+
+	it('picks Gain / Return for value, gain and return sorts, and 1Y return for year sort', () => {
+		expect(returnHeaderKey('value')).toBe('holdings.colGainReturn');
+		expect(returnHeaderKey('gain')).toBe('holdings.colGainReturn');
+		expect(returnHeaderKey('return')).toBe('holdings.colGainReturn');
+		expect(returnHeaderKey('year')).toBe('holdings.colYearReturn');
+
+		expect(t(returnHeaderKey('value'))).toBe('Gain / Return');
+		expect(t(returnHeaderKey('year'))).toBe('1Y return');
+		expect(t('holdings.colShare')).toBe('Share');
 	});
 });

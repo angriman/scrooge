@@ -17,6 +17,12 @@ export interface Person {
 	covered: Day | null;
 }
 
+export interface BuildInfo {
+	version: string | null;
+	sha: string | null;
+	date: string | null;
+}
+
 export interface Session {
 	people: Person[];
 	currencies: string[];
@@ -32,6 +38,7 @@ export interface Session {
 	/** Whose figures can be typed (`/api/accounts/typed`); empty over a copy. */
 	typing: string[];
 	token: string;
+	build: BuildInfo;
 }
 
 export interface Part {

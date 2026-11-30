@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories, networth, overview, staging
+from scrooge import build, categories, networth, overview, staging
 from scrooge.models import Kind
 from scrooge.storage import db
 from scrooge.web import app as webapp
@@ -50,8 +50,37 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     assert sent["signing"] is False
     assert sent["prices"] is False
     assert sent["token"]
+    assert set(sent["build"]) == {"version", "sha", "date"}
+    assert sent["build"]["version"] is not None
 
     assert {person["covered"] for person in sent["people"]} == {"2026-09-30"}
+
+
+def test_the_session_exposes_build_info_across_read_only_and_auth_boundaries(
+    database: Path,
+) -> None:
+    info = build.Info(version="0.1.0", sha=None, date="2026-11-30")
+    ro = TestClient(
+        webapp.create_app(database, currency="CHF", read_only=True, build=info),
+        base_url=SITE,
+    )
+    assert ro.get("/api/session").json()["build"] == {
+        "version": "0.1.0",
+        "sha": None,
+        "date": "2026-11-30",
+    }
+
+    guarded = TestClient(
+        webapp.create_app(database, password=STORED, build=info),
+        base_url=SITE,
+    )
+    assert guarded.get("/api/session", follow_redirects=False).status_code == 401
+    sign_in(guarded)
+    assert guarded.get("/api/session").json()["build"] == {
+        "version": "0.1.0",
+        "sha": None,
+        "date": "2026-11-30",
+    }
 
 
 def test_the_session_says_up_to_which_day_each_persons_statements_are_in(tmp_path: Path) -> None:

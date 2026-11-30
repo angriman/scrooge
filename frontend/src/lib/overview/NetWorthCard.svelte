@@ -20,7 +20,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
 	import { addDays, day } from '#lib/format/date.js';
-	import { money, short, sum } from '#lib/format/number.js';
+	import { currencySymbol, money, short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths, Series } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -201,7 +201,10 @@ headline and the legend. The chart can give way to a table of the month-ends.
 			/>
 			{#if leftOut}
 				<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
-					{t('overview.leavesOutArrived', { amount: money(leftOut, 0), currency })}
+					{t('overview.leavesOutArrived', {
+						amount: money(leftOut, 0),
+						currency: currencySymbol(currency)
+					})}
 				</p>
 			{/if}
 		</div>

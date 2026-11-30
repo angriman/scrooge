@@ -19,6 +19,7 @@ export const en = {
 	'nav.upTo': 'Up to {date}',
 	'nav.statementsCompleteLabel': 'Statements complete up to {date}',
 	'nav.statementsCompleteTitle': "Every monthly account's statements are in up to this day",
+	'footer.buildLabel': 'Application build',
 
 	'api.unreachable': 'The app could not be reached: check that it is running, and try again.',
 	'api.stalePage': 'This page is older than the app: reload it and try again.',
@@ -588,7 +589,10 @@ export const en = {
 	'holdings.sinceBoughtLower': 'since bought',
 	'holdings.colQuantity': 'Quantity',
 	'holdings.colPrice': 'Price',
+	'holdings.colShare': 'Share',
 	'holdings.colValue': 'Value',
+	'holdings.colGainReturn': 'Gain / Return',
+	'holdings.colYearReturn': '1Y return',
 	'holdings.colCost': 'Cost',
 	'holdings.returnedTitle': 'What it returned, in {currency}, dividends included',
 	'holdings.overSr': 'Over',

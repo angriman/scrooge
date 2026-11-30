@@ -9,6 +9,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import { day, dayOfYear } from '#lib/format/date.js';
+	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Transaction } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -26,14 +27,26 @@ details in the side panel; changing a row's category opens a modal dialog.
 		people: boolean;
 		/** Whether anything can be changed here: not over a copy. */
 		changeable: boolean;
+		/** Whether any row in the list uses a multi-character currency code (e.g. `CHF`), keeping
+		 * a wider fixed currency slot so amounts align vertically across rows. */
+		wideCurrency?: boolean;
 		/** Currently open detail param (`category:...` or `merchant:...`), if any. */
 		activeDetail: string | null;
 		ondetail: (kind: DetailKind, name: string, trigger: HTMLElement) => void;
 		onedit: (row: Transaction, trigger: HTMLElement) => void;
 	}
 
-	let { row, booking, thisYear, people, changeable, activeDetail, ondetail, onedit }: Props =
-		$props();
+	let {
+		row,
+		booking,
+		thisYear,
+		people,
+		changeable,
+		wideCurrency = true,
+		activeDetail,
+		ondetail,
+		onedit
+	}: Props = $props();
 
 	const who = $derived(row.counterparty || row.description);
 	const what = $derived(
@@ -207,9 +220,12 @@ details in the side panel; changing a row's category opens a modal dialog.
 			>
 				<Amount value={row.amount} class="text-body" />
 				<span
-					class="ml-1.5 inline-block w-[3.2ch] text-left text-[max(0.6em,0.6875rem)] font-normal text-ink-muted"
+					class={cn(
+						'ml-1.5 inline-block text-left text-[max(0.6em,0.6875rem)] font-normal text-ink-muted',
+						wideCurrency ? 'w-[3.2ch]' : 'w-[1.5ch]'
+					)}
 				>
-					{row.currency}
+					{currencySymbol(row.currency)}
 				</span>
 			</span>
 		</div>

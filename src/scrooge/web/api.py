@@ -126,6 +126,7 @@ def _session(request: Request) -> Response:
             # none over a copy or without the import page.
             "typing": [] if state.imports is None else list(state.imports.people),
             "token": state.token,
+            "build": wire.build(state.build),
         }
     )
 
