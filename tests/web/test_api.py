@@ -708,8 +708,8 @@ def test_the_cash_flow_is_of_the_year_to_date_unless_a_range_is_asked(client: Te
         "month",
         [],
     )
-    assert [r["label"] for r in sent["ranges"]] == ["Year to date", "Last 12 months"]
-    assert [r["key"] for r in sent["ranges"]] == ["ytd", "12m"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "1Y", "YTD"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
     shown = sent["report"]
     assert shown["currency"] == "CHF"
     assert [period["name"] for period in shown["periods"]] == ["2026-09"]
@@ -731,13 +731,14 @@ def test_a_period_of_another_page_picks_the_months_of_the_cash_flow(client: Test
 
     # Statements only start in September 2026, so every broader range clamps to that month.
     assert first(range="1m") == "2026-09-01"
-    assert first(range="3m") == "2026-09-01"
+    assert first(range="6m") == "2026-09-01"
     assert first(range="1y") == "2026-09-01"
     assert first(range="ytd") == "2026-09-01"
-    assert first(range="3m", **{"from": "2026-05"}) == "2026-09-01"
+    assert first(range="6m", **{"from": "2026-05"}) == "2026-09-01"
     sent = client.get("/api/cashflow").json()
-    assert [r["range"] for r in sent["ranges"]] == ["ytd", "1y"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
     assert client.get("/api/cashflow", params={"range": "2w"}).status_code == 400
+    assert client.get("/api/cashflow", params={"range": "3m"}).status_code == 400
 
 
 def test_cash_flow_clamps_ranges_to_the_first_statement_month(tmp_path: Path) -> None:
@@ -832,11 +833,11 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
 
     # Unclamped periods within the history keep their exact starts.
     assert local.get("/api/cashflow", params={"range": "1m"}).json()["first"] == "2026-09-01"
-    assert local.get("/api/cashflow", params={"range": "3m"}).json()["first"] == "2026-07-01"
+    assert local.get("/api/cashflow", params={"range": "6m"}).json()["first"] == "2026-04-01"
     assert local.get("/api/cashflow", params={"range": "ytd"}).json()["first"] == "2026-01-01"
     assert local.get("/api/cashflow", params={"range": "1y"}).json()["first"] == "2025-10-01"
     assert (
-        local.get("/api/cashflow", params={"range": "3m", "from": "2026-05"}).json()["first"]
+        local.get("/api/cashflow", params={"range": "6m", "from": "2026-05"}).json()["first"]
         == "2026-05-01"
     )
 
@@ -845,19 +846,23 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     assert all_sent["first"] == "2025-07-01"
     assert all_sent["report"]["months"] == 15
     assert all_sent["report"]["periods"][0]["name"] == "2025-07"
+    assert [r["key"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
+    assert [r["range"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
 
-    y2025 = local.get("/api/cashflow", params={"from": "2025", "to": "2025"}).json()
-    assert (y2025["first"], y2025["last"]) == ("2025-07-01", "2025-12-31")
-    assert y2025["report"]["months"] == 6
-    assert y2025["report"]["categories"][0]["monthly"] == "100.00"
+    for params in ({"from": "2025", "to": "2025"}, {"range": "2025"}):
+        y2025 = local.get("/api/cashflow", params=params).json()
+        assert (y2025["first"], y2025["last"]) == ("2025-07-01", "2025-12-31")
+        assert y2025["report"]["months"] == 6
+        assert y2025["report"]["categories"][0]["monthly"] == "100.00"
 
     # A range ending before the first statement month is never inverted.
-    y2024 = local.get("/api/cashflow", params={"from": "2024", "to": "2024"}).json()
-    assert (y2024["first"], y2024["last"], y2024["report"]["totals"]) == (
-        "2024-01-01",
-        "2024-12-31",
-        None,
-    )
+    for params in ({"from": "2024", "to": "2024"}, {"range": "2024"}):
+        y2024 = local.get("/api/cashflow", params=params).json()
+        assert (y2024["first"], y2024["last"], y2024["report"]["totals"]) == (
+            "2024-01-01",
+            "2024-12-31",
+            None,
+        )
 
     # An open-ended `to` within the history clamps its start to the first statement month.
     to_sep = local.get("/api/cashflow", params={"to": "2026-09"}).json()

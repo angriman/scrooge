@@ -6,14 +6,15 @@ hatched, a gap left open), and what it holds now. Choosing a row opens its detai
 over time, statements, typed figures) in the side panel.
 -->
 <script lang="ts">
-	import { page } from '$app/state';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { addDays, day, daysBetween } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
+	import { isYearRange, parseRange, standardRangeOptions, type Range } from '#lib/period.js';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { here, show } from '#lib/view.js';
 	import { accountKey, timelineTicks } from './accounts.js';
 
 	interface Props {
@@ -21,6 +22,9 @@ over time, statements, typed figures) in the side panel.
 		currency: string;
 		/** The last day of the line: today. */
 		today: string;
+		/** Earliest statement day across the active scope (e.g. opened + closed accounts), so all
+		 * sections offer identical calendar-year / All presets. */
+		earliest?: string | null;
 		/** Whether several people's accounts are listed: they are then grouped by person. */
 		people: boolean;
 		/** Key of the account currently shown in the side panel, if any. */
@@ -37,6 +41,7 @@ over time, statements, typed figures) in the side panel.
 		accounts,
 		currency,
 		today,
+		earliest: scopeEarliest = null,
 		people,
 		selected = null,
 		onchoose,
@@ -47,31 +52,37 @@ over time, statements, typed figures) in the side panel.
 
 	const COLUMNS = 'md:grid-cols-[16rem_minmax(0,1fr)_9rem_1rem]';
 
-	const ranges = $derived([
-		{ value: '1y' as const, label: t('range.1y') },
-		{ value: '3y' as const, label: t('range.3y') },
-		{ value: 'all' as const, label: t('range.all') }
-	]);
-	type Line = '1y' | '3y' | 'all';
-	// Starts from the period chosen on another page when it is one the line offers.
-	const carried = page.url.searchParams.get('range');
-	let range = $state<Line>(carried === '3y' || carried === 'all' ? carried : '1y');
-
-	const earliest = $derived(
+	const localEarliest = $derived(
 		accounts
 			.flatMap((account) => account.spans.map((span) => span.first))
-			.reduce((first, each) => (each < first ? each : first), today)
+			.reduce<string | null>((first, each) => (first === null || each < first ? each : first), null)
 	);
-	const start = $derived(
-		range === 'all' ? earliest : addDays(today, range === '1y' ? -365 : -1095)
+	const earliest = $derived(scopeEarliest ?? localEarliest);
+	const ranges = $derived(standardRangeOptions(earliest, today));
+	const askedRange = $derived(parseRange(here().searchParams.get('range'), '1y'));
+	const range = $derived<Range>(
+		ranges.some((option) => option.value === askedRange) ? askedRange : '1y'
 	);
-	const length = $derived(Math.max(1, daysBetween(start, today)));
+
+	const span = $derived.by((): { start: string; end: string } => {
+		if (range === 'all') return { start: earliest ?? today, end: today };
+		if (range === 'ytd') return { start: `${today.slice(0, 4)}-01-01`, end: today };
+		if (isYearRange(range)) {
+			const yearEnd = `${range}-12-31`;
+			return { start: `${range}-01-01`, end: yearEnd > today ? today : yearEnd };
+		}
+		const days = range === '1m' ? 30 : range === '6m' ? 183 : 365;
+		return { start: addDays(today, -days), end: today };
+	});
+	const start = $derived(span.start);
+	const end = $derived(span.end);
+	const length = $derived(Math.max(1, daysBetween(start, end)));
 	/** Where `when` falls on the line, in percent, kept on it. */
 	const at = (when: string) =>
 		Math.min(100, Math.max(0, (daysBetween(start, when) / length) * 100));
 
 	let trackWidth = $state(0);
-	const ticks = $derived(timelineTicks(start, today, trackWidth, getLanguage()));
+	const ticks = $derived(timelineTicks(start, end, trackWidth, getLanguage()));
 
 	const groups = $derived(
 		people
@@ -120,7 +131,7 @@ over time, statements, typed figures) in the side panel.
 				label={t('accounts.timelineAria')}
 				value={range}
 				options={ranges}
-				onchange={(chosen) => (range = chosen)}
+				onchange={(chosen) => show(here(), { range: chosen }, { shallow: true })}
 			/>
 		</div>
 	</header>
@@ -195,7 +206,7 @@ over time, statements, typed figures) in the side panel.
 									></span>
 								{/each}
 								{#each account.spans as run, index (index)}
-									{#if run.last >= start}
+									{#if run.last >= start && run.first <= end}
 										<span
 											class={cn(
 												'absolute top-1 h-3 rounded-mark',

@@ -154,10 +154,29 @@ def test_a_context_is_of_exactly_one_category_merchant_or_account() -> None:
 
 def test_performance_is_over_the_year_to_date_unless_another_range_is_asked() -> None:
     assert forms.performance_view({}) == forms.PerformanceView(None, "EUR", "ytd", ())
-    asked = forms.performance_view({"owner": "Anna", "currency": "usd", "range": "3Y"})
-    assert asked == forms.PerformanceView("Anna", "USD", "3y", ())
-    wrong = forms.performance_view({"range": "5y"})
-    assert (wrong.range, wrong.errors) == ("ytd", ("'5y' is not one of 1m, 3m, ytd, 1y, 3y, all.",))
+    for asked_raw, expected in (
+        ("1m", "1m"),
+        ("6M", "6m"),
+        ("1y", "1y"),
+        ("ytd", "ytd"),
+        ("2025", "2025"),
+        ("ALL", "all"),
+    ):
+        asked = forms.performance_view({"owner": "Anna", "currency": "usd", "range": asked_raw})
+        assert asked == forms.PerformanceView("Anna", "USD", expected, ())
+    for bad in ("3m", "3y", "5y", "0000"):
+        wrong = forms.performance_view({"range": bad})
+        assert (wrong.range, wrong.errors) == (
+            "ytd",
+            (f"'{bad}' is not one of 1m, 6m, 1y, ytd, all or a year.",),
+        )
+        bad_analysis = forms.analysis_view({"range": bad})
+        assert (bad_analysis.range, bad_analysis.errors) == (
+            None,
+            (f"'{bad}' is not one of 1m, 6m, 1y, ytd, all or a year.",),
+        )
+    assert forms.analysis_view({"range": "2025"}).range == "2025"
+    assert forms.analysis_view({"range": "6M"}).range == "6m"
 
 
 def test_portfolio_performance_reads_account_selection() -> None:

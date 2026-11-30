@@ -18,24 +18,64 @@ BUILT = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 SPAN = (date(2025, 10, 1), date(2026, 10, 31))
 
 
-def _monthly(name: str, amounts: list[tuple[int, int, str]], ref: str) -> list[Transaction]:
+def _monthly(
+    name: str,
+    amounts: list[tuple[int, int, str]],
+    ref: str,
+    *,
+    category: str = categories.DIGITAL_SUBSCRIPTIONS,
+) -> list[Transaction]:
     return [
-        txn(amount, date=date(year, month, 3), counterparty=name, source_ref=f"{ref}{n}")
+        txn(
+            amount,
+            date=date(year, month, 3),
+            counterparty=name,
+            category=category,
+            source_ref=f"{ref}{n}",
+        )
         for n, (year, month, amount) in enumerate(amounts)
     ]
 
 
 def _rows() -> list[Transaction]:
     months = [(2026, m) for m in range(5, 11)]
-    rent = _monthly("Landlord AG, Bern", [(y, m, "-1500") for y, m in months], "r")
-    stream = _monthly("Streamio 123", [(y, m, "-10" if m < 10 else "-12") for y, m in months], "s")
-    gym = _monthly("Gym", [(2026, m, "-80") for m in (3, 4, 5, 6)], "g")
+    rent = _monthly(
+        "Landlord AG, Bern",
+        [(y, m, "-1500") for y, m in months],
+        "r",
+        category=categories.RENT,
+    )
+    stream = _monthly(
+        "Streamio 123",
+        [(y, m, "-10" if m < 10 else "-12") for y, m in months],
+        "s",
+        category=categories.DIGITAL_SUBSCRIPTIONS,
+    )
+    gym = _monthly(
+        "Gym",
+        [(2026, m, "-80") for m in (3, 4, 5, 6)],
+        "g",
+        category=categories.SPORT,
+    )
     salary = [
-        txn("5000", date=date(y, m, 25), counterparty="ACME", kind=Kind.INCOME, source_ref=f"p{m}")
+        txn(
+            "5000",
+            date=date(y, m, 25),
+            counterparty="ACME",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+            source_ref=f"p{m}",
+        )
         for y, m in months
     ]
     insurance = [
-        txn("-600", date=date(y, 10, 1), counterparty="Insurer", source_ref=f"i{y}")
+        txn(
+            "-600",
+            date=date(y, 10, 1),
+            counterparty="Insurer",
+            category=categories.HEALTH_INSURANCE,
+            source_ref=f"i{y}",
+        )
         for y in (2025, 2026)
     ]
     return [*rent, *stream, *gym, *salary, *insurance]
@@ -188,4 +228,117 @@ def test_nobody_s_payments_are_empty(tmp_path: Path) -> None:
     conn.close()
     with db.reading(path) as conn:
         found = recurring.run(conn, owner=None, currency="CHF")
-    assert (found.through, found.active, found.ended, found.monthly) == (None, (), (), D(0))
+    assert (found.through, found.active, found.ended, found.monthly, found.dismissed) == (
+        None,
+        (),
+        (),
+        D(0),
+        (),
+    )
+
+
+def test_payments_carry_localized_category_labels_including_custom_and_interest(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    store.seed_categories(conn, (categories.Extra("Clubs", "expenses", "Travel and leisure"),))
+    months = [(2026, m) for m in range(5, 11)]
+    rows = [
+        *_monthly(
+            "Landlord AG", [(y, m, "-1500") for y, m in months], "r", category=categories.RENT
+        ),
+        *_monthly("Chess Club", [(y, m, "-20") for y, m in months], "c", category="clubs"),
+    ]
+    close(conn, OWNER, SPAN, ("migros", rows), now=BUILT)
+    conn.commit()
+    conn.close()
+
+    with db.reading(path) as conn:
+        en = recurring.run(conn, owner=None, currency="CHF", language="en")
+        it = recurring.run(conn, owner=None, currency="CHF", language="it")
+    assert [(p.found.name, p.category) for p in en.active] == [
+        ("Landlord AG", "Rent"),
+        ("Chess Club", "Clubs"),
+    ]
+    assert [(p.found.name, p.category) for p in it.active] == [
+        ("Landlord AG", "Affitto"),
+        ("Chess Club", "Clubs"),
+    ]
+    # Negative INTEREST maps to INTEREST_CHARGED; None category stays None.
+    labels_en = categories.Labels(language="en")
+    labels_it = categories.Labels(language="it")
+    interest_row = query.Row(
+        "i1",
+        OWNER,
+        "Migros",
+        date(2026, 10, 1),
+        date(2026, 10, 1),
+        D("-5"),
+        "CHF",
+        "Debit interest",
+        "Bank",
+        Kind.EXPENSE,
+        categories.INTEREST,
+        None,
+        None,
+    )
+    none_row = query.Row(
+        "i2",
+        OWNER,
+        "Migros",
+        date(2026, 10, 1),
+        date(2026, 10, 1),
+        D("-5"),
+        "CHF",
+        "Move",
+        "Bank",
+        Kind.INTERNAL,
+        None,
+        None,
+        None,
+    )
+    assert recurring._category_label(interest_row, labels_en) == "Interest charged"
+    assert recurring._category_label(interest_row, labels_it) == "Interessi passivi"
+    assert recurring._category_label(none_row, labels_en) is None
+
+
+def test_dismissing_and_restoring_a_recurring_payment_even_without_fx_rates(
+    tmp_path: Path,
+) -> None:
+    path = build(tmp_path / "scrooge.db", rate=False)
+    with db.reading(path) as conn:
+        before = recurring.run(conn, owner=None, currency="CHF")
+    stream = next(p for p in before.active if p.found.name == "Streamio")
+
+    conn = db.connect(path)
+    try:
+        dismissed = recurring.dismiss(conn, stream.found.id, BUILT)
+        assert dismissed.name == "Streamio"
+        with pytest.raises(recurring.RecurringError, match="no recurring payment"):
+            recurring.dismiss(conn, "unknown-id", BUILT)
+    finally:
+        conn.close()
+
+    with db.reading(path) as conn:
+        after = recurring.run(conn, owner=None, currency="CHF")
+    assert [p.found.name for p in after.active] == ["Landlord AG", "Insurer"]
+    assert after.monthly == D(1550)
+    assert [(d.id, d.name, d.every) for d in after.dismissed] == [
+        (stream.found.id, "Streamio", "monthly")
+    ]
+
+    conn = db.connect(path)
+    try:
+        recurring.restore(conn, stream.found.id)
+        with pytest.raises(recurring.RecurringError, match="no dismissed recurring payment"):
+            recurring.restore(conn, stream.found.id)
+    finally:
+        conn.close()
+
+    with db.reading(path) as conn:
+        restored = recurring.run(conn, owner=None, currency="CHF")
+    assert [p.found.name for p in restored.active] == ["Landlord AG", "Insurer", "Streamio"]
+    assert restored.monthly == D(1562)
+    assert restored.dismissed == ()

@@ -813,9 +813,12 @@ export interface BenchmarkReturn {
 export interface PerformanceReport {
 	currency: string;
 	range: string;
-	/** The range's first and last day; null when there is no investment account. */
+	/** The range's first and last day; null when there is no investment account or no overlap. */
 	first: Day | null;
 	last: Day | null;
+	/** Full investment history bounds, even when the selected range has no overlap. */
+	history_first: Day | null;
+	history_last: Day | null;
 	totals: Measured | null;
 	series: InvestedDay[];
 	accounts: MeasuredAccount[];
@@ -936,6 +939,8 @@ export interface RecurringPayment {
 	name: string;
 	owner: string;
 	account: string;
+	/** Localized category label of the latest payment, or null when uncategorized. */
+	category: string | null;
 	every: 'monthly' | 'yearly';
 	amount: Amount;
 	currency: string;
@@ -952,6 +957,16 @@ export interface RecurringPayment {
 	alone: boolean;
 }
 
+/** A detected recurring payment that was manually dismissed as not recurring. */
+export interface DismissedRecurring {
+	id: string;
+	name: string;
+	owner: string;
+	account: string;
+	every: 'monthly' | 'yearly';
+	dismissed_at: Day;
+}
+
 export interface Recurring {
 	currency: string;
 	/** The last day of the statements, the day the list is as of. */
@@ -960,6 +975,7 @@ export interface Recurring {
 	monthly: Amount | null;
 	active: RecurringPayment[];
 	ended: RecurringPayment[];
+	dismissed: DismissedRecurring[];
 	errors: string[];
 }
 

@@ -17,8 +17,9 @@ describe('the day the net-worth card says its statements reach', () => {
 		expect(statementsUpTo('2026-10-10', day, null)).toBe('2026-10-10');
 	});
 
-	it('is not said when it is the card’s own day, or not known', () => {
+	it('is not said when it is on or after the card’s own day, or not known', () => {
 		expect(statementsUpTo(day, day, '2026-10-31')).toBeNull();
+		expect(statementsUpTo('2026-10-31', day, '2026-10-31')).toBeNull();
 		expect(statementsUpTo(day, day, null)).toBeNull();
 		expect(statementsUpTo(null, day, '2026-09-30')).toBeNull();
 	});

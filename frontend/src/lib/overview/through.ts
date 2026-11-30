@@ -9,7 +9,7 @@ import type { Day } from '#lib/types.js';
  * after `covered`, the header's day for the same people (which already says how complete the
  * figures are). A day before or on the header's is kept: the card is behind it. */
 export function statementsUpTo(through: Day | null, day: Day, covered: Day | null): Day | null {
-	if (through === null || through === day) return null;
+	if (through === null || through >= day) return null;
 	// ISO days sort as text.
 	return covered !== null && through > covered ? null : through;
 }

@@ -73,10 +73,22 @@ from scrooge.networth import CARD, PENSION, PILLAR2, MissingRateError, Series, c
 from scrooge.storage.money import from_nano
 from scrooge.storage.store import committed_or_typed, marks
 
-RANGES = ("1m", "3m", "ytd", "1y", "3y", "all")  # as the overview names them
+RANGES = ("1m", "6m", "1y", "ytd", "all")  # shared named ranges across the app
 DEFAULT_RANGE = "ytd"
 # How many days before the last day a range starts from, as the overview counts them.
-_BACK = {"1m": 30, "3m": 91, "1y": 365, "3y": 1095}
+_BACK = {"1m": 30, "6m": 183, "1y": 365}
+
+
+def is_year(value: str) -> bool:
+    """Whether `value` is a four-digit calendar year like `'2025'`."""
+    return len(value) == 4 and value.isascii() and value.isdecimal() and int(value) >= 1000
+
+
+def is_range(value: str) -> bool:
+    """Whether `value` is a named range (`RANGES`) or a four-digit calendar year."""
+    return value in RANGES or is_year(value)
+
+
 WEEKLY_AFTER = 400  # days: a longer range is drawn one point a week
 _BROKERS = ("broker_cash", "broker_securities")  # the kinds of account a broker feeds
 _LEFT_OUT = frozenset({PENSION, PILLAR2, CARD})  # an account with these is no investment
@@ -137,8 +149,8 @@ class Holder:
 @dataclass(frozen=True, slots=True)
 class Performance:
     currency: str
-    range: str  # one of RANGES
-    first: date | None  # the first day of the range; None: no investment account is known
+    range: str  # one of RANGES or a calendar year
+    first: date | None  # the first day of the range; None: no investment account or no overlap
     last: date | None
     totals: Measured | None
     points: tuple[Point, ...]  # from the day before the range, oldest first; weekly if long
@@ -149,6 +161,8 @@ class Performance:
     unbenchmarked: tuple[str, ...] = ()  # why a benchmark asked for is left out
     missing_benchmarks: tuple[str, ...] = ()  # symbols of benchmarks asked for and left out
     available_baselines: tuple[benchmark.BaselineSpec, ...] = benchmark.PRESETS
+    history_first: date | None = None  # full investment history start, even when range has none
+    history_last: date | None = None  # full investment history end, even when range has none
 
 
 # ---------------------------------------------------------------------------- rates of return
@@ -272,14 +286,29 @@ def _percent(fraction: Decimal) -> Decimal:
 
 def base_day(range_: str, first: date, last: date) -> date:
     """The day whose end a range starts from: so many days before `last` as the overview
-    counts them, New Year's Eve for the year to date, and never before the day before `first`,
-    from which all of the history starts with nothing."""
+    counts them, New Year's Eve for the year to date or a calendar year, and never before the
+    day before `first`, from which all of the history starts with nothing."""
     before = first - _ONE_DAY
     if range_ == "all":
         return before
     if range_ == "ytd":
         return max(date(last.year - 1, 12, 31), before)
+    if is_year(range_):
+        return max(date(int(range_) - 1, 12, 31), before)
     return max(last - timedelta(days=_BACK[range_]), before)
+
+
+def range_bounds(range_: str, first: date, last: date) -> tuple[date, date] | None:
+    """The `(base, end)` days of `range_` within history `first..last`: `base` is the day whose
+    end the range starts from (at earliest `first - 1 day`) and `end` is its last day. Returns
+    None when a calendar year does not overlap `first..last`."""
+    if is_year(range_):
+        year = int(range_)
+        year_first, year_last = date(year, 1, 1), date(year, 12, 31)
+        if year_last < first or year_first > last:
+            return None
+        return max(date(year - 1, 12, 31), first - _ONE_DAY), min(year_last, last)
+    return base_day(range_, first, last), last
 
 
 def sampled(points: Sequence[Point]) -> tuple[Point, ...]:
@@ -349,12 +378,19 @@ class Days:
     flows: list[Decimal]
     late: list[Decimal]  # the part of `flows` valued at the day's close
 
+    def slice(self, start: int, stop: int | None = None) -> Days:
+        """From the `start`th day up to `stop` (exclusive); from a day before the first, that
+        held nothing, when `start` is negative."""
+        if start < 0:
+            return Days(
+                *([Decimal(0), *part[:stop]] for part in (self.values, self.flows, self.late))
+            )
+        return Days(self.values[start:stop], self.flows[start:stop], self.late[start:stop])
+
     def after(self, start: int) -> Days:
         """From the `start`th day; from a day before the first, that held nothing, when it is
         negative."""
-        if start < 0:
-            return Days(*([Decimal(0), *part] for part in (self.values, self.flows, self.late)))
-        return Days(self.values[start:], self.flows[start:], self.late[start:])
+        return self.slice(start)
 
 
 def external_flows(
@@ -427,8 +463,23 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
     if valued is None or not holders:
         return Performance(currency, range_, None, None, None, (), (), available_baselines=offered)
     days = valued.days
-    base = base_day(range_, days[0], days[-1])
+    bounds = range_bounds(range_, days[0], days[-1])
+    if bounds is None:
+        return Performance(
+            currency,
+            range_,
+            None,
+            None,
+            None,
+            (),
+            (),
+            available_baselines=offered,
+            history_first=days[0],
+            history_last=days[-1],
+        )
+    base, last_day = bounds
     start = (base - days[0]).days
+    stop = (last_day - days[0]).days + 1
     rates = rates_on(conn, days)
     flows = external_flows(conn, {i for members in holders.values() for i in members}, days)
     by_account: dict[int, list[Series]] = defaultdict(list)
@@ -444,30 +495,33 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
             missing.add(str(exc))
             left_out.append(f"{key[1]} ({key[0]})")
             continue
-        measured.append((key, members, daily.after(start)))
+        measured.append((key, members, daily.slice(start, stop)))
     found = Performance(
         currency,
         range_,
         base + _ONE_DAY,
-        days[-1],
+        last_day,
         None,
         (),
         (),
         tuple(sorted(missing)),
         tuple(left_out),
         available_baselines=offered,
+        history_first=days[0],
+        history_last=days[-1],
     )
     if not measured:
         return found
     every = Days(*(_added(getattr(m[2], part) for m in measured) for part in Days.__slots__))
     total, put = every.values, every.flows
-    floor = floors(currency, rates, days).after(start).values
+    floor = floors(currency, rates, days).slice(start, stop).values
     totals = _rounded(_measure(every, base + _ONE_DAY, floor))
+    range_days = [base, *days[start + 1 : stop]]
     followed, unbenchmarked, missing_benchmarks = _followed(
-        conn, benchmarks, [base, *days[start + 1 :]], every, totals=totals, currency=currency
+        conn, benchmarks, range_days, every, totals=totals, currency=currency
     )
     invested, points = total[0], []
-    for at, day in enumerate([base, *days[start + 1 :]]):
+    for at, day in enumerate(range_days):
         if at:
             invested += put[at]
         lines = tuple(each.values[at] for each in followed)
