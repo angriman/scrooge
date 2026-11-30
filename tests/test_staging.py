@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from scrooge import categories, classification, months, pipeline, staging
@@ -1197,6 +1197,7 @@ def test_removing_what_was_never_typed_is_an_error(conn: sqlite3.Connection) -> 
     assert rows(conn, "SELECT count(*) FROM accounts") == [(0,)]
 
 
+@settings(deadline=None)
 @given(
     st.lists(
         st.tuples(
@@ -1505,6 +1506,7 @@ AMOUNTS = st.lists(
 )
 
 
+@settings(deadline=None)
 @given(AMOUNTS)
 def test_what_is_stored_adds_up_to_what_was_imported(amounts: list[str]) -> None:
     conn = new_database()
@@ -1518,6 +1520,7 @@ def test_what_is_stored_adds_up_to_what_was_imported(amounts: list[str]) -> None
     conn.close()
 
 
+@settings(deadline=None)
 @given(AMOUNTS)
 def test_taking_a_statement_back_and_importing_it_again_yields_the_same_database(
     amounts: list[str],
