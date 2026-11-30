@@ -191,6 +191,18 @@
 	}
 
 	let localHovered = $state<Day | null>(null);
+	let pinnedSlice = $state<string | null>(null);
+	let activeSlice = $state<string | null>(null);
+	let legendHovered = $state<string | null>(null);
+	$effect.pre(() => {
+		void by;
+		void top;
+		void report;
+		void range;
+		pinnedSlice = null;
+		activeSlice = null;
+		legendHovered = null;
+	});
 	$effect(() => {
 		if (part === 'body') onhover(localHovered);
 	});
@@ -496,6 +508,11 @@
 				back={null}
 				{hidden}
 				{overlays}
+				{currency}
+				totalLabel={t('overview.viewPerformance')}
+				highlighted={legendHovered}
+				bind:pinned={pinnedSlice}
+				bind:activeSlice
 				zeroLine
 				signedTicks
 				label={chartLabel}
@@ -506,6 +523,9 @@
 				<SeriesLegend
 					items={legendItems}
 					{hidden}
+					highlighted={activeSlice}
+					pinned={pinnedSlice !== null}
+					onhover={(key) => (legendHovered = key)}
 					onchange={onhidden}
 					label={t('overview.partsShownAria')}
 				/>

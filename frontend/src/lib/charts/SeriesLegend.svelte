@@ -23,11 +23,23 @@ or restores all when already isolated, and a "Show all" control resets any activ
 		items: readonly SeriesLegendItem[];
 		hidden: ReadonlySet<string>;
 		onchange: (hidden: ReadonlySet<string>) => void;
+		highlighted?: string | null;
+		pinned?: boolean;
+		onhover?: (key: string | null) => void;
 		label?: string;
 		class?: string;
 	}
 
-	let { items, hidden, onchange, label, class: className }: Props = $props();
+	let {
+		items,
+		hidden,
+		onchange,
+		highlighted = null,
+		pinned = false,
+		onhover,
+		label,
+		class: className
+	}: Props = $props();
 
 	const uid = $props.id();
 	const hintId = `${uid}-hint`;
@@ -67,18 +79,40 @@ or restores all when already isolated, and a "Show all" control resets any activ
 		{#each items as item (item.key)}
 			{@const shown = !hidden.has(item.key)}
 			{@const isolated = isSeriesIsolated(keys, hidden, item.key)}
+			{@const isHighlighted = shown && highlighted === item.key}
+			{@const isDimmed = shown && highlighted != null && highlighted !== item.key}
 			<li>
 				<button
 					type="button"
+					data-legend-key={item.key}
+					data-highlighted={isHighlighted ? 'true' : undefined}
+					data-pinned={isHighlighted && pinned ? 'true' : undefined}
 					aria-pressed={shown}
 					aria-keyshortcuts={canFilter ? 'Shift+Enter Shift+Space' : undefined}
 					title={tooltip(item, shown, isolated)}
 					onclick={(event) => interaction.onclick(item.key, event)}
 					ondblclick={() => interaction.ondblclick(item.key)}
 					onkeydown={(event) => interaction.onkeydown(item.key, event)}
+					onpointerenter={onhover
+						? () => {
+								if (shown) onhover(item.key);
+							}
+						: undefined}
+					onpointerleave={onhover ? () => onhover(null) : undefined}
+					onfocus={onhover
+						? () => {
+								if (shown) onhover(item.key);
+							}
+						: undefined}
+					onblur={onhover ? () => onhover(null) : undefined}
 					class={cn(
-						'flex items-center gap-2 rounded-control px-2 py-1 text-small select-none hover:bg-sunken dark:hover:bg-raised',
-						!shown && 'opacity-45'
+						'flex items-center gap-2 rounded-control px-2 py-1 text-small transition-[opacity,background-color] duration-150 select-none hover:bg-sunken motion-reduce:transition-none dark:hover:bg-raised',
+						!shown && 'opacity-45',
+						isDimmed && 'opacity-50',
+						isHighlighted &&
+							(pinned
+								? 'bg-brand-soft ring-1 ring-brand/40'
+								: 'bg-sunken ring-1 ring-line-strong dark:bg-raised')
 					)}
 				>
 					{#if item.kind === 'line'}
@@ -96,7 +130,15 @@ or restores all when already isolated, and a "Show all" control resets any activ
 							class={shown ? item.swatchClass : 'ring-1 ring-ink-muted ring-inset'}
 						/>
 					{/if}
-					<span class={shown ? 'text-ink-secondary' : 'text-ink-muted line-through'}>
+					<span
+						class={cn(
+							!shown
+								? 'text-ink-muted line-through'
+								: isHighlighted
+									? 'font-medium text-ink'
+									: 'text-ink-secondary'
+						)}
+					>
 						{item.label}
 					</span>
 					{#if item.value !== undefined}

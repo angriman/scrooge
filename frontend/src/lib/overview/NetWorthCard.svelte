@@ -107,6 +107,9 @@ dialog.
 
 	let hidden = $state<ReadonlySet<string>>(new Set());
 	let hovered = $state<Day | null>(null);
+	let pinnedSlice = $state<string | null>(null);
+	let activeSlice = $state<string | null>(null);
+	let legendHovered = $state<string | null>(null);
 
 	const partKeys = $derived(series.parts.map((part) => part.name));
 
@@ -114,6 +117,9 @@ dialog.
 		void activeSeriesBy;
 		hidden = new Set();
 		hovered = null;
+		pinnedSlice = null;
+		activeSlice = null;
+		legendHovered = null;
 	});
 
 	$effect.pre(() => {
@@ -269,6 +275,9 @@ dialog.
 			onchange={(chosen) => {
 				hidden = new Set();
 				hovered = null;
+				pinnedSlice = null;
+				activeSlice = null;
+				legendHovered = null;
 				onview(chosen);
 			}}
 		/>
@@ -310,6 +319,10 @@ dialog.
 				{nameOf}
 				window={activeWindow}
 				{hidden}
+				{currency}
+				highlighted={legendHovered}
+				bind:pinned={pinnedSlice}
+				bind:activeSlice
 				label={chartLabel}
 				bind:hovered
 				class="h-[clamp(220px,38vh,380px)] px-2 pt-2 pb-1"
@@ -319,6 +332,9 @@ dialog.
 				<SeriesLegend
 					items={legendItems}
 					{hidden}
+					highlighted={activeSlice}
+					pinned={pinnedSlice !== null}
+					onhover={(key) => (legendHovered = key)}
 					onchange={(next) => (hidden = next)}
 					label={t('overview.partsShownAria')}
 				/>

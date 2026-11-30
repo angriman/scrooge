@@ -55,6 +55,12 @@ export const it: Messages = {
 	'incomeGroup.Other': 'Altro',
 
 	'chart.netWorth': 'Patrimonio netto',
+	'chart.moreSeries': '+{count} altri',
+	'chart.slicePin': 'Evidenzia {name} (clicca per fissare)',
+	'chart.sliceUnpin': '{name} fissato (clicca per rimuovere)',
+	'chart.slicePinnedStatus':
+		'Evidenziazione di {name} fissata. Clicca fuori o premi Esc per rimuoverla.',
+	'chart.sliceUnpinnedStatus': 'Evidenziazione rimossa.',
 	'chart.legendAria': 'Serie mostrate nel grafico',
 	'chart.legendHide': 'Clicca per nascondere {name}; doppio clic per mostrare solo {name}',
 	'chart.legendShow': 'Clicca per mostrare {name}; doppio clic per mostrare solo {name}',

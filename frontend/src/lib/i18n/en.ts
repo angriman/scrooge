@@ -52,6 +52,11 @@ export const en = {
 	'incomeGroup.Other': 'Other',
 
 	'chart.netWorth': 'Net worth',
+	'chart.moreSeries': '+{count} more',
+	'chart.slicePin': 'Highlight {name} (click to pin)',
+	'chart.sliceUnpin': '{name} pinned (click to unpin)',
+	'chart.slicePinnedStatus': '{name} highlight pinned. Click outside or press Escape to clear.',
+	'chart.sliceUnpinnedStatus': 'Highlight cleared.',
 	'chart.legendAria': 'Series shown on the chart',
 	'chart.legendHide': 'Click to hide {name}; double-click to show only {name}',
 	'chart.legendShow': 'Click to show {name}; double-click to show only {name}',
