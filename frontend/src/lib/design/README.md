@@ -9,8 +9,8 @@ never a colour, so a theme or a scale changes without touching a component.
 | Themes   | `tokens/night.css`, `tokens/alpine.css` | The roles, each given a colour of the palette: surfaces, lines, ink, brand, signals, data, the font. |
 | Tailwind | `tokens/theme.css`                      | The roles as Tailwind classes, and the scales every theme shares: type and corners.                  |
 
-`data.ts` says which data colour each series wears (asset types, income groups), so a series
-has one colour on every page.
+`data.ts` says which semantic or categorical colour each series wears (asset classes, liquidity
+buckets, income groups, benchmarks), so a series has one colour on every page.
 
 ## Roles
 
@@ -20,7 +20,13 @@ has one colour on every page.
 - **Brand**: `brand`, `brand-hover`, `brand-soft`, `on-brand`, `focus`: what is chosen, links,
   the one main action.
 - **Signals**: `gain`, `loss`, `caution`, each with a `-soft` tint.
-- **Data**: `data-1` … `data-8`, `data-other`, `chart-grid`, `chart-axis`.
+- **Data**: `data-1` … `data-8`, `data-other`, `chart-grid`, `chart-axis` for ordered categorical
+  series (spending categories, owners, currencies, accounts, benchmarks).
+- **Asset classes**: `asset-cash`, `asset-bills` (cool blues for cash & short-term reserves);
+  `asset-pillar-3a`, `asset-pillar-2` (warm earth/gold for retirement pensions); `asset-etfs`,
+  `asset-funds`, `asset-stocks` (stepped violet-to-plum for equities). `Card` debt wears `loss`.
+- **Liquidity**: `liquidity-liquid` (neutral slate, distinct from every asset class) and
+  `liquidity-frozen` (warm copper, paired with the pension family).
 
 As classes: `bg-panel`, `text-ink-secondary`, `border-line`, `fill-data-3`, `text-gain`.
 
