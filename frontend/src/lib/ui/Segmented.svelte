@@ -26,12 +26,15 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		if (chosen) onchange(chosen as T);
 	}}
 	aria-label={label}
-	class={cn('inline-flex rounded-control border border-line bg-sunken p-0.5', className)}
+	class={cn(
+		'inline-flex max-w-full [scrollbar-width:none] overflow-x-auto rounded-control border border-line bg-sunken p-0.5',
+		className
+	)}
 >
 	{#each options as option (option.value)}
 		<ToggleGroup.Item
 			value={option.value}
-			class="inline-flex min-h-11 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small text-ink-secondary transition-colors hover:text-ink data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1"
+			class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1"
 		>
 			{option.label}
 		</ToggleGroup.Item>

@@ -46,6 +46,18 @@
 	--color-data-7: var(--data-7);
 	--color-data-8: var(--data-8);
 	--color-data-other: var(--data-other);
+
+	--color-asset-cash: var(--asset-cash);
+	--color-asset-bills: var(--asset-bills);
+	--color-asset-pillar-3a: var(--asset-pillar-3a);
+	--color-asset-pillar-2: var(--asset-pillar-2);
+	--color-asset-etfs: var(--asset-etfs);
+	--color-asset-funds: var(--asset-funds);
+	--color-asset-stocks: var(--asset-stocks);
+
+	--color-liquidity-liquid: var(--liquidity-liquid);
+	--color-liquidity-frozen: var(--liquidity-frozen);
+
 	--color-chart-grid: var(--chart-grid);
 	--color-chart-axis: var(--chart-axis);
 

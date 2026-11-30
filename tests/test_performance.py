@@ -11,7 +11,15 @@ import pytest
 
 from scrooge import categories, performance
 from scrooge.models import Holding, Kind, Transaction
-from scrooge.performance import Point, base_day, measure, money_weighted, sampled, time_weighted
+from scrooge.performance import (
+    Point,
+    base_day,
+    measure,
+    money_weighted,
+    range_bounds,
+    sampled,
+    time_weighted,
+)
 from scrooge.storage import db
 from tests.storage.helpers import AUGUST, OWNER, PARTNER
 from tests.test_networth import NOW, account, bought, close, day, ibkr, price, rate, spent
@@ -171,11 +179,18 @@ def test_without_a_rate_to_find_the_money_weighted_return_is_none(
 def test_a_range_starts_so_many_days_back_and_never_before_the_history() -> None:
     first, last = date(2025, 3, 1), date(2026, 9, 30)
     assert base_day("1m", first, last) == date(2026, 8, 31)
+    assert base_day("6m", first, last) == date(2026, 3, 31)
     assert base_day("1y", first, last) == date(2025, 9, 30)
     assert base_day("ytd", first, last) == date(2025, 12, 31)
-    assert base_day("3y", first, last) == date(2025, 2, 28)
     assert base_day("all", first, last) == date(2025, 2, 28)
     assert base_day("ytd", date(2026, 5, 1), last) == date(2026, 4, 30)
+    assert base_day("2025", date(2024, 6, 1), last) == date(2024, 12, 31)
+    assert base_day("2025", first, last) == date(2025, 2, 28)
+    assert range_bounds("6m", first, last) == (date(2026, 3, 31), last)
+    assert range_bounds("2025", date(2024, 6, 1), last) == (date(2024, 12, 31), date(2025, 12, 31))
+    assert range_bounds("2025", first, last) == (date(2025, 2, 28), date(2025, 12, 31))
+    assert range_bounds("2024", first, last) is None
+    assert range_bounds("2027", first, last) is None
 
 
 def test_a_long_range_is_drawn_one_point_a_week_up_to_its_last_day() -> None:
@@ -434,3 +449,30 @@ def test_without_investment_accounts_there_is_nothing_to_measure(
     assert performance.run(conn) == performance.Performance("EUR", "ytd", None, None, None, (), ())
     close(conn, account("migros", "Migros", "CHF", "1000"))
     assert performance.run(conn, currency="CHF").holders == ()
+
+
+def test_calendar_year_range_slices_both_ends_and_handles_out_of_history(
+    conn: sqlite3.Connection,
+) -> None:
+    jul_2025 = date(2025, 7, 1)
+    close(
+        conn,
+        ibkr(bought("WIDG", "10", "-500", date(2025, 7, 15)), month=jul_2025),
+        month=jul_2025,
+    )
+    close(conn, ibkr(opening="9500", month=date(2026, 9, 1)), month=date(2026, 9, 1))
+    price(conn, "WIDG", date(2025, 7, 15), "50")
+    price(conn, "WIDG", date(2025, 12, 31), "60")
+    price(conn, "WIDG", date(2026, 9, 30), "80")
+
+    y2025 = performance.run(conn, currency="USD", range_="2025")
+    assert (y2025.first, y2025.last) == (date(2025, 6, 30), date(2025, 12, 31))
+    assert (y2025.history_first, y2025.history_last) == (date(2025, 6, 30), date(2026, 9, 30))
+    assert y2025.totals is not None
+    # Gain in 2025 stops at Dec 31 (10 shares * (60 - 50) = 100), not Sep 2026 (300).
+    assert y2025.totals.gain == D("100.00")
+    assert y2025.points[-1].day == date(2025, 12, 31)
+
+    y2024 = performance.run(conn, currency="USD", range_="2024")
+    assert (y2024.first, y2024.last, y2024.totals, y2024.points) == (None, None, None, ())
+    assert (y2024.history_first, y2024.history_last) == (date(2025, 6, 30), date(2026, 9, 30))

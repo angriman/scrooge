@@ -1,57 +1,134 @@
 import { describe, expect, it } from 'vitest';
-import { choose, chosen, type Preset } from './period.js';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import {
+	choose,
+	chosen,
+	isRange,
+	parseRange,
+	standardRangeOptions,
+	type Preset
+} from './period.js';
 
 const OFFERED: Preset[] = [
+	{ key: '1m', from: '2026-09', to: '', range: '1m' },
+	{ key: '6m', from: '2026-04', to: '', range: '6m' },
+	{ key: '1y', from: '2025-10', to: '', range: '1y' },
 	{ key: 'ytd', from: '2026', to: '', range: 'ytd' },
-	{ key: '12m', from: '2025-10', to: '', range: '1y' },
-	{ key: '2025', from: '2025', to: '2025', range: '' },
+	{ key: '2025', from: '2025', to: '2025', range: '2025' },
 	{ key: 'all', from: '2024', to: '', range: 'all' }
 ];
 const at = (query: string) => new URL(`http://scrooge.test/app/cashflow${query}`);
 
-describe('chosen', () => {
-	it('is the first one when nothing is asked', () => {
-		expect(chosen(OFFERED, at(''))).toBe('ytd');
+describe('isRange and parseRange', () => {
+	it('accepts standardized presets and four-digit years, rejecting deprecated or invalid values', () => {
+		for (const valid of ['1m', '6m', '1y', 'ytd', '2025', '2024', 'all']) {
+			expect(isRange(valid)).toBe(true);
+		}
+		for (const invalid of ['3m', '3y', '5y', '12m', '0000', '999', '20250', 'abc', '']) {
+			expect(isRange(invalid)).toBe(false);
+		}
+		expect(parseRange('6M', 'ytd')).toBe('6m');
+		expect(parseRange('2025', 'ytd')).toBe('2025');
+		expect(parseRange('3y', '1y')).toBe('1y');
+		expect(parseRange(null, 'ytd')).toBe('ytd');
 	});
-	it('is the one of the period another page chose', () => {
-		expect(chosen(OFFERED, at('?range=1y'))).toBe('12m');
-		expect(chosen(OFFERED, at('?range=all'))).toBe('all');
+});
+
+describe('standardRangeOptions', () => {
+	it('omits prior calendar years and All when history starts in the current year', () => {
+		expect(standardRangeOptions('2026-01-15', '2026-09-30')).toEqual([
+			{ value: '1m', label: '1M' },
+			{ value: '6m', label: '6M' },
+			{ value: '1y', label: '1Y' },
+			{ value: 'ytd', label: 'YTD' }
+		]);
+		expect(standardRangeOptions(null, null).map((o) => o.value)).toEqual(['1m', '6m', '1y', 'ytd']);
+	});
+
+	it('includes up to two prior calendar years reached by history plus All', () => {
+		expect(standardRangeOptions('2025-07-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'1y',
+			'ytd',
+			'2025',
+			'all'
+		]);
+		expect(standardRangeOptions('2022-03-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'1y',
+			'ytd',
+			'2025',
+			'2024',
+			'all'
+		]);
+	});
+
+	it('localizes pill labels in Italian', () => {
+		setLanguage('it');
+		try {
+			expect(standardRangeOptions('2024-01-01', '2026-09-30')).toEqual([
+				{ value: '1m', label: '1M' },
+				{ value: '6m', label: '6M' },
+				{ value: '1y', label: '1A' },
+				{ value: 'ytd', label: 'YTD' },
+				{ value: '2025', label: '2025' },
+				{ value: '2024', label: '2024' },
+				{ value: 'all', label: 'Tutto' }
+			]);
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('chosen', () => {
+	it('is the default when nothing is asked', () => {
+		expect(chosen(OFFERED, at(''))).toBe('1m');
+		expect(chosen(OFFERED, at(''), 'ytd')).toBe('ytd');
+		expect(chosen(OFFERED, at(''), '1y')).toBe('1y');
+	});
+	it('is the one of the period another page chose, including calendar years', () => {
+		expect(chosen(OFFERED, at('?range=6m'), 'ytd')).toBe('6m');
+		expect(chosen(OFFERED, at('?range=1y'), 'ytd')).toBe('1y');
+		expect(chosen(OFFERED, at('?range=2025'), 'ytd')).toBe('2025');
+		expect(chosen(OFFERED, at('?range=all'), 'ytd')).toBe('all');
 	});
 	it('is none for a period no range offered is', () => {
-		expect(chosen(OFFERED, at('?range=3m'))).toBe('');
+		expect(chosen(OFFERED, at('?range=2024'), 'ytd')).toBe('');
+		expect(chosen(OFFERED, at('?range=3m'), 'ytd')).toBe('');
 	});
 	it('goes by the ends when they are given, whatever the period', () => {
-		expect(chosen(OFFERED, at('?from=2025&to=2025&range=1y'))).toBe('2025');
-		expect(chosen(OFFERED, at('?from=2025-03'))).toBe('');
-	});
-	it("is the page's own default when it is not the first one offered", () => {
-		expect(chosen(OFFERED, at(''), '12m')).toBe('12m');
-		expect(chosen(OFFERED, at('?range=ytd'), '12m')).toBe('ytd');
+		expect(chosen(OFFERED, at('?from=2025&to=2025&range=1y'), 'ytd')).toBe('2025');
+		expect(chosen(OFFERED, at('?from=2025-03'), 'ytd')).toBe('');
 	});
 	it('is none when nothing is offered', () => {
-		expect(chosen([], at('?range=1y'))).toBe('');
+		expect(chosen([], at('?range=1y'), 'ytd')).toBe('');
+		expect(chosen([], at(''), 'ytd')).toBe('');
 	});
 });
 
 describe('choose', () => {
-	it("sets the period even of the page's own default, so it goes along unchanged", () => {
-		expect(choose(OFFERED, 'ytd')).toEqual({ from: null, to: null, range: 'ytd' });
+	it('sets range for every standardized preset including defaults and calendar years', () => {
+		expect(choose(OFFERED, 'ytd', 'ytd')).toEqual({ from: null, to: null, range: 'ytd' });
+		expect(choose(OFFERED, '1y', '1y')).toEqual({ from: null, to: null, range: '1y' });
+		expect(choose(OFFERED, '6m', 'ytd')).toEqual({ from: null, to: null, range: '6m' });
+		expect(choose(OFFERED, '2025', 'ytd')).toEqual({ from: null, to: null, range: '2025' });
 	});
-	it('clears the address for a default that is no period', () => {
-		const years = [{ key: '2025', from: '2025', to: '2025', range: '' }, ...OFFERED];
-		expect(choose(years, '2025')).toEqual({ from: null, to: null, range: null });
-	});
-	it('sets the period of one that is a period, so it goes along to other pages', () => {
-		expect(choose(OFFERED, '12m')).toEqual({ from: null, to: null, range: '1y' });
-	});
-	it('sets the ends of a year of its own', () => {
-		expect(choose(OFFERED, '2025')).toEqual({ from: '2025', to: '2025', range: null });
-	});
-	it("sets the period of the page's own default when it is not the first one offered", () => {
-		expect(choose(OFFERED, '12m', '12m')).toEqual({ from: null, to: null, range: '1y' });
-		expect(choose(OFFERED, 'ytd', '12m')).toEqual({ from: null, to: null, range: 'ytd' });
+	it('falls back to ends for a custom preset without a range', () => {
+		const legacy: Preset[] = [
+			{ key: 'ytd', from: '2026', to: '', range: 'ytd' },
+			{ key: '2025', from: '2025', to: '2025', range: '' }
+		];
+		expect(choose(legacy, '2025')).toEqual({ from: '2025', to: '2025', range: null });
+		expect(choose([legacy[1], legacy[0]], '2025')).toEqual({
+			from: null,
+			to: null,
+			range: null
+		});
 	});
 	it('clears the address for a key not offered', () => {
-		expect(choose(OFFERED, 'Someday')).toEqual({ from: null, to: null, range: null });
+		expect(choose(OFFERED, 'Someday', 'ytd')).toEqual({ from: null, to: null, range: null });
 	});
 });

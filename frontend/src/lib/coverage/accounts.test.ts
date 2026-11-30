@@ -113,6 +113,28 @@ describe('timelineTicks', () => {
 		expect(ticks.length).toBe(12);
 		expect(ticks.every((tick) => tick.label === null)).toBe(true);
 	});
+
+	it('includes January at the left edge for calendar-year and YTD ranges starting on the 1st', () => {
+		const ticks = timelineTicks('2025-01-01', '2025-12-31', 700, 'en');
+		const labels = ticks.filter((tick) => tick.label !== null).map((tick) => tick.label);
+		expect(labels[0]).toBe('Jan 2025');
+		expect(ticks[0].left).toBe(0);
+		expect(ticks[0].align).toBe('left');
+		expect(labels).toContain('Dec');
+	});
+
+	it('uses day ticks for 1M and short YTD ranges so the axis is never blank', () => {
+		const oneMonth = timelineTicks('2026-08-31', '2026-09-30', 600, 'en');
+		const labels = oneMonth.filter((tick) => tick.label !== null).map((tick) => tick.label);
+		expect(labels[0]).toBe('31 Aug');
+		expect(labels.at(-1)).toBe('30 Sep');
+		expect(labels.length).toBeGreaterThanOrEqual(4);
+
+		const earlyYtd = timelineTicks('2026-01-01', '2026-01-10', 400, 'it');
+		const itLabels = earlyYtd.filter((tick) => tick.label !== null).map((tick) => tick.label);
+		expect(itLabels[0]).toBe('1 Gen');
+		expect(itLabels.at(-1)).toBe('10 Gen');
+	});
 });
 
 describe('balancePlot and nearestBalancePoint', () => {

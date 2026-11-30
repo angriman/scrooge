@@ -93,9 +93,9 @@ def test_the_last_twelve_months_are_sent_unless_a_range_is_asked(client: TestCli
     accounts = [(h["name"], h["owner"]) for h in shown["holdings"] if h["account"]]
     assert accounts == [("IBKR USD", None), ("Migros", None)]
     assert list(sent["logos"]) == ["ACME"]
-    assert [r["label"] for r in sent["ranges"]] == ["Year to date", "Last 12 months", "2025", "All"]
-    assert [r["key"] for r in sent["ranges"]] == ["ytd", "12m", "2025", "all"]
-    assert [r["range"] for r in sent["ranges"]] == ["ytd", "1y", "", "all"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "1Y", "YTD", "2025", "All"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
 
 
 def test_a_range_is_compared_with_the_year_before_and_the_last_twelve_months_sent(
@@ -162,9 +162,13 @@ def test_a_period_of_another_page_picks_the_months_paid(client: TestClient) -> N
     through = client.get("/api/income", params={"owner": OWNER}).json()["income"]["through"]
     assert first(owner=OWNER, range="ytd") == f"{through[:4]}-01-01"
     assert first(owner=OWNER, range="1m") == f"{through[:7]}-01"
+    assert first(owner=OWNER, range="6m") == "2026-03-01"
+    y2025 = client.get("/api/income", params={"owner": OWNER, "range": "2025"}).json()["income"]
+    assert (y2025["first"], y2025["last"]) == ("2025-01-01", "2025-12-31")
     # A range asked for by its ends wins over a period.
     assert first(owner=OWNER, range="1m", **{"from": "2025"}) == "2025-01-01"
     assert client.get("/api/income", params={"range": "2w"}).status_code == 400
+    assert client.get("/api/income", params={"range": "3m"}).status_code == 400
 
 
 def test_a_field_that_cannot_be_read_is_refused(client: TestClient) -> None:

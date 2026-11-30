@@ -8,6 +8,7 @@ scrolls sideways, the months staying in sight.
 -->
 <script lang="ts">
 	import { day } from '#lib/format/date.js';
+	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
@@ -58,7 +59,7 @@ scrolls sideways, the months staying in sight.
 									scope="colgroup"
 									class="border-l border-line px-3 pt-1.5 text-left font-medium text-ink-secondary"
 								>
-									{code}
+									{currencySymbol(code)}
 								</th>
 							{/each}
 						</tr>

@@ -41,6 +41,8 @@ const report = (changes: Partial<PerformanceReport> = {}): PerformanceReport => 
 	range: '1y',
 	first: '2025-10-01',
 	last: '2026-09-30',
+	history_first: '2025-10-01',
+	history_last: '2026-09-30',
 	totals: measured,
 	series: [],
 	accounts: [],
@@ -101,11 +103,13 @@ describe('the links to the investments page', () => {
 	it('keep whose figures and their currency, and the range unless it is the page’s own', () => {
 		const url = address('?owner=Anna&currency=CHF&by=owner&range=1y');
 		expect(returnsQuery(url, '1y').toString()).toBe('owner=Anna&currency=CHF&range=1y');
+		expect(returnsQuery(url, '6m').toString()).toBe('owner=Anna&currency=CHF&range=6m');
+		expect(returnsQuery(url, '2025').toString()).toBe('owner=Anna&currency=CHF&range=2025');
 		expect(returnsQuery(address(''), 'ytd').toString()).toBe('');
 	});
 
 	it('open the payouts over the last twelve months', () => {
-		expect(incomeQuery(address('?owner=Anna&range=3m')).toString()).toBe('owner=Anna&view=payouts');
+		expect(incomeQuery(address('?owner=Anna&range=6m')).toString()).toBe('owner=Anna&view=payouts');
 	});
 });
 

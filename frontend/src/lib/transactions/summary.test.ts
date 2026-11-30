@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryTotal, Transaction } from '#lib/types.js';
-import { groupByDay, orderCurrencies } from './summary.js';
+import { groupByDay, hasWideCurrency, orderCurrencies } from './summary.js';
 
 function row(overrides: Partial<Transaction> = {}): Transaction {
 	return {
@@ -84,5 +84,19 @@ describe('groupByDay', () => {
 		expect(groups).toHaveLength(1);
 		expect(groups[0].day).toBe('2026-09-18');
 		expect(groups[0].totals).toEqual([{ currency: 'CHF', total: '-40.50' }]);
+	});
+});
+
+describe('hasWideCurrency', () => {
+	it('returns false when empty or containing only single-character currency symbols', () => {
+		expect(hasWideCurrency([])).toBe(false);
+		expect(hasWideCurrency(['USD', 'EUR', 'GBP'])).toBe(false);
+		expect(hasWideCurrency([' usd ', 'eur'])).toBe(false);
+	});
+
+	it('returns true when any currency stays a multi-character ISO code', () => {
+		expect(hasWideCurrency(['USD', 'CHF'])).toBe(true);
+		expect(hasWideCurrency(['EUR', 'JPY'])).toBe(true);
+		expect(hasWideCurrency(['CAD'])).toBe(true);
 	});
 });
