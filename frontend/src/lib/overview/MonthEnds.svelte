@@ -9,18 +9,23 @@ scrolls sideways, the months staying in sight.
 <script lang="ts">
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { NetWorthMonths } from '#lib/types.js';
+	import type { Day, NetWorthMonths } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
-	import { frozenNote, noteOf, table, type Way } from './monthEnds.js';
+	import { filterMonthEnds, frozenNote, noteOf, table, type Way } from './monthEnds.js';
+	import type { Range } from './range.js';
 
 	interface Props {
 		months: Promise<NetWorthMonths>;
 		/** The currency of the header: its columns come first. */
 		currency: string;
+		/** Active range shown on the overview card; defaults to showing all months. */
+		range?: Range;
+		/** Last day of the net worth series, used as the anchor for `range`. */
+		lastDay?: Day | null;
 		class?: string;
 	}
 
-	let { months, currency, class: className }: Props = $props();
+	let { months, currency, range = 'all', lastDay = null, class: className }: Props = $props();
 
 	const colour: Record<Way, string> = {
 		gain: 'text-gain',
@@ -36,12 +41,13 @@ scrolls sideways, the months staying in sight.
 			{t('monthEnds.loading')}
 		</p>
 	{:then sent}
-		{@const shown = table(sent, currency)}
+		{@const filtered = filterMonthEnds(sent, range, lastDay)}
+		{@const shown = table(filtered, currency)}
 		{#each sent.errors as error, n (n)}
 			<p class="px-3 py-2 text-small text-caution" role="status">{error}</p>
 		{/each}
 		{#if shown.rows.length}
-			<div class="max-h-[28rem] overflow-auto">
+			<div class="max-h-[60dvh] overflow-auto">
 				<table class="w-full min-w-max border-separate border-spacing-0 text-small tabular-nums">
 					<thead class="sticky top-0 z-20 bg-panel text-caption text-ink-muted">
 						<tr>

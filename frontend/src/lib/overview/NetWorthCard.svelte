@@ -3,13 +3,13 @@
 The lead of the first page: net worth, how it moved over the range shown, and its chart. The
 legend is also a filter: a part clicked away leaves the chart, and the headline and its change
 become what the parts still shown add up to. Pointing at a day writes that day's figures in the
-headline and the legend. The chart can give way to a table of the month-ends.
+headline and the legend. A secondary action opens the month-end data table and CSV export in a
+dialog.
 -->
 <script lang="ts" module>
 	export const VIEWS = [
 		{ value: 'chart', label: 'Net worth' },
-		{ value: 'performance', label: 'Performance' },
-		{ value: 'table', label: 'Table' }
+		{ value: 'performance', label: 'Performance' }
 	] as const;
 	export type View = (typeof VIEWS)[number]['value'];
 </script>
@@ -19,6 +19,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
+	import { downloadCsv } from '#lib/format/csv.js';
 	import { addDays, day } from '#lib/format/date.js';
 	import { money, short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
@@ -27,8 +28,11 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	import Performance from '#lib/ui/Performance.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
+	import TableButton from '#lib/ui/TableButton.svelte';
+	import TableDialog from '#lib/ui/TableDialog.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import MonthEnds from './MonthEnds.svelte';
+	import { filterMonthEnds, monthEndsCsv } from './monthEnds.js';
 	import {
 		arrivedBetween,
 		change as moveOf,
@@ -60,10 +64,13 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		loading?: boolean;
 		/** Inline error message when a lazy breakdown fetch failed. */
 		error?: string | null;
-		/** The chart, or the table of the month-ends. */
+		/** Net worth chart or portfolio performance chart. */
 		view: View;
 		onview: (view: View) => void;
-		/** The month-ends, asked for once the table is shown. */
+		/** Whether the month-ends table dialog is open. */
+		tableOpen: boolean;
+		ontableopen: (open: boolean) => void;
+		/** The month-ends, asked for once the table dialog is opened. */
 		months: Promise<NetWorthMonths> | null;
 		performanceHeader?: Snippet;
 		performanceControls?: Snippet;
@@ -87,6 +94,8 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		error = null,
 		view,
 		onview,
+		tableOpen,
+		ontableopen,
 		months,
 		performanceHeader,
 		performanceControls,
@@ -147,10 +156,37 @@ headline and the legend. The chart can give way to a table of the month-ends.
 
 	const views = $derived([
 		{ value: 'chart' as const, label: t('overview.viewNetWorth') },
-		{ value: 'performance' as const, label: t('overview.viewPerformance') },
-		{ value: 'table' as const, label: t('overview.table') }
+		{ value: 'performance' as const, label: t('overview.viewPerformance') }
 	]);
 	const ranges = $derived(rangeOptions());
+
+	let tableButton = $state<HTMLButtonElement | null>(null);
+	let resolvedMonths = $state.raw<NetWorthMonths | null>(null);
+	$effect(() => {
+		const pending = months;
+		if (!pending) {
+			resolvedMonths = null;
+			return;
+		}
+		let cancelled = false;
+		resolvedMonths = null;
+		pending.then(
+			(sent) => {
+				if (!cancelled) resolvedMonths = sent;
+			},
+			() => {
+				if (!cancelled) resolvedMonths = null;
+			}
+		);
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	const filteredMonths = $derived(
+		resolvedMonths ? filterMonthEnds(resolvedMonths, range, lastDay) : null
+	);
+	const canDownload = $derived(Boolean(filteredMonths && filteredMonths.months.length > 0));
 
 	/** Leave `name` out of the chart, or bring it back; leaving out the last one brings all back. */
 	function toggle(name: string) {
@@ -229,11 +265,15 @@ headline and the legend. The chart can give way to a table of the month-ends.
 			{@render performanceControls()}
 		{/if}
 		<Segmented label={t('overview.rangeAria')} value={range} options={ranges} onchange={onrange} />
+		<TableButton
+			bind:ref={tableButton}
+			label={t('overview.openTableAria')}
+			open={tableOpen}
+			onclick={() => ontableopen(!tableOpen)}
+		/>
 	</div>
 
-	{#if view === 'table' && months}
-		<MonthEnds {months} {currency} class="mt-3 pb-3" />
-	{:else if view === 'performance' && performanceBody}
+	{#if view === 'performance' && performanceBody}
 		{@render performanceBody()}
 	{:else}
 		{#if error}
@@ -307,3 +347,23 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		</div>
 	{/if}
 </section>
+
+<TableDialog
+	open={tableOpen}
+	title={t('overview.tableDialogTitle')}
+	description={rangeLabel(range, series.first)}
+	onclose={() => ontableopen(false)}
+	returnFocus={() => tableButton}
+	{canDownload}
+	ondownload={() => {
+		if (!filteredMonths) return;
+		downloadCsv(
+			`net-worth-${range}-${currency.toLowerCase()}.csv`,
+			monthEndsCsv(filteredMonths, currency)
+		);
+	}}
+>
+	{#if months}
+		<MonthEnds {months} {currency} {range} {lastDay} />
+	{/if}
+</TableDialog>

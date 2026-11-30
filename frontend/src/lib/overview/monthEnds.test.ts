@@ -7,7 +7,9 @@ import {
 	cells,
 	CHANGE_NOTE,
 	COLUMNS,
+	filterMonthEnds,
 	inOrder,
+	monthEndsCsv,
 	SPLIT,
 	table
 } from './monthEnds.js';
@@ -201,6 +203,149 @@ describe('what came into view in the month-end table', () => {
 			]);
 			expect(localized.rows[0].label).toBe('Ottobre 2026');
 			expect(localized.note).toContain('prima importazione');
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('range filtering and CSV export of month-ends', () => {
+	const history: NetWorthMonths = {
+		currencies: ['CHF', 'USD'],
+		months: [
+			{
+				month: '2026-10',
+				day: '2026-10-15',
+				partial: true,
+				values: {
+					CHF: figure('10000.00', '100.00', '1.01', '5000.00', '5000.00'),
+					USD: figure('11000.00', '-125.00', '-1.12', '5444.44', '5555.56')
+				}
+			},
+			{
+				month: '2026-09',
+				day: '2026-09-30',
+				partial: false,
+				values: {
+					CHF: figure('9900.00', '200.00', '2.06', '4900.00', '5000.00'),
+					USD: figure('11125.00', '125.00', '1.14', '5500.00', '5625.00')
+				}
+			},
+			{
+				month: '2026-07',
+				day: '2026-07-31',
+				partial: false,
+				values: {
+					CHF: figure('9700.00', '100.00', '1.04', '4700.00', '5000.00'),
+					USD: figure('11000.00', '0.00', '0.00', '5500.00', '5500.00')
+				}
+			},
+			{
+				month: '2026-01',
+				day: '2026-01-31',
+				partial: false,
+				values: {
+					CHF: figure('9600.00', '50.00', '0.52', '4600.00', '5000.00'),
+					USD: figure('10900.00', '50.00', '0.46', '5400.00', '5500.00')
+				}
+			},
+			{
+				month: '2025-12',
+				day: '2025-12-31',
+				partial: false,
+				values: {
+					CHF: figure('9550.00', '50.00', '0.53', '4550.00', '5000.00', '2500.00'),
+					USD: figure('10850.00', '50.00', '0.46', '5350.00', '5500.00', '2700.00')
+				}
+			},
+			{
+				month: '2025-09',
+				day: '2025-09-30',
+				partial: false,
+				values: {
+					CHF: figure('7000.00', '100.00', '1.45', '4000.00', '3000.00'),
+					USD: figure('8000.00', '100.00', '1.27', '4500.00', '3500.00')
+				}
+			},
+			{
+				month: '2023-06',
+				day: '2023-06-30',
+				partial: false,
+				values: {
+					CHF: figure('5000.00', null, null, '5000.00', '0.00'),
+					USD: figure('5500.00', null, null, '5500.00', '0.00')
+				}
+			}
+		],
+		errors: []
+	};
+
+	const monthsOf = (filtered: NetWorthMonths) => filtered.months.map((end) => end.month);
+
+	it('filters month-ends across 1m, 3m, ytd, 1y, 3y, and all', () => {
+		const lastDay = '2026-10-15';
+		expect(monthsOf(filterMonthEnds(history, '1m', lastDay))).toEqual(['2026-10', '2026-09']);
+		expect(monthsOf(filterMonthEnds(history, '3m', lastDay))).toEqual([
+			'2026-10',
+			'2026-09',
+			'2026-07'
+		]);
+		// ytd starts on 1 January of lastDay's year, excluding prior December.
+		expect(monthsOf(filterMonthEnds(history, 'ytd', lastDay))).toEqual([
+			'2026-10',
+			'2026-09',
+			'2026-07',
+			'2026-01'
+		]);
+		expect(monthsOf(filterMonthEnds(history, '1y', lastDay))).toEqual([
+			'2026-10',
+			'2026-09',
+			'2026-07',
+			'2026-01',
+			'2025-12'
+		]);
+		expect(monthsOf(filterMonthEnds(history, '3y', lastDay))).toEqual([
+			'2026-10',
+			'2026-09',
+			'2026-07',
+			'2026-01',
+			'2025-12',
+			'2025-09'
+		]);
+		expect(monthsOf(filterMonthEnds(history, 'all', lastDay))).toEqual([
+			'2026-10',
+			'2026-09',
+			'2026-07',
+			'2026-01',
+			'2025-12',
+			'2025-09',
+			'2023-06'
+		]);
+	});
+
+	it('evaluates anyArrived on the filtered slice so out-of-range arrivals do not add an empty column', () => {
+		const ytd = filterMonthEnds(history, 'ytd', '2026-10-15');
+		const oneYear = filterMonthEnds(history, '1y', '2026-10-15');
+		expect(anyArrived(ytd, 'CHF')).toBe(false);
+		expect(table(ytd, 'CHF').columns[0].map((col) => col.key)).not.toContain('arrived');
+		expect(anyArrived(oneYear, 'CHF')).toBe(true);
+		expect(table(oneYear, 'CHF').columns[0].map((col) => col.key)).toContain('arrived');
+	});
+
+	it('exports exact unrounded CSV with primary-first currencies in English and Italian', () => {
+		const enCsv = monthEndsCsv(sent, 'USD');
+		expect(enCsv).toBe(
+			'Month,Date,USD Net worth,USD Change,USD Change %,USD Liquid,USD Frozen,CHF Net worth,CHF Change,CHF Change %,EUR Net worth,EUR Change,EUR Change %\r\n' +
+				'2026-10,2026-10-15,11000.00,-125.00,-1.12,5444.44,5555.56,9900.00,1000.00,11.24,9900.00,0.40,0.00\r\n' +
+				'2026-09,2026-09-30,11125.00,,,11125.00,0.00,8900.00,,,9899.60,,\r\n'
+		);
+
+		setLanguage('it');
+		try {
+			const itCsv = monthEndsCsv(sent, 'USD');
+			expect(itCsv.split('\r\n')[0]).toBe(
+				'Mese,Data,USD Patrimonio netto,USD Variazione,USD Variazione %,USD Liquido,USD Vincolato,CHF Patrimonio netto,CHF Variazione,CHF Variazione %,EUR Patrimonio netto,EUR Variazione,EUR Variazione %'
+			);
 		} finally {
 			setLanguage('en');
 		}

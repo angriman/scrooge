@@ -13,12 +13,16 @@
 	import WhoPaid from '#lib/cashflow/WhoPaid.svelte';
 	import { partColors, rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { anyRecurring } from '#lib/cashflow/recurring.js';
+	import { cashflowCsv } from '#lib/cashflow/table.js';
+	import { downloadCsv } from '#lib/format/csv.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import TableButton from '#lib/ui/TableButton.svelte';
+	import TableDialog from '#lib/ui/TableDialog.svelte';
 	import { choose, chosen as presetOf } from '#lib/period.js';
-	import { here, oneOf, show } from '#lib/view.js';
+	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -36,11 +40,9 @@
 		{ value: 'year' as const, label: t('cashflow.byYear') }
 	]);
 	const by = $derived(oneOf(page.url, 'by', ['month', 'quarter', 'year'], 'month'));
-	const views = $derived([
-		{ value: 'chart' as const, label: t('overview.chart') },
-		{ value: 'table' as const, label: t('overview.table') }
-	]);
-	const view = $derived(oneOf(here(), 'view', ['chart', 'table'], 'chart'));
+	const byLabel = $derived(byOptions.find((option) => option.value === by)?.label ?? by);
+	const tableOpen = $derived(isTableOpen(here()));
+	let tableButton = $state<HTMLButtonElement | null>(null);
 
 	// The transactions behind a line: the same person, the same range, and the same currency
 	// for the months shown above them.
@@ -101,11 +103,12 @@
 		importCta={!data.session.read_only}
 	/>
 {:else}
+	{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
 	<Lead
 		totals={report.totals}
 		yearBefore={report.year_before}
 		currency={report.currency}
-		range={rangeName(chosen || null, flow.first, flow.last, report.through)}
+		range={rangeText}
 		paidBack={report.paid_back}
 	/>
 
@@ -116,25 +119,45 @@
 	<Panel class="mt-6" title={t('cashflow.viewTime')}>
 		{#snippet actions()}
 			<Segmented
-				label={t('overview.showAria')}
-				value={view}
-				options={views}
-				onchange={(value) =>
-					show(here(), { view: value === 'chart' ? null : value }, { shallow: true })}
-			/>
-			<Segmented
 				label={t('cashflow.eachColumnAria')}
 				value={by}
 				options={byOptions}
 				onchange={(value) => show(here(), { by: value === 'month' ? null : value })}
 			/>
+			<TableButton
+				bind:ref={tableButton}
+				label={t('cashflow.openTableAria')}
+				open={tableOpen}
+				onclick={() => void setTableOpen(!tableOpen)}
+			/>
 		{/snippet}
-		{#if view === 'table'}
-			<Table periods={report.periods} totals={report.totals} currency={report.currency} />
-		{:else}
-			<OverTime periods={report.periods} {colors} currency={report.currency} />
-		{/if}
+		<OverTime periods={report.periods} {colors} currency={report.currency} />
 	</Panel>
+
+	<TableDialog
+		open={tableOpen}
+		title={t('cashflow.tableDialogTitle')}
+		description={t('cashflow.tableDialogMeta', {
+			currency: report.currency,
+			by: byLabel,
+			range: rangeText
+		})}
+		onclose={() => void setTableOpen(false)}
+		returnFocus={() => tableButton}
+		canDownload={report.periods.length > 0}
+		ondownload={() => {
+			const span = flow.first && flow.last ? `${flow.first}-to-${flow.last}` : chosen || 'range';
+			downloadCsv(
+				`cashflow-${by}-${span}-${report.currency.toLowerCase()}.csv`,
+				cashflowCsv(report.periods, report.totals!, report.currency, {
+					first: flow.first,
+					last: flow.last
+				})
+			);
+		}}
+	>
+		<Table periods={report.periods} totals={report.totals} currency={report.currency} />
+	</TableDialog>
 
 	<div class="mt-6 grid items-start gap-6 lg:grid-cols-2">
 		<Income {report} {transactions} />

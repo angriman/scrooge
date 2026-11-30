@@ -46,7 +46,7 @@
 	import { daysBack, DEFAULT_RANGE, RANGES, rangeLabel, type Range } from '#lib/overview/range.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import { here, oneOf, show } from '#lib/view.js';
+	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -252,7 +252,8 @@
 			DEFAULT_RANGE
 		)
 	);
-	// The chart or the table of the month-ends: a view of the page, which loads nothing again.
+	// Net worth or portfolio performance chart: a shallow view of the page. Legacy `?view=table`
+	// falls back to `'chart'` underneath while opening the month-ends table dialog.
 	const view = $derived(
 		oneOf(
 			here(),
@@ -261,6 +262,7 @@
 			'chart'
 		)
 	);
+	const tableOpen = $derived(isTableOpen(here()));
 	const perfBy = $derived(oneOf(here(), 'perf_by', PERF_BREAKDOWNS, DEFAULT_PERF_BREAKDOWN));
 	const perfTop = $derived(parseTop(here().searchParams.get('top')));
 	const perfAccounts = $derived(sanitizeAccountsParam(here().searchParams.get('accounts'), owner));
@@ -336,7 +338,7 @@
 		});
 	});
 
-	const months = $derived(view === 'table' ? data.monthEnds() : null);
+	const months = $derived(tableOpen ? data.monthEnds() : null);
 
 	let perfHidden = $state<ReadonlySet<string>>(new Set());
 	let perfHovered = $state<ChartDay | null>(null);
@@ -433,6 +435,8 @@
 			{view}
 			onview={(chosen: View) =>
 				show(here(), { view: chosen === 'chart' ? null : chosen }, { shallow: true })}
+			{tableOpen}
+			ontableopen={(open: boolean) => void setTableOpen(open)}
 			{months}
 		>
 			{#snippet performanceHeader()}

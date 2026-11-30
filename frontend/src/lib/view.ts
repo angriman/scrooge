@@ -73,6 +73,45 @@ export function setDetail(
 	return goto(target.href, { reset: false, shallow: true, replace: target.replace });
 }
 
+/** Whether the secondary data-table dialog is open in `url` (either `?table=1` or a legacy
+ * `?view=table` deep link). */
+export function isTableOpen(url: Address): boolean {
+	return detailOf(url, 'table') === '1' || url.searchParams.get('view') === 'table';
+}
+
+/** Where opening or closing the secondary data-table dialog goes; null when already in that state.
+ * Opening sets `?table=1` while preserving other query parameters (such as `?view=performance`);
+ * closing removes `table` and clears any legacy `view=table`, always pushing so Back/Forward
+ * reopens or closes the dialog cleanly. */
+export function tableNavigation(
+	url: Address,
+	open: boolean
+): { href: string; replace: boolean } | null {
+	const current = isTableOpen(url);
+	if (current === open) return null;
+	if (open) {
+		return {
+			href: withQuery(url, { table: '1' }),
+			replace: false
+		};
+	}
+	const changes: Record<string, string | null> = { table: null };
+	if (url.searchParams.get('view') === 'table') {
+		changes.view = null;
+	}
+	return {
+		href: withQuery(url, changes),
+		replace: false
+	};
+}
+
+/** Open or close the secondary data-table dialog in the address without reloading the page. */
+export function setTableOpen(open: boolean, url: Address = here()): Promise<void> {
+	const target = tableNavigation(url, open);
+	if (!target) return Promise.resolve();
+	return goto(target.href, { reset: false, shallow: true, replace: target.replace });
+}
+
 /** The fields of `url`'s query that `names` lists, for an API that takes them. */
 export function pick(url: Address, names: readonly string[]): URLSearchParams {
 	const picked = new URLSearchParams();

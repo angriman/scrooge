@@ -108,8 +108,8 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		initialPerf ? { key: initialPerfKey, response: initialPerf } : undefined
 	);
 	// The month-end table values everything once more, in each of its currencies: it is asked
-	// for only once it is shown (`view=table`, a view of the page that loads nothing else), and
-	// kept until the page loads again.
+	// for only once the table dialog opens (`table=1` or legacy `view=table`, neither of which
+	// reloads the page), and kept until the page loads again.
 	let ends: Promise<NetWorthMonths> | undefined;
 	const monthEnds = () => (ends ??= get<NetWorthMonths>(fetch, '/api/networth/months', whose));
 	return {

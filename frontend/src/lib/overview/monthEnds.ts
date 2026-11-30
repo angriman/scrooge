@@ -2,10 +2,12 @@
 // group of columns. What is written in each cell and which way it went is worked out here; the
 // table only lays it out (MonthEnds.svelte).
 
-import { month, monthName } from '#lib/format/date.js';
+import { csvNumber, toCsv } from '#lib/format/csv.js';
+import { addDays, month, monthName } from '#lib/format/date.js';
 import { MINUS, money, percent, signed, signedPercent } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { MonthEndFigure, NetWorthMonths } from '#lib/types.js';
+import type { Day, MonthEndFigure, NetWorthMonths } from '#lib/types.js';
+import { daysBack, type Range } from './range.js';
 
 export interface Column {
 	key: keyof MonthEndFigure;
@@ -132,6 +134,41 @@ export function anyArrived(sent: NetWorthMonths, currency: string): boolean {
 	});
 }
 
+/** Restrict `sent` to the month-ends falling within `range` ending on `lastDay`. `'ytd'` starts
+ * on 1 January of `lastDay`'s calendar year so the prior December is excluded; `'all'` leaves
+ * every month untouched. */
+export function filterMonthEnds(
+	sent: NetWorthMonths,
+	range: Range,
+	lastDay: Day | null
+): NetWorthMonths {
+	if (range === 'all' || !lastDay) return sent;
+	const startDay =
+		range === 'ytd'
+			? `${lastDay.slice(0, 4)}-01-01`
+			: addDays(lastDay, -(daysBack(range, lastDay) ?? 0));
+	return {
+		...sent,
+		months: sent.months.filter((end) => end.day >= startDay)
+	};
+}
+
+function currencyColumns(
+	currencies: readonly string[],
+	shown: string,
+	arrived: boolean
+): Column[][] {
+	const localize = (column: Column): Column => ({
+		key: column.key,
+		label: t(COLUMN_LABEL_KEYS[column.key])
+	});
+	return currencies.map((currency): Column[] =>
+		(currency === shown ? [...COLUMNS, ...(arrived ? [ARRIVED] : []), ...SPLIT] : [...COLUMNS]).map(
+			localize
+		)
+	);
+}
+
 /** The table of what the API sent, with `shown` (the header's currency) leading: it alone also
  * has what came into view, when anything did, and is split into what is liquid and what frozen.
  * `columns` are each currency's, in the order of `currencies`; `note` says what a change leaves
@@ -142,15 +179,7 @@ export function table(
 ): { currencies: string[]; columns: Column[][]; rows: Row[]; note: string } {
 	const currencies = inOrder(sent.currencies, shown);
 	const arrived = anyArrived(sent, shown);
-	const localize = (column: Column): Column => ({
-		key: column.key,
-		label: t(COLUMN_LABEL_KEYS[column.key])
-	});
-	const columns = currencies.map((currency): Column[] =>
-		(currency === shown ? [...COLUMNS, ...(arrived ? [ARRIVED] : []), ...SPLIT] : [...COLUMNS]).map(
-			localize
-		)
-	);
+	const columns = currencyColumns(currencies, shown, arrived);
 	return {
 		currencies,
 		columns,
@@ -164,4 +193,27 @@ export function table(
 			groups: currencies.map((currency, n) => cells(end.values[currency], columns[n]))
 		}))
 	};
+}
+
+/** Exact unrounded CSV of `sent` (already filtered to the active range), with `shown` leading
+ * its currency columns and localised column headings. */
+export function monthEndsCsv(sent: NetWorthMonths, shown: string): string {
+	const currencies = inOrder(sent.currencies, shown);
+	const arrived = anyArrived(sent, shown);
+	const columns = currencyColumns(currencies, shown, arrived);
+	const headers = [
+		t('monthEnds.month'),
+		t('monthEnds.csvDate'),
+		...currencies.flatMap((currency, index) =>
+			columns[index].map((column) => `${currency} ${column.label}`)
+		)
+	];
+	const rows = sent.months.map((end) => [
+		end.month,
+		end.day,
+		...currencies.flatMap((currency, index) =>
+			columns[index].map((column) => csvNumber(end.values[currency]?.[column.key] ?? null))
+		)
+	]);
+	return toCsv(headers, rows);
 }
