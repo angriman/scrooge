@@ -19,11 +19,12 @@ nothing here writes.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from scrooge import months, networth, savings, spending, together
+from scrooge import analysis, months, networth, savings, spending, together, typed
 from scrooge.cashflow import Grouping
 from scrooge.extractors.common import month_end
 
@@ -64,13 +65,15 @@ class Recap:
     rate_salary_year: Decimal | None  # the same, over the twelve months ending with the month
     categories: tuple[Category, ...]  # the largest first
     missing: tuple[months.Coverage, ...]  # monthly accounts whose statements end before `last`
-    earlier: date | None  # the month before, when the history reaches it
-    later: date | None  # the month after, when there is one
+    earlier: date | None  # the month before, when the history reaches it (None for YTD)
+    later: date | None  # the month after, when there is one (None for YTD)
+    ytd: bool = False  # True for year-to-date recap instead of a single month
+    months: int = 1  # calendar months covered (1 for a month; 1..12 for YTD)
 
     @property
     def over(self) -> bool:
-        """Whether the month has ended: until then, its figures are so far."""
-        return self.last == month_end(self.month)
+        """Whether the period's ending month has ended: until then, its figures are so far."""
+        return self.last == month_end(self.last)
 
     @property
     def saved(self) -> Decimal:
@@ -97,12 +100,49 @@ def _next(month: date) -> date:
     return month_end(month) + timedelta(days=1)
 
 
-def _complete(covered: date | None, latest: date) -> date:
-    """The last month every monthly account covers to its end; `latest` when nothing does."""
+def _complete(covered: date | None, first: date, latest: date) -> date:
+    """The last month every monthly account covers to its end; `latest` when none does."""
     if covered is None:
         return latest
     month = covered.replace(day=1)
-    return month if covered == month_end(covered) else _previous(month)
+    complete = month if covered == month_end(month) else _previous(month)
+    return complete if complete >= first else latest
+
+
+def _latest_day(
+    conn: sqlite3.Connection,
+    owner: str | None,
+    lines: Sequence[months.Coverage],
+    fallback: date,
+) -> date:
+    """The latest day covered by committed statements or typed figures; `fallback` if none."""
+    days = [line.committed for line in lines if line.committed is not None]
+    days.extend(figure.day for figures in typed.figures(conn, owner).values() for figure in figures)
+    return min(max(days, default=fallback), fallback)
+
+
+def _missing(lines: Sequence[months.Coverage], last: date) -> tuple[months.Coverage, ...]:
+    """Monthly accounts whose statements end before `last` and before closure."""
+    return tuple(
+        line
+        for line in lines
+        if months.monthly(line)
+        and line.committed
+        and line.committed < last
+        and (line.closed is None or line.committed < line.closed)
+    )
+
+
+def _categories(spent: spending.Spending, month_count: int) -> tuple[Category, ...]:
+    """Spending categories with usual scaled to `month_count` calendar months."""
+    return tuple(
+        Category(
+            category.name,
+            category.spent,
+            None if category.usual is None else category.usual * month_count,
+        )
+        for category in spent.categories
+    )
 
 
 def _on(worth: networth.NetWorth, day: date) -> Decimal | None:
@@ -117,18 +157,31 @@ def run(
     owner: str | None = None,
     currency: str = networth.DEFAULT_CURRENCY,
     month: date | None = None,
+    ytd: bool = False,
 ) -> Recap | None:
-    """The month of `month` (any day of it), else the last complete one, for `owner` or for
-    everyone, in `currency`; None when nothing is committed. A month outside the history is
-    the nearest one in it."""
+    """The month of `month` (any day of it), else the last complete one (or year-to-date when
+    `ytd` is true), for `owner` or for everyone, in `currency`; None when nothing is committed.
+    A month outside the history is the nearest one in it."""
     worth = networth.run(conn, owner=owner, currency=currency)
     if not worth.days:
         return None
     lines = together.lines(conn, owner)  # a broker's currencies as one account
-    first, latest = worth.days[0].replace(day=1), worth.days[-1].replace(day=1)
-    asked = month.replace(day=1) if month else _complete(months.covered(lines), latest)
-    shown = min(max(asked, first), latest)
-    last = min(month_end(shown), worth.days[-1])
+    first = worth.days[0].replace(day=1)
+    latest = max(first, _latest_day(conn, owner, lines, worth.days[-1]).replace(day=1))
+    if ytd:
+        shown = date(latest.year, 1, 1)
+        last = min(month_end(latest), worth.days[-1])
+        earlier = later = None
+    else:
+        earliest = analysis.since(conn, owner) or first
+        asked = (
+            month.replace(day=1) if month else _complete(months.covered(lines), earliest, latest)
+        )
+        shown = min(max(asked, first), latest)
+        last = min(month_end(shown), worth.days[-1])
+        earlier = _previous(shown) if shown > first else None
+        later = _next(shown) if shown < latest else None
+    month_count = analysis.months(shown, last)
     saved = savings.run(
         conn, first=shown, last=last, owner=owner, grouping=Grouping.MONTH, currency=currency
     )
@@ -153,14 +206,10 @@ def run(
         rate_year=saved.periods[-1].rate if saved.periods else None,
         rate_salary=totals.rate_salary,
         rate_salary_year=saved.periods[-1].rate_salary if saved.periods else None,
-        categories=tuple(
-            Category(category.name, category.spent, category.usual) for category in spent.categories
-        ),
-        missing=tuple(
-            line
-            for line in lines
-            if months.monthly(line) and line.committed and line.committed < last
-        ),
-        earlier=_previous(shown) if shown > first else None,
-        later=_next(shown) if shown < latest else None,
+        categories=_categories(spent, month_count),
+        missing=_missing(lines, last),
+        earlier=earlier,
+        later=later,
+        ytd=ytd,
+        months=month_count,
     )

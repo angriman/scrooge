@@ -22,27 +22,35 @@ read as complete.
 		sum
 	} from '#lib/format/number.js';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
+	import type { RecapMode } from '#lib/overview/lazy.js';
 	import type { MonthCategory, MonthRecap } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { here, withQuery } from '#lib/view.js';
 
 	interface Props {
 		recap: MonthRecap;
+		/** Active recap mode (`month` or `ytd`). */
+		mode?: RecapMode;
+		/** Shallowly switch between single-month and year-to-date recap. */
+		onmode?: (mode: RecapMode) => void;
 		/** Shallowly switch to an adjacent month on unmodified primary click. */
 		onmonth?: (month: string) => void;
-		/** Whether an uncached month recap is currently being fetched. */
+		/** Whether an uncached month or YTD recap is currently being fetched. */
 		loading?: boolean;
-		/** Inline error message when a lazy month fetch failed. */
+		/** Inline error message when a lazy recap fetch failed. */
 		error?: string | null;
 	}
 
-	let { recap, onmonth, loading = false, error = null }: Props = $props();
+	let { recap, mode, onmode, onmonth, loading = false, error = null }: Props = $props();
 
 	const SHOWN = 5; // categories listed on their own; the rest are one line
 	// A category within this many percent of its usual month spent as usual.
 	const AS_USUAL = 5;
+
+	const activeMode = $derived<RecapMode>(mode ?? (recap.ytd ? 'ytd' : 'month'));
 
 	const eve = $derived(addDays(recap.first, -1));
 	const listed = $derived(recap.categories.slice(0, SHOWN));
@@ -52,12 +60,29 @@ read as complete.
 			: null
 	);
 	const widest = $derived(Math.max(1, ...listed.map((category) => approximate(category.spent))));
+	const modes = $derived([
+		{ value: 'month' as const, label: t('monthSection.modeMonth') },
+		{ value: 'ytd' as const, label: t('monthSection.modeYtd') }
+	]);
+	const heading = $derived(
+		recap.ytd
+			? t('monthSection.ytdTitle', { year: recap.first.slice(0, 4) })
+			: monthName(recap.month)
+	);
+	const movedNote = $derived(
+		recap.ytd ? t('monthSection.movedNoteYtd') : t('monthSection.movedNote')
+	);
+	const spendingNote = $derived(
+		recap.ytd && recap.months > 1
+			? t('monthSection.spendingNoteYtd', { months: recap.months })
+			: t('monthSection.spendingNote')
+	);
 
 	const step = (month: string | null, key: MessageKey) =>
 		month
 			? {
 					month,
-					href: withQuery(here(), { month }),
+					href: withQuery(here(), { month, recap: null }),
 					label: t(key, { month: monthName(month) })
 				}
 			: null;
@@ -92,50 +117,66 @@ read as complete.
 	<header
 		class="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line pb-3"
 	>
-		<div class="flex items-center gap-1">
-			{#each [earlier, null, later] as link, index (index)}
-				{#if index === 1}
-					<h2 id="month-title" class="px-1 text-heading font-medium text-ink">
-						{monthName(recap.month)}
-					</h2>
-				{:else if link}
-					<a
-						href={link.href}
-						aria-label={link.label}
-						data-sveltekit-reset="false"
-						onclick={(event) => chooseMonth(event, link.month)}
-						class="grid size-11 place-items-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:size-8 dark:hover:bg-raised"
-					>
-						{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
-								class="size-4"
-							/>{/if}
-					</a>
-				{:else}
-					<span
-						class="grid size-11 place-items-center text-ink-muted/40 sm:size-8"
-						aria-hidden="true"
-					>
-						{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
-								class="size-4"
-							/>{/if}
-					</span>
-				{/if}
-			{/each}
-		</div>
-		<p class="flex items-center gap-1.5 text-small text-ink-secondary">
-			{#if !recap.over}
-				<CircleDashed class="size-4 text-ink-muted" aria-hidden="true" />
-				{t('monthSection.soFar', { date: dayOfYear(recap.last) })}
-			{:else if recap.missing.length}
-				<CircleAlert class="size-4 text-caution" aria-hidden="true" />
-				{missingNames.length === 1
-					? t('monthSection.oneMissing', { account: missingNames[0] })
-					: t('monthSection.manyMissing', { count: missingNames.length })}
+		<div class="flex min-h-11 items-center gap-1 sm:min-h-8">
+			{#if recap.ytd}
+				<h2 id="month-title" class="px-1 text-heading font-medium text-ink">
+					{heading}
+				</h2>
 			{:else}
-				<CircleCheck class="size-4 text-gain" aria-hidden="true" />
-				{t('monthSection.allIn')}
+				{#each [earlier, null, later] as link, index (index)}
+					{#if index === 1}
+						<h2 id="month-title" class="px-1 text-heading font-medium text-ink">
+							{heading}
+						</h2>
+					{:else if link}
+						<a
+							href={link.href}
+							aria-label={link.label}
+							data-sveltekit-reset="false"
+							onclick={(event) => chooseMonth(event, link.month)}
+							class="grid size-11 place-items-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:size-8 dark:hover:bg-raised"
+						>
+							{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
+									class="size-4"
+								/>{/if}
+						</a>
+					{:else}
+						<span
+							class="grid size-11 place-items-center text-ink-muted/40 sm:size-8"
+							aria-hidden="true"
+						>
+							{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
+									class="size-4"
+								/>{/if}
+						</span>
+					{/if}
+				{/each}
 			{/if}
-		</p>
+		</div>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<p class="flex items-center gap-1.5 text-small text-ink-secondary">
+				{#if !recap.over}
+					<CircleDashed class="size-4 text-ink-muted" aria-hidden="true" />
+					{t('monthSection.soFar', { date: dayOfYear(recap.last) })}
+				{:else if recap.missing.length}
+					<CircleAlert class="size-4 text-caution" aria-hidden="true" />
+					{missingNames.length === 1
+						? t('monthSection.oneMissing', { account: missingNames[0] })
+						: t('monthSection.manyMissing', { count: missingNames.length })}
+				{:else}
+					<CircleCheck class="size-4 text-gain" aria-hidden="true" />
+					{t('monthSection.allIn')}
+				{/if}
+			</p>
+			{#if onmode}
+				<Segmented
+					value={activeMode}
+					options={modes}
+					label={t('monthSection.modeAria')}
+					onchange={onmode}
+				/>
+			{/if}
+		</div>
 	</header>
 
 	{#if error}
@@ -152,7 +193,7 @@ read as complete.
 		aria-busy={loading}
 		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
 	>
-		<Panel title={t('monthSection.movedTitle')} note={t('monthSection.movedNote')}>
+		<Panel title={t('monthSection.movedTitle')} note={movedNote}>
 			{#if recap.before !== null && recap.other !== null}
 				<MonthBridge
 					before={recap.before}
@@ -166,7 +207,7 @@ read as complete.
 				/>
 			{:else}
 				<p class="py-6 text-body text-ink-secondary">
-					{t('monthSection.historyStarts')}
+					{recap.ytd ? t('monthSection.historyStartsYear') : t('monthSection.historyStarts')}
 				</p>
 			{/if}
 			<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
@@ -199,7 +240,7 @@ read as complete.
 			</dl>
 		</Panel>
 
-		<Panel title={t('monthSection.spendingTitle')} note={t('monthSection.spendingNote')}>
+		<Panel title={t('monthSection.spendingTitle')} note={spendingNote}>
 			{#snippet actions()}
 				<span class="text-title"
 					><Amount value={recap.spent} currency={recap.currency} places={0} /></span
@@ -249,7 +290,9 @@ read as complete.
 					{/if}
 				</ul>
 			{:else}
-				<p class="py-6 text-body text-ink-secondary">{t('monthSection.nothingSpent')}</p>
+				<p class="py-6 text-body text-ink-secondary">
+					{recap.ytd ? t('monthSection.nothingSpentYtd') : t('monthSection.nothingSpent')}
+				</p>
 			{/if}
 		</Panel>
 	</div>

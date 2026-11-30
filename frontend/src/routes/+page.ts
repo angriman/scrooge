@@ -5,7 +5,9 @@ import {
 	BREAKDOWNS,
 	createMonthLoader,
 	createWorthLoader,
+	RECAP_MODES,
 	totalWorth,
+	YTD_KEY,
 	type LazyBreakdown
 } from '#lib/overview/lazy.js';
 import {
@@ -35,24 +37,30 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	const whose = pick(url, ['owner', 'currency']);
 	// The chart is cut by person only when there are several and they are all shown.
 	const people = session.people.length > 1 && !whose.get('owner');
-	const { by, monthParam, range, view, accountsParam, compareParam } = untrack(() => {
+	const { by, monthParam, recapMode, range, view, accountsParam, compareParam } = untrack(() => {
 		const asked = oneOf(url, 'by', BREAKDOWNS, 'asset');
 		return {
 			by: asked === 'owner' && !people ? ('asset' as const) : asked,
 			monthParam: url.searchParams.get('month') ?? '',
+			recapMode: oneOf(url, 'recap', RECAP_MODES, 'month'),
 			range: parseRange(url.searchParams.get('range'), DEFAULT_RANGE),
 			view: url.searchParams.get('view'),
 			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner')),
 			compareParam: sanitizeCompareParam(url.searchParams.get('compare'))
 		};
 	});
+	const initialRecapKey = recapMode === 'ytd' ? YTD_KEY : monthParam;
 	const fetchCut = (cut: LazyBreakdown) =>
 		get<NetWorth>(fetch, '/api/networth', new URLSearchParams([...whose, ['by', cut]]));
 	const fetchMonth = (asked: string) =>
 		get<Month>(
 			fetch,
 			'/api/month',
-			asked ? new URLSearchParams([...whose, ['month', asked]]) : whose
+			asked === YTD_KEY
+				? new URLSearchParams([...whose, ['recap', 'ytd']])
+				: asked
+					? new URLSearchParams([...whose, ['month', asked]])
+					: whose
 		);
 	const fetchPortfolioPerf = (over: Range, accounts: string | null, compare: string | null) =>
 		get<PortfolioPerformanceResponse>(
@@ -87,7 +95,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		get<Overview>(fetch, '/api/overview', whose),
 		get<NetWorth>(fetch, '/api/networth', new URLSearchParams([...whose, ['by', 'asset']])),
 		by === 'owner' || by === 'liquidity' ? fetchCut(by) : null,
-		fetchMonth(monthParam),
+		fetchMonth(initialRecapKey),
 		get<Attention>(fetch, '/api/attention', new URLSearchParams([...whose, ['recurring', '1']])),
 		view === 'performance' ? fetchPortfolioPerf(range, accountsParam, compareParam) : null
 	]);
@@ -97,7 +105,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		fetchCut,
 		cut ? { by: by as LazyBreakdown, worth: cut } : undefined
 	);
-	const monthLoader = createMonthLoader(monthParam, month, fetchMonth);
+	const monthLoader = createMonthLoader(initialRecapKey, month, fetchMonth);
 	const initialPerfKey = perfCacheKey(range, accountsParam, compareParam);
 	const perfLoader = createPortfolioPerfLoader(
 		fetchPortfolioPerf,
@@ -115,7 +123,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		by,
 		people,
 		month,
-		monthParam,
+		recapKey: initialRecapKey,
 		worthLoader,
 		monthLoader,
 		perfLoader,

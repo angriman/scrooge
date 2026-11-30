@@ -128,6 +128,10 @@ export interface MonthRecap {
 	/** Its last day, or the last day there is while it is not over. */
 	last: Day;
 	over: boolean;
+	/** True for year-to-date recap instead of a single month. */
+	ytd: boolean;
+	/** Calendar months covered (1 for a month; 1–12 for YTD). */
+	months: number;
 	before: Amount | null;
 	after: Amount;
 	moved: Amount | null;

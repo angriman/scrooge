@@ -231,14 +231,16 @@ def account(line: months.Coverage) -> JSON:
 
 
 def month(shown: recap.Recap, label: categories.Labels) -> JSON:
-    """One month at a glance: how net worth moved over it, what was saved, what was spent by
-    category against the usual month; rates in percent."""
+    """One month (or year-to-date) at a glance: how net worth moved over it, what was saved,
+    what was spent by category against the usual month(s); rates in percent."""
     return {
         "currency": shown.currency,
         "month": _month(shown.month),
         "first": day(shown.month),
         "last": day(shown.last),
         "over": shown.over,
+        "ytd": shown.ytd,
+        "months": shown.months,
         "before": number(shown.before),
         "after": number(shown.after),
         "moved": number(shown.moved),

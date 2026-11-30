@@ -11,6 +11,10 @@ export const BREAKDOWNS = ['asset', 'owner', 'liquidity', 'total'] as const;
 export type Breakdown = (typeof BREAKDOWNS)[number];
 export type LazyBreakdown = Exclude<Breakdown, 'asset' | 'total'>;
 
+export const RECAP_MODES = ['month', 'ytd'] as const;
+export type RecapMode = (typeof RECAP_MODES)[number];
+export const YTD_KEY = 'ytd';
+
 export type LazyResult<V> = { cached: true; value: V } | { cached: false; promise: Promise<V> };
 
 export interface LazyCacheOptions<K, V> {
@@ -131,21 +135,25 @@ export interface MonthLoader {
 	load(month: string): LazyResult<Month>;
 }
 
-/** Lazy month loader seeded with the initial month response. When loaded without `?month=`,
- * aliases both `''` and the returned `recap.month` so stepping away and back needs no refetch. */
+/** Lazy month loader seeded with the initial recap response. When loaded without `?month=` in
+ * month mode, aliases both `''` and the returned `recap.month` so stepping away and back needs no
+ * refetch. YTD responses (`YTD_KEY` / `recap.ytd`) are never aliased to `recap.month` (`YYYY-01`)
+ * so switching back to January still fetches the single-month recap. */
 export function createMonthLoader(
 	initialParam: string,
 	initialMonth: Month,
 	fetchMonth: (month: string) => Promise<Month>
 ): MonthLoader {
+	const aliasesOf = (asked: string, sent: Month): readonly string[] =>
+		sent.month && asked !== YTD_KEY && !sent.month.ytd && sent.month.month !== asked
+			? [sent.month.month]
+			: [];
 	const cache = createLazyCache<string, Month>(fetchMonth, {
-		aliasesOf: (asked, sent) =>
-			sent.month && sent.month.month !== asked ? [sent.month.month] : [],
+		aliasesOf,
 		shouldCache: (sent) => sent.month !== null
 	});
 	if (initialMonth.month !== null) {
-		const aliases = initialMonth.month.month !== initialParam ? [initialMonth.month.month] : [];
-		cache.seed(initialParam, initialMonth, aliases);
+		cache.seed(initialParam, initialMonth, aliasesOf(initialParam, initialMonth));
 	}
 	return { peek: cache.peek, load: cache.load };
 }

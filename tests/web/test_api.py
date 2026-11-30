@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from scrooge import build, categories, networth, overview, staging
 from scrooge.models import Kind
-from scrooge.storage import db
+from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, txn
 from tests.test_income import SALARY, salaries
@@ -299,6 +299,43 @@ def test_a_month_that_cannot_be_read_is_refused(client: TestClient) -> None:
     response = client.get("/api/month", params={"month": "September"})
     assert response.status_code == 400
     assert response.json() == {"errors": ["'September' is not a month written as 2026-10."]}
+    bad_recap = client.get("/api/month", params={"recap": "quarter"})
+    assert bad_recap.status_code == 400
+    assert bad_recap.json() == {"errors": ["'quarter' is not month or ytd."]}
+
+
+def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    household(conn)
+    # Prices/FX rates extend into November, beyond committed September statements.
+    store.set_rate(conn, date(2026, 11, 29), "USD", Decimal("0.82"), source="fetched:x")
+    conn.close()
+    client = TestClient(webapp.create_app(path, currency="USD"), base_url=SITE)
+    default_month = client.get("/api/month").json()["month"]
+    assert (
+        default_month["month"],
+        default_month["later"],
+        default_month["ytd"],
+        default_month["months"],
+    ) == ("2026-09", None, False, 1)
+    # Explicit future month clamps to latest statement month.
+    clamped = client.get("/api/month", params={"month": "2026-11"}).json()["month"]
+    assert (clamped["month"], clamped["later"]) == ("2026-09", None)
+    # YTD endpoint returns Jan..Sep with ytd=True, months=9, and no stepping links.
+    ytd = client.get("/api/month", params={"recap": "ytd"}).json()["month"]
+    assert (
+        ytd["ytd"],
+        ytd["months"],
+        ytd["month"],
+        ytd["first"],
+        ytd["last"],
+        ytd["over"],
+        ytd["earlier"],
+        ytd["later"],
+    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None)
+    assert ytd["spent"] == "150.00"
 
 
 def test_what_waits_is_what_is_staged_and_the_accounts_left_behind(tmp_path: Path) -> None:
