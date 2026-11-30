@@ -25,6 +25,10 @@ most was spent at. Each opens its transactions over the same range.
 
 	const largest = $derived(Math.max(1, ...report.categories.map((c) => approximate(c.spent))));
 	let merchants = $state(false);
+	$effect.pre(() => {
+		void report;
+		merchants = false;
+	});
 </script>
 
 <Panel title={t('cashflow.spendingTitle')} note={t('cashflow.spendingNote')}>
