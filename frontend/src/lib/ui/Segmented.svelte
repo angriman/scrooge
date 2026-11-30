@@ -13,10 +13,12 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		/** What is chosen, for a screen reader: `Range`, `Break down by`. */
 		label: string;
 		onchange: (value: T) => void;
+		/** Stretch across the full container width with equal-width options. */
+		fullWidth?: boolean;
 		class?: string;
 	}
 
-	let { value, options, label, onchange, class: className }: Props = $props();
+	let { value, options, label, onchange, fullWidth = false, class: className }: Props = $props();
 </script>
 
 <ToggleGroup.Root
@@ -31,14 +33,18 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 	}
 	aria-label={label}
 	class={cn(
-		'inline-flex max-w-full [scrollbar-width:none] overflow-x-auto rounded-control border border-line bg-sunken p-0.5',
+		fullWidth ? 'flex w-full' : 'inline-flex',
+		'max-w-full [scrollbar-width:none] overflow-x-auto rounded-control border border-line bg-sunken p-0.5',
 		className
 	)}
 >
 	{#each options as option (option.value)}
 		<ToggleGroup.Item
 			value={encodeSegment(option.value)}
-			class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1"
+			class={cn(
+				'inline-flex min-h-11 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1',
+				fullWidth ? 'min-w-0 flex-1' : 'shrink-0'
+			)}
 		>
 			{option.label}
 		</ToggleGroup.Item>

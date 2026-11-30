@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Recurring, RecurringPayment } from '#lib/types.js';
-import { anyRecurring, everyName, isNew, monthsBefore, priceChange } from './recurring.js';
+import {
+	anyRecurring,
+	everyName,
+	isNew,
+	merchantKey,
+	merchantRecurrences,
+	monthsBefore,
+	priceChange
+} from './recurring.js';
 
 const payment = (fields: Partial<RecurringPayment>): RecurringPayment => ({
 	id: 't1',
@@ -83,5 +91,47 @@ describe('the recurring payments of the cash flow', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('matches top places to recurring cadences case-insensitively with active and monthly precedence', () => {
+		const list: Recurring = {
+			currency: 'CHF',
+			through: '2026-10-31',
+			monthly: '100',
+			active: [
+				payment({ id: 'a1', name: 'Streamio', every: 'monthly' }),
+				payment({ id: 'a2', name: 'Cloud Drive', every: 'yearly' }),
+				payment({ id: 'a3', name: 'Gym Club', every: 'yearly' }),
+				payment({ id: 'a4', name: '  gym club ', every: 'monthly' })
+			],
+			ended: [
+				// Ended monthly must not override active yearly for the same merchant.
+				payment({ id: 'e1', name: 'CLOUD DRIVE', every: 'monthly' }),
+				payment({ id: 'e2', name: 'Old News', every: 'yearly' }),
+				payment({ id: 'e3', name: 'old news', every: 'monthly' }),
+				payment({ id: 'e4', name: 'Past Annual', every: 'yearly' })
+			],
+			dismissed: [
+				{
+					id: 'd1',
+					name: 'Coffee Corner',
+					owner: 'Anna',
+					account: 'Migros',
+					every: 'monthly',
+					dismissed_at: '2026-10-01'
+				}
+			],
+			errors: []
+		};
+
+		expect(merchantKey('  Streamio  ')).toBe('streamio');
+		const map = merchantRecurrences(list);
+		expect(map.get(merchantKey('STREAMIO'))).toBe('monthly');
+		expect(map.get(merchantKey('Cloud Drive'))).toBe('yearly');
+		expect(map.get(merchantKey('Gym Club'))).toBe('monthly');
+		expect(map.get(merchantKey('Old News'))).toBe('monthly');
+		expect(map.get(merchantKey('Past Annual'))).toBe('yearly');
+		expect(map.has(merchantKey('Coffee Corner'))).toBe(false);
+		expect(map.has(merchantKey('Unknown'))).toBe(false);
 	});
 });

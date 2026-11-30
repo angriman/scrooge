@@ -1,8 +1,8 @@
-// Pure helpers for the transactions page's List and By category views: shared column grid,
-// day grouping with exact BigInt currency totals, and currency tab ordering.
+// Pure helpers for the transactions list: shared column grid and day grouping with exact
+// BigInt currency totals.
 
 import { currencySymbol, sum } from '#lib/format/number.js';
-import type { Amount, CategoryTotal, Transaction } from '#lib/types.js';
+import type { Amount, Transaction } from '#lib/types.js';
 
 /** Fixed-width desktop grid shared by the column header and every transaction row:
  * date · description · category · account · amount. */
@@ -24,25 +24,6 @@ export interface DayGroup {
 	day: string;
 	rows: Transaction[];
 	totals: DayTotal[];
-}
-
-/** Order the currencies present in `totals`: `headerCurrency` first when it has matching rows,
- * followed by the rest sorted by matching row count descending (tie-broken alphabetically). */
-export function orderCurrencies(
-	totals: readonly CategoryTotal[],
-	headerCurrency: string | null
-): string[] {
-	const counts = new Map<string, number>();
-	for (const total of totals) {
-		counts.set(total.currency, (counts.get(total.currency) ?? 0) + total.count);
-	}
-	const sorted = [...counts.entries()]
-		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-		.map(([currency]) => currency);
-	if (headerCurrency && counts.has(headerCurrency)) {
-		return [headerCurrency, ...sorted.filter((code) => code !== headerCurrency)];
-	}
-	return sorted;
 }
 
 /** Group `rows` by `date` (or `booking_date` when `booking` is set), preserving row order,
