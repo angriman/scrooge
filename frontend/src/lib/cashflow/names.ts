@@ -39,14 +39,22 @@ export function spendingPartName(name: string): string {
 /** Label for an API-offered range pill (`{ key, label }`). */
 export function rangePillLabel(range: { key?: string; label: string }): string {
 	const id = range.key ?? range.label;
-	if (id === 'ytd' || id === 'Year to date') return t('cashflow.rangeYtd');
-	if (id === '12m' || id === 'Last 12 months') return t('cashflow.range12m');
-	if (id === 'all' || id === 'All') return t('cashflow.rangeAll');
+	if (id === '1m') return t('range.1m');
+	if (id === '6m') return t('range.6m');
+	if (id === '1y' || id === '12m' || id === 'Last 12 months') return t('range.1y');
+	if (id === 'ytd' || id === 'Year to date') return t('range.ytd');
+	if (id === 'all' || id === 'All') return t('range.all');
 	return range.label;
 }
 
-/** The range as the lead says it: `this year so far`, `the last 12 months`, `2025`; falls back
- * to `since ...` / `from ... to ...` when a preset or year starts after its nominal start. */
+function monthsBackFrom(through: string, back: number): string {
+	const [year, month] = through.split('-').map(Number);
+	const index = year * 12 + (month - 1) - back;
+	return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
+/** The range as the lead says it: `this year so far`, `over the last 12 months`, `in 2025`; falls
+ * back to `since ...` / `from ... to ...` when a preset or year starts after its nominal start. */
 export function rangeName(
 	label: string | null,
 	first: string | null,
@@ -54,11 +62,15 @@ export function rangeName(
 	through: string | null = null
 ): string {
 	const clamped = (nominal: string | null) => Boolean(first && nominal && first > nominal);
-	if (label === 'ytd' || label === 'Year to date') {
+	if (label === '1m') {
+		if (!clamped(through ? monthsBackFrom(through, 0) : null)) return t('cashflow.inLastMonth');
+	} else if (label === '6m') {
+		if (!clamped(through ? monthsBackFrom(through, 5) : null)) return t('cashflow.inLast6m');
+	} else if (label === '1y' || label === '12m' || label === 'Last 12 months') {
+		if (!clamped(through ? trailingFrom(through) : null)) return t('cashflow.inLast12m');
+	} else if (label === 'ytd' || label === 'Year to date') {
 		const year = (through ?? first)?.slice(0, 4);
 		if (!clamped(year ? `${year}-01-01` : null)) return t('cashflow.inThisYear');
-	} else if (label === '12m' || label === 'Last 12 months') {
-		if (!clamped(through ? trailingFrom(through) : null)) return t('cashflow.inLast12m');
 	} else if (label === 'all' || label === 'All') {
 		return t('cashflow.inAll');
 	} else if (label) {

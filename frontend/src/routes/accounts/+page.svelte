@@ -36,6 +36,11 @@
 	const opened = $derived(listed.accounts.filter((account) => !account.closed));
 	const closed = $derived(listed.accounts.filter((account) => account.closed));
 	const staged = $derived(opened.filter((account) => account.staged).length);
+	const earliest = $derived(
+		listed.accounts
+			.flatMap((account) => account.spans.map((span) => span.first))
+			.reduce<string | null>((first, each) => (first === null || each < first ? each : first), null)
+	);
 
 	const accountQuery = $derived(detailOf(here(), 'account'));
 	const chosenAccount = $derived(findAccount(listed.accounts, accountQuery));
@@ -227,6 +232,7 @@
 			accounts={opened}
 			currency={listed.currency}
 			{today}
+			{earliest}
 			{people}
 			selected={chosenKey}
 			onchoose={chooseAccount}
@@ -238,6 +244,7 @@
 			accounts={closed}
 			currency={listed.currency}
 			{today}
+			{earliest}
 			{people}
 			selected={chosenKey}
 			onchoose={chooseAccount}

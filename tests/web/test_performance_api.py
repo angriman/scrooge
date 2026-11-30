@@ -51,6 +51,7 @@ def test_the_year_to_date_is_sent_unless_a_range_is_asked(client: TestClient) ->
     assert (shown["currency"], shown["range"]) == ("USD", "ytd")
     # The history starts within the year: the range starts with it, from nothing.
     assert (shown["first"], shown["last"]) == ("2026-08-31", "2026-09-30")
+    assert (shown["history_first"], shown["history_last"]) == ("2026-08-31", "2026-09-30")
     assert shown["totals"] == {
         "start": "0.00",
         "end": "17550.00",
@@ -121,9 +122,19 @@ def test_accounts_without_a_rate_are_left_out_and_said(client: TestClient) -> No
 
 def test_a_field_that_cannot_be_read_is_refused(client: TestClient) -> None:
     assert client.get("/api/performance", params={"range": "5y"}).status_code == 400
+    assert client.get("/api/performance", params={"range": "3m"}).status_code == 400
+    assert client.get("/api/performance", params={"range": "3y"}).status_code == 400
     assert client.get("/api/performance", params={"owner": "Zoe"}).status_code == 400
     assert client.get("/api/performance", params={"currency": "XYZ"}).status_code == 400
     assert client.get("/api/performance", params={"compare": "unknown_index"}).status_code == 400
+    # Out-of-history calendar year returns empty totals while preserving full history bounds.
+    prior = client.get("/api/performance", params={"currency": "USD", "range": "2025"}).json()
+    assert prior["errors"] == []
+    assert prior["performance"]["totals"] is None
+    assert (prior["performance"]["history_first"], prior["performance"]["history_last"]) == (
+        "2026-08-31",
+        "2026-09-30",
+    )
 
 
 def test_the_benchmarks_are_off_by_default_and_computed_when_compared(

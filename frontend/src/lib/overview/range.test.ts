@@ -1,30 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { daysBack, moved, rangeLabel, rangeOptions } from './range.js';
+import { daysBack, moved, movedBetween, rangeLabel, rangeOptions, rangeWindow } from './range.js';
 
 describe('ranges', () => {
-	it('start a month, a year or the year to date before the last day', () => {
+	it('start a month, 6 months, a year or the year to date before the last day', () => {
 		expect(daysBack('1m', '2026-09-30')).toBe(30);
+		expect(daysBack('6m', '2026-09-30')).toBe(183);
 		expect(daysBack('1y', '2026-09-30')).toBe(365);
 		expect(daysBack('ytd', '2026-09-30')).toBe(273);
 		expect(daysBack('ytd', '2026-01-01')).toBe(1);
+		expect(daysBack('2025', '2026-09-30')).toBeNull();
 		expect(daysBack('all', '2026-09-30')).toBeNull();
+	});
+
+	it('compute bounded index windows for rolling presets and calendar years', () => {
+		// 2024-12-30 through 2026-01-02 (369 days: index 0 = 2024-12-30, 1 = 2024-12-31, 366 = 2025-12-31)
+		expect(rangeWindow('2025', '2024-12-30', 369)).toEqual({ start: 1, end: 366, base: 1 });
+		// History starting mid-2025: chart starts at 0, base is negative (change unknown)
+		expect(rangeWindow('2025', '2025-07-01', 300)).toEqual({ start: 0, end: 183, base: -182 });
+		// Out-of-history year returns null
+		expect(rangeWindow('2024', '2025-07-01', 300)).toBeNull();
+		expect(rangeWindow('6m', '2025-07-01', 300)).toEqual({ start: 116, end: 299, base: 116 });
 	});
 
 	it('are named for what their change covers', () => {
 		expect(rangeLabel('1m', '2026-08-31')).toBe('Past month');
+		expect(rangeLabel('6m', '2026-08-31')).toBe('Past 6 months');
+		expect(rangeLabel('2025', '2024-01-01')).toBe('2025');
 		expect(rangeLabel('all', '2026-08-31')).toBe('Since 31 Aug 2026');
 	});
 
 	it('localizes range labels and pills in Italian', () => {
 		setLanguage('it');
 		try {
-			expect(rangeOptions().find((o) => o.value === 'all')?.label).toBe('Tutto');
+			expect(rangeOptions('2024-01-01', '2026-09-30').find((o) => o.value === 'all')?.label).toBe(
+				'Tutto'
+			);
+			expect(rangeLabel('6m', null)).toBe('Ultimi 6 mesi');
 			expect(rangeLabel('1y', null)).toBe('Ultimo anno');
+			expect(rangeLabel('2025', '2024-01-01')).toBe('2025');
 			expect(rangeLabel('all', '2026-08-31')).toBe('Dal 31 Ago 2026');
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('movedBetween with bounded calendar-year windows', () => {
+	// Indices: 0 = 2024-12-31, 1 = in 2025 (account arrived +500), 2 = 2025-12-31, 3 = 2026-06-30
+	const values = ['1000.00', '1550.00', '1650.00', '2000.00'];
+	const arrived = { '1': '500.00', '3': '200.00' };
+
+	it('measures only within [base, end] and ignores arrivals outside the window', () => {
+		expect(movedBetween(values, { start: 0, end: 2, base: 0 }, arrived)).toEqual({
+			before: '1000.00',
+			amount: '150.00',
+			percent: '10.00',
+			arrived: '500.00'
+		});
+		expect(movedBetween(values, { start: 0, end: 2, base: -1 }, arrived)).toBeNull();
+		expect(movedBetween(values, null, arrived)).toBeNull();
 	});
 });
 

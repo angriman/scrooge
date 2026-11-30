@@ -31,7 +31,7 @@
 
 	// The range asked for: one offered, by its ends or by the period another page chose; none
 	// asked is the year to date.
-	const chosen = $derived(presetOf(flow.ranges, page.url));
+	const chosen = $derived(presetOf(flow.ranges, page.url, 'ytd'));
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
 		{ value: 'quarter' as const, label: t('cashflow.byQuarter') },
@@ -89,7 +89,7 @@
 			label={t('overview.rangeAria')}
 			value={chosen}
 			options={flow.ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
-			onchange={(key) => show(here(), choose(flow.ranges, key))}
+			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
 		/>
 	{/if}
 </div>
