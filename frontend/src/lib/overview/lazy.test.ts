@@ -8,6 +8,7 @@ import {
 	createMonthLoader,
 	createWorthLoader,
 	totalWorth,
+	YTD_KEY,
 	type Breakdown,
 	type LazyBreakdown
 } from './lazy.js';
@@ -59,12 +60,19 @@ const liquidityWorth: NetWorth = {
 	errors: ['Frozen account note']
 };
 
-const makeRecap = (month: string, earlier: string | null, later: string | null): MonthRecap => ({
+const makeRecap = (
+	month: string,
+	earlier: string | null,
+	later: string | null,
+	extra: Partial<Pick<MonthRecap, 'ytd' | 'months' | 'last'>> = {}
+): MonthRecap => ({
 	currency: 'CHF',
 	month,
 	first: `${month}-01`,
-	last: `${month}-28`,
+	last: extra.last ?? `${month}-28`,
 	over: true,
+	ytd: extra.ytd ?? false,
+	months: extra.months ?? 1,
 	before: '1000',
 	after: '1100',
 	moved: '100',
@@ -84,8 +92,13 @@ const makeRecap = (month: string, earlier: string | null, later: string | null):
 	later
 });
 
-const makeMonth = (month: string, earlier: string | null, later: string | null): Month => ({
-	month: makeRecap(month, earlier, later),
+const makeMonth = (
+	month: string,
+	earlier: string | null,
+	later: string | null,
+	extra: Partial<Pick<MonthRecap, 'ytd' | 'months' | 'last'>> = {}
+): Month => ({
+	month: makeRecap(month, earlier, later, extra),
 	errors: []
 });
 
@@ -263,6 +276,49 @@ describe('createMonthLoader', () => {
 		if (!attempt3.cached) expect(await attempt3.promise).toBe(sep);
 		expect(loader.load('2026-09')).toEqual({ cached: true, value: sep });
 		expect(fetchMonth).toHaveBeenCalledTimes(3);
+	});
+
+	it('caches ytd independently without aliasing YYYY-01 and serves repeated Month <-> YTD hits synchronously', async () => {
+		const sep = makeMonth('2026-09', '2026-08', '2026-10');
+		const ytd = makeMonth('2026-01', null, null, { ytd: true, months: 9, last: '2026-09-30' });
+		const jan = makeMonth('2026-01', null, '2026-02');
+		const fetchMonth = vi
+			.fn<(month: string) => Promise<Month>>()
+			.mockImplementation(async (asked) => (asked === YTD_KEY ? ytd : jan));
+		const loader = createMonthLoader('', sep, fetchMonth);
+
+		// First toggle to YTD fetches once and does not alias '2026-01'.
+		const firstYtd = loader.load(YTD_KEY);
+		expect(firstYtd.cached).toBe(false);
+		if (!firstYtd.cached) expect(await firstYtd.promise).toBe(ytd);
+		expect(fetchMonth).toHaveBeenCalledTimes(1);
+		expect(fetchMonth).toHaveBeenCalledWith(YTD_KEY);
+		expect(loader.peek('2026-01')).toBeUndefined();
+
+		// Switching back to Month and to YTD again is synchronous with zero refetches.
+		expect(loader.load('')).toEqual({ cached: true, value: sep });
+		expect(loader.load('2026-09')).toEqual({ cached: true, value: sep });
+		expect(loader.load(YTD_KEY)).toEqual({ cached: true, value: ytd });
+		expect(fetchMonth).toHaveBeenCalledTimes(1);
+
+		// Stepping to January still fetches the single-month January recap.
+		const janLoad = loader.load('2026-01');
+		expect(janLoad.cached).toBe(false);
+		if (!janLoad.cached) expect(await janLoad.promise).toBe(jan);
+		expect(fetchMonth).toHaveBeenCalledTimes(2);
+		expect(fetchMonth).toHaveBeenLastCalledWith('2026-01');
+		expect(loader.load(YTD_KEY)).toEqual({ cached: true, value: ytd });
+	});
+
+	it('does not alias YYYY-01 when initialized directly in YTD mode', () => {
+		const ytd = makeMonth('2026-01', null, null, { ytd: true, months: 10, last: '2026-10-31' });
+		const fetchMonth = vi.fn<(month: string) => Promise<Month>>();
+		const loader = createMonthLoader(YTD_KEY, ytd, fetchMonth);
+
+		expect(loader.load(YTD_KEY)).toEqual({ cached: true, value: ytd });
+		expect(loader.peek('2026-01')).toBeUndefined();
+		expect(loader.peek('')).toBeUndefined();
+		expect(fetchMonth).not.toHaveBeenCalled();
 	});
 });
 

@@ -282,10 +282,10 @@ describe('range filtering and CSV export of month-ends', () => {
 
 	const monthsOf = (filtered: NetWorthMonths) => filtered.months.map((end) => end.month);
 
-	it('filters month-ends across 1m, 3m, ytd, 1y, 3y, and all', () => {
+	it('filters month-ends across 1m, 6m, ytd, 1y, calendar years, and all', () => {
 		const lastDay = '2026-10-15';
 		expect(monthsOf(filterMonthEnds(history, '1m', lastDay))).toEqual(['2026-10', '2026-09']);
-		expect(monthsOf(filterMonthEnds(history, '3m', lastDay))).toEqual([
+		expect(monthsOf(filterMonthEnds(history, '6m', lastDay))).toEqual([
 			'2026-10',
 			'2026-09',
 			'2026-07'
@@ -304,14 +304,7 @@ describe('range filtering and CSV export of month-ends', () => {
 			'2026-01',
 			'2025-12'
 		]);
-		expect(monthsOf(filterMonthEnds(history, '3y', lastDay))).toEqual([
-			'2026-10',
-			'2026-09',
-			'2026-07',
-			'2026-01',
-			'2025-12',
-			'2025-09'
-		]);
+		expect(monthsOf(filterMonthEnds(history, '2025', lastDay))).toEqual(['2025-12', '2025-09']);
 		expect(monthsOf(filterMonthEnds(history, 'all', lastDay))).toEqual([
 			'2026-10',
 			'2026-09',

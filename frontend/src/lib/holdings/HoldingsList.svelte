@@ -17,7 +17,15 @@ year. Choosing a row opens its details in the side panel.
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { holdingDue, holdingName } from './names.js';
-	import { holdingKey, sortHoldings, sortOptions, yearOf, type Sort } from './returns.js';
+	import {
+		HOLDINGS_GRID,
+		holdingKey,
+		returnHeaderKey,
+		sortHoldings,
+		sortOptions,
+		yearOf,
+		type Sort
+	} from './returns.js';
 
 	interface Props {
 		holdings: HeldInstrument[];
@@ -53,6 +61,20 @@ year. Choosing a row opens its details in the side panel.
 		/>
 	</header>
 
+	<div
+		class={cn(
+			'hidden items-center gap-x-4 px-4 pb-2 text-caption text-ink-muted sm:grid',
+			HOLDINGS_GRID
+		)}
+		aria-hidden="true"
+	>
+		<span>{t('investments.colHolding')}</span>
+		<span>{t('holdings.colShare')}</span>
+		<span class="text-right">{t('holdings.colValue')}</span>
+		<span class="text-right">{t(returnHeaderKey(sort))}</span>
+		<span class="size-4"></span>
+	</div>
+
 	<ul class="overflow-hidden rounded-panel bg-panel">
 		{#each sorted as holding (holdingKey(holding))}
 			{@const key = holdingKey(holding)}
@@ -67,7 +89,8 @@ year. Choosing a row opens its details in the side panel.
 					aria-expanded={active}
 					onclick={() => onchoose(holding)}
 					class={cn(
-						'grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 px-4 py-3 text-left sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]',
+						'grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 px-4 py-3 text-left',
+						HOLDINGS_GRID,
 						active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 					)}
 				>

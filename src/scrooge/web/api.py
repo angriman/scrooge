@@ -126,6 +126,7 @@ def _session(request: Request) -> Response:
             # none over a copy or without the import page.
             "typing": [] if state.imports is None else list(state.imports.people),
             "token": state.token,
+            "build": wire.build(state.build),
         }
     )
 
@@ -175,14 +176,21 @@ def _networth(request: Request) -> Response:
 
 
 def _month(request: Request) -> Response:
-    """One month for `owner` in `currency`: `month` (`2026-10`), else the last one every
-    account's statements cover. `month` is null when nothing is committed."""
+    """One month (or year-to-date with `recap=ytd`) for `owner` in `currency`: `month`
+    (`2026-10`), else the last one every account's statements cover. `month` is null when
+    nothing is committed."""
     asked = forms.month_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = recap.run(conn, owner=asked.owner, currency=asked.currency, month=asked.month)
+            shown = recap.run(
+                conn,
+                owner=asked.owner,
+                currency=asked.currency,
+                month=asked.month,
+                ytd=asked.ytd,
+            )
         except networth.MissingRateError as exc:
             return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
         label = store.category_labels(conn, language=language_of(request))
@@ -451,7 +459,10 @@ def _transactions(request: Request) -> Response:
             result = query.run(conn, wanted)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        every = query.recurring(query.run(conn, query.Filter(owner=wanted.owner)).rows)
+        every = query.recurring(
+            query.run(conn, query.Filter(owner=wanted.owner)).rows,
+            dismissed=store.dismissed_recurrence_ids(conn, wanted.owner),
+        )
         found = query.choices(conn, wanted.owner, language=language_of(request))
         ranks = store.category_ranks(conn)
         offset = _count(params, "offset", 0, len(result.rows))
@@ -1009,28 +1020,25 @@ async def _reopen(request: Request) -> Response:
 
 
 def _ranges(through: date, start: int) -> list[dict[str, str]]:
-    """The ranges offered, as `from` and `to` take them: the year up to the last day committed,
-    the twelve months before it, each earlier year of the statements (two at most) and all of
-    them, when they go back before this year."""
+    """The standardized ranges offered, as `from` and `to` take them: 1M, 6M, 1Y, YTD,
+    up to two earlier calendar years of the statements, and All when statements reach
+    before the current year."""
+    six = analysis.add_months(through, -5)
     twelve = analysis.add_months(through, -11)
     years = range(through.year - 1, max(start, through.year - 2) - 1, -1)
     return [
-        {
-            "key": "ytd",
-            "label": "Year to date",
-            "from": str(through.year),
-            "to": "",
-            "range": "ytd",
-        },
-        {
-            "key": "12m",
-            "label": "Last 12 months",
-            "from": f"{twelve:%Y-%m}",
-            "to": "",
-            "range": "1y",
-        },
+        {"key": "1m", "label": "1M", "from": f"{through:%Y-%m}", "to": "", "range": "1m"},
+        {"key": "6m", "label": "6M", "from": f"{six:%Y-%m}", "to": "", "range": "6m"},
+        {"key": "1y", "label": "1Y", "from": f"{twelve:%Y-%m}", "to": "", "range": "1y"},
+        {"key": "ytd", "label": "YTD", "from": str(through.year), "to": "", "range": "ytd"},
         *(
-            {"key": str(year), "label": str(year), "from": str(year), "to": str(year), "range": ""}
+            {
+                "key": str(year),
+                "label": str(year),
+                "from": str(year),
+                "to": str(year),
+                "range": str(year),
+            }
             for year in years
         ),
         *(
@@ -1041,25 +1049,33 @@ def _ranges(through: date, start: int) -> list[dict[str, str]]:
     ]
 
 
-# How many months before the last one committed each of `forms.PERIODS` starts, the last
-# included: the month itself, two before it, and so on; the year to date and all of it apart.
-_MONTHS_BACK = {"1m": 0, "3m": 2, "1y": 11, "3y": 35}
+# How many months before the last one committed each rolling preset starts, the last included:
+# the month itself (1M), five before it (6M), eleven before it (1Y).
+_MONTHS_BACK = {"1m": 0, "6m": 5, "1y": 11}
 
 
-def _period_start(period: str | None, through: date | None, earliest: date | None) -> date | None:
-    """The first day of `period` (one of `forms.PERIODS`), by whole months up to the last day
-    committed, `through`, never before `earliest` (the first month committed). None for no
-    period."""
+def _period_bounds(
+    period: str | None, through: date | None, earliest: date | None
+) -> tuple[date | None, date | None]:
+    """The `(first, last)` days of `period` (one of `forms.PERIODS` or a calendar year), by
+    whole months up to `through`, never before `earliest` when the range reaches it. `(None,
+    None)` for no period."""
     if period is None or through is None:
-        return None
+        return None, None
+    if forms.is_year(period):
+        year = int(period)
+        first, last = date(year, 1, 1), date(year, 12, 31)
+        if earliest is not None and last >= earliest:
+            first = max(first, earliest)
+        return first, last
     if period == "all":
-        return earliest
+        return earliest, None
     start = (
         date(through.year, 1, 1)
         if period == "ytd"
         else analysis.add_months(through, -_MONTHS_BACK[period])
     )
-    return start if earliest is None else max(start, earliest)
+    return (start if earliest is None else max(start, earliest)), None
 
 
 def _cashflow(request: Request) -> Response:
@@ -1078,7 +1094,7 @@ def _cashflow(request: Request) -> Response:
         earliest = analysis.since(conn, asked.owner)
         first, last = asked.first, asked.last
         if first is None and last is None:
-            first = _period_start(asked.range or "ytd", through, earliest)
+            first, last = _period_bounds(asked.range or "ytd", through, earliest)
         elif earliest is not None and (last is None or last >= earliest):
             first = earliest if first is None else max(first, earliest)
         shown = wire.unless_rate_missing(
@@ -1120,13 +1136,13 @@ def _income(request: Request) -> Response:
             return _refused((wire.sentence(exc),))
         through = analysis.through(conn, asked.owner)
         earliest = analysis.since(conn, asked.owner)
-        first = asked.first
-        if first is None and asked.last is None:
-            first = _period_start(asked.range, through, earliest)
-        elif earliest is not None and (asked.last is None or asked.last >= earliest):
+        first, last = asked.first, asked.last
+        if first is None and last is None:
+            first, last = _period_bounds(asked.range, through, earliest)
+        elif earliest is not None and (last is None or last >= earliest):
             first = earliest if first is None else max(first, earliest)
         shown = payouts.run(
-            conn, first=first, last=asked.last, owner=asked.owner, currency=asked.currency
+            conn, first=first, last=last, owner=asked.owner, currency=asked.currency
         )
         found = logos(request, conn)
     return JSONResponse(
@@ -1275,8 +1291,56 @@ def _recurring(request: Request) -> Response:
             query.check_names(conn, query.Filter(owner=asked.owner))
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        found = recurring.run(conn, owner=asked.owner, currency=asked.currency)
+        found = recurring.run(
+            conn, owner=asked.owner, currency=asked.currency, language=language_of(request)
+        )
     return JSONResponse(wire.recurring_payments(found))
+
+
+async def _dismiss_recurring(request: Request) -> Response:
+    """Dismiss a detected recurring payment (`{"id"}`) so it is no longer listed."""
+    sent = await _sent(request)
+    recurrence_id = None if sent is None else sent.get("id")
+    if not isinstance(recurrence_id, str) or not recurrence_id.strip():
+        return _refused(('Send {"id": ...} as JSON.',))
+    wanted = recurrence_id.strip()
+    state = request.app.state
+
+    def act() -> None:
+        conn = db.connect(state.database)
+        try:
+            recurring.dismiss(conn, wanted, state.clock())
+        finally:
+            conn.close()
+
+    try:
+        await run_in_threadpool(act)
+    except recurring.RecurringError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"id": wanted, "errors": []})
+
+
+async def _restore_recurring(request: Request) -> Response:
+    """Restore a dismissed recurring payment (`{"id"}`) so it is listed again."""
+    sent = await _sent(request)
+    recurrence_id = None if sent is None else sent.get("id")
+    if not isinstance(recurrence_id, str) or not recurrence_id.strip():
+        return _refused(('Send {"id": ...} as JSON.',))
+    wanted = recurrence_id.strip()
+    state = request.app.state
+
+    def act() -> None:
+        conn = db.connect(state.database)
+        try:
+            recurring.restore(conn, wanted)
+        finally:
+            conn.close()
+
+    try:
+        await run_in_threadpool(act)
+    except recurring.RecurringError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"id": wanted, "errors": []})
 
 
 def _transactions_context(request: Request) -> Response:
@@ -1411,6 +1475,8 @@ routes = [
     Route("/prices", _fetch_prices, methods=["POST"], name="api_prices"),
     Route("/costs", _costs, name="api_costs"),
     Route("/recurring", _recurring, name="api_recurring"),
+    Route("/recurring/dismiss", _dismiss_recurring, methods=["POST"], name="api_recurring_dismiss"),
+    Route("/recurring/restore", _restore_recurring, methods=["POST"], name="api_recurring_restore"),
     Route("/import", _staged, name="api_staged"),
     Route("/import", _upload, methods=["POST"], name="api_upload"),
     Route("/import/maturities", _look_up, methods=["POST"], name="api_look_up"),

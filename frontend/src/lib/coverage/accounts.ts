@@ -1,7 +1,7 @@
 // Pure helpers for the accounts page: stable account identity for the side-panel URL query
 // parameter, collision-free timeline axis ticks, and balance-over-time SVG plot geometry.
 
-import { daysBetween, monthOf, shortMonthOf, toDate } from '#lib/format/date.js';
+import { addDays, dayOf, daysBetween, monthOf, shortMonthOf, toDate } from '#lib/format/date.js';
 import { approximate } from '#lib/format/number.js';
 import { getLanguage, type Language } from '#lib/i18n/index.svelte.js';
 import type { Amount, Day, StatementsAccount } from '#lib/types.js';
@@ -81,38 +81,60 @@ function collides(candidate: Box, placed: readonly Box[]): boolean {
 }
 
 /** Ticks for the statement coverage track from `start` to `today`, fitted into `widthPx`.
- * Short ranges (<= 800 days) tick every month using short month names (`Dec`, `Feb`, …) with
- * the year shown on January (`Jan 2026`); long ranges tick every January with the year alone.
- * January/year anchors are placed first so they win collisions over neighboring months. */
+ * Very short ranges (<= 45 days, e.g. 1M) tick by day/week; medium ranges (<= 800 days) tick
+ * every month using short month names (`Dec`, `Feb`, …) with the year shown on January
+ * (`Jan 2026`); long ranges tick every January with the year alone. Anchor ticks are placed
+ * first so they win collisions over neighboring ticks. */
 export function timelineTicks(
 	start: Day,
 	today: Day,
 	widthPx: number,
 	language: Language = getLanguage()
 ): TimelineTick[] {
-	const length = Math.max(1, daysBetween(start, today));
+	const spanDays = daysBetween(start, today);
+	const length = Math.max(1, spanDays);
 	const at = (iso: string) => Math.min(100, Math.max(0, (daysBetween(start, iso) / length) * 100));
 	const long = length > 800;
 
 	const raw: { left: number; text: string; anchor: boolean }[] = [];
 	const first = toDate(start);
 	const end = toDate(today);
-	const cursor = new Date(first.getFullYear(), first.getMonth() + 1, 1);
-	while (cursor <= end) {
-		const iso = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-01`;
-		const january = cursor.getMonth() === 0;
-		if (!long || january) {
+	if (spanDays <= 45) {
+		const step = spanDays <= 14 ? 3 : 7;
+		for (let offset = 0; offset <= Math.max(0, spanDays); offset += step) {
+			const iso = addDays(start, offset);
 			raw.push({
 				left: at(iso),
-				text: long
-					? String(cursor.getFullYear())
-					: january
-						? monthOf(cursor, language)
-						: shortMonthOf(cursor, language),
-				anchor: long || january
+				text: dayOf(toDate(iso), language),
+				anchor: offset === 0
 			});
 		}
-		cursor.setMonth(cursor.getMonth() + 1);
+		if (spanDays > 0 && spanDays % step !== 0) {
+			raw.push({
+				left: 100,
+				text: dayOf(end, language),
+				anchor: true
+			});
+		}
+	} else {
+		const startMonth = first.getDate() === 1 ? first.getMonth() : first.getMonth() + 1;
+		const cursor = new Date(first.getFullYear(), startMonth, 1);
+		while (cursor <= end) {
+			const iso = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-01`;
+			const january = cursor.getMonth() === 0;
+			if (!long || january) {
+				raw.push({
+					left: at(iso),
+					text: long
+						? String(cursor.getFullYear())
+						: january
+							? monthOf(cursor, language)
+							: shortMonthOf(cursor, language),
+					anchor: long || january
+				});
+			}
+			cursor.setMonth(cursor.getMonth() + 1);
+		}
 	}
 
 	const result: TimelineTick[] = raw.map((tick) => ({

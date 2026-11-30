@@ -32,8 +32,10 @@ reader is already looking, in the headline and the legend.
 		colors: ReadonlyMap<string, string>;
 		nameOf?: (name: string) => string;
 		color?: string;
-		/** How many days before the last are shown; all of them when null. */
-		back: number | null;
+		/** How many days before the last are shown; all of them when null. Ignored when `window` is set. */
+		back?: number | null;
+		/** Optional explicit `[start, end]` inclusive index window to plot (e.g. a calendar year). */
+		window?: { start: number; end: number } | null;
 		/** Parts left out: the others are drawn, and the line is what they add up to. */
 		hidden?: ReadonlySet<string>;
 		overlays?: readonly Overlay[];
@@ -51,7 +53,8 @@ reader is already looking, in the headline and the legend.
 		colors,
 		nameOf = (name: string) => name,
 		color = 'var(--brand)',
-		back,
+		back = null,
+		window = null,
 		hidden = new Set(),
 		overlays = [],
 		hovered = $bindable(null),
@@ -75,11 +78,15 @@ reader is already looking, in the headline and the legend.
 			: total
 	);
 
+	const firstIndex = $derived(
+		window ? Math.max(0, window.start) : back === null ? 0 : Math.max(0, total.length - 1 - back)
+	);
+	const lastIndex = $derived(window ? Math.min(total.length - 1, window.end) : total.length - 1);
+
 	const days = $derived.by((): Day[] => {
-		if (!series.first) return [];
-		const first = back === null ? 0 : Math.max(0, total.length - 1 - back);
-		return total.slice(first).map((_, offset) => {
-			const index = first + offset;
+		if (!series.first || lastIndex < firstIndex) return [];
+		return total.slice(firstIndex, lastIndex + 1).map((_, offset) => {
+			const index = firstIndex + offset;
 			const day = addDays(series.first!, index);
 			return { index, day, date: toDate(day) };
 		});
@@ -122,17 +129,18 @@ reader is already looking, in the headline and the legend.
 	);
 
 	const yDomain = $derived.by((): [number, number] | undefined => {
-		if (!series.first || !total.length) return undefined;
-		const first = back === null ? 0 : Math.max(0, total.length - 1 - back);
+		if (!series.first || !total.length || lastIndex < firstIndex) return undefined;
+		const first = firstIndex;
+		const stop = lastIndex + 1;
 		if (!overlayLines.length) {
 			const visible = parts.length
-				? [...line.slice(first), ...parts.flatMap((part) => part.values.slice(first))]
-				: total.slice(first);
+				? [...line.slice(first, stop), ...parts.flatMap((part) => part.values.slice(first, stop))]
+				: total.slice(first, stop);
 			return visible.length && visible.every((val) => Math.abs(val) < 1e-6) ? [-1, 1] : undefined;
 		}
 		let low = zeroLine ? 0 : Infinity;
 		let high = zeroLine ? 0 : -Infinity;
-		for (let idx = first; idx < total.length; ++idx) {
+		for (let idx = first; idx < stop; ++idx) {
 			if (parts.length) {
 				let pos = 0;
 				let neg = 0;

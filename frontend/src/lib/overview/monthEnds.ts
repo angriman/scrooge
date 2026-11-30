@@ -6,6 +6,7 @@ import { csvNumber, toCsv } from '#lib/format/csv.js';
 import { addDays, month, monthName } from '#lib/format/date.js';
 import { MINUS, money, percent, signed, signedPercent } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
+import { isYearRange } from '#lib/period.js';
 import type { Day, MonthEndFigure, NetWorthMonths } from '#lib/types.js';
 import { daysBack, type Range } from './range.js';
 
@@ -143,6 +144,14 @@ export function filterMonthEnds(
 	lastDay: Day | null
 ): NetWorthMonths {
 	if (range === 'all' || !lastDay) return sent;
+	if (isYearRange(range)) {
+		const startDay = `${range}-01-01`;
+		const endDay = `${range}-12-31`;
+		return {
+			...sent,
+			months: sent.months.filter((end) => end.day >= startDay && end.day <= endDay)
+		};
+	}
 	const startDay =
 		range === 'ytd'
 			? `${lastDay.slice(0, 4)}-01-01`

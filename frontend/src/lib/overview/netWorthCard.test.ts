@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
+const legendSource = readFileSync(
+	new URL('../charts/SeriesLegend.svelte', import.meta.url),
+	'utf8'
+);
 
 describe('NetWorthCard layout stability', () => {
 	it('places the arrival note in row 3 beside the date on sm: and after moved on mobile', () => {
@@ -25,8 +29,9 @@ describe('NetWorthCard layout stability', () => {
 	it('reserves 2-row legend height and aligns the Show all button box with legend pills', () => {
 		expect(source).toContain('min-h-17 px-5 pb-3');
 		expect(source).not.toContain('min-h-10');
-		expect(source).toMatch(
-			/onclick=\{\(\) => \(hidden = new Set\(\)\)\}\s*class="[^"]*\bflex\b[^"]*\bitems-center\b[^"]*"/
+		expect(source).toContain('<SeriesLegend');
+		expect(legendSource).toMatch(
+			/onclick=\{\(\) => interaction\.reset\(\)\}\s*class="[^"]*\bflex\b[^"]*\bitems-center\b[^"]*"/
 		);
 	});
 

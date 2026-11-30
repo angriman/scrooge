@@ -44,6 +44,7 @@ from scrooge import (
     suggestions,
     typed,
 )
+from scrooge import build as build_
 from scrooge import holding_detail as holding_detail_
 from scrooge.context import Context
 from scrooge.merchants import Merchants
@@ -79,6 +80,15 @@ def unless_rate_missing(errors: list[str], compute: Callable[[], _T], fallback: 
     except networth.MissingRateError as exc:
         errors.append(sentence(exc))
         return fallback
+
+
+def build(info: build_.Info) -> JSON:
+    """Which version, commit, and build date this app is running."""
+    return {
+        "version": info.version,
+        "sha": info.sha,
+        "date": info.date,
+    }
 
 
 def person(shown: query.Person, covered: date | None = None) -> JSON:
@@ -221,14 +231,16 @@ def account(line: months.Coverage) -> JSON:
 
 
 def month(shown: recap.Recap, label: categories.Labels) -> JSON:
-    """One month at a glance: how net worth moved over it, what was saved, what was spent by
-    category against the usual month; rates in percent."""
+    """One month (or year-to-date) at a glance: how net worth moved over it, what was saved,
+    what was spent by category against the usual month(s); rates in percent."""
     return {
         "currency": shown.currency,
         "month": _month(shown.month),
         "first": day(shown.month),
         "last": day(shown.last),
         "over": shown.over,
+        "ytd": shown.ytd,
+        "months": shown.months,
         "before": number(shown.before),
         "after": number(shown.after),
         "moved": number(shown.moved),
@@ -685,9 +697,8 @@ def _totals(totals: savings.Totals | None) -> JSON | None:
 
 def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
     """The cash flow of a range: what was saved, where the money went and where it came from,
-    period by period and in all, converted into one currency; and income and expenses in each
-    currency as they were paid."""
-    spent, earned, kept, flow = shown.spending, shown.income, shown.savings, shown.cashflow
+    period by period and in all, converted into one currency."""
+    spent, earned, kept = shown.spending, shown.income, shown.savings
     # The same periods, by name: one of them may leave out those it has nothing for.
     spent_in = {period.name: period.parts for period in spent.periods}
     earned_in = {period.name: period.groups for period in earned.periods}
@@ -755,26 +766,6 @@ def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
                 "year_before": number(s.year_before),
             }
             for s in earned.sources
-        ],
-        "as_paid": [
-            {
-                "period": balance.period,
-                "currency": balance.currency,
-                "income": number(balance.income),
-                "expenses": number(balance.expenses),
-                "investing": number(balance.investing),
-            }
-            for balance in flow.balances
-        ],
-        "as_paid_totals": [
-            {
-                "currency": line.currency,
-                "side": line.side,
-                "category": label(line.category),
-                "count": line.count,
-                "total": number(line.total),
-            }
-            for line in flow.totals
         ],
         "through": day(kept.through),
         "paid_by": _paid_by(shown.paid_by, label),
@@ -885,6 +876,7 @@ def recurring_payment(shown: recurring.Payment) -> JSON:
         "name": found.name,
         "owner": found.owner,
         "account": found.account,
+        "category": shown.category,
         "every": found.every,
         "amount": number(-found.latest.amount),
         "currency": found.latest.currency,
@@ -907,6 +899,17 @@ def recurring_payments(shown: recurring.Recurring) -> JSON:
         "monthly": number(shown.monthly),
         "active": [recurring_payment(each) for each in shown.active],
         "ended": [recurring_payment(each) for each in shown.ended],
+        "dismissed": [
+            {
+                "id": each.id,
+                "name": each.name,
+                "owner": each.owner,
+                "account": each.account,
+                "every": each.every,
+                "dismissed_at": each.dismissed_at[:10],
+            }
+            for each in shown.dismissed
+        ],
         "errors": [sentence(exc) for exc in shown.errors],
     }
 
@@ -1084,6 +1087,8 @@ def performance_report(shown: performance.Performance) -> JSON:
         "range": shown.range,
         "first": day(shown.first),
         "last": day(shown.last),
+        "history_first": day(shown.history_first),
+        "history_last": day(shown.history_last),
         "totals": None if shown.totals is None else _measured(shown.totals),
         "series": [
             {

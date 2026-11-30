@@ -84,7 +84,10 @@
 		{ value: 'holdings' as const, label: t('investments.viewHoldings') },
 		{ value: 'payouts' as const, label: t('investments.viewIncome') }
 	]);
-	const perfRanges = $derived(returns.rangeOptions());
+	const perfReport = $derived(data.performance?.performance ?? null);
+	const perfRanges = $derived(
+		returns.rangeOptions(perfReport?.history_first ?? null, perfReport?.history_last ?? null)
+	);
 	const rawView = $derived(page.url.searchParams.get('view'));
 	const view = $derived(
 		rawView === 'holdings'
@@ -101,6 +104,9 @@
 				: t('investments.pageTitlePerformance')
 	);
 	const range = $derived(returns.rangeOf(page.url.searchParams.get('range')));
+	const perfSelectedRange = $derived(
+		perfRanges.some((option) => option.value === range) ? range : ''
+	);
 	const compareSelected = $derived(parseCompareParam(page.url.searchParams.get('compare')));
 	const ranges = $derived(data.income?.ranges ?? []);
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
@@ -171,18 +177,18 @@
 						}
 			)}
 	/>
-	{#if view === 'performance' && data.performance?.performance.totals}
+	{#if view === 'performance' && perfReport?.history_first}
 		<div class="flex flex-wrap items-center gap-2">
 			<BaselinePicker
-				options={data.performance.performance.available_baselines}
+				options={perfReport.available_baselines}
 				selected={compareSelected}
-				onchange={(next) => show(page.url, { compare: next })}
+				onchange={(next) => show(here(), { compare: next })}
 			/>
 			<Segmented
 				label={t('overview.rangeAria')}
-				value={range}
+				value={perfSelectedRange}
 				options={perfRanges}
-				onchange={(value) => show(page.url, { range: value })}
+				onchange={(value) => show(here(), { range: value })}
 			/>
 		</div>
 	{/if}
@@ -191,7 +197,7 @@
 			label={t('overview.rangeAria')}
 			value={chosen}
 			options={ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
-			onchange={(key) => show(page.url, choosePreset(ranges, key, DEFAULT_RANGE))}
+			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
 		/>
 	{/if}
 </div>
@@ -209,10 +215,17 @@
 {#if data.performance}
 	{#if !data.performance.performance.totals}
 		{#if !errors.length}
-			<EmptyState
-				heading={t('investments.noAccountsHeading')}
-				body={t('investments.noAccountsBody')}
-			/>
+			{#if perfReport?.history_first}
+				<EmptyState
+					heading={t('investments.noRangeDataHeading')}
+					body={t('investments.noRangeDataBody')}
+				/>
+			{:else}
+				<EmptyState
+					heading={t('investments.noAccountsHeading')}
+					body={t('investments.noAccountsBody')}
+				/>
+			{/if}
 		{:else}
 			<h1 class="sr-only">{t('nav.investments')}</h1>
 		{/if}

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import AsPaid from '#lib/cashflow/AsPaid.svelte';
+	import { post } from '#lib/api.js';
 	import Flow from '#lib/cashflow/Flow.svelte';
 	import Income from '#lib/cashflow/Income.svelte';
 	import Lead from '#lib/cashflow/Lead.svelte';
@@ -33,7 +34,7 @@
 
 	// The range asked for: one offered, by its ends or by the period another page chose; none
 	// asked is the year to date.
-	const chosen = $derived(presetOf(flow.ranges, page.url));
+	const chosen = $derived(presetOf(flow.ranges, page.url, 'ytd'));
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
 		{ value: 'quarter' as const, label: t('cashflow.byQuarter') },
@@ -67,6 +68,15 @@
 		}
 		return `${resolve('/transactions')}?${query}`;
 	};
+
+	const dismissRecurring = async (id: string) => {
+		await post('/api/recurring/dismiss', { id }, data.session.token);
+		await invalidate('api:recurring');
+	};
+	const restoreRecurring = async (id: string) => {
+		await post('/api/recurring/restore', { id }, data.session.token);
+		await invalidate('api:recurring');
+	};
 </script>
 
 <svelte:head>
@@ -80,7 +90,7 @@
 			label={t('overview.rangeAria')}
 			value={chosen}
 			options={flow.ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
-			onchange={(key) => show(here(), choose(flow.ranges, key))}
+			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
 		/>
 	{/if}
 </div>
@@ -164,9 +174,15 @@
 		<Spending {report} {colors} {transactions} />
 	</div>
 
-	{#if anyRecurring(data.recurring)}
+	{#if anyRecurring(data.recurring, data.session.read_only)}
 		<div class="mt-6">
-			<Recurring recurring={data.recurring} transactions={allTransactions} />
+			<Recurring
+				recurring={data.recurring}
+				transactions={allTransactions}
+				readOnly={data.session.read_only}
+				ondismiss={dismissRecurring}
+				onrestore={restoreRecurring}
+			/>
 		</div>
 	{/if}
 
@@ -175,8 +191,4 @@
 			<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
 		</div>
 	{/if}
-
-	<div class="mt-6">
-		<AsPaid {report} />
-	</div>
 {/if}

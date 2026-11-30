@@ -186,3 +186,220 @@ def test_only_a_change_from_the_payment_before_the_latest_is_a_price_change() ->
     assert group.previous is None
     (group,) = query.recurrences([*rent, _row(40, date(2026, 10, 1), "-1900")])
     assert group.previous == D(-1850)
+
+
+def test_restaurant_with_cherry_picked_monthly_subset_is_not_recurring() -> None:
+    # Frequent restaurant visits with variable amounts where 4 visits happen to be ~CHF 45
+    # roughly a month apart, mixed with many other irregular visits.
+    steady_subset = [
+        _row(
+            n,
+            date(2026, m, 10),
+            "-45",
+            "Trattoria Roma",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        )
+        for n, m in enumerate((1, 2, 3, 4), 1)
+    ]
+    irregular = [
+        _row(
+            10 + i,
+            day,
+            amount,
+            "Trattoria Roma",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        )
+        for i, (day, amount) in enumerate(
+            [
+                (date(2026, 1, 18), "-82"),
+                (date(2026, 2, 2), "-19"),
+                (date(2026, 2, 20), "-110"),
+                (date(2026, 3, 25), "-28"),
+                (date(2026, 4, 3), "-75"),
+                (date(2026, 4, 22), "-64"),
+            ]
+        )
+    ]
+    assert query.recurring([*steady_subset, *irregular]) == {}
+
+
+def test_restaurant_or_retail_visited_twice_a_year_apart_is_not_yearly() -> None:
+    # Two visits to a restaurant or shop roughly a year apart must not be flagged as yearly.
+    dinner = [
+        _row(
+            1,
+            date(2025, 5, 10),
+            "-85",
+            "Bistro Sole",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        ),
+        _row(
+            2,
+            date(2026, 5, 11),
+            "-86",
+            "Bistro Sole",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        ),
+    ]
+    retail = [
+        _row(
+            3,
+            date(2025, 6, 1),
+            "-120",
+            "Moda Shop",
+            category=categories.CLOTHES,
+            parent=categories.GROUP_CLOTHING,
+        ),
+        _row(
+            4,
+            date(2026, 6, 2),
+            "-120",
+            "Moda Shop",
+            category=categories.CLOTHES,
+            parent=categories.GROUP_CLOTHING,
+        ),
+    ]
+    assert query.recurring([*dinner, *retail]) == {}
+
+
+def test_variable_monthly_dining_and_groceries_are_not_recurring() -> None:
+    # Monthly visits with varying restaurant/grocery bills within +-20% are not subscriptions.
+    dining = [
+        _row(
+            n,
+            date(2026, m, 12),
+            amount,
+            "Osteria Verde",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        )
+        for n, (m, amount) in enumerate(
+            [(1, "-42"), (2, "-51"), (3, "-46"), (4, "-55"), (5, "-48")], 1
+        )
+    ]
+    # Even uncategorized, continuous +-15% bill jitter without fixed-step pricing is rejected.
+    uncat_dining = [
+        _row(
+            10 + n,
+            date(2026, m, 12),
+            amount,
+            "Unnamed Bistro",
+            category=categories.UNSORTED,
+            parent=categories.UNSORTED,
+        )
+        for n, (m, amount) in enumerate(
+            [(1, "-42"), (2, "-51"), (3, "-46"), (4, "-55"), (5, "-48")], 1
+        )
+    ]
+    assert query.recurring([*dining, *uncat_dining]) == {}
+
+
+def test_sporadic_visits_with_extra_mid_month_visit_are_not_recurring() -> None:
+    # Three monthly visits plus an extra mid-month visit of another amount breaks cadence.
+    cafe = [
+        _row(1, date(2026, 1, 5), "-15", "Cafe Nord", category=categories.UNSORTED),
+        _row(2, date(2026, 2, 5), "-15", "Cafe Nord", category=categories.UNSORTED),
+        _row(3, date(2026, 3, 5), "-15", "Cafe Nord", category=categories.UNSORTED),
+        _row(4, date(2026, 3, 18), "-40", "Cafe Nord", category=categories.UNSORTED),
+    ]
+    assert query.recurring(cafe) == {}
+
+
+def test_two_yearly_non_discretionary_payments_need_tight_gap_and_amount() -> None:
+    # 15% jump, 11% jump (>10% of smaller amount), or 13-day drift on just 2 visits is rejected.
+    drifted = [
+        _row(1, date(2025, 3, 1), "-500", "Service A", category=categories.UTILITIES),
+        _row(2, date(2026, 2, 16), "-500", "Service A", category=categories.UTILITIES),
+    ]
+    jumped = [
+        _row(3, date(2025, 3, 1), "-500", "Service B", category=categories.UTILITIES),
+        _row(4, date(2026, 3, 1), "-580", "Service B", category=categories.UTILITIES),
+    ]
+    borderline = [
+        _row(5, date(2025, 3, 1), "-500", "Service C", category=categories.UTILITIES),
+        _row(6, date(2026, 3, 1), "-555", "Service C", category=categories.UTILITIES),
+    ]
+    zero = [
+        _row(7, date(2026, 1, 1), "0", "Zero Co", category=categories.UTILITIES),
+        _row(8, date(2026, 2, 1), "0", "Zero Co", category=categories.UTILITIES),
+        _row(9, date(2026, 3, 1), "0", "Zero Co", category=categories.UTILITIES),
+    ]
+    assert query.recurring([*drifted, *jumped, *borderline, *zero]) == {}
+
+
+def test_fixed_discretionary_subscription_is_still_detected() -> None:
+    # A genuine fixed-price monthly coffee subscription (4+ visits) or yearly club (3+ visits).
+    coffee = [
+        _row(
+            n,
+            date(2026, m, 5),
+            "-25",
+            "Bean Box",
+            category=categories.GROCERIES,
+            parent=categories.GROUP_FOOD,
+        )
+        for n, m in enumerate((1, 2, 3, 4), 1)
+    ]
+    club = [
+        _row(
+            10 + n,
+            date(y, 4, 1),
+            "-120",
+            "Wine Club",
+            category=categories.EATING_OUT,
+            parent=categories.GROUP_EATING_OUT,
+        )
+        for n, y in enumerate((2024, 2025, 2026), 1)
+    ]
+    assert query.recurring([*coffee, *club]) == {
+        "1": "monthly",
+        "2": "monthly",
+        "3": "monthly",
+        "4": "monthly",
+        "11": "yearly",
+        "12": "yearly",
+        "13": "yearly",
+    }
+
+
+def test_valid_monthly_step_rise_and_varying_utilities_still_detected() -> None:
+    stream = [
+        _row(
+            n,
+            date(2026, m, 3),
+            "-10" if m < 10 else "-12",
+            "Streamio",
+            category=categories.DIGITAL_SUBSCRIPTIONS,
+            parent=categories.GROUP_SUBSCRIPTIONS,
+        )
+        for n, m in enumerate(range(5, 11), 1)
+    ]
+    bills = ["-61.20", "-58.90", "-63.40", "-60.10", "-64.80", "-64.85"]
+    power = [
+        _row(
+            10 + n,
+            date(2026, m, 3),
+            amount,
+            "Powerco",
+            category=categories.UTILITIES,
+            parent=categories.GROUP_HOME,
+        )
+        for n, (m, amount) in enumerate(zip(range(5, 11), bills, strict=True), 1)
+    ]
+    found = query.recurring([*stream, *power])
+    assert set(found) == {"1", "2", "3", "4", "5", "6", "11", "12", "13", "14", "15", "16"}
+    assert set(found.values()) == {"monthly"}
+
+
+def test_dismissed_group_ids_are_excluded_from_recurring() -> None:
+    one = [_row(n, date(2026, m, 3), "-12", "Streamio 1") for n, m in ((1, 5), (2, 6), (3, 7))]
+    two = [_row(n, date(2026, m, 9), "-30", "Streamio 2") for n, m in ((4, 5), (5, 6), (6, 7))]
+    assert query.recurring([*one, *two], dismissed={"1"}) == {
+        "4": "monthly",
+        "5": "monthly",
+        "6": "monthly",
+    }

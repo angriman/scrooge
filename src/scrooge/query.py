@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -413,12 +413,76 @@ def by_category(rows: Iterable[Row], ranks: store.Ranks) -> tuple[CategorySum, .
 
 _PAID = frozenset({Kind.INCOME, Kind.EXPENSE, Kind.TRANSFER})
 _MONTHLY = range(26, 36)  # days between two payments of a month apart, give or take
+_MONTHLY_TIGHT = range(27, 35)
 _YEARLY = range(350, 381)
+_YEARLY_TIGHT = range(358, 374)
+_DISCRETIONARY = frozenset(
+    {
+        categories.EATING_OUT,
+        categories.GROCERIES,
+        categories.CLOTHES,
+        categories.ELECTRONICS,
+        categories.OTHER_SHOPPING,
+        categories.BARBER,
+        categories.ACCOMMODATION,
+        categories.ACTIVITIES,
+        categories.BOOKS,
+        categories.GIFTS,
+        categories.FUEL,
+        categories.PARKING,
+        categories.LOCAL_TRANSPORT,
+        categories.TRAINS,
+        categories.FLIGHTS,
+        categories.DOCTOR,
+        categories.DENTIST,
+    }
+)
 
 
 def _paced(gaps: list[int], pace: range) -> bool:
     """Whether three gaps in four are of `pace`: a payment skipped or made twice is allowed."""
     return sum(gap in pace for gap in gaps) * 4 >= len(gaps) * 3
+
+
+def _steady_rows(ordered: list[Row], middle: Decimal, discretionary: bool) -> list[Row]:
+    """The rows within the allowed amount band around `middle` when they cover most visits."""
+    scale = 20 if discretionary else 5  # +-5% for discretionary, +-20% otherwise
+    steady = [row for row in ordered if abs(abs(row.amount) - middle) * scale <= middle]
+    if discretionary:
+        covered = len(steady) * 10 >= len(ordered) * 9
+    else:
+        covered = len(steady) * 4 >= len(ordered) * 3
+    return steady if covered else []
+
+
+def _consistent_amounts(steady: list[Row], middle: Decimal) -> bool:
+    """Whether `steady` amounts stay within +-10% of `middle`, or move in flat steps."""
+    if all(abs(abs(row.amount) - middle) * 10 <= middle for row in steady):
+        return True
+    same = sum(a.amount == b.amount for a, b in pairwise(steady))
+    return same * 2 >= len(steady) - 1
+
+
+def _pace(ordered: list[Row], steady: list[Row], discretionary: bool) -> str | None:
+    """Whether `steady` (and all visits `ordered`) repeat monthly or yearly; None otherwise."""
+    gaps = [(b.date - a.date).days for a, b in pairwise(steady)]
+    all_gaps = [(b.date - a.date).days for a, b in pairwise(ordered)]
+    if not gaps:
+        return None
+    min_monthly = 4 if discretionary else 3
+    monthly = _MONTHLY_TIGHT if discretionary else _MONTHLY
+    if len(steady) >= min_monthly and _paced(gaps, monthly) and _paced(all_gaps, monthly):
+        return "monthly"
+    if len(steady) >= 3:
+        yearly = _YEARLY_TIGHT if discretionary else _YEARLY
+        if _paced(gaps, yearly) and _paced(all_gaps, yearly):
+            return "yearly"
+        return None
+    if not discretionary and len(ordered) == 2 and gaps[0] in _YEARLY_TIGHT:
+        lo, hi = sorted((abs(steady[0].amount), abs(steady[1].amount)))
+        if (hi - lo) * 10 <= lo:
+            return "yearly"
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -490,12 +554,12 @@ def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
     """The groups of rows that come back at a steady pace.
 
     Rows go together when they are of the same person and account, the same counterparty (or
-    description, without one) and the same direction; of those, the ones within a fifth of
-    their middle amount are its payments. Three or more with a month between them, as a rule
-    (three gaps in four), are monthly; two or more a year apart are yearly: a shop where some
-    purchases happen to cost about the same is not paid at a pace. Only money in
-    and out (`_PAID`) is a payment: trades, fees, dividends and moves between one's own
-    accounts are never recurring.
+    description, without one) and the same direction. Most visits must stay close to the middle
+    amount with consistent spacing across the full visit history — tighter still for
+    discretionary categories (restaurants, groceries, retail) and two-visit yearly candidates —
+    so irregular visits with a cherry-picked subset are never flagged. Only money in and out
+    (`_PAID`) is a payment: trades, fees, dividends and moves between one's own accounts are
+    never recurring.
     """
     groups: dict[tuple[str, str, str, bool], list[Row]] = {}
     through: dict[tuple[str, str], date] = {}
@@ -507,22 +571,16 @@ def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
             groups.setdefault((row.owner, row.account, name, row.amount > 0), []).append(row)
     found: list[Recurrence] = []
     for (owner, account, _, _), listed in groups.items():
-        sizes = sorted(abs(row.amount) for row in listed)
+        ordered = sorted(listed, key=lambda row: row.date)
+        sizes = sorted(abs(row.amount) for row in ordered)
         middle = sizes[len(sizes) // 2]
-        steady = sorted(
-            (row for row in listed if abs(abs(row.amount) - middle) * 5 <= middle),
-            key=lambda row: row.date,
-        )
-        gaps = [(b.date - a.date).days for a, b in pairwise(steady)]
-        if not gaps or not middle:
+        if not middle:
             continue
-        every = (
-            "monthly"
-            if len(steady) >= 3 and _paced(gaps, _MONTHLY)
-            else "yearly"
-            if _paced(gaps, _YEARLY)
-            else None
-        )
+        discretionary = ordered[-1].category in _DISCRETIONARY
+        steady = _steady_rows(ordered, middle, discretionary)
+        if not steady or not _consistent_amounts(steady, middle):
+            continue
+        every = _pace(ordered, steady, discretionary)
         if every:
             name = merchant(steady[-1].kind, account, steady[-1].counterparty)
             last = through[owner, account]
@@ -530,7 +588,13 @@ def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
     return tuple(found)
 
 
-def recurring(rows: Iterable[Row]) -> dict[str, str]:
+def recurring(rows: Iterable[Row], dismissed: Collection[str] = ()) -> dict[str, str]:
     """The rows that come back at a steady pace: row id -> "monthly" or "yearly" (see
-    `recurrences`)."""
-    return {row.id: group.every for group in recurrences(rows) for row in group.rows}
+    `recurrences`), excluding any group whose id is in `dismissed`."""
+    ignored = set(dismissed)
+    return {
+        row.id: group.every
+        for group in recurrences(rows)
+        if group.id not in ignored
+        for row in group.rows
+    }

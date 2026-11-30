@@ -119,7 +119,13 @@ describe('what needs a look', () => {
 
 	it('says what changed, or only that it did when a rate is missing', () => {
 		expect(changeText(payment({ every: 'yearly', change: '1200' }), 'EUR', true)).toBe(
-			'Streamio costs 1’200.00 EUR more a year since 3 Sep.'
+			'Streamio costs 1’200.00 € more a year since 3 Sep.'
+		);
+		expect(changeText(payment({ every: 'monthly', change: '15' }), 'USD', true)).toBe(
+			'Streamio costs 15.00 $ more a month since 3 Sep.'
+		);
+		expect(changeText(payment({ every: 'monthly', change: '9.99' }), 'GBP', true)).toBe(
+			'Streamio costs 9.99 £ more a month since 3 Sep.'
 		);
 		expect(changeText(payment({ change: null }), 'EUR', true)).toBe(
 			'Streamio costs more since 3 Sep.'
@@ -192,6 +198,9 @@ describe('what needs a look', () => {
 				'Gli estratti di Swisscard di Lukas terminano il 30 Set 2026, oltre un mese prima degli altri.',
 				'Streamio di Lukas costa 2.00 CHF in più al mese dal 3 Set.'
 			]);
+			expect(changeText(payment({ every: 'yearly', change: '1200' }), 'EUR', true)).toBe(
+				'Streamio costa 1’200.00 € in più all’anno dal 3 Set.'
+			);
 			expect(lines[0].action?.label).toBe('Conferma');
 		} finally {
 			setLanguage('en');

@@ -22,9 +22,12 @@
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
+		RECAP_MODES,
+		YTD_KEY,
 		type Breakdown,
 		type LatestRunner,
 		type MonthLoader,
+		type RecapMode,
 		type WorthLoader
 	} from '#lib/overview/lazy.js';
 	import type { Day as ChartDay } from '#lib/charts/NetWorthChart.svelte';
@@ -43,7 +46,14 @@
 		type PortfolioPerfLoader
 	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
-	import { daysBack, DEFAULT_RANGE, RANGES, rangeLabel, type Range } from '#lib/overview/range.js';
+	import {
+		DEFAULT_RANGE,
+		rangeLabel,
+		rangeOptions,
+		rangeWindow,
+		type Range
+	} from '#lib/overview/range.js';
+	import { parseRange } from '#lib/period.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
@@ -78,6 +88,8 @@
 	const askedBy = $derived(oneOf(here(), 'by', BREAKDOWNS, 'asset'));
 	const by = $derived<Breakdown>(askedBy === 'owner' && !data.people ? 'asset' : askedBy);
 	const monthParam = $derived(here().searchParams.get('month') ?? '');
+	const recapMode = $derived<RecapMode>(oneOf(here(), 'recap', RECAP_MODES, 'month'));
+	const recapKey = $derived(recapMode === 'ytd' ? YTD_KEY : monthParam);
 
 	// `$state.raw` keeps `loader` unproxied so `=== data.worthLoader` / `=== data.monthLoader`
 	// identity checks match.
@@ -187,14 +199,15 @@
 		const currentMonth = () =>
 			monthOverride?.loader === loader ? monthOverride.month : fallbackMonth;
 		const runner = createLatestRunner<string, Month>(loader, {
-			subject: () => t('monthSection.monthSubject'),
+			subject: () =>
+				recapMode === 'ytd' ? t('monthSection.ytdSubject') : t('monthSection.monthSubject'),
 			onImmediate(_chosen, sent) {
 				monthOverride = { loader, month: sent, loading: false, error: null };
 			},
 			onLoading() {
 				monthOverride = { loader, month: currentMonth(), loading: true, error: null };
 			},
-			onSuccess(_chosen, sent) {
+			onSuccess(chosen, sent) {
 				if (sent.month) {
 					monthOverride = { loader, month: sent, loading: false, error: null };
 				} else {
@@ -205,7 +218,10 @@
 						error:
 							sent.errors.join(' ') ||
 							t('overview.notKnownWhy', {
-								what: t('monthSection.monthSubject'),
+								what:
+									chosen === YTD_KEY
+										? t('monthSection.ytdSubject')
+										: t('monthSection.monthSubject'),
 								why: t('api.unreachable')
 							})
 					};
@@ -227,30 +243,41 @@
 
 	$effect(() => {
 		const loader = data.monthLoader;
-		const chosen = monthParam;
-		const initialParam = data.monthParam;
+		const chosen = recapKey;
+		const initialKey = data.recapKey;
 		untrack(() => {
-			if (monthOverride?.loader !== loader && chosen === initialParam) return;
+			if (monthOverride?.loader !== loader && chosen === initialKey) return;
 			monthRunner?.run(chosen);
 		});
 	});
 
 	function onmonth(chosen: string) {
-		if (chosen === monthParam) {
+		if (recapMode === 'month' && chosen === monthParam) {
 			monthRunner?.run(chosen);
 			return;
 		}
-		void show(here(), { month: chosen }, { shallow: true });
+		void show(here(), { month: chosen, recap: null }, { shallow: true });
+	}
+
+	function onrecapMode(chosen: RecapMode) {
+		if (chosen === recapMode) {
+			monthRunner?.run(recapKey);
+			return;
+		}
+		void show(here(), { recap: chosen === 'month' ? null : chosen }, { shallow: true });
 	}
 
 	// The range only changes the address: the page has every day already.
-	const range = $derived(
-		oneOf(
-			here(),
-			'range',
-			RANGES.map((option) => option.value),
-			DEFAULT_RANGE
-		)
+	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
+	const availableRanges = $derived(rangeOptions(series?.first ?? null, lastDay));
+	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
+	const range = $derived<Range>(
+		availableRanges.some((option) => option.value === askedRange) ? askedRange : DEFAULT_RANGE
+	);
+	const assetsWindow = $derived(
+		data.assets.series?.first
+			? rangeWindow(range, data.assets.series.first, data.assets.series.total.length)
+			: null
 	);
 	// Net worth or portfolio performance chart: a shallow view of the page. Legacy `?view=table`
 	// falls back to `'chart'` underneath while opening the month-ends table dialog.
@@ -350,8 +377,6 @@
 		perfHidden = new Set();
 		perfHovered = null;
 	});
-	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
-	const back = $derived(lastDay ? daysBack(range, lastDay) : null);
 
 	// The investments card follows the range: each is asked once, when first chosen. Signed out
 	// meanwhile, the card says so and the page goes to sign in, as a load of the page would.
@@ -549,7 +574,7 @@
 				assets={figures.assets}
 				held={figures.held}
 				series={data.assets.series}
-				{back}
+				window={assetsWindow}
 				label={rangeLabel(range, series.first)}
 				{currency}
 			/>
@@ -557,7 +582,14 @@
 		</div>
 
 		{#if activeMonth.month}
-			<MonthSection recap={activeMonth.month} {onmonth} loading={monthLoading} error={monthError} />
+			<MonthSection
+				recap={activeMonth.month}
+				mode={recapMode}
+				onmode={onrecapMode}
+				{onmonth}
+				loading={monthLoading}
+				error={monthError}
+			/>
 		{/if}
 	</div>
 {/if}

@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories, networth, overview, staging
+from scrooge import build, categories, networth, overview, staging
 from scrooge.models import Kind
-from scrooge.storage import db
+from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, txn
 from tests.test_income import SALARY, salaries
@@ -50,8 +50,37 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     assert sent["signing"] is False
     assert sent["prices"] is False
     assert sent["token"]
+    assert set(sent["build"]) == {"version", "sha", "date"}
+    assert sent["build"]["version"] is not None
 
     assert {person["covered"] for person in sent["people"]} == {"2026-09-30"}
+
+
+def test_the_session_exposes_build_info_across_read_only_and_auth_boundaries(
+    database: Path,
+) -> None:
+    info = build.Info(version="0.1.0", sha=None, date="2026-11-30")
+    ro = TestClient(
+        webapp.create_app(database, currency="CHF", read_only=True, build=info),
+        base_url=SITE,
+    )
+    assert ro.get("/api/session").json()["build"] == {
+        "version": "0.1.0",
+        "sha": None,
+        "date": "2026-11-30",
+    }
+
+    guarded = TestClient(
+        webapp.create_app(database, password=STORED, build=info),
+        base_url=SITE,
+    )
+    assert guarded.get("/api/session", follow_redirects=False).status_code == 401
+    sign_in(guarded)
+    assert guarded.get("/api/session").json()["build"] == {
+        "version": "0.1.0",
+        "sha": None,
+        "date": "2026-11-30",
+    }
 
 
 def test_the_session_says_up_to_which_day_each_persons_statements_are_in(tmp_path: Path) -> None:
@@ -270,6 +299,43 @@ def test_a_month_that_cannot_be_read_is_refused(client: TestClient) -> None:
     response = client.get("/api/month", params={"month": "September"})
     assert response.status_code == 400
     assert response.json() == {"errors": ["'September' is not a month written as 2026-10."]}
+    bad_recap = client.get("/api/month", params={"recap": "quarter"})
+    assert bad_recap.status_code == 400
+    assert bad_recap.json() == {"errors": ["'quarter' is not month or ytd."]}
+
+
+def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    household(conn)
+    # Prices/FX rates extend into November, beyond committed September statements.
+    store.set_rate(conn, date(2026, 11, 29), "USD", Decimal("0.82"), source="fetched:x")
+    conn.close()
+    client = TestClient(webapp.create_app(path, currency="USD"), base_url=SITE)
+    default_month = client.get("/api/month").json()["month"]
+    assert (
+        default_month["month"],
+        default_month["later"],
+        default_month["ytd"],
+        default_month["months"],
+    ) == ("2026-09", None, False, 1)
+    # Explicit future month clamps to latest statement month.
+    clamped = client.get("/api/month", params={"month": "2026-11"}).json()["month"]
+    assert (clamped["month"], clamped["later"]) == ("2026-09", None)
+    # YTD endpoint returns Jan..Sep with ytd=True, months=9, and no stepping links.
+    ytd = client.get("/api/month", params={"recap": "ytd"}).json()["month"]
+    assert (
+        ytd["ytd"],
+        ytd["months"],
+        ytd["month"],
+        ytd["first"],
+        ytd["last"],
+        ytd["over"],
+        ytd["earlier"],
+        ytd["later"],
+    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None)
+    assert ytd["spent"] == "150.00"
 
 
 def test_what_waits_is_what_is_staged_and_the_accounts_left_behind(tmp_path: Path) -> None:
@@ -679,8 +745,8 @@ def test_the_cash_flow_is_of_the_year_to_date_unless_a_range_is_asked(client: Te
         "month",
         [],
     )
-    assert [r["label"] for r in sent["ranges"]] == ["Year to date", "Last 12 months"]
-    assert [r["key"] for r in sent["ranges"]] == ["ytd", "12m"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "1Y", "YTD"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
     shown = sent["report"]
     assert shown["currency"] == "CHF"
     assert [period["name"] for period in shown["periods"]] == ["2026-09"]
@@ -689,7 +755,8 @@ def test_the_cash_flow_is_of_the_year_to_date_unless_a_range_is_asked(client: Te
     assert [category["name"] for category in shown["categories"]] == ["Food"]
     assert shown["categories"][0]["monthly"] == "120.00"
     assert shown["totals"]["spent"] == "120.00"
-    assert {line["currency"] for line in shown["as_paid"]} <= {"CHF", "EUR", "USD"}
+    assert "as_paid" not in shown
+    assert "as_paid_totals" not in shown
     quarters = client.get("/api/cashflow", params={"by": "quarter", "from": "2026-07"}).json()
     assert [period["name"] for period in quarters["report"]["periods"]] == ["2026-Q3"]
 
@@ -701,13 +768,14 @@ def test_a_period_of_another_page_picks_the_months_of_the_cash_flow(client: Test
 
     # Statements only start in September 2026, so every broader range clamps to that month.
     assert first(range="1m") == "2026-09-01"
-    assert first(range="3m") == "2026-09-01"
+    assert first(range="6m") == "2026-09-01"
     assert first(range="1y") == "2026-09-01"
     assert first(range="ytd") == "2026-09-01"
-    assert first(range="3m", **{"from": "2026-05"}) == "2026-09-01"
+    assert first(range="6m", **{"from": "2026-05"}) == "2026-09-01"
     sent = client.get("/api/cashflow").json()
-    assert [r["range"] for r in sent["ranges"]] == ["ytd", "1y"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
     assert client.get("/api/cashflow", params={"range": "2w"}).status_code == 400
+    assert client.get("/api/cashflow", params={"range": "3m"}).status_code == 400
 
 
 def test_cash_flow_clamps_ranges_to_the_first_statement_month(tmp_path: Path) -> None:
@@ -802,11 +870,11 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
 
     # Unclamped periods within the history keep their exact starts.
     assert local.get("/api/cashflow", params={"range": "1m"}).json()["first"] == "2026-09-01"
-    assert local.get("/api/cashflow", params={"range": "3m"}).json()["first"] == "2026-07-01"
+    assert local.get("/api/cashflow", params={"range": "6m"}).json()["first"] == "2026-04-01"
     assert local.get("/api/cashflow", params={"range": "ytd"}).json()["first"] == "2026-01-01"
     assert local.get("/api/cashflow", params={"range": "1y"}).json()["first"] == "2025-10-01"
     assert (
-        local.get("/api/cashflow", params={"range": "3m", "from": "2026-05"}).json()["first"]
+        local.get("/api/cashflow", params={"range": "6m", "from": "2026-05"}).json()["first"]
         == "2026-05-01"
     )
 
@@ -815,19 +883,23 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     assert all_sent["first"] == "2025-07-01"
     assert all_sent["report"]["months"] == 15
     assert all_sent["report"]["periods"][0]["name"] == "2025-07"
+    assert [r["key"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
+    assert [r["range"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
 
-    y2025 = local.get("/api/cashflow", params={"from": "2025", "to": "2025"}).json()
-    assert (y2025["first"], y2025["last"]) == ("2025-07-01", "2025-12-31")
-    assert y2025["report"]["months"] == 6
-    assert y2025["report"]["categories"][0]["monthly"] == "100.00"
+    for params in ({"from": "2025", "to": "2025"}, {"range": "2025"}):
+        y2025 = local.get("/api/cashflow", params=params).json()
+        assert (y2025["first"], y2025["last"]) == ("2025-07-01", "2025-12-31")
+        assert y2025["report"]["months"] == 6
+        assert y2025["report"]["categories"][0]["monthly"] == "100.00"
 
     # A range ending before the first statement month is never inverted.
-    y2024 = local.get("/api/cashflow", params={"from": "2024", "to": "2024"}).json()
-    assert (y2024["first"], y2024["last"], y2024["report"]["totals"]) == (
-        "2024-01-01",
-        "2024-12-31",
-        None,
-    )
+    for params in ({"from": "2024", "to": "2024"}, {"range": "2024"}):
+        y2024 = local.get("/api/cashflow", params=params).json()
+        assert (y2024["first"], y2024["last"], y2024["report"]["totals"]) == (
+            "2024-01-01",
+            "2024-12-31",
+            None,
+        )
 
     # An open-ended `to` within the history clamps its start to the first statement month.
     to_sep = local.get("/api/cashflow", params={"to": "2026-09"}).json()

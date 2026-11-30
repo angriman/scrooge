@@ -1,13 +1,19 @@
 // Pure helpers for the transactions page's List and By category views: shared column grid,
 // day grouping with exact BigInt currency totals, and currency tab ordering.
 
-import { sum } from '#lib/format/number.js';
+import { currencySymbol, sum } from '#lib/format/number.js';
 import type { Amount, CategoryTotal, Transaction } from '#lib/types.js';
 
 /** Fixed-width desktop grid shared by the column header and every transaction row:
  * date · description · category · account · amount. */
 export const ROW_GRID =
 	'md:grid-cols-[5.25rem_minmax(0,1fr)_10.5rem_9rem_9rem] lg:grid-cols-[5.75rem_minmax(0,1fr)_13rem_11rem_10rem]';
+
+/** Whether any currency renders wider than a single-character symbol (e.g. `CHF`, `CAD`, `JPY`),
+ * so aligned currency slots should keep room for 3-letter ISO codes. */
+export function hasWideCurrency(currencies: readonly string[]): boolean {
+	return currencies.some((currency) => currencySymbol(currency).length > 1);
+}
 
 export interface DayTotal {
 	currency: string;

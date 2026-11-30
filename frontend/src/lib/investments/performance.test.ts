@@ -17,16 +17,23 @@ import {
 
 describe('the range', () => {
 	it('is the one asked for, or the year to date', () => {
-		expect(rangeOf('3Y')).toBe('3y');
+		expect(rangeOf('6M')).toBe('6m');
+		expect(rangeOf('2025')).toBe('2025');
 		expect(rangeOf('all')).toBe('all');
 		expect(rangeOf(null)).toBe('ytd');
+		expect(rangeOf('3y')).toBe('ytd');
 		expect(rangeOf('5y')).toBe('ytd');
 	});
 
 	it('is named after the figure it is of', () => {
 		expect(over('ytd', '2026-01-01', '2026-09-30')).toBe('this year');
 		expect(over('1m', '2026-09-01', '2026-09-30')).toBe('over the past month');
-		expect(over('3y', '2023-10-02', '2026-09-30')).toBe('over the past 3 years');
+		expect(over('6m', '2026-04-01', '2026-09-30')).toBe('over the past 6 months');
+		expect(over('2025', '2025-01-01', '2025-12-31')).toBe('in 2025');
+		expect(over('2025', '2025-07-01', '2025-12-31')).toBe('from 1 Jul 2025 to 31 Dec 2025');
+		expect(over('2025', '2025-01-01', '2025-12-31', '2025-03-15')).toBe(
+			'from 15 Mar 2025 to 31 Dec 2025'
+		);
 		expect(over('all', '2024-03-01', '2026-09-30')).toBe('since 1 Mar 2024');
 	});
 
@@ -193,6 +200,9 @@ describe('the benchmarks', () => {
 		setLanguage('it');
 		try {
 			expect(over('ytd', '2026-01-01', '2026-09-30')).toBe('quest’anno');
+			expect(over('6m', '2026-04-01', '2026-09-30')).toBe('negli ultimi 6 mesi');
+			expect(over('2025', '2025-01-01', '2025-12-31')).toBe('nel 2025');
+			expect(over('2025', '2025-07-01', '2025-12-31')).toBe('dal 1 Lug 2025 al 31 Dic 2025');
 			expect(over('1y', '2026-07-05', '2026-09-30', '2026-08-31')).toBe('dal 31 Ago 2026');
 			expect(twrSinceNote('2026-07-05', '2026-08-31')).toBe(
 				'Il periodo inizia il 5 Lug 2026; prima del 31 Ago 2026 non risultavano capitali investiti rilevanti.'

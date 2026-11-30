@@ -40,9 +40,11 @@ class AnalysisView:
 
 
 # The periods every page of the app is looked at over, by the same names (`range` in an
-# address): the overview's and the investments' ranges, which the cash flow and what
-# investments paid take too, so that a period chosen on one page goes along to the next.
-PERIODS = ("1m", "3m", "ytd", "1y", "3y", "all")
+# address): the named presets shared across tabs (plus 4-digit calendar years via `is_range`),
+# so that a period chosen on one page goes along to the next.
+PERIODS = performance.RANGES
+is_year = performance.is_year
+is_range = performance.is_range
 
 
 BREAKDOWNS = ("total", "asset", "owner", "liquidity")  # how the chart of net worth cuts its line
@@ -65,12 +67,20 @@ class HoldingsView:
     errors: tuple[str, ...]
 
 
+RECAPS = ("month", "ytd")  # single month or year-to-date recap on /api/month
+
+
 @dataclass(frozen=True, slots=True)
 class MonthView:
     owner: str | None
     currency: str
     month: date | None  # its first day; None: the last one every account covers
     errors: tuple[str, ...]
+    recap: str = "month"  # one of RECAPS
+
+    @property
+    def ytd(self) -> bool:
+        return self.recap == "ytd"
 
 
 def _text(params: Mapping[str, str], name: str) -> str | None:
@@ -105,14 +115,16 @@ def cashflow_range(params: Mapping[str, str]) -> CashFlowRange:
 
 def analysis_view(params: Mapping[str, str]) -> AnalysisView:
     """`from`, `to`, `owner` and `by` as for the cash flow, `currency` (euros when left out),
-    and `range`, one of PERIODS, for when neither `from` nor `to` is given."""
+    and `range`, one of PERIODS or a calendar year, for when neither `from` nor `to` is given."""
     span = cashflow_range(params)
     errors = list(span.errors)
     currency = _currency(params, errors)
     period = _text(params, "range")
-    if period is not None and period not in PERIODS:
-        errors.append(f"'{period}' is not one of {', '.join(PERIODS)}.")
-        period = None
+    if period is not None:
+        period = period.lower()
+        if not is_range(period):
+            errors.append(f"'{period}' is not one of {', '.join(PERIODS)} or a year.")
+            period = None
     return AnalysisView(
         span.first, span.last, span.owner, span.grouping, currency, tuple(errors), period
     )
@@ -279,8 +291,8 @@ def networth_view(
 
 
 def month_view(params: Mapping[str, str]) -> MonthView:
-    """`owner`, `currency` (euros when left out) and `month` (`2026-10`; the last complete
-    one when left out; an unreadable one is an error)."""
+    """`owner`, `currency` (euros when left out), `month` (`2026-10`; the last complete
+    one when left out; an unreadable one is an error), and `recap` (`month` or `ytd`)."""
     errors: list[str] = []
     currency = _currency(params, errors)
     asked = _text(params, "month")
@@ -290,7 +302,11 @@ def month_view(params: Mapping[str, str]) -> MonthView:
             month = date.fromisoformat(f"{asked}-01")
         except ValueError:
             errors.append(f"'{asked}' is not a month written as 2026-10.")
-    return MonthView(_text(params, "owner"), currency, month, tuple(errors))
+    kind = (_text(params, "recap") or RECAPS[0]).lower()
+    if kind not in RECAPS:
+        errors.append(f"'{kind}' is not {' or '.join(RECAPS)}.")
+        kind = RECAPS[0]
+    return MonthView(_text(params, "owner"), currency, month, tuple(errors), kind)
 
 
 def _compare_list(params: Mapping[str, str]) -> tuple[str, ...]:
@@ -316,8 +332,8 @@ def performance_view(params: Mapping[str, str]) -> PerformanceView:
     errors: list[str] = []
     currency = _currency(params, errors)
     asked = (_text(params, "range") or performance.DEFAULT_RANGE).lower()
-    if asked not in performance.RANGES:
-        errors.append(f"'{asked}' is not one of {', '.join(performance.RANGES)}.")
+    if not is_range(asked):
+        errors.append(f"'{asked}' is not one of {', '.join(performance.RANGES)} or a year.")
         asked = performance.DEFAULT_RANGE
     return PerformanceView(
         _text(params, "owner"), currency, asked, tuple(errors), _compare_list(params)

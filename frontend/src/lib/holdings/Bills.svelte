@@ -7,7 +7,7 @@ repayment, the money that comes back first.
 <script lang="ts">
 	import { assetColor } from '#lib/design/data.js';
 	import { day, dayOfYear, daysBetween } from '#lib/format/date.js';
-	import { approximate, money, short, signed, sum } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money, short, signed, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Rung } from '#lib/types.js';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -53,7 +53,7 @@ repayment, the money that comes back first.
 	{#if next}
 		<p class="mb-2 text-body text-ink-secondary">
 			{t('bills.nextBefore')}
-			<span class="text-ink">{money(next.face, 0)} {next.currency}</span>
+			<span class="text-ink">{money(next.face, 0)} {currencySymbol(next.currency)}</span>
 			{t('bills.nextMiddle', { date: day(next.maturity!), when: when(next) })}
 		</p>
 	{/if}
@@ -69,7 +69,7 @@ repayment, the money that comes back first.
 					style:height="{Math.max(6, (approximate(rung.face) / tallest) * 100)}%"
 					title={t('bills.barTitle', {
 						amount: short(rung.face),
-						currency: rung.currency,
+						currency: currencySymbol(rung.currency),
 						date: dayOfYear(rung.maturity!)
 					})}
 				></span>
@@ -102,7 +102,8 @@ repayment, the money that comes back first.
 						</span>
 					</td>
 					<td class="py-2 text-right tabular-nums">
-						{money(rung.face, 0)} <span class="text-caption text-ink-muted">{rung.currency}</span>
+						{money(rung.face, 0)}
+						<span class="text-caption text-ink-muted">{currencySymbol(rung.currency)}</span>
 					</td>
 					<td class="py-2 text-right tabular-nums">{money(rung.value_native)}</td>
 					<td class="py-2 text-right tabular-nums text-gain">

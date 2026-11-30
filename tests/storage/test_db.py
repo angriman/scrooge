@@ -839,3 +839,74 @@ def test_dividends_enforce_instrument_reference_and_iso_date_and_ignore_duplicat
         conn.execute("INSERT INTO dividends VALUES (999, '2026-09-02', '0.10')")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         conn.execute("INSERT INTO dividends VALUES (?, '2026-09-31', '0.10')", (inst_id,))
+
+
+def test_dismissed_recurrences_round_trip_and_constraints(conn: sqlite3.Connection) -> None:
+    lukas = store.ensure_owner(conn, OWNER)
+    anna = store.ensure_owner(conn, "Anna")
+    store.dismiss_recurrence(
+        conn,
+        "r1",
+        lukas,
+        account="Migros",
+        name="Trattoria",
+        every="monthly",
+        dismissed_at="2026-10-01T10:00:00+00:00",
+    )
+    # Re-dismissing the same id updates metadata idempotently.
+    store.dismiss_recurrence(
+        conn,
+        "r1",
+        lukas,
+        account="Migros",
+        name="Trattoria Roma",
+        every="monthly",
+        dismissed_at="2026-10-02T10:00:00+00:00",
+    )
+    store.dismiss_recurrence(
+        conn,
+        "r2",
+        anna,
+        account="Card",
+        name="Bistro",
+        every="yearly",
+        dismissed_at="2026-10-03T10:00:00+00:00",
+    )
+    assert store.dismissed_recurrences(conn) == (
+        store.DismissedRecurrence(
+            "r2", "Anna", "Card", "Bistro", "yearly", "2026-10-03T10:00:00+00:00"
+        ),
+        store.DismissedRecurrence(
+            "r1", OWNER, "Migros", "Trattoria Roma", "monthly", "2026-10-02T10:00:00+00:00"
+        ),
+    )
+    assert store.dismissed_recurrences(conn, OWNER) == (
+        store.DismissedRecurrence(
+            "r1", OWNER, "Migros", "Trattoria Roma", "monthly", "2026-10-02T10:00:00+00:00"
+        ),
+    )
+    assert store.dismissed_recurrence_ids(conn) == {"r1", "r2"}
+    assert store.dismissed_recurrence_ids(conn, "Anna") == {"r2"}
+    assert store.restore_recurrence(conn, "r1") is True
+    assert store.restore_recurrence(conn, "r1") is False
+    assert store.dismissed_recurrence_ids(conn) == {"r2"}
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        store.dismiss_recurrence(
+            conn,
+            "bad-owner",
+            999,
+            account="Migros",
+            name="X",
+            every="monthly",
+            dismissed_at="2026-10-01T10:00:00+00:00",
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        store.dismiss_recurrence(
+            conn,
+            "bad-pace",
+            lukas,
+            account="Migros",
+            name="X",
+            every="weekly",
+            dismissed_at="2026-10-01T10:00:00+00:00",
+        )
