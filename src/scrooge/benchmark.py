@@ -93,12 +93,13 @@ class Benchmark:
 
 @dataclass(frozen=True, slots=True)
 class Followed:
-    """A benchmark over a range: its return, simulated worth line, and cumulative gain line."""
+    """A benchmark over a range: its return, simulated worth, cumulative gain, and TWR % lines."""
 
     benchmark: Benchmark
     values: tuple[Decimal, ...]
     gains: tuple[Decimal, ...] = ()
     kind: str = KIND_CUSTOM
+    returns: tuple[Decimal | None, ...] = ()
 
 
 def available(extra_symbols: Sequence[str] = ()) -> tuple[BaselineSpec, ...]:
@@ -173,8 +174,8 @@ def follow(  # noqa: PLR0913  # which benchmark, over which days, with what mone
     leg_prices = [_leg_series(conn, leg_sym, days, currency, fx) for leg_sym, _ in spec.weights]
     weights = [weight for _, weight in spec.weights]
     values, gains = _simulate(leg_prices, weights, days, money, late)
-    returned = _twr_percent(leg_prices, weights, days, start)
-    return Followed(Benchmark(spec.key, returned), values, gains, spec.kind)
+    returned, returns = _twr_series(leg_prices, weights, days, start)
+    return Followed(Benchmark(spec.key, returned), values, gains, spec.kind, returns)
 
 
 def _leg_series(
@@ -271,19 +272,24 @@ def _apply_close_flow(
     return units, Decimal(0)
 
 
-def _twr_percent(
+def _twr_series(
     leg_prices: Sequence[Sequence[Decimal]],
     weights: Sequence[Decimal],
     days: Sequence[date],
     start: int,
-) -> Decimal:
+) -> tuple[Decimal, tuple[Decimal | None, ...]]:
+    series: list[Decimal | None] = [None] * start
     units = [w / p[start] for w, p in zip(weights, leg_prices, strict=True)]
-    if len(weights) > 1:
-        for at in range(start + 1, len(days)):
-            if days[at].year != days[at - 1].year:
-                units = _rebalance(units, weights, leg_prices, at - 1)
-    end = sum((u * p[-1] for u, p in zip(units, leg_prices, strict=True)), Decimal(0))
-    return ((end - 1) * 100).quantize(_CENT) + 0
+    multi = len(weights) > 1
+    last = Decimal("0.00")
+    series.append(last)
+    for at in range(start + 1, len(days)):
+        if multi and days[at].year != days[at - 1].year:
+            units = _rebalance(units, weights, leg_prices, at - 1)
+        worth = sum((u * p[at] for u, p in zip(units, leg_prices, strict=True)), Decimal(0))
+        last = ((worth - 1) * 100).quantize(_CENT) + 0
+        series.append(last)
+    return last, tuple(series)
 
 
 def _split_factor(on: date, splits: Sequence[tuple[date, int, int]]) -> Decimal:

@@ -69,12 +69,16 @@ def test_the_year_to_date_is_sent_unless_a_range_is_asked(client: TestClient) ->
         "value": "0.00",
         "invested": "0.00",
         "benchmarks": [],
+        "twr": "0.00",
+        "benchmark_returns": [],
     }
     assert shown["series"][-1] == {
         "day": "2026-09-30",
         "value": "17550.00",
         "invested": "17500.00",
         "benchmarks": [],
+        "twr": "0.29",
+        "benchmark_returns": [],
     }
     assert shown["benchmarks"] == []
     assert shown["missing_benchmarks"] == []
@@ -168,8 +172,51 @@ def test_the_benchmarks_are_off_by_default_and_computed_when_compared(
     ).json()
     assert shown["performance"]["benchmarks"] == [{"symbol": "all_world", "return": "10.00"}]
     assert shown["performance"]["missing_benchmarks"] == ["sp500"]
+    assert shown["performance"]["series"][0]["benchmark_returns"] == ["0.00"]
     assert shown["performance"]["series"][-1]["benchmarks"] == ["1100.00"]
+    assert shown["performance"]["series"][-1]["benchmark_returns"] == ["10.00"]
     assert shown["errors"] == []
+
+
+def test_delayed_twr_start_serializes_leading_nulls_for_twr_and_benchmarks(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    deposit = spent(
+        "1000",
+        day(10),
+        account="IBKR USD",
+        currency="USD",
+        kind=Kind.TRANSFER,
+        category=categories.OWN_TRANSFER,
+    )
+    close(conn, ibkr(deposit, bought("WIDG", "10", "-500", day(15)), opening="0"))
+    price(conn, "WIDG", day(15), "50")
+    price(conn, "WIDG", day(25), "55")
+    conn.execute(
+        "INSERT INTO instruments (symbol, type, currency, price_symbol) "
+        "VALUES ('VT', 'etf', 'USD', 'VT')"
+    )
+    price(conn, "VT", day(30, 8), "100")
+    price(conn, "VT", day(9), "100")
+    price(conn, "VT", day(30), "112")
+    conn.commit()
+    conn.close()
+
+    web = TestClient(webapp.create_app(path, benchmarks=("VT",)), base_url=SITE)
+    shown = web.get(
+        "/api/performance", params={"currency": "USD", "range": "all", "compare": "all_world"}
+    ).json()["performance"]
+    assert shown["totals"]["twr_since"] == "2026-09-10"
+    by_day = {pt["day"]: pt for pt in shown["series"]}
+    assert by_day["2026-08-30"]["twr"] is None
+    assert by_day["2026-08-30"]["benchmark_returns"] == [None]
+    assert by_day["2026-09-09"]["twr"] == "0.00"
+    assert by_day["2026-09-09"]["benchmark_returns"] == ["0.00"]
+    assert by_day["2026-09-30"]["twr"] == shown["totals"]["twr"]
+    assert by_day["2026-09-30"]["benchmark_returns"] == ["12.00"]
 
 
 def test_missing_benchmarks_are_listed_on_performance_without_error_banners(
