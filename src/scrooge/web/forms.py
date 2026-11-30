@@ -65,12 +65,20 @@ class HoldingsView:
     errors: tuple[str, ...]
 
 
+RECAPS = ("month", "ytd")  # single month or year-to-date recap on /api/month
+
+
 @dataclass(frozen=True, slots=True)
 class MonthView:
     owner: str | None
     currency: str
     month: date | None  # its first day; None: the last one every account covers
     errors: tuple[str, ...]
+    recap: str = "month"  # one of RECAPS
+
+    @property
+    def ytd(self) -> bool:
+        return self.recap == "ytd"
 
 
 def _text(params: Mapping[str, str], name: str) -> str | None:
@@ -279,8 +287,8 @@ def networth_view(
 
 
 def month_view(params: Mapping[str, str]) -> MonthView:
-    """`owner`, `currency` (euros when left out) and `month` (`2026-10`; the last complete
-    one when left out; an unreadable one is an error)."""
+    """`owner`, `currency` (euros when left out), `month` (`2026-10`; the last complete
+    one when left out; an unreadable one is an error), and `recap` (`month` or `ytd`)."""
     errors: list[str] = []
     currency = _currency(params, errors)
     asked = _text(params, "month")
@@ -290,7 +298,11 @@ def month_view(params: Mapping[str, str]) -> MonthView:
             month = date.fromisoformat(f"{asked}-01")
         except ValueError:
             errors.append(f"'{asked}' is not a month written as 2026-10.")
-    return MonthView(_text(params, "owner"), currency, month, tuple(errors))
+    kind = (_text(params, "recap") or RECAPS[0]).lower()
+    if kind not in RECAPS:
+        errors.append(f"'{kind}' is not {' or '.join(RECAPS)}.")
+        kind = RECAPS[0]
+    return MonthView(_text(params, "owner"), currency, month, tuple(errors), kind)
 
 
 def _compare_list(params: Mapping[str, str]) -> tuple[str, ...]:

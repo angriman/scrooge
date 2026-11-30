@@ -175,14 +175,21 @@ def _networth(request: Request) -> Response:
 
 
 def _month(request: Request) -> Response:
-    """One month for `owner` in `currency`: `month` (`2026-10`), else the last one every
-    account's statements cover. `month` is null when nothing is committed."""
+    """One month (or year-to-date with `recap=ytd`) for `owner` in `currency`: `month`
+    (`2026-10`), else the last one every account's statements cover. `month` is null when
+    nothing is committed."""
     asked = forms.month_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = recap.run(conn, owner=asked.owner, currency=asked.currency, month=asked.month)
+            shown = recap.run(
+                conn,
+                owner=asked.owner,
+                currency=asked.currency,
+                month=asked.month,
+                ytd=asked.ytd,
+            )
         except networth.MissingRateError as exc:
             return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
         label = store.category_labels(conn, language=language_of(request))

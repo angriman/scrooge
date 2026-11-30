@@ -22,9 +22,12 @@
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
+		RECAP_MODES,
+		YTD_KEY,
 		type Breakdown,
 		type LatestRunner,
 		type MonthLoader,
+		type RecapMode,
 		type WorthLoader
 	} from '#lib/overview/lazy.js';
 	import type { Day as ChartDay } from '#lib/charts/NetWorthChart.svelte';
@@ -78,6 +81,8 @@
 	const askedBy = $derived(oneOf(here(), 'by', BREAKDOWNS, 'asset'));
 	const by = $derived<Breakdown>(askedBy === 'owner' && !data.people ? 'asset' : askedBy);
 	const monthParam = $derived(here().searchParams.get('month') ?? '');
+	const recapMode = $derived<RecapMode>(oneOf(here(), 'recap', RECAP_MODES, 'month'));
+	const recapKey = $derived(recapMode === 'ytd' ? YTD_KEY : monthParam);
 
 	// `$state.raw` keeps `loader` unproxied so `=== data.worthLoader` / `=== data.monthLoader`
 	// identity checks match.
@@ -187,14 +192,15 @@
 		const currentMonth = () =>
 			monthOverride?.loader === loader ? monthOverride.month : fallbackMonth;
 		const runner = createLatestRunner<string, Month>(loader, {
-			subject: () => t('monthSection.monthSubject'),
+			subject: () =>
+				recapMode === 'ytd' ? t('monthSection.ytdSubject') : t('monthSection.monthSubject'),
 			onImmediate(_chosen, sent) {
 				monthOverride = { loader, month: sent, loading: false, error: null };
 			},
 			onLoading() {
 				monthOverride = { loader, month: currentMonth(), loading: true, error: null };
 			},
-			onSuccess(_chosen, sent) {
+			onSuccess(chosen, sent) {
 				if (sent.month) {
 					monthOverride = { loader, month: sent, loading: false, error: null };
 				} else {
@@ -205,7 +211,10 @@
 						error:
 							sent.errors.join(' ') ||
 							t('overview.notKnownWhy', {
-								what: t('monthSection.monthSubject'),
+								what:
+									chosen === YTD_KEY
+										? t('monthSection.ytdSubject')
+										: t('monthSection.monthSubject'),
 								why: t('api.unreachable')
 							})
 					};
@@ -227,20 +236,28 @@
 
 	$effect(() => {
 		const loader = data.monthLoader;
-		const chosen = monthParam;
-		const initialParam = data.monthParam;
+		const chosen = recapKey;
+		const initialKey = data.recapKey;
 		untrack(() => {
-			if (monthOverride?.loader !== loader && chosen === initialParam) return;
+			if (monthOverride?.loader !== loader && chosen === initialKey) return;
 			monthRunner?.run(chosen);
 		});
 	});
 
 	function onmonth(chosen: string) {
-		if (chosen === monthParam) {
+		if (recapMode === 'month' && chosen === monthParam) {
 			monthRunner?.run(chosen);
 			return;
 		}
-		void show(here(), { month: chosen }, { shallow: true });
+		void show(here(), { month: chosen, recap: null }, { shallow: true });
+	}
+
+	function onrecapMode(chosen: RecapMode) {
+		if (chosen === recapMode) {
+			monthRunner?.run(recapKey);
+			return;
+		}
+		void show(here(), { recap: chosen === 'month' ? null : chosen }, { shallow: true });
 	}
 
 	// The range only changes the address: the page has every day already.
@@ -553,7 +570,14 @@
 		</div>
 
 		{#if activeMonth.month}
-			<MonthSection recap={activeMonth.month} {onmonth} loading={monthLoading} error={monthError} />
+			<MonthSection
+				recap={activeMonth.month}
+				mode={recapMode}
+				onmode={onrecapMode}
+				{onmonth}
+				loading={monthLoading}
+				error={monthError}
+			/>
 		{/if}
 	</div>
 {/if}

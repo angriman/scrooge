@@ -8,10 +8,11 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import categories, overview, recap, savings, spending
-from scrooge.models import Kind
+from scrooge import analysis, categories, closing, overview, recap, savings, spending, staging
+from scrooge.models import CashBalance, Kind
 from scrooge.recap import Category
-from scrooge.storage import db
+from scrooge.storage import db, store
+from tests.storage.helpers import OWNER, statement
 from tests.test_income import SALARY
 from tests.test_networth import NOW, account, close, spent
 from tests.test_overview import household
@@ -159,3 +160,171 @@ def test_what_an_account_brings_when_it_first_counts_is_neither_saved_nor_made(
     october = recap.run(conn, currency="CHF", month=OCTOBER)
     assert october is not None
     assert october.arrived == 0  # it came on the eve of October: October starts with it
+
+
+def test_latest_month_stops_at_statements_even_when_prices_go_further(
+    conn: sqlite3.Connection,
+) -> None:
+    household(conn)
+    # FX rates extend two months past the committed statements (September -> November).
+    store.set_rate(conn, date(2026, 11, 29), "USD", D("0.82"), source="fetched:x")
+    shown = recap.run(conn, currency="CHF")
+    assert shown is not None
+    assert (shown.month, shown.last, shown.later) == (SEPTEMBER, date(2026, 9, 30), None)
+    # Asking for a future month covered only by prices clamps to the latest statement month.
+    clamped = recap.run(conn, currency="CHF", month=date(2026, 11, 1))
+    assert clamped is not None
+    assert (clamped.month, clamped.later) == (SEPTEMBER, None)
+
+
+def test_typed_figure_extends_latest_data_month(conn: sqlite3.Connection) -> None:
+    close(conn, account("migros", "Migros", "CHF", "1000"))
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Cash box",
+        day=date(2026, 10, 20),
+        amount=D("500"),
+        currency="CHF",
+    )
+    shown = recap.run(conn, currency="CHF")
+    assert shown is not None
+    # September is still the latest complete month, and October is reachable via Later month.
+    assert (shown.month, shown.later) == (SEPTEMBER, OCTOBER)
+    october = recap.run(conn, currency="CHF", month=OCTOBER)
+    assert october is not None
+    assert (october.month, october.last, october.over, october.later) == (
+        OCTOBER,
+        date(2026, 10, 20),
+        False,
+        None,
+    )
+
+
+def test_default_falls_back_to_latest_when_no_complete_month_exists(
+    conn: sqlite3.Connection,
+) -> None:
+    # First monthly account covers only mid-September (first month of history), while another
+    # account already reaches October: no complete month exists, so default falls back to latest.
+    partial = statement(
+        "migros",
+        [spent("-50", date(2026, 9, 10), source_file="Migros 2026-09.csv")],
+        [CashBalance("Migros", "CHF", D("1000"), D("950"))],
+        filename="Migros 2026-09.csv",
+        month=SEPTEMBER,
+        end=date(2026, 9, 15),
+    )
+    close(conn, partial, month=SEPTEMBER)
+    close(conn, account("revolut", "Revolut CHF", "CHF", "500", month=OCTOBER), month=OCTOBER)
+    shown = recap.run(conn, currency="CHF")
+    assert shown is not None
+    assert (shown.month, shown.earlier, shown.later) == (OCTOBER, SEPTEMBER, None)
+
+
+def test_default_falls_back_to_latest_for_non_monthly_accounts_only(
+    conn: sqlite3.Connection,
+) -> None:
+    # Typed-only account has no monthly coverage (months.covered is None).
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Vault",
+        day=date(2026, 10, 15),
+        amount=D("2500"),
+        currency="CHF",
+    )
+    shown = recap.run(conn, currency="CHF")
+    assert shown is not None
+    assert (shown.month, shown.last, shown.over, shown.later) == (
+        OCTOBER,
+        date(2026, 10, 15),
+        False,
+        None,
+    )
+
+
+def test_closed_accounts_that_reached_closure_are_not_missing(conn: sqlite3.Connection) -> None:
+    # Revolut CHF reaches 0 at end of September and is closed on 30 September;
+    # Migros continues into October. Revolut CHF must not be flagged as missing in October.
+    close(
+        conn,
+        account("migros", "Migros", "CHF", "1000"),
+        account(
+            "revolut",
+            "Revolut CHF",
+            "CHF",
+            "100",
+            spent("-100", date(2026, 9, 10), account="Revolut CHF"),
+        ),
+    )
+    closing.close(conn, owner=OWNER, account="Revolut CHF", day=date(2026, 9, 30))
+    close(conn, account("migros", "Migros", "CHF", "1000", month=OCTOBER), month=OCTOBER)
+    october = recap.run(conn, currency="CHF", month=OCTOBER)
+    assert october is not None
+    assert october.missing == ()
+
+
+def test_ytd_multi_year_computes_bridge_rates_and_scaled_usual(
+    conn: sqlite3.Connection,
+) -> None:
+    # 12 months in 2025 (Jan..Dec) + 3 months in 2026 (Jan..Mar), consistent salary and food.
+    balance = D("10000")
+    for offset in range(15):
+        month = analysis.add_months(date(2025, 1, 1), offset)
+        food = D("-100") if month.year == 2025 else D("-150")
+        rows = (
+            spent("5000", month.replace(day=25), **SALARY),
+            spent(str(food), month.replace(day=10)),
+        )
+        stmt = account("migros", "Migros", "CHF", str(balance), *rows, month=month)
+        close(conn, stmt, month=month)
+        balance += D("5000") + food
+    ytd = recap.run(conn, currency="CHF", ytd=True)
+    assert ytd is not None
+    assert (ytd.ytd, ytd.months, ytd.month, ytd.last, ytd.over) == (
+        True,
+        3,
+        date(2026, 1, 1),
+        date(2026, 3, 31),
+        True,
+    )
+    assert (ytd.earlier, ytd.later) == (None, None)
+    # Dec 31 2025 balance: 10000 + 12 * 4900 = 68800; Mar 31 2026: 68800 + 3 * 4850 = 83350.
+    assert (ytd.before, ytd.after, ytd.moved) == (D("68800.00"), D("83350.00"), D("14550.00"))
+    assert (ytd.income, ytd.work, ytd.spent, ytd.saved) == (
+        D("15000.00"),
+        D("15000.00"),
+        D("450.00"),
+        D("14550.00"),
+    )
+    assert (ytd.arrived, ytd.other) == (D(0), D("0.00"))
+    assert ytd.before is not None
+    assert ytd.other is not None
+    assert ytd.after - ytd.before == ytd.saved + ytd.arrived + ytd.other
+    # YTD savings rate: 14550 / 15000 = 0.97; trailing 12-month rate (Apr 2025..Mar 2026):
+    # (9 * 4900 + 3 * 4850) / 60000 = 58650 / 60000 = 0.9775.
+    assert (ytd.rate, ytd.rate_salary) == (D("0.97"), D("0.97"))
+    assert (ytd.rate_year, ytd.rate_salary_year) == (D("0.9775"), D("0.9775"))
+    # Usual month in 2025 was 100 -> scaled by 3 months = 300; spent 450 -> +50.0%.
+    assert ytd.categories == (Category(categories.GROUP_FOOD, D("450.00"), D("300.00")),)
+    assert ytd.categories[0].against_usual == D("50.0")
+    assert not replace(ytd, last=date(2026, 3, 20)).over
+
+
+def test_ytd_when_history_starts_mid_year_omits_bridge_but_keeps_cashflow(
+    conn: sqlite3.Connection,
+) -> None:
+    household(conn)
+    ytd = recap.run(conn, currency="USD", ytd=True)
+    assert ytd is not None
+    assert (ytd.ytd, ytd.months, ytd.month, ytd.last, ytd.over) == (
+        True,
+        9,
+        date(2026, 1, 1),
+        date(2026, 9, 30),
+        True,
+    )
+    assert (ytd.before, ytd.moved, ytd.other) == (None, None, None)
+    assert (ytd.spent, ytd.saved) == (D("150.00"), D("-150.00"))
+    assert ytd.categories == (Category(categories.GROUP_FOOD, D("150.00"), None),)
+    assert (ytd.earlier, ytd.later) == (None, None)
