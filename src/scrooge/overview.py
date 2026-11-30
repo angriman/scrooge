@@ -24,6 +24,7 @@ exactly 100. What is owed is not in it.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -47,12 +48,22 @@ class Change:
 
 @dataclass(frozen=True, slots=True)
 class Part:
-    """What one kind of asset, or one person, adds to net worth on the last day."""
+    """What one kind of asset, liquidity bucket, or person adds to net worth on the last day."""
 
     name: str
     value: Decimal
     share: Decimal | None  # of net worth, in percent (see the module)
     then: tuple[Decimal | None, ...] = ()  # one for each of `SPANS`; None: before the history
+
+
+@dataclass(frozen=True, slots=True)
+class CashPart:
+    """What cash in one native currency adds to total cash on the last day."""
+
+    name: str  # currency ISO code
+    native: Decimal  # balance in its own currency, to the cent
+    value: Decimal  # converted to `Overview.currency`, shared out to the cent
+    share: Decimal | None  # of total cash, in percent; None unless total cash > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +102,8 @@ class Overview:
     # the earliest last day the statements of those shown cover: what they held then is
     # valued on `day` at the latest closes (`networth.value`); None: no such day
     through: date | None = None
+    liquidity: tuple[Part, ...] = ()  # in the order of `networth.LIQUIDITY`; zero absent
+    cash: tuple[CashPart, ...] = ()  # by native currency, largest converted first; zero absent
 
 
 def _shares(values: list[Decimal], total: Decimal) -> list[Decimal | None]:
@@ -114,13 +127,41 @@ def _parts(lines: dict[str, tuple[Decimal, ...]], total: Decimal) -> tuple[Part,
     )
 
 
-def _held(assets: tuple[Part, ...]) -> tuple[Part, ...]:
-    above = [part for part in assets if part.value > 0]
+def positive(parts: Sequence[Part]) -> tuple[Part, ...]:
+    """Those of `parts` above zero, with shares of their own sum."""
+    above = [part for part in parts if part.value > 0]
     shares = _shares(
         [part.value for part in above], sum((part.value for part in above), Decimal(0))
     )
     return tuple(
         Part(part.name, part.value, share) for part, share in zip(above, shares, strict=True)
+    )
+
+
+def _cash_parts(
+    valued: networth.Valued,
+    currency: str,
+    rates: Mapping[str, Sequence[Decimal]],
+) -> tuple[CashPart, ...]:
+    """Cash on the last day by native currency, largest first in `currency`."""
+    native: dict[str, Decimal] = {}
+    for series in valued.series:
+        if series.asset == networth.CASH:
+            native[series.currency] = native.get(series.currency, Decimal(0)) + series.values[-1]
+    nonzero = {code: amount for code, amount in native.items() if amount}
+    if not nonzero:
+        return ()
+    last = {code: values[-1:] for code, values in rates.items()}
+    exact = {
+        code: networth.convert([amount], code, currency, last)[0]
+        for code, amount in nonzero.items()
+    }
+    codes = sorted(nonzero, key=lambda code: (-exact[code], code))
+    values = networth.shared_out([exact[code] for code in codes], _CENT)
+    shares = _shares(values, sum(values, Decimal(0)))
+    return tuple(
+        CashPart(code, nonzero[code].quantize(_CENT), value, share)
+        for code, value, share in zip(codes, values, shares, strict=True)
     )
 
 
@@ -139,13 +180,16 @@ def run(
     owner: str | None = None,
     currency: str = networth.DEFAULT_CURRENCY,
     top: int = TOP,
+    frozen: Collection[networth.FrozenAccount] = (),
 ) -> Overview:
     """Net worth of `owner`, or of everyone, on the last day, and the `top` largest holdings."""
     valued = networth.value(conn, owner)
-    worth = networth.worth_of(conn, valued, currency)
-    if not worth.days:
+    if valued is None:
+        worth = networth.worth_of(conn, None, currency)
         nothing = Part("", Decimal(0), None)
         return Overview(currency, None, Decimal(0), (), (), (), (), (), None, nothing, worth)
+    rates = networth.rates_on(conn, valued.days)
+    worth = networth.worth_of(conn, valued, currency, rates, frozen=frozen)
     held = portfolio.positions_of(conn, valued, currency)
     total = worth.total[-1]
     people = _parts(worth.by("owner"), total) if owner is None else ()
@@ -163,6 +207,9 @@ def run(
         for key, share in zip(largest, shares, strict=True)
     ]
     by_asset = sorted(_parts(worth.by("asset"), total), key=lambda p: networth.STACK.index(p.name))
+    by_liquidity = sorted(
+        _parts(worth.by("liquidity"), total), key=lambda p: networth.LIQUIDITY.index(p.name)
+    )
     cut = holdings[top:]
     rest = None
     if cut:
@@ -174,11 +221,13 @@ def run(
         total=total,
         changes=tuple(_change(worth.total, days) for days in SPANS),
         assets=tuple(by_asset),
-        held=_held(tuple(by_asset)),
+        held=positive(by_asset),
         people=people if len(people) > 1 else (),
         top=tuple(holdings[:top]),
         rest=rest,
         securities=Part("Securities", held.total, _added(shares)),
         worth=worth,
-        through=valued.covered if valued else None,
+        through=valued.covered,
+        liquidity=tuple(by_liquidity),
+        cash=_cash_parts(valued, currency, rates),
     )

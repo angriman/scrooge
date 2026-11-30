@@ -8,11 +8,24 @@ import pytest
 
 from scrooge import networth, overview, portfolio, query
 from scrooge.models import Kind
-from scrooge.networth import BILLS, CARD, CASH, ETFS, STOCKS, MissingRateError
-from scrooge.overview import Change, Holding, Overview, Part, Rest
+from scrooge.networth import BILLS, CARD, CASH, ETFS, FROZEN, LIQUID, STOCKS, MissingRateError
+from scrooge.overview import CashPart, Change, Holding, Overview, Part, Rest
 from scrooge.storage import db
 from tests.storage.helpers import OWNER, PARTNER
-from tests.test_networth import NOW, account, bill, bought, close, day, ibkr, price, rate, spent
+from tests.test_networth import (
+    DEPOSIT,
+    NOW,
+    account,
+    bill,
+    bought,
+    close,
+    day,
+    deposit_and_pensions,
+    ibkr,
+    price,
+    rate,
+    spent,
+)
 from tests.test_portfolio import family, type_shares
 
 D = Decimal
@@ -294,3 +307,71 @@ def test_the_figures_are_those_of_net_worth_and_of_the_holdings_page(
     for holding in shown.top:
         assert_share(holding.share, holding.value, shown.total)
     assert len(shown.top) + rest.count == len({p.symbol for p in held.positions})
+
+
+def test_liquidity_cuts_net_worth_into_liquid_and_frozen_in_order(
+    conn: sqlite3.Connection,
+) -> None:
+    deposit_and_pensions(conn)
+    shown = overview.run(conn, currency="CHF", frozen=(DEPOSIT,))
+    assert [part.name for part in shown.liquidity] == [LIQUID, FROZEN]
+    liquid, frozen = shown.liquidity
+    assert (liquid.value, frozen.value) == (D("1890.55"), D("23500.00"))
+    assert sum(part.share or 0 for part in shown.liquidity) == HUNDRED
+    assert [part.name for part in overview.positive(shown.liquidity)] == [LIQUID, FROZEN]
+    assert sum(part.share or 0 for part in overview.positive(shown.liquidity)) == HUNDRED
+    # Without `frozen` configured, the rent deposit stays liquid and only pensions are frozen.
+    unfrozen = overview.run(conn, currency="CHF")
+    assert [(p.name, p.value) for p in unfrozen.liquidity] == [
+        (LIQUID, D("4890.55")),
+        (FROZEN, D("20500.00")),
+    ]
+
+
+def test_cash_breaks_down_cash_by_native_currency_largest_first(
+    conn: sqlite3.Connection,
+) -> None:
+    # CHF (1200) > USD (1000 * 0.8 = 800 CHF) > EUR (500 * 0.9 = 450 CHF);
+    # GBP balances cancel to zero and are omitted; card & pillar 3a are not counted as cash.
+    close(
+        conn,
+        account("migros", "Migros CHF", "CHF", "1000"),
+        account("migros", "Savings CHF", "CHF", "200"),
+        account("revolut", "Revolut USD", "USD", "1000"),
+        account("revolut", "Revolut EUR", "EUR", "500"),
+        account("revolut", "Revolut GBP A", "GBP", "250"),
+        account("revolut", "Revolut GBP B", "GBP", "-250"),
+        account("swisscard", "Swisscard", "CHF", "-300"),
+        account("finpension", "Pillar 3a", "CHF", "500"),
+    )
+    rate(conn, "USD", day(1), "0.8")
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "GBP", day(1), "1.1")
+    shown = overview.run(conn, currency="CHF")
+    assert shown.cash == (
+        CashPart("CHF", D("1200.00"), D("1200.00"), D("48.98")),
+        CashPart("USD", D("1000.00"), D("800.00"), D("32.65")),
+        CashPart("EUR", D("500.00"), D("450.00"), D("18.37")),
+    )
+    assert sum(part.share or 0 for part in shown.cash) == HUNDRED
+
+
+def test_cash_handles_negative_and_empty_cash_balances(conn: sqlite3.Connection) -> None:
+    # Only securities (no cash accounts): cash breakdown is empty.
+    type_shares(conn, OWNER)
+    assert overview.run(conn, currency="CHF").cash == ()
+
+    # Mixed positive EUR (+100 -> 90 CHF) and larger negative USD (-500 -> -400 CHF):
+    # total cash is negative so shares are None, and positive currency sorts first.
+    close(
+        conn,
+        account("revolut", "Revolut EUR", "EUR", "100"),
+        account("revolut", "Revolut USD", "USD", "-500"),
+    )
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "USD", day(1), "0.8")
+    shown = overview.run(conn, currency="CHF")
+    assert shown.cash == (
+        CashPart("EUR", D("100.00"), D("90.00"), None),
+        CashPart("USD", D("-500.00"), D("-400.00"), None),
+    )

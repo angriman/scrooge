@@ -15,7 +15,7 @@ from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, txn
 from tests.test_income import SALARY, salaries
-from tests.test_networth import NOW, account, close, deposit_and_pensions, spent
+from tests.test_networth import NOW, account, close, day, deposit_and_pensions, rate, spent
 from tests.test_overview import household
 from tests.web import builders
 from tests.web.test_login import STORED, sign_in
@@ -124,10 +124,13 @@ def test_the_overview_is_the_services_figures_as_text(client: TestClient, databa
     assert figures["securities"]["value"] == format(shown.securities.value, "f")
     assert [part["name"] for part in figures["people"]] == sorted([OWNER, PARTNER])
     # Shares to the tenth the app shows, rounded once from the values: each cut adds up to 100.
-    for cut in ("assets", "held", "people"):
+    for cut in ("assets", "held", "liquidity", "liquidity_held", "cash", "cash_held", "people"):
         shares = [Decimal(part["share"]) for part in figures[cut]]
         assert all(share == share.quantize(Decimal("0.1")) for share in shares)
         assert sum(shares) == 100
+    assert [part["name"] for part in figures["cash"]] == ["USD", "CHF"]
+    assert figures["cash"][0]["native"] == "18450.00"
+    assert figures["cash"][1]["native"] == "700.00"
     exact = shown.securities.value * 100 / shown.total
     assert figures["securities"]["share"] == str(exact.quantize(Decimal("0.1")))
     assert isinstance(sent["checks"], list)
@@ -183,6 +186,36 @@ def test_net_worth_is_cut_into_what_is_liquid_and_what_frozen(tmp_path: Path) ->
     assert series["arrived"] == frozen["arrived"]
     # Only the cut by liquidity is about what is frozen: the others say nothing of it.
     assert client.get("/api/networth", params={"by": "asset"}).json()["errors"] == []
+    # Overview forwards configured frozen accounts so Allocation Liquidity matches NetWorthCard.
+    ov = client.get("/api/overview").json()["overview"]
+    assert [(part["name"], part["value"]) for part in ov["liquidity"]] == [
+        ("Liquid", "1890.55"),
+        ("Frozen", "23500.00"),
+    ]
+    assert sum(Decimal(part["share"]) for part in ov["liquidity_held"]) == 100
+
+
+def test_overview_cash_held_excludes_negative_currencies(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        account("revolut", "Revolut EUR", "EUR", "10"),
+        account("revolut", "Revolut USD", "USD", "-100"),
+    )
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "USD", day(1), "0.8")
+    conn.close()
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    ov = client.get("/api/overview").json()["overview"]
+    assert ov["cash"] == [
+        {"name": "EUR", "native": "10.00", "value": "9.00", "share": None},
+        {"name": "USD", "native": "-100.00", "value": "-80.00", "share": None},
+    ]
+    assert ov["cash_held"] == [
+        {"name": "EUR", "native": "10.00", "value": "9.00", "share": "100.0"},
+    ]
 
 
 def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
@@ -194,6 +227,10 @@ def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
     figures = client.get("/api/overview").json()["overview"]
     assert figures["day"] is None
     assert figures["assets"] == []
+    assert figures["liquidity"] == []
+    assert figures["liquidity_held"] == []
+    assert figures["cash"] == []
+    assert figures["cash_held"] == []
     series = client.get("/api/networth").json()["series"]
     assert series == {
         "currency": "EUR",

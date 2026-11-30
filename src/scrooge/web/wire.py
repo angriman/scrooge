@@ -119,6 +119,19 @@ def _parts(parts: Sequence[overview.Part], whole: Decimal) -> list[JSON]:
     ]
 
 
+def _cash_parts(parts: Sequence[overview.CashPart], whole: Decimal) -> list[JSON]:
+    """Cash currencies with their shares of `whole` to the tenth (`tenths`)."""
+    return [
+        {
+            "name": part.name,
+            "native": number(part.native),
+            "value": number(part.value),
+            "share": share,
+        }
+        for part, share in zip(parts, tenths([p.value for p in parts], whole), strict=True)
+    ]
+
+
 def _change(change: overview.Change) -> JSON:
     return {
         "days": change.days,
@@ -130,6 +143,8 @@ def _change(change: overview.Change) -> JSON:
 
 def summary(shown: overview.Overview) -> JSON:
     """The first page's figures; the days behind them are `series`'."""
+    liquidity_held = overview.positive(shown.liquidity)
+    cash_held = [part for part in shown.cash if part.value > 0]
     return {
         "currency": shown.currency,
         "day": day(shown.day),
@@ -138,6 +153,12 @@ def summary(shown: overview.Overview) -> JSON:
         "changes": [_change(change) for change in shown.changes],
         "assets": _parts(shown.assets, shown.total),
         "held": _parts(shown.held, sum((part.value for part in shown.held), Decimal(0))),
+        "liquidity": _parts(shown.liquidity, shown.total),
+        "liquidity_held": _parts(
+            liquidity_held, sum((part.value for part in liquidity_held), Decimal(0))
+        ),
+        "cash": _cash_parts(shown.cash, sum((part.value for part in shown.cash), Decimal(0))),
+        "cash_held": _cash_parts(cash_held, sum((part.value for part in cash_held), Decimal(0))),
         "people": _parts(shown.people, shown.total),
         "securities": _parts([shown.securities], shown.total)[0],
     }

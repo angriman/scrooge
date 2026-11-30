@@ -50,6 +50,18 @@ export interface Part {
 	then: (Amount | null)[];
 }
 
+export interface CashPart {
+	/** Native currency ISO code (`CHF`, `EUR`, `USD`, …). */
+	name: string;
+	/** Balance in its own native currency, to the cent. */
+	native: Amount;
+	/** Converted value in `Summary.currency`, to the cent. */
+	value: Amount;
+	/** In percent of total cash (or of positive cash for `cash_held`), to the tenth; null when
+	 * that whole is not above zero. */
+	share: Amount | null;
+}
+
 export interface Change {
 	days: number;
 	before: Amount | null;
@@ -65,6 +77,10 @@ export interface Summary {
 	changes: Change[];
 	assets: Part[];
 	held: Part[];
+	liquidity: Part[];
+	liquidity_held: Part[];
+	cash: CashPart[];
+	cash_held: CashPart[];
 	people: Part[];
 	securities: Part;
 }
