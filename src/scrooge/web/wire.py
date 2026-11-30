@@ -885,6 +885,7 @@ def recurring_payment(shown: recurring.Payment) -> JSON:
         "name": found.name,
         "owner": found.owner,
         "account": found.account,
+        "category": shown.category,
         "every": found.every,
         "amount": number(-found.latest.amount),
         "currency": found.latest.currency,
@@ -907,6 +908,17 @@ def recurring_payments(shown: recurring.Recurring) -> JSON:
         "monthly": number(shown.monthly),
         "active": [recurring_payment(each) for each in shown.active],
         "ended": [recurring_payment(each) for each in shown.ended],
+        "dismissed": [
+            {
+                "id": each.id,
+                "name": each.name,
+                "owner": each.owner,
+                "account": each.account,
+                "every": each.every,
+                "dismissed_at": each.dismissed_at[:10],
+            }
+            for each in shown.dismissed
+        ],
         "errors": [sentence(exc) for exc in shown.errors],
     }
 

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { post } from '#lib/api.js';
 	import AsPaid from '#lib/cashflow/AsPaid.svelte';
 	import Flow from '#lib/cashflow/Flow.svelte';
 	import Income from '#lib/cashflow/Income.svelte';
@@ -64,6 +66,15 @@
 			if (value && !query.has(name)) query.set(name, value);
 		}
 		return `${resolve('/transactions')}?${query}`;
+	};
+
+	const dismissRecurring = async (id: string) => {
+		await post('/api/recurring/dismiss', { id }, data.session.token);
+		await invalidate('api:recurring');
+	};
+	const restoreRecurring = async (id: string) => {
+		await post('/api/recurring/restore', { id }, data.session.token);
+		await invalidate('api:recurring');
 	};
 </script>
 
@@ -141,9 +152,15 @@
 		<Spending {report} {colors} {transactions} />
 	</div>
 
-	{#if anyRecurring(data.recurring)}
+	{#if anyRecurring(data.recurring, data.session.read_only)}
 		<div class="mt-6">
-			<Recurring recurring={data.recurring} transactions={allTransactions} />
+			<Recurring
+				recurring={data.recurring}
+				transactions={allTransactions}
+				readOnly={data.session.read_only}
+				ondismiss={dismissRecurring}
+				onrestore={restoreRecurring}
+			/>
 		</div>
 	{/if}
 

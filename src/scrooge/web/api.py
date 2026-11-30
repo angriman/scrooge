@@ -451,7 +451,10 @@ def _transactions(request: Request) -> Response:
             result = query.run(conn, wanted)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        every = query.recurring(query.run(conn, query.Filter(owner=wanted.owner)).rows)
+        every = query.recurring(
+            query.run(conn, query.Filter(owner=wanted.owner)).rows,
+            dismissed=store.dismissed_recurrence_ids(conn, wanted.owner),
+        )
         found = query.choices(conn, wanted.owner, language=language_of(request))
         ranks = store.category_ranks(conn)
         offset = _count(params, "offset", 0, len(result.rows))
@@ -1275,8 +1278,56 @@ def _recurring(request: Request) -> Response:
             query.check_names(conn, query.Filter(owner=asked.owner))
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        found = recurring.run(conn, owner=asked.owner, currency=asked.currency)
+        found = recurring.run(
+            conn, owner=asked.owner, currency=asked.currency, language=language_of(request)
+        )
     return JSONResponse(wire.recurring_payments(found))
+
+
+async def _dismiss_recurring(request: Request) -> Response:
+    """Dismiss a detected recurring payment (`{"id"}`) so it is no longer listed."""
+    sent = await _sent(request)
+    recurrence_id = None if sent is None else sent.get("id")
+    if not isinstance(recurrence_id, str) or not recurrence_id.strip():
+        return _refused(('Send {"id": ...} as JSON.',))
+    wanted = recurrence_id.strip()
+    state = request.app.state
+
+    def act() -> None:
+        conn = db.connect(state.database)
+        try:
+            recurring.dismiss(conn, wanted, state.clock())
+        finally:
+            conn.close()
+
+    try:
+        await run_in_threadpool(act)
+    except recurring.RecurringError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"id": wanted, "errors": []})
+
+
+async def _restore_recurring(request: Request) -> Response:
+    """Restore a dismissed recurring payment (`{"id"}`) so it is listed again."""
+    sent = await _sent(request)
+    recurrence_id = None if sent is None else sent.get("id")
+    if not isinstance(recurrence_id, str) or not recurrence_id.strip():
+        return _refused(('Send {"id": ...} as JSON.',))
+    wanted = recurrence_id.strip()
+    state = request.app.state
+
+    def act() -> None:
+        conn = db.connect(state.database)
+        try:
+            recurring.restore(conn, wanted)
+        finally:
+            conn.close()
+
+    try:
+        await run_in_threadpool(act)
+    except recurring.RecurringError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"id": wanted, "errors": []})
 
 
 def _transactions_context(request: Request) -> Response:
@@ -1411,6 +1462,8 @@ routes = [
     Route("/prices", _fetch_prices, methods=["POST"], name="api_prices"),
     Route("/costs", _costs, name="api_costs"),
     Route("/recurring", _recurring, name="api_recurring"),
+    Route("/recurring/dismiss", _dismiss_recurring, methods=["POST"], name="api_recurring_dismiss"),
+    Route("/recurring/restore", _restore_recurring, methods=["POST"], name="api_recurring_restore"),
     Route("/import", _staged, name="api_staged"),
     Route("/import", _upload, methods=["POST"], name="api_upload"),
     Route("/import/maturities", _look_up, methods=["POST"], name="api_look_up"),

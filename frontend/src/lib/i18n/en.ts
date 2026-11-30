@@ -421,6 +421,13 @@ export const en = {
 	'cashflow.recurringEmpty': 'Nothing is paid at a steady pace now.',
 	'cashflow.hideStopped': 'Hide the {count} that stopped',
 	'cashflow.showStopped': 'Show the {count} that stopped',
+	'cashflow.notRecurring': 'Not recurring',
+	'cashflow.dismissRecurringTitle': 'Mark {name} as not recurring',
+	'cashflow.dismissRecurringAria': 'Mark {name} as not recurring',
+	'cashflow.showDismissed': 'Show the {count} dismissed',
+	'cashflow.hideDismissed': 'Hide the {count} dismissed',
+	'cashflow.restoreRecurring': 'Restore',
+	'cashflow.restoreRecurringAria': 'Restore {name} as recurring',
 	'cashflow.asPaidSummary': 'In each currency, as paid',
 	'cashflow.asPaidNote':
 		'What came in and went out in each currency, before anything is converted. Investing is what went into securities, or came back out of them.',

@@ -3,7 +3,8 @@ import type { CashFlow, Recurring } from '#lib/types.js';
 import { pick } from '#lib/view.js';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, url }) => {
+export const load: PageLoad = async ({ depends, fetch, url }) => {
+	depends('api:recurring');
 	const [flow, recurring] = await Promise.all([
 		get<CashFlow>(
 			fetch,

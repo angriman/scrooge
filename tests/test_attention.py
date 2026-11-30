@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scrooge import attention, categories, query
+from scrooge import attention, categories, query, recurring
 from scrooge.models import Kind, Transaction
 from scrooge.storage import db, store
 from tests.storage.helpers import OWNER, PARTNER, txn
@@ -23,13 +23,26 @@ def _extra() -> list[Transaction]:
     """A gym first paid in August, an electricity bill that varies, a cloud plan 1.20 dearer
     since September, a newspaper 50 cents dearer since then, and two rows of Lukas no rule
     matched."""
-    gym = _monthly("Gymly", [(2026, m, "-50") for m in (8, 9, 10)], "n")
+    gym = _monthly("Gymly", [(2026, m, "-50") for m in (8, 9, 10)], "n", category=categories.SPORT)
     bills = ["-61.20", "-58.90", "-63.40", "-60.10", "-64.80", "-64.85"]
     power = _monthly(
-        "Powerco", [(2026, m, a) for m, a in zip(range(5, 11), bills, strict=True)], "e"
+        "Powerco",
+        [(2026, m, a) for m, a in zip(range(5, 11), bills, strict=True)],
+        "e",
+        category=categories.UTILITIES,
     )
-    cloud = _monthly("Cloudy", [(2026, m, "-6" if m < 9 else "-7.20") for m in range(5, 11)], "c")
-    news = _monthly("Newsly", [(2026, m, "-8" if m < 9 else "-8.50") for m in range(5, 11)], "w")
+    cloud = _monthly(
+        "Cloudy",
+        [(2026, m, "-6" if m < 9 else "-7.20") for m in range(5, 11)],
+        "c",
+        category=categories.DIGITAL_SUBSCRIPTIONS,
+    )
+    news = _monthly(
+        "Newsly",
+        [(2026, m, "-8" if m < 9 else "-8.50") for m in range(5, 11)],
+        "w",
+        category=categories.DIGITAL_SUBSCRIPTIONS,
+    )
     waiting = [
         txn("-20", date=date(2026, 10, d), category=UNSORTED, source_ref=f"u{d}") for d in (5, 6)
     ]
@@ -41,7 +54,12 @@ HERS = (date(2025, 10, 1), date(2026, 7, 31))
 
 
 def _hers() -> list[Transaction]:
-    phone = _monthly("Phonio", [(2026, m, "-20" if m < 6 else "-23") for m in range(2, 8)], "p")
+    phone = _monthly(
+        "Phonio",
+        [(2026, m, "-20" if m < 6 else "-23") for m in range(2, 8)],
+        "p",
+        category=categories.SIM,
+    )
     waiting = txn("-5", date=date(2026, 7, 7), category=UNSORTED, source_ref="a1")
     return [*phone, waiting]
 
@@ -176,3 +194,29 @@ def test_months_before_keeps_the_day_or_takes_the_last_of_a_shorter_month() -> N
     assert attention.months_before(date(2026, 10, 25), 2) == date(2026, 8, 25)
     assert attention.months_before(date(2026, 4, 30), 2) == date(2026, 2, 28)
     assert attention.months_before(date(2026, 1, 15), 3) == date(2025, 10, 15)
+
+
+def test_dismissed_recurring_payment_is_excluded_from_changes(database: Path) -> None:
+    with db.reading(database) as conn:
+        before = attention.changes(conn, owner=OWNER, currency="CHF")
+    cloudy = next(c for c in before.changes if c.found.name == "Cloudy")
+
+    conn = db.connect(database)
+    try:
+        recurring.dismiss(conn, cloudy.found.id, BUILT)
+    finally:
+        conn.close()
+
+    with db.reading(database) as conn:
+        after = attention.changes(conn, owner=OWNER, currency="CHF")
+    assert [c.found.name for c in after.changes] == ["Gymly"]
+
+    conn = db.connect(database)
+    try:
+        recurring.restore(conn, cloudy.found.id)
+    finally:
+        conn.close()
+
+    with db.reading(database) as conn:
+        restored = attention.changes(conn, owner=OWNER, currency="CHF")
+    assert [c.found.name for c in restored.changes] == ["Cloudy", "Gymly"]

@@ -13,11 +13,17 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from scrooge import cashflow, networth, query, spending
+from scrooge import cashflow, categories, networth, query, spending
 from scrooge.analysis import CENT
+from scrooge.storage import db, store
+from scrooge.storage.money import to_nano
+
+
+class RecurringError(Exception):
+    """A recurring payment cannot be dismissed or restored."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +35,7 @@ class Payment:
     found: query.Recurrence
     monthly: Decimal | None
     alone: bool = False
+    category: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,18 +46,39 @@ class Recurring:
     ended: tuple[Payment, ...]  # the last paid most recently first
     monthly: Decimal | None  # what the active ones cost a month; None when a rate is missing
     errors: tuple[networth.MissingRateError, ...]  # one per currency without a rate
+    dismissed: tuple[store.DismissedRecurrence, ...] = ()
 
 
-def run(conn: sqlite3.Connection, *, owner: str | None, currency: str) -> Recurring:
+def _category_label(row: query.Row, label: categories.Labels) -> str | None:
+    """The localized label of `row`'s category as cash flow counts it; None when uncategorized."""
+    if row.category is None:
+        return None
+    key = (
+        categories.INTEREST_CHARGED
+        if categories.charged(row.category, to_nano(row.amount))
+        else row.category
+    )
+    return label(key)
+
+
+def run(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None,
+    currency: str,
+    language: str = categories.LANGUAGE,
+) -> Recurring:
     """The recurring payments of `owner`, or of everyone, with their monthly cost in
     `currency`."""
     rows = query.run(conn, query.Filter(owner=owner)).rows
+    dismissed = store.dismissed_recurrences(conn, owner)
+    dismissed_ids = {each.id for each in dismissed}
     # For everyone, what the two pay each other is not counted; for one person it is spent.
     spent = {row.id for row in cashflow.counted(conn, owner) if spending.is_spent(row)}
     found = [
         group
         for group in query.recurrences(rows)
-        if group.latest.amount < 0 and group.latest.id in spent
+        if group.id not in dismissed_ids and group.latest.amount < 0 and group.latest.id in spent
     ]
     through = max((row.date for row in rows), default=None)
     errors: dict[str, networth.MissingRateError] = {}
@@ -58,6 +86,7 @@ def run(conn: sqlite3.Connection, *, owner: str | None, currency: str) -> Recurr
     if found and through is not None:
         rates = networth.rates_on(conn, [through])
         alone = _alone(conn, found)
+        label = store.category_labels(conn, language=language)
         for group in found:
             cost: Decimal | None
             try:
@@ -66,7 +95,9 @@ def run(conn: sqlite3.Connection, *, owner: str | None, currency: str) -> Recurr
             except networth.MissingRateError as exc:
                 cost = None
                 errors.setdefault(str(exc), exc)
-            payments.append(Payment(group, cost, group.id in alone))
+            payments.append(
+                Payment(group, cost, group.id in alone, _category_label(group.latest, label))
+            )
     active = [each for each in payments if not each.found.ended]
     active.sort(key=lambda each: (each.monthly is None, -(each.monthly or 0), each.found.name))
     ended = sorted(
@@ -74,7 +105,38 @@ def run(conn: sqlite3.Connection, *, owner: str | None, currency: str) -> Recurr
     )[::-1]
     costs = [each.monthly for each in active]
     total = None if None in costs else sum((c for c in costs if c is not None), Decimal(0))
-    return Recurring(currency, through, tuple(active), tuple(ended), total, tuple(errors.values()))
+    return Recurring(
+        currency, through, tuple(active), tuple(ended), total, tuple(errors.values()), dismissed
+    )
+
+
+def dismiss(conn: sqlite3.Connection, recurrence_id: str, now: datetime) -> query.Recurrence:
+    """Mark the detected recurring payment `recurrence_id` as not recurring."""
+    rows = query.run(conn, query.Filter()).rows
+    group = next((each for each in query.recurrences(rows) if each.id == recurrence_id), None)
+    if group is None:
+        msg = f"no recurring payment with id {recurrence_id!r}"
+        raise RecurringError(msg)
+    with db.transaction(conn):
+        owner = store.ensure_owner(conn, group.owner)
+        store.dismiss_recurrence(
+            conn,
+            group.id,
+            owner,
+            account=group.account,
+            name=group.name,
+            every=group.every,
+            dismissed_at=db.timestamp(now),
+        )
+    return group
+
+
+def restore(conn: sqlite3.Connection, recurrence_id: str) -> None:
+    """Restore a previously dismissed recurring payment."""
+    with db.transaction(conn):
+        if not store.restore_recurrence(conn, recurrence_id):
+            msg = f"no dismissed recurring payment with id {recurrence_id!r}"
+            raise RecurringError(msg)
 
 
 def _alone(conn: sqlite3.Connection, found: list[query.Recurrence]) -> set[str]:

@@ -92,3 +92,29 @@ def test_a_currency_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
     response = _client(tmp_path).get("/api/attention", params={"currency": "XYZ"})
     assert response.status_code == 400
     assert response.json()["errors"]
+
+
+def test_dismissing_a_recurring_payment_suppresses_its_attention_notice(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    token = str(client.get("/api/session").json()["token"])
+    headers = {"x-token": token, "origin": SITE}
+    before = client.get("/api/attention", params={"owner": OWNER, **ASKED}).json()["recurring"]
+    cloudy = next(p for p in before if p["name"] == "Cloudy")
+
+    assert (
+        client.post(
+            "/api/recurring/dismiss", json={"id": cloudy["id"]}, headers=headers
+        ).status_code
+        == 200
+    )
+    after = client.get("/api/attention", params={"owner": OWNER, **ASKED}).json()["recurring"]
+    assert [p["name"] for p in after] == ["Gymly"]
+
+    assert (
+        client.post(
+            "/api/recurring/restore", json={"id": cloudy["id"]}, headers=headers
+        ).status_code
+        == 200
+    )
+    restored = client.get("/api/attention", params={"owner": OWNER, **ASKED}).json()["recurring"]
+    assert [p["name"] for p in restored] == ["Cloudy", "Gymly"]

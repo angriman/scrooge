@@ -428,6 +428,13 @@ export const it: Messages = {
 	'cashflow.recurringEmpty': 'Nessuna spesa ricorrente attiva al momento.',
 	'cashflow.hideStopped': 'Nascondi i {count} cessati',
 	'cashflow.showStopped': 'Mostra i {count} cessati',
+	'cashflow.notRecurring': 'Non ricorrente',
+	'cashflow.dismissRecurringTitle': 'Segna {name} come non ricorrente',
+	'cashflow.dismissRecurringAria': 'Segna {name} come non ricorrente',
+	'cashflow.showDismissed': 'Mostra i {count} ignorati',
+	'cashflow.hideDismissed': 'Nascondi i {count} ignorati',
+	'cashflow.restoreRecurring': 'Ripristina',
+	'cashflow.restoreRecurringAria': 'Ripristina {name} tra i ricorrenti',
 	'cashflow.asPaidSummary': 'Per ciascuna valuta, al cambio originale',
 	'cashflow.asPaidNote':
 		'Entrate e uscite per valuta prima della conversione. Investimenti indica i flussi da e verso i titoli.',
