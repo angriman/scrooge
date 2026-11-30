@@ -8,6 +8,7 @@ const payment = (fields: Partial<RecurringPayment>): RecurringPayment => ({
 	name: 'Streamio',
 	owner: 'Anna',
 	account: 'Migros',
+	category: 'Digital subscriptions',
 	every: 'monthly',
 	amount: '12',
 	currency: 'CHF',
@@ -45,13 +46,22 @@ describe('the recurring payments of the cash flow', () => {
 		expect(monthsBefore('2026-01-15', 3)).toBe('2025-10-15');
 	});
 
-	it('leaves the panel out when nothing is listed, active or stopped', () => {
+	it('leaves the panel out when nothing is listed, active, stopped, or restorable', () => {
+		const dismissed = {
+			id: 't2',
+			name: 'Trattoria',
+			owner: 'Anna',
+			account: 'Migros',
+			every: 'monthly' as const,
+			dismissed_at: '2026-10-30'
+		};
 		const list = (fields: Partial<Recurring>): Recurring => ({
 			currency: 'CHF',
 			through: '2026-10-31',
 			monthly: '0',
 			active: [],
 			ended: [],
+			dismissed: [],
 			errors: [],
 			...fields
 		});
@@ -59,6 +69,8 @@ describe('the recurring payments of the cash flow', () => {
 		expect(anyRecurring(list({ through: null }))).toBe(false);
 		expect(anyRecurring(list({ active: [payment({})] }))).toBe(true);
 		expect(anyRecurring(list({ ended: [payment({})] }))).toBe(true);
+		expect(anyRecurring(list({ dismissed: [dismissed] }), false)).toBe(true);
+		expect(anyRecurring(list({ dismissed: [dismissed] }), true)).toBe(false);
 	});
 
 	it('names the pace', () => {
