@@ -10,7 +10,7 @@ over each range, its latest committed transactions, and its logo.
 	import { resolve } from '$app/paths';
 	import { assetColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
-	import { exact, money, percent } from '#lib/format/number.js';
+	import { currencySymbol, exact, money, percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { kindName } from '#lib/transactions/filter.js';
 	import type {
@@ -294,7 +294,7 @@ over each range, its latest committed transactions, and its logo.
 					</td>
 					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
 						{money(position.value_native)}
-						<span class="text-caption text-ink-muted">{holding.currency}</span>
+						<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
 					</td>
 					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
 						{position.cost_native === null ? t('common.notKnown') : money(position.cost_native)}

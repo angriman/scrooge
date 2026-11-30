@@ -4,6 +4,7 @@ Income and expenses in each currency, as they were paid: nothing converted. Fold
 checking a figure against the statements.
 -->
 <script lang="ts">
+	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -30,7 +31,9 @@ checking a figure against the statements.
 		<div class="mt-3 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
 			{#each currencies as currency (currency)}
 				<table class="w-full text-small">
-					<caption class="pb-1 text-left text-title font-medium text-ink">{currency}</caption>
+					<caption class="pb-1 text-left text-title font-medium text-ink"
+						>{currencySymbol(currency)}</caption
+					>
 					<thead class="text-caption text-ink-muted">
 						<tr>
 							<th class="py-1 text-left font-normal">{t('cashflow.colPeriod')}</th>

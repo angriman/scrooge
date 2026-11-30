@@ -9,7 +9,7 @@ it: the other stays, with a sentence saying why.
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import { signed, signedPercent } from '#lib/format/number.js';
+	import { currencySymbol, signed, signedPercent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { direction } from '#lib/investments/performance.js';
 	import type { InvestmentIncome, InvestmentPerformance } from '#lib/types.js';
@@ -100,7 +100,7 @@ it: the other stays, with a sentence saying why.
 						<span class={cn('font-medium tabular-nums', tone(shown.gain, 0))}>
 							{signed(shown.gain, 0)}
 						</span>
-						<span class="text-ink-muted">{shown.currency}</span>
+						<span class="text-ink-muted">{currencySymbol(shown.currency)}</span>
 					</p>
 				{/if}
 				{#if shown.rangeNote}

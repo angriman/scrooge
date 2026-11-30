@@ -10,6 +10,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	import { Command } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import { month } from '#lib/format/date.js';
+	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { KnownMerchants } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -81,7 +82,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	{#if known?.since}
 		<p class="mt-2 flex justify-between px-2 text-caption text-ink-muted">
 			<span>{t('transactions.merchantsSpentSince', { month: month(known.since) })}</span>
-			<span>{known.currency}</span>
+			<span>{currencySymbol(known.currency)}</span>
 		</p>
 	{/if}
 	<Command.List class="mt-1 max-h-72 overflow-y-auto">
