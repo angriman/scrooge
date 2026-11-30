@@ -17,7 +17,7 @@ of securities alone.
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { allocationChartLabel } from './allocation.js';
-	import { moved } from './range.js';
+	import { movedBetween, type RangeWindow } from './range.js';
 
 	interface Props {
 		/** Every type, with its share of net worth: what is owed is negative. */
@@ -26,13 +26,13 @@ of securities alone.
 		held: Part[];
 		/** The types day by day, for how each moved over the range. */
 		series: Series | null;
-		/** How many days the range goes back (null: all of the history), and its name. */
-		back: number | null;
+		/** The active index window over `series`, and its name. */
+		window: RangeWindow | null;
 		label: string;
 		currency: string;
 	}
 
-	let { assets, held, series, back, label, currency }: Props = $props();
+	let { assets, held, series, window, label, currency }: Props = $props();
 
 	const colorOf = assetColor;
 	// Cash below zero is a debt (a margin loan): it is called what it is.
@@ -41,7 +41,7 @@ of securities alone.
 	const heldTotal = $derived(sum(held.map((part) => part.value)));
 	const movedOf = (name: string) => {
 		const part = series?.parts.find((each) => each.name === name);
-		return part ? moved(part.values, back, part.arrived) : null;
+		return part ? movedBetween(part.values, window, part.arrived) : null;
 	};
 
 	let context = $state<ChartState<Part>>();

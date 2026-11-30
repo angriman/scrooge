@@ -128,4 +128,4 @@ export function isTrailing(
 }
 
 /** The range shown when none is asked for (`lib/period.ts` picks the one asked). */
-export const DEFAULT_RANGE = '12m';
+export const DEFAULT_RANGE = '1y';

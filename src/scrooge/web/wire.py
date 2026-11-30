@@ -1084,6 +1084,8 @@ def performance_report(shown: performance.Performance) -> JSON:
         "range": shown.range,
         "first": day(shown.first),
         "last": day(shown.last),
+        "history_first": day(shown.history_first),
+        "history_last": day(shown.history_last),
         "totals": None if shown.totals is None else _measured(shown.totals),
         "series": [
             {

@@ -32,9 +32,9 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	import {
 		arrivedBetween,
 		change as moveOf,
-		daysBack,
 		rangeLabel,
 		rangeOptions,
+		rangeWindow,
 		type Range
 	} from './range.js';
 
@@ -106,7 +106,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 
 	const last = $derived(series.total.length - 1);
 	const lastDay = $derived(addDays(series.first!, last));
-	const back = $derived(daysBack(range, lastDay));
+	const activeWindow = $derived(rangeWindow(range, series.first!, series.total.length));
 	const parts = $derived(series.parts.filter((part) => !hidden.has(part.name)));
 
 	/** What is shown adds up to this on the `index`th day: net worth, or the parts left in. */
@@ -117,10 +117,13 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	const headline = $derived(shownOn(at));
 	// What moved over the range, leaving out what accounts brought when they came into view.
 	const change = $derived.by(() => {
-		const start = back === null ? 0 : last - back;
-		if (start < 0) return null;
+		if (!activeWindow || activeWindow.base < 0 || activeWindow.end < activeWindow.base) return null;
 		const arrivals = hidden.size ? parts.map((part) => part.arrived) : [series.arrived];
-		return moveOf(shownOn(start), shownOn(last), arrivedBetween(arrivals, start, last));
+		return moveOf(
+			shownOn(activeWindow.base),
+			shownOn(activeWindow.end),
+			arrivedBetween(arrivals, activeWindow.base, activeWindow.end)
+		);
 	});
 	const leftOut = $derived(change && change.arrived !== '0' ? change.arrived : null);
 
@@ -133,7 +136,10 @@ headline and the legend. The chart can give way to a table of the month-ends.
 				: joinList(parts.map((part) => nameOf(part.name)))
 	);
 	const firstShownDay = $derived(
-		series.first ? addDays(series.first, back === null ? 0 : Math.max(0, last - back)) : null
+		series.first && activeWindow ? addDays(series.first, activeWindow.start) : null
+	);
+	const lastShownDay = $derived(
+		series.first && activeWindow ? addDays(series.first, activeWindow.end) : lastDay
 	);
 	const chartLabel = $derived(
 		netWorthChartLabel(
@@ -141,7 +147,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 			activeSeriesBy,
 			parts.length > 0 && hidden.size <= parts.length,
 			firstShownDay,
-			lastDay
+			lastShownDay
 		)
 	);
 
@@ -150,7 +156,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		{ value: 'performance' as const, label: t('overview.viewPerformance') },
 		{ value: 'table' as const, label: t('overview.table') }
 	]);
-	const ranges = $derived(rangeOptions());
+	const ranges = $derived(rangeOptions(series.first, lastDay));
 
 	/** Leave `name` out of the chart, or bring it back; leaving out the last one brings all back. */
 	function toggle(name: string) {
@@ -250,7 +256,7 @@ headline and the legend. The chart can give way to a table of the month-ends.
 				{series}
 				{colors}
 				{nameOf}
-				{back}
+				window={activeWindow}
 				{hidden}
 				label={chartLabel}
 				bind:hovered

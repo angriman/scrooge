@@ -821,9 +821,12 @@ export interface BenchmarkReturn {
 export interface PerformanceReport {
 	currency: string;
 	range: string;
-	/** The range's first and last day; null when there is no investment account. */
+	/** The range's first and last day; null when there is no investment account or no overlap. */
 	first: Day | null;
 	last: Day | null;
+	/** Full investment history bounds, even when the selected range has no overlap. */
+	history_first: Day | null;
+	history_last: Day | null;
 	totals: Measured | null;
 	series: InvestedDay[];
 	accounts: MeasuredAccount[];

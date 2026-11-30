@@ -28,7 +28,7 @@ from scrooge.networth import (
     rates_on,
     shared_out,
 )
-from scrooge.performance import DEFAULT_RANGE, Days, base_day, floors, measure, on_day
+from scrooge.performance import DEFAULT_RANGE, Days, floors, measure, on_day, range_bounds
 from scrooge.storage.bills import Event, fifo_costs
 from scrooge.storage.money import from_nano
 
@@ -164,7 +164,9 @@ class _Span:
     rates: Mapping[str, Sequence[Decimal]]
     currency: str
     start: int
+    stop: int
     first: date
+    last: date
     floor: Sequence[Decimal]
     range_: str = DEFAULT_RANGE
     wanted_baselines: tuple[str, ...] = ()
@@ -265,26 +267,28 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
         )
     choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, selected)
     days = valued.days
-    base = base_day(range_, days[0], days[-1])
-    first = base + _ONE_DAY
+    bounds = range_bounds(range_, days[0], days[-1])
     through = _covered_through(valued, active_groups)
-    empty = PortfolioPerformance(
-        currency=currency,
-        range=range_,
-        first=first,
-        base=base,
-        last=days[-1],
-        through=through,
-        accounts=choices,
-        totals=None,
-        values=(),
-        by_account=(),
-        by_holding=(),
-        available_baselines=offered,
-    )
-    if not active_groups:
-        return empty
+    if not active_groups or bounds is None:
+        base = None if bounds is None else bounds[0]
+        return PortfolioPerformance(
+            currency=currency,
+            range=range_,
+            first=None if base is None else base + _ONE_DAY,
+            base=base,
+            last=None if bounds is None else bounds[1],
+            through=through,
+            accounts=choices,
+            totals=None,
+            values=(),
+            by_account=(),
+            by_holding=(),
+            available_baselines=offered,
+        )
+    base, last_day = bounds
+    first = base + _ONE_DAY
     start = (base - days[0]).days
+    stop = (last_day - days[0]).days + 1
     rates = rates_on(conn, days)
     span = _Span(
         valued=valued,
@@ -292,8 +296,10 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
         rates=rates,
         currency=currency,
         start=start,
+        stop=stop,
         first=first,
-        floor=floors(currency, rates, days).after(start).values,
+        last=last_day,
+        floor=floors(currency, rates, days).slice(start, stop).values,
         range_=range_,
         wanted_baselines=wanted_baselines,
         offered_baselines=offered,
@@ -463,7 +469,7 @@ def _compute(
             missing.add(str(exc))
             left_out.append(f"{choice.name} ({choice.owner})")
             continue
-        measured_accounts.append((choice, members, daily.after(span.start)))
+        measured_accounts.append((choice, members, daily.slice(span.start, span.stop)))
     through = _covered_through(
         span.valued, [(c, m) for c, m, _ in measured_accounts] or active_groups
     )
@@ -474,7 +480,7 @@ def _compute(
             range=span.range_,
             first=span.first,
             base=base,
-            last=days[-1],
+            last=span.last,
             through=through,
             accounts=choices,
             totals=None,
@@ -499,7 +505,7 @@ def _compute(
         a_year=raw_totals.a_year,
         since=raw_totals.since,
     )
-    range_days = [base, *days[span.start + 1 :]]
+    range_days = [base, *days[span.start + 1 : span.stop]]
     baselines, missing_baselines = _compute_baselines(conn, span, range_days, every, totals)
     account_slices = _build_account_slices(measured_accounts, span, rounded_total)
     kept_ids = {member for _, members, _ in measured_accounts for member in members}
@@ -510,7 +516,7 @@ def _compute(
         range=span.range_,
         first=span.first,
         base=base,
-        last=days[-1],
+        last=span.last,
         through=through,
         accounts=choices,
         totals=totals,
@@ -1062,7 +1068,7 @@ def _holding_lookup(
 
 
 def _series_days(series_list: Sequence[Series], flow_list: Sequence[_Flow], span: _Span) -> Days:
-    return _daily_worth([0], {0: series_list}, {0: flow_list}, span).after(span.start)
+    return _daily_worth([0], {0: series_list}, {0: flow_list}, span).slice(span.start, span.stop)
 
 
 def _has_range_activity(daily: Days) -> bool:
@@ -1086,9 +1092,9 @@ def _trading_gains(conn: sqlite3.Connection, span: _Span, kept_ids: set[int]) ->
         "AND (t.statement_file_id IS NULL OR EXISTS ("
         "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
         "AND sf.committed_at IS NOT NULL))",
-        (encoded_ids, first_in_range.isoformat(), days[-1].isoformat(), categories.TRADING),
+        (encoded_ids, first_in_range.isoformat(), span.last.isoformat(), categories.TRADING),
     )
-    length = (days[-1] - (first_in_range - _ONE_DAY)).days + 1
+    length = (span.last - (first_in_range - _ONE_DAY)).days + 1
     daily_pnl = [Decimal(0)] * length
     for account_id, day_text, row_ccy, nano in rows:
         acct = span.accounts[int(account_id)]

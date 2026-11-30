@@ -476,3 +476,44 @@ def test_baselines_are_off_by_default_and_simulate_selected_account_flows_when_c
 
     with pytest.raises(query.QueryError, match="No baseline named"):
         portfolio_performance.run(conn, currency="USD", compare=("unknown_index",))
+
+
+def test_calendar_year_bounds_gains_and_trading_and_handles_out_of_history(
+    conn: sqlite3.Connection,
+) -> None:
+    jul_2025 = date(2025, 7, 1)
+    sep_2026 = date(2026, 9, 1)
+    close(
+        conn,
+        ibkr(
+            bought("AAA", "10", "-1000", date(2025, 7, 10)),
+            option_trade("120", date(2025, 7, 20)),
+            month=jul_2025,
+        ),
+        month=jul_2025,
+    )
+    close(
+        conn,
+        ibkr(
+            option_trade("500", date(2026, 9, 12)),
+            opening="9120",
+            month=sep_2026,
+        ),
+        month=sep_2026,
+    )
+    price(conn, "AAA", date(2025, 7, 10), "100")
+    price(conn, "AAA", date(2025, 12, 31), "110")
+    price(conn, "AAA", date(2026, 9, 30), "140")
+
+    y2025 = portfolio_performance.run(conn, currency="USD", range_="2025")
+    assert (y2025.first, y2025.last) == (date(2025, 6, 30), date(2025, 12, 31))
+    assert y2025.totals is not None
+    # 10 shares +100 + 2025 trading +120 = +220 (excludes 2026 price move and 2026 trading +500).
+    assert y2025.totals.gain == D("220.00")
+    by_key = {s.key: s.gain for s in y2025.by_holding}
+    assert by_key[SLICE_TRADING] == D("120.00")
+    assert len(y2025.values) == (date(2025, 12, 31) - date(2025, 6, 29)).days + 1
+
+    y2024 = portfolio_performance.run(conn, currency="USD", range_="2024")
+    assert (y2024.first, y2024.last, y2024.totals, y2024.values) == (None, None, None, ())
+    assert y2024.accounts  # account choices remain available even when range has no overlap
