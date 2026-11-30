@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import PenLine from '@lucide/svelte/icons/pen-line';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
@@ -163,6 +164,19 @@
 	</p>
 {/each}
 
+{#snippet manualBalanceButton()}
+	<button
+		bind:this={typeButtonRef}
+		type="button"
+		onclick={() => (typingOpen = true)}
+		title={t('typed.note')}
+		class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-panel px-3 text-small whitespace-nowrap text-ink hover:border-line-strong hover:bg-sunken sm:h-8 dark:hover:bg-raised"
+	>
+		<PenLine class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+		<span>{t('typed.button')}</span>
+	</button>
+{/snippet}
+
 {#if !listed.accounts.length}
 	<EmptyState
 		heading={t('overview.emptyHeading')}
@@ -170,42 +184,22 @@
 		importCta={!data.session.read_only}
 	/>
 	{#if canTypeAny}
-		<div class="mt-4 flex justify-center">
-			<button
-				bind:this={typeButtonRef}
-				type="button"
-				onclick={() => (typingOpen = true)}
-				class="h-8 rounded-control border border-line bg-panel px-3 text-small text-ink hover:border-line-strong hover:bg-sunken dark:hover:bg-raised"
-			>
-				{t('typed.button')}
-			</button>
+		<div class="mt-4 flex flex-col items-center gap-2 text-center">
+			{@render manualBalanceButton()}
+			<p class="max-w-md text-caption text-ink-muted">{t('typed.note')}</p>
 		</div>
 	{/if}
 {:else}
 	<!-- The lead: what the accounts hold now, then up to when every statement of them is in. -->
 	<section class="rounded-lead border border-line bg-panel px-5 py-5" aria-labelledby="accounts">
-		<div class="flex flex-wrap items-start justify-between gap-3">
-			<div>
-				<h1 id="accounts" class="text-small text-ink-secondary">{title}</h1>
-				<p class="mt-1 text-figure font-medium tracking-tight text-ink sm:text-hero">
-					{#if held.total !== null}
-						<Amount value={held.total} currency={listed.currency} />
-					{:else}
-						<span class="text-figure text-ink-secondary">{t('accounts.noBalance')}</span>
-					{/if}
-				</p>
-			</div>
-			{#if canTypeAny}
-				<button
-					bind:this={typeButtonRef}
-					type="button"
-					onclick={() => (typingOpen = true)}
-					class="h-8 rounded-control border border-line px-3 text-small text-ink hover:border-line-strong hover:bg-sunken dark:hover:bg-raised"
-				>
-					{t('typed.button')}
-				</button>
+		<h1 id="accounts" class="text-small text-ink-secondary">{title}</h1>
+		<p class="mt-1 text-figure font-medium tracking-tight text-ink sm:text-hero">
+			{#if held.total !== null}
+				<Amount value={held.total} currency={listed.currency} />
+			{:else}
+				<span class="text-figure text-ink-secondary">{t('accounts.noBalance')}</span>
 			{/if}
-		</div>
+		</p>
 		<p class="mt-1 text-small text-ink-muted">
 			{opened.length === 1
 				? t('accounts.countOne')
@@ -237,6 +231,7 @@
 			selected={chosenKey}
 			onchoose={chooseAccount}
 			{registerRow}
+			headerAction={canTypeAny ? manualBalanceButton : undefined}
 		/>
 	{/if}
 	{#if closed.length}
@@ -249,6 +244,7 @@
 			selected={chosenKey}
 			onchoose={chooseAccount}
 			{registerRow}
+			headerAction={canTypeAny && !opened.length ? manualBalanceButton : undefined}
 			title={closed.length === 1
 				? t('accounts.closedOne')
 				: t('accounts.closedMany', { count: closed.length })}

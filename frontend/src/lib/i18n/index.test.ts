@@ -32,6 +32,22 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('uses clear manual balance copy in English and Italian', () => {
+		setLanguage('en');
+		expect(t('typed.button')).toBe('Record balance');
+		expect(t('typed.title')).toBe('Record balance or position');
+		expect(t('accounts.typedHeading')).toBe('Manual balances');
+		expect(t('typed.note')).toContain('accounts without statements');
+
+		setLanguage('it');
+		expect(t('typed.button')).toBe('Registra saldo');
+		expect(t('typed.title')).toBe('Registra saldo o posizione');
+		expect(t('accounts.typedHeading')).toBe('Saldi manuali');
+		expect(t('typed.note')).toContain('conti senza estratti');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
