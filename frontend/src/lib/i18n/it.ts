@@ -432,6 +432,10 @@ export const it: Messages = {
 	'cashflow.flowAria': 'Origine e destinazione dei flussi',
 	'cashflow.overTimeAria':
 		'Entrate sopra la linea e spese sotto, periodo per periodo, con il tasso di risparmio',
+	'cashflow.overTimeEmptyPeriod': 'Nessuna entrata o spesa in questo periodo.',
+	'cashflow.overTimeColumnAria': '{period}: mostra dettaglio',
+	'cashflow.overTimeColumnHint':
+		'Usa i tasti Freccia sinistra e destra per spostarti tra i periodi, oppure Esc per annullare.',
 	'cashflow.inShort': 'Entrate',
 	'cashflow.outShort': 'Spese',
 	'cashflow.savedShort': 'Risparmi',

@@ -1,11 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CashFlowPeriod } from '#lib/types.js';
-import { GROUPS } from './names.js';
+import { GROUPS, PAID_BACK } from './names.js';
 import {
 	incomeKey,
+	MAX_BREAKDOWN_ROWS,
+	overTimeBreakdown,
 	overTimeDetail,
 	overTimeKeys,
+	overTimeRateOpacity,
 	overTimeScale,
+	overTimeSegmentOpacity,
 	RATE_KEY,
 	spendingKey
 } from './overTime.js';
@@ -204,5 +209,222 @@ describe('overTimeScale', () => {
 		const zeroScale = overTimeScale([], GROUPS, parts, new Set(), FRAME);
 		expect(Number.isFinite(zeroScale.zero)).toBe(true);
 		expect(Number.isFinite(zeroScale.scale)).toBe(true);
+	});
+});
+
+describe('overTimeBreakdown', () => {
+	const parts = ['Food', 'Housing', 'Other', 'Travel'];
+
+	it('computes exact amounts and 1-decimal percentage shares sorted by descending magnitude', () => {
+		const period = makePeriod({
+			earned_by: {
+				Work: '4500.00',
+				Investments: '0.00',
+				Other: '500.00'
+			},
+			spent_by: {
+				Food: '500.03',
+				Housing: '1500.05',
+				Other: '200.02',
+				Travel: '0.00'
+			}
+		});
+
+		const breakdown = overTimeBreakdown(period, GROUPS, parts, new Set());
+		expect(breakdown.empty).toBe(false);
+		expect(breakdown.incomeTotal).toBe('5000.30');
+		expect(breakdown.spendingTotal).toBe('2100.10');
+		expect(breakdown.hiddenSpendingCount).toBe(0);
+		expect(breakdown.paidBack).toBeNull();
+
+		expect(breakdown.income).toEqual([
+			{ key: incomeKey('Work'), name: 'Work', amount: '4500.00', share: '90.0' },
+			{ key: incomeKey('Other'), name: 'Other', amount: '500.00', share: '10.0' }
+		]);
+		expect(breakdown.spending).toEqual([
+			{ key: spendingKey('Housing'), name: 'Housing', amount: '1500.05', share: '68.2' },
+			{ key: spendingKey('Food'), name: 'Food', amount: '500.03', share: '22.7' },
+			{ key: spendingKey('Other'), name: 'Other', amount: '200.02', share: '9.1' }
+		]);
+	});
+
+	it('recalculates visible totals and shares dynamically when categories are hidden or isolated', () => {
+		const period = makePeriod();
+		const hidden = new Set([incomeKey('Work'), spendingKey('Housing')]);
+
+		const breakdown = overTimeBreakdown(period, GROUPS, ['Housing', 'Food', 'Other'], hidden);
+		expect(breakdown.incomeTotal).toBe('500.30');
+		expect(breakdown.income).toEqual([
+			{ key: incomeKey('Investments'), name: 'Investments', amount: '300.20', share: '60.0' },
+			{ key: incomeKey('Other'), name: 'Other', amount: '200.10', share: '40.0' }
+		]);
+		expect(breakdown.spendingTotal).toBe('700.05');
+		expect(breakdown.spending).toEqual([
+			{ key: spendingKey('Food'), name: 'Food', amount: '500.03', share: '71.4' },
+			{ key: spendingKey('Other'), name: 'Other', amount: '200.02', share: '28.6' }
+		]);
+	});
+
+	it('computes spending shares over gross positive total and surfaces Paid back only when unfiltered', () => {
+		const period = makePeriod({
+			spent: '1700.00', // 2000.00 gross minus 300.00 Paid back
+			spent_by: {
+				Housing: '1500.00',
+				Food: '500.00',
+				[PAID_BACK]: '-300.00'
+			}
+		});
+
+		const unfiltered = overTimeBreakdown(period, GROUPS, ['Housing', 'Food'], new Set());
+		expect(unfiltered.spendingTotal).toBe('1700.00');
+		expect(unfiltered.paidBack).toBe('-300.00');
+		expect(unfiltered.spending).toEqual([
+			{ key: spendingKey('Housing'), name: 'Housing', amount: '1500.00', share: '75.0' },
+			{ key: spendingKey('Food'), name: 'Food', amount: '500.00', share: '25.0' }
+		]);
+
+		const filtered = overTimeBreakdown(
+			period,
+			GROUPS,
+			['Housing', 'Food'],
+			new Set([spendingKey('Food')])
+		);
+		expect(filtered.spendingTotal).toBe('1500.00');
+		expect(filtered.paidBack).toBeNull();
+		expect(filtered.spending).toEqual([
+			{ key: spendingKey('Housing'), name: 'Housing', amount: '1500.00', share: '100.0' }
+		]);
+	});
+
+	it('keeps negative refunds and losses with null share while positive shares sum over positive total', () => {
+		const period = makePeriod({
+			income: '3800.00',
+			spent: '900.00',
+			earned_by: {
+				Work: '4000.00',
+				Investments: '-200.00',
+				Other: '0.00'
+			},
+			spent_by: {
+				Housing: '800.00',
+				Food: '200.00',
+				Other: '-100.00'
+			}
+		});
+
+		const breakdown = overTimeBreakdown(period, GROUPS, ['Housing', 'Food', 'Other'], new Set());
+		expect(breakdown.income).toEqual([
+			{ key: incomeKey('Work'), name: 'Work', amount: '4000.00', share: '100.0' },
+			{ key: incomeKey('Investments'), name: 'Investments', amount: '-200.00', share: null }
+		]);
+		expect(breakdown.spending).toEqual([
+			{ key: spendingKey('Housing'), name: 'Housing', amount: '800.00', share: '80.0' },
+			{ key: spendingKey('Food'), name: 'Food', amount: '200.00', share: '20.0' },
+			{ key: spendingKey('Other'), name: 'Other', amount: '-100.00', share: null }
+		]);
+	});
+
+	it('marks all-zero periods as empty without NaN shares', () => {
+		const emptyPeriod = makePeriod({
+			income: '0.00',
+			spent: '0.00',
+			saved: '0.00',
+			rate: null,
+			earned_by: { Work: '0.00', Investments: '0.00', Other: '0.00' },
+			spent_by: { Housing: '0.00', Food: '0.00' }
+		});
+
+		const breakdown = overTimeBreakdown(emptyPeriod, GROUPS, ['Housing', 'Food'], new Set());
+		expect(breakdown.empty).toBe(true);
+		expect(breakdown.income).toEqual([]);
+		expect(breakdown.spending).toEqual([]);
+		expect(breakdown.paidBack).toBeNull();
+	});
+
+	it('caps spending rows at MAX_BREAKDOWN_ROWS while retaining an active lower-ranked category', () => {
+		const manyParts = Array.from({ length: 10 }, (_, idx) => `Cat ${idx + 1}`);
+		const spentBy: Record<string, string> = {};
+		manyParts.forEach((name, idx) => {
+			spentBy[name] = `${(10 - idx) * 100}.00`;
+		});
+		const period = makePeriod({ spent_by: spentBy });
+
+		const defaultCapped = overTimeBreakdown(period, GROUPS, manyParts, new Set());
+		expect(defaultCapped.spending).toHaveLength(MAX_BREAKDOWN_ROWS);
+		expect(defaultCapped.hiddenSpendingCount).toBe(10 - MAX_BREAKDOWN_ROWS);
+		expect(defaultCapped.spending.map((r) => r.name)).not.toContain('Cat 10');
+
+		const withActive = overTimeBreakdown(
+			period,
+			GROUPS,
+			manyParts,
+			new Set(),
+			spendingKey('Cat 10')
+		);
+		expect(withActive.spending).toHaveLength(MAX_BREAKDOWN_ROWS);
+		expect(withActive.hiddenSpendingCount).toBe(10 - MAX_BREAKDOWN_ROWS);
+		expect(withActive.spending.map((r) => r.name)).toContain('Cat 10');
+	});
+});
+
+describe('overTimeSegmentOpacity and overTimeRateOpacity', () => {
+	const work = incomeKey('Work');
+	const housing = spendingKey('Housing');
+
+	it('handles idle, column-hovered, series-highlighted, and combined segment opacities', () => {
+		// Idle
+		expect(overTimeSegmentOpacity(work, 0, null, null, 1)).toBe(1);
+		expect(overTimeSegmentOpacity(housing, 0, null, null, 0.85)).toBe(0.85);
+
+		// Column hovered only
+		expect(overTimeSegmentOpacity(work, 1, 1, null, 1)).toBe(1);
+		expect(overTimeSegmentOpacity(work, 0, 1, null, 1)).toBeCloseTo(0.45);
+		expect(overTimeSegmentOpacity(housing, 0, 1, null, 0.85)).toBeCloseTo(0.85 * 0.45);
+
+		// Series highlighted across all periods (e.g. legend hover / pin without active column)
+		expect(overTimeSegmentOpacity(housing, 0, null, housing, 0.85)).toBe(1);
+		expect(overTimeSegmentOpacity(work, 0, null, housing, 1)).toBe(0.2);
+
+		// Both active column and active series
+		expect(overTimeSegmentOpacity(housing, 2, 2, housing, 0.85)).toBe(1);
+		expect(overTimeSegmentOpacity(housing, 1, 2, housing, 0.85)).toBe(0.78);
+		expect(overTimeSegmentOpacity(work, 2, 2, housing, 1)).toBe(0.28);
+		expect(overTimeSegmentOpacity(work, 1, 2, housing, 1)).toBe(0.15);
+
+		// Savings rate active dims all bar segments
+		expect(overTimeSegmentOpacity(work, 0, null, RATE_KEY, 1)).toBe(0.2);
+		expect(overTimeSegmentOpacity(work, 2, 2, RATE_KEY, 1)).toBe(0.28);
+	});
+
+	it('keeps rate line bright when idle or active and dims it when another series is highlighted', () => {
+		expect(overTimeRateOpacity(null, null)).toBe(1);
+		expect(overTimeRateOpacity(2, null)).toBe(1);
+		expect(overTimeRateOpacity(null, RATE_KEY)).toBe(1);
+		expect(overTimeRateOpacity(2, RATE_KEY)).toBe(1);
+		expect(overTimeRateOpacity(null, housing)).toBe(0.25);
+		expect(overTimeRateOpacity(2, work)).toBe(0.25);
+	});
+});
+
+describe('OverTime component wiring contracts', () => {
+	it('wires interactive breakdown readout, bidirectional legend highlight, pin/Escape dismissal, and state resets', () => {
+		const source = readFileSync(new URL('./OverTime.svelte', import.meta.url), 'utf8');
+		expect(source).toContain('highlighted={resolvedSeries}');
+		expect(source).toContain('pinned={pinnedSeries !== null}');
+		expect(source).toContain('onhover={(key) => (legendHovered = key)}');
+		expect(source).toContain('data-chart-readout');
+		expect(source).toContain('data-chart-slice={key}');
+		expect(source).toContain('placeHoverReadout');
+		expect(source).toContain('canHighlightSlices');
+		expect(source).toContain('resolveActiveSlice');
+		expect(source).toContain('togglePinnedSlice');
+		expect(source).toContain('pruneSliceKey');
+		expect(source).toContain('onclick={handleWindowClick}');
+		expect(source).toContain('onkeydown={handleWindowKeydown}');
+		expect(source).toContain('tappedPeriod = null;');
+		expect(source).toContain('focusedPeriod = null;');
+		expect(source).toContain('hoveredSeries = null;');
+		expect(source).toContain('pinnedSeries = null;');
+		expect(source).toContain('legendHovered = null;');
 	});
 });
