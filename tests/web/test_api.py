@@ -12,10 +12,22 @@ from starlette.testclient import TestClient
 from scrooge import build, categories, networth, overview, staging
 from scrooge.models import Kind
 from scrooge.storage import db, store
+from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
+from scrooge.web import wire
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, txn
 from tests.test_income import SALARY, salaries
-from tests.test_networth import NOW, account, close, day, deposit_and_pensions, rate, spent
+from tests.test_networth import (
+    NOW,
+    account,
+    bought,
+    close,
+    day,
+    deposit_and_pensions,
+    ibkr,
+    rate,
+    spent,
+)
 from tests.test_overview import household
 from tests.web import builders
 from tests.web.test_login import STORED, sign_in
@@ -134,9 +146,94 @@ def test_the_overview_is_the_services_figures_as_text(client: TestClient, databa
     exact = shown.securities.value * 100 / shown.total
     assert figures["securities"]["share"] == str(exact.quantize(Decimal("0.1")))
     assert isinstance(sent["checks"], list)
-    # The holdings are the investments page's: the overview sends none of them.
-    assert set(sent) == {"overview", "checks", "errors"}
-    assert "top" not in figures
+    assert set(sent) == {"overview", "checks", "logos", "errors"}
+    assert sent["logos"] == {}
+    assert [holding["symbol"] for holding in figures["top"]] == [h.symbol for h in shown.top]
+    assert figures["top"] == [
+        {
+            "symbol": "912797ZZ1",
+            "name": "",
+            "asset": "Bills",
+            "type": "bill",
+            "currency": "USD",
+            "maturity": "2026-12-24",
+            "value": format(shown.top[0].value, "f"),
+            "share": "32.0",
+        },
+        {
+            "symbol": "GADG",
+            "name": "",
+            "asset": "Stocks",
+            "type": "stock",
+            "currency": "USD",
+            "maturity": None,
+            "value": format(shown.top[1].value, "f"),
+            "share": "2.9",
+        },
+        {
+            "symbol": "WIDG",
+            "name": "Widget Index Fund",
+            "asset": "ETFs",
+            "type": "etf",
+            "currency": "USD",
+            "maturity": None,
+            "value": format(shown.top[2].value, "f"),
+            "share": "2.9",
+        },
+    ]
+    assert figures["rest"] is None
+
+
+def test_overview_sends_logos_rest_and_null_shares_when_net_worth_is_negative(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    household(conn)
+    store_logos.add(conn, "WIDG", b"<svg viewBox='0 0 1 1'></svg>", "widg.svg", NOW)
+    rest_view = overview.run(conn, currency="USD", top=1)
+    conn.close()
+
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    sent = client.get("/api/overview").json()
+    assert sent["logos"]["WIDG"].startswith(f"{SITE}/logos/WIDG?v=")
+
+    wired = wire.summary(rest_view)
+    assert isinstance(wired["top"], list)
+    assert len(wired["top"]) == 1
+    assert wired["rest"] == {"count": 2, "value": "1800.00", "share": "5.8"}
+
+    neg_path = tmp_path / "negative.db"
+    conn = db.connect(neg_path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        account(
+            "swisscard", "Swisscard", "CHF", "-300", spent("-120", day(12), account="Swisscard")
+        ),
+        ibkr(bought("WIDG", "2", "-100", day(15)), opening="100"),
+    )
+    rate(conn, "USD", day(1), "0.8")
+    neg_rest = overview.run(conn, currency="USD", top=0)
+    conn.close()
+
+    neg_client = TestClient(webapp.create_app(neg_path, currency="USD"), base_url=SITE)
+    neg_ov = neg_client.get("/api/overview").json()["overview"]
+    assert neg_ov["top"] == [
+        {
+            "symbol": "WIDG",
+            "name": "",
+            "asset": "ETFs",
+            "type": "etf",
+            "currency": "USD",
+            "maturity": None,
+            "value": "100.00",
+            "share": None,
+        }
+    ]
+    assert neg_ov["rest"] is None
+    assert wire.summary(neg_rest)["rest"] == {"count": 1, "value": "100.00", "share": None}
 
 
 def test_one_persons_overview_has_no_people(client: TestClient) -> None:
@@ -224,13 +321,17 @@ def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
     db.migrate(conn, NOW)
     conn.close()
     client = TestClient(webapp.create_app(path), base_url=SITE)
-    figures = client.get("/api/overview").json()["overview"]
+    sent_empty = client.get("/api/overview").json()
+    figures = sent_empty["overview"]
     assert figures["day"] is None
     assert figures["assets"] == []
     assert figures["liquidity"] == []
     assert figures["liquidity_held"] == []
     assert figures["cash"] == []
     assert figures["cash_held"] == []
+    assert figures["top"] == []
+    assert figures["rest"] is None
+    assert sent_empty["logos"] == {}
     series = client.get("/api/networth").json()["series"]
     assert series == {
         "currency": "EUR",

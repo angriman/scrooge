@@ -144,6 +144,7 @@ def _overview(request: Request) -> Response:
                 conn,
                 owner=asked.owner,
                 currency=asked.currency,
+                top=overview.TOP,
                 frozen=request.app.state.frozen,
             ),
             None,
@@ -151,10 +152,12 @@ def _overview(request: Request) -> Response:
         checks = wire.unless_rate_missing(
             errors, lambda: networth.checks(conn, owner=asked.owner), ()
         )
+        found = logos(request, conn)
     return JSONResponse(
         {
             "overview": None if shown is None else wire.summary(shown),
             "checks": [wire.check(check) for check in checks],
+            "logos": found,
             "errors": errors,
         }
     )

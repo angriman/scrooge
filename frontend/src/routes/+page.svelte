@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { isRedirect } from '@sveltejs/kit';
 	import { invalidateAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { page } from '$app/state';
 	import { coveredUpTo } from '#lib/coverage/covered.js';
@@ -17,8 +15,7 @@
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { parseCompareParam, sanitizeCompareParam } from '#lib/investments/baselines.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
-	import Investments from '#lib/overview/Investments.svelte';
-	import { incomeQuery, returnsQuery } from '#lib/overview/investments.js';
+	import Holdings from '#lib/overview/Holdings.svelte';
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
@@ -367,19 +364,6 @@
 		perfHovered = null;
 	});
 
-	// The investments card follows the range: each is asked once, when first chosen. Signed out
-	// meanwhile, the card says so and the page goes to sign in, as a load of the page would.
-	const returned = $derived(data.returnsOver(range));
-	$effect(() => {
-		returned.catch((failure) => {
-			if (isRedirect(failure)) location.assign(failure.location);
-		});
-	});
-	const investments = (query: URLSearchParams) =>
-		resolve('/investments') + (query.size ? `?${query}` : '');
-	const returnsHref = $derived(investments(returnsQuery(here(), range)));
-	const incomeHref = $derived(investments(incomeQuery(here())));
-
 	const breakdowns = $derived([
 		{ value: 'asset', label: t('overview.byAsset') },
 		...(data.people ? [{ value: 'owner', label: t('overview.byOwner') }] : []),
@@ -568,7 +552,13 @@
 				cashHeld={figures.cash_held}
 				{currency}
 			/>
-			<Investments {returned} paid={data.paid} {range} {returnsHref} {incomeHref} />
+			<Holdings
+				top={figures.top}
+				rest={figures.rest}
+				logos={data.shown.logos}
+				{currency}
+				url={here()}
+			/>
 		</div>
 
 		{#if activeMonth.month}

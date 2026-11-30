@@ -38,7 +38,8 @@ known, and what the group adds up to. A 3a portfolio is one figure here, its cas
 </script>
 
 <Panel
-	class="mt-10"
+	id="pensions"
+	class="mt-10 scroll-mt-20"
 	title={t('pensions.title')}
 	note={t('pensions.note', { date: day(report.day!) })}
 >
