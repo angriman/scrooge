@@ -1,0 +1,64 @@
+{
+  "repo": "angriman/scrooge",
+  "base_branch": "main",
+  "branch_prefix": "factory/issue-",
+  "max_parallel_issues": 3,
+  "max_fix_cycles": 3,
+  "browser_smoke_enabled": false,
+  "browser_smoke_port": 18766,
+  "pr_media_enabled": true,
+  "pr_media_branch": "pr-media",
+  "pr_media_keep": 30,
+  "pr_media_port": 18766,
+  "comment_marker": "<!-- scrooge-factory -->",
+  "labels": {
+    "plan": {
+      "name": "factory:plan",
+      "color": "5319e7",
+      "description": "Queue issue for factory implementation plan"
+    },
+    "ready": {
+      "name": "factory:ready",
+      "color": "0e8a16",
+      "description": "Queue issue for autonomous factory implementation"
+    },
+    "in_progress": {
+      "name": "factory:in-progress",
+      "color": "fbca04",
+      "description": "Currently being processed by the factory"
+    },
+    "needs_review": {
+      "name": "factory:needs-review",
+      "color": "1d76db",
+      "description": "Factory PR ready for human review"
+    },
+    "blocked": {
+      "name": "factory:blocked",
+      "color": "b60205",
+      "description": "Factory blocked or retry budget exhausted"
+    }
+  },
+  "stages": {
+    "planner": { "engine": "antigravity", "model": "pro" },
+    "plan_reviewer": { "engine": "antigravity", "model": "flash" },
+    "implementer": { "engine": "antigravity", "model": "inherit" },
+    "spec_reviewer": { "engine": "antigravity", "model": "flash" },
+    "invariant_reviewer": { "engine": "antigravity", "model": "pro" },
+    "privacy_reviewer": { "engine": "antigravity", "model": "flash" },
+    "auditor": { "engine": "antigravity", "model": "pro" }
+  },
+  "external_cli_adapters": {
+    "claude": {
+      "cmd": ["claude", "-p", "--output-format", "json"],
+      "timeout_sec": 600
+    },
+    "gemini": {
+      "cmd": ["gemini", "-p"],
+      "timeout_sec": 600
+    },
+    "codex": {
+      "cmd": ["codex", "exec"],
+      "timeout_sec": 600
+    }
+  }
+}
