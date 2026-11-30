@@ -54,6 +54,12 @@ export const it: Messages = {
 	'incomeGroup.Other': 'Altro',
 
 	'chart.netWorth': 'Patrimonio netto',
+	'chart.legendAria': 'Serie mostrate nel grafico',
+	'chart.legendHide': 'Clicca per nascondere {name}; doppio clic per mostrare solo {name}',
+	'chart.legendShow': 'Clicca per mostrare {name}; doppio clic per mostrare solo {name}',
+	'chart.legendRestore': 'Mostra solo {name}; clicca o fai doppio clic per mostrare tutto',
+	'chart.legendHint':
+		'Premi Invio o Spazio per nascondere o mostrare una serie, oppure Maiusc+Invio (o doppio clic) per isolarla.',
 	'bridge.income': 'Entrate',
 	'bridge.spending': 'Spese',
 	'bridge.newShort': 'Nuovi',
@@ -157,8 +163,6 @@ export const it: Messages = {
 	'overview.leavesOutArrived':
 		'Esclude {amount} {currency} già presenti sui conti alla prima rilevazione',
 	'overview.partsShownAria': 'Voci mostrate nel grafico',
-	'overview.leaveOut': 'Nascondi {name}',
-	'overview.showPart': 'Mostra {name}',
 	'overview.showAll': 'Mostra tutto',
 	'overview.showAria': 'Mostra',
 	'overview.cutChartByAria': 'Suddividi il grafico per',

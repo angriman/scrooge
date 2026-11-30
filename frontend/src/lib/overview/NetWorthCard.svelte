@@ -15,10 +15,12 @@ headline and the legend. The chart can give way to a table of the month-ends.
 </script>
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
+	import { pruneHidden } from '#lib/charts/seriesFilter.js';
 	import { addDays, day } from '#lib/format/date.js';
 	import { currencySymbol, money, short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
@@ -26,7 +28,6 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	import Amount from '#lib/ui/Amount.svelte';
 	import Performance from '#lib/ui/Performance.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import MonthEnds from './MonthEnds.svelte';
 	import {
@@ -98,10 +99,18 @@ headline and the legend. The chart can give way to a table of the month-ends.
 	let hidden = $state<ReadonlySet<string>>(new Set());
 	let hovered = $state<Day | null>(null);
 
+	const partKeys = $derived(series.parts.map((part) => part.name));
+
 	$effect.pre(() => {
 		void activeSeriesBy;
 		hidden = new Set();
 		hovered = null;
+	});
+
+	$effect.pre(() => {
+		const current = untrack(() => hidden);
+		const next = pruneHidden(partKeys, current);
+		if (next !== current) hidden = next;
 	});
 
 	const last = $derived(series.total.length - 1);
@@ -157,14 +166,14 @@ headline and the legend. The chart can give way to a table of the month-ends.
 		{ value: 'table' as const, label: t('overview.table') }
 	]);
 	const ranges = $derived(rangeOptions(series.first, lastDay));
-
-	/** Leave `name` out of the chart, or bring it back; leaving out the last one brings all back. */
-	function toggle(name: string) {
-		const next = new Set(hidden);
-		if (next.has(name)) next.delete(name);
-		else next.add(name);
-		hidden = next.size >= series.parts.length ? new Set() : next;
-	}
+	const legendItems = $derived(
+		series.parts.map((part) => ({
+			key: part.name,
+			label: nameOf(part.name),
+			color: colors.get(part.name) ?? 'var(--data-other)',
+			value: short(part.values[at])
+		}))
+	);
 </script>
 
 <section
@@ -267,51 +276,12 @@ headline and the legend. The chart can give way to a table of the month-ends.
 			/>
 			<!-- Reserve 2 rows of text-small/py-1 pills (2 * 1.625rem) + gap-y-1 (0.25rem) + pb-3 (0.75rem) = 4.25rem (min-h-17) so switching breakdowns or toggling pills does not jump the layout. -->
 			<div class="min-h-17 px-5 pb-3">
-				{#if series.parts.length}
-					<ul
-						class="flex flex-wrap items-center gap-x-1 gap-y-1"
-						aria-label={t('overview.partsShownAria')}
-					>
-						{#each series.parts as part (part.name)}
-							{@const shown = !hidden.has(part.name)}
-							{@const label = nameOf(part.name)}
-							<li>
-								<button
-									type="button"
-									aria-pressed={shown}
-									title={shown
-										? t('overview.leaveOut', { name: label })
-										: t('overview.showPart', { name: label })}
-									onclick={() => toggle(part.name)}
-									class={cn(
-										'flex items-center gap-2 rounded-control px-2 py-1 text-small hover:bg-sunken dark:hover:bg-raised',
-										!shown && 'opacity-45'
-									)}
-								>
-									<Swatch
-										color={shown ? (colors.get(part.name) ?? 'var(--data-other)') : 'transparent'}
-										class={shown ? undefined : 'ring-1 ring-ink-muted ring-inset'}
-									/>
-									<span class={shown ? 'text-ink-secondary' : 'text-ink-muted line-through'}>
-										{label}
-									</span>
-									<span class="text-ink tabular-nums">{short(part.values[at])}</span>
-								</button>
-							</li>
-						{/each}
-						{#if hidden.size}
-							<li>
-								<button
-									type="button"
-									onclick={() => (hidden = new Set())}
-									class="flex items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover"
-								>
-									{t('overview.showAll')}
-								</button>
-							</li>
-						{/if}
-					</ul>
-				{/if}
+				<SeriesLegend
+					items={legendItems}
+					{hidden}
+					onchange={(next) => (hidden = next)}
+					label={t('overview.partsShownAria')}
+				/>
 			</div>
 		</div>
 	{/if}

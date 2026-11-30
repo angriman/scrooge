@@ -7,6 +7,7 @@
 	import { Popover } from 'bits-ui';
 	import { errorMessage, send } from '#lib/api.js';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
@@ -22,7 +23,6 @@
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import {
 		accountKindLabel,
@@ -200,12 +200,14 @@
 		}
 	});
 
-	function toggleLegend(key: string) {
-		const next = new Set(hidden);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		onhidden(next.size >= slices.length ? new Set() : next);
-	}
+	const legendItems = $derived(
+		slices.map((slice) => ({
+			key: slice.key,
+			label: nameOf(slice.key),
+			color: colors.get(slice.key) ?? 'var(--data-other)',
+			value: shortSigned(slice.values[at])
+		}))
+	);
 
 	function toggleAccount(target: PortfolioAccountChoice) {
 		const next = new Set(choices.filter((c) => c.included).map((c) => c.key));
@@ -501,51 +503,12 @@
 				class="h-[clamp(220px,38vh,380px)] px-2 pt-2 pb-1"
 			/>
 			<div class="min-h-17 px-5 pb-3">
-				{#if slices.length}
-					<ul
-						class="flex flex-wrap items-center gap-x-1 gap-y-1"
-						aria-label={t('overview.partsShownAria')}
-					>
-						{#each slices as slice (slice.key)}
-							{@const shown = !hidden.has(slice.key)}
-							{@const label = nameOf(slice.key)}
-							<li>
-								<button
-									type="button"
-									aria-pressed={shown}
-									title={shown
-										? t('overview.leaveOut', { name: label })
-										: t('overview.showPart', { name: label })}
-									onclick={() => toggleLegend(slice.key)}
-									class={cn(
-										'flex items-center gap-2 rounded-control px-2 py-1 text-small hover:bg-sunken dark:hover:bg-raised',
-										!shown && 'opacity-45'
-									)}
-								>
-									<Swatch
-										color={shown ? (colors.get(slice.key) ?? 'var(--data-other)') : 'transparent'}
-										class={shown ? undefined : 'ring-1 ring-ink-muted ring-inset'}
-									/>
-									<span class={shown ? 'text-ink-secondary' : 'text-ink-muted line-through'}>
-										{label}
-									</span>
-									<span class="text-ink tabular-nums">{shortSigned(slice.values[at])}</span>
-								</button>
-							</li>
-						{/each}
-						{#if hidden.size}
-							<li>
-								<button
-									type="button"
-									onclick={() => onhidden(new Set())}
-									class="flex items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover"
-								>
-									{t('overview.showAll')}
-								</button>
-							</li>
-						{/if}
-					</ul>
-				{/if}
+				<SeriesLegend
+					items={legendItems}
+					{hidden}
+					onchange={onhidden}
+					label={t('overview.partsShownAria')}
+				/>
 				{#if baselines.length}
 					<ul
 						class={cn(

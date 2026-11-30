@@ -51,6 +51,12 @@ export const en = {
 	'incomeGroup.Other': 'Other',
 
 	'chart.netWorth': 'Net worth',
+	'chart.legendAria': 'Series shown on the chart',
+	'chart.legendHide': 'Click to hide {name}; double-click to show only {name}',
+	'chart.legendShow': 'Click to show {name}; double-click to show only {name}',
+	'chart.legendRestore': 'Showing only {name}; click or double-click to show all',
+	'chart.legendHint':
+		'Press Enter or Space to hide or show a series, or Shift+Enter (or double-click) to isolate it.',
 	'bridge.income': 'Income',
 	'bridge.spending': 'Spending',
 	'bridge.newShort': 'New',
@@ -152,8 +158,6 @@ export const en = {
 	'overview.leavesOutArrived':
 		'Leaves out {amount} {currency} that accounts held when first counted',
 	'overview.partsShownAria': 'Parts shown on the chart',
-	'overview.leaveOut': 'Leave {name} out',
-	'overview.showPart': 'Show {name}',
 	'overview.showAll': 'Show all',
 	'overview.showAria': 'Show',
 	'overview.cutChartByAria': 'Cut the chart by',
