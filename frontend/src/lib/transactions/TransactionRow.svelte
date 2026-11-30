@@ -88,9 +88,15 @@ details in the side panel; changing a row's category opens a modal dialog.
 			{dateLabel}
 		</div>
 
-		<!-- 2. Description (who / merchant + recurring + muted what) -->
-		<div class="min-w-0">
-			<div class="flex min-w-0 items-baseline gap-1.5">
+		<!-- 2. Description (who / merchant + muted what subtitle + right-aligned recurring badge) -->
+		<div
+			class={cn(
+				'min-w-0',
+				row.recurring &&
+					'grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 md:items-center'
+			)}
+		>
+			<div class="flex min-w-0">
 				{#if row.merchant}
 					<button
 						type="button"
@@ -100,56 +106,54 @@ details in the side panel; changing a row's category opens a modal dialog.
 						title={t('transactions.merchantDetailsTitle', { merchant: row.merchant })}
 						class={cn(
 							'inline-flex min-h-8 max-w-full min-w-0 items-end pt-2.5 pb-0.5 text-left text-body transition-colors hover:text-brand hover:underline hover:decoration-line-strong hover:underline-offset-2 md:min-h-0 md:items-baseline md:py-0',
-							what && 'md:max-w-[65%] md:shrink-0',
 							merchantActive ? 'font-medium text-brand' : 'text-ink'
 						)}
 					>
 						<span class="truncate">{who}</span>
 					</button>
 				{:else}
-					<span
-						class={cn(
-							'min-w-0 truncate pt-2.5 pb-0.5 text-body text-ink md:py-0',
-							what && 'md:max-w-[65%] md:shrink-0'
-						)}
-					>
+					<span class="min-w-0 truncate pt-2.5 pb-0.5 text-body text-ink md:py-0">
 						{who}
 					</span>
 				{/if}
-
-				{#if row.recurring}
-					<span
-						class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sunken px-1.5 py-px text-caption text-ink-secondary"
-						title={t(
-							row.recurring === 'monthly'
-								? 'transactions.repeatsMonthlyTitle'
-								: 'transactions.repeatsYearlyTitle'
-						)}
-					>
-						<Repeat class="size-2.5" aria-hidden="true" />
-						<span class="hidden sm:inline">
-							{t(
-								row.recurring === 'monthly'
-									? 'cashflow.recurringMonthly'
-									: 'cashflow.recurringYearly'
-							)}
-						</span>
-					</span>
-				{/if}
-
-				{#if what}
-					<span class="hidden min-w-0 truncate text-caption text-ink-muted md:inline" title={what}>
-						{what}
-					</span>
-				{/if}
 			</div>
+
+			{#if row.recurring}
+				<span
+					class={cn(
+						'inline-flex shrink-0 items-center gap-0.5 justify-self-end rounded-full bg-sunken px-1.5 py-px text-caption text-ink-secondary',
+						what && 'md:row-span-2'
+					)}
+					title={t(
+						row.recurring === 'monthly'
+							? 'transactions.repeatsMonthlyTitle'
+							: 'transactions.repeatsYearlyTitle'
+					)}
+				>
+					<Repeat class="size-2.5" aria-hidden="true" />
+					<span class="sr-only sm:not-sr-only">
+						{t(
+							row.recurring === 'monthly' ? 'cashflow.recurringMonthly' : 'cashflow.recurringYearly'
+						)}
+					</span>
+				</span>
+			{/if}
+
 			{#if what}
-				<p class="truncate text-caption text-ink-muted md:hidden">{what}</p>
+				<p
+					class={cn(
+						'min-w-0 truncate text-caption text-ink-muted',
+						row.recurring && 'col-span-full md:col-span-1'
+					)}
+					title={what}
+				>
+					{what}
+				</p>
 			{/if}
 		</div>
 
 		<!-- 3. Category (aligned fixed-width column on desktop; row 2 left on mobile) -->
-		<div class="order-3 flex min-w-0 items-center gap-0 md:order-none md:gap-1">
+		<div class="order-3 flex min-w-0 items-center gap-0 md:order-none md:justify-between md:gap-1">
 			{#if row.category && row.category_context}
 				<button
 					type="button"
