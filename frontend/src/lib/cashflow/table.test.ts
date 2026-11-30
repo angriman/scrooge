@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashFlowPeriod, Saved } from '#lib/types.js';
-import { periodName, periodRows, totalRow } from './table.js';
+import { cashflowCsv, periodName, periodRows, totalRow } from './table.js';
 
 const saved = (income: string, work: string, spent: string, saved: string): Saved => ({
 	income,
@@ -70,6 +70,46 @@ describe('the cash flow as a table', () => {
 		setLanguage('it');
 		try {
 			expect(totalRow(saved('5000.00', '4000.00', '2600.00', '2400.00')).period).toBe('Totale');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('exports periods oldest first with exact decimals, null rates empty, and a total row', () => {
+		const periods = [
+			{
+				...period('2026-08', '2026-08-01', saved('5000.25', '4000.00', '2500.75', '2499.50')),
+				last: '2026-08-31'
+			},
+			{
+				...period('2026-07', '2026-07-01', saved('0.00', '0.00', '100.50', '-100.50')),
+				last: '2026-07-31'
+			}
+		];
+		const totals = saved('5000.25', '4000.00', '2601.25', '2399.00');
+		const enCsv = cashflowCsv(periods, totals, 'CHF', {
+			first: '2026-07-01',
+			last: '2026-08-31'
+		});
+		expect(enCsv).toBe(
+			'Period,From,To,Currency,Came in,Salary,Went out,Saved,% of income,% of salary\r\n' +
+				'Jul 2026,2026-07-01,2026-07-31,CHF,0.00,0.00,100.50,-100.50,,\r\n' +
+				'Aug 2026,2026-08-01,2026-08-31,CHF,5000.25,4000.00,2500.75,2499.50,50.000,62.500\r\n' +
+				'In all,2026-07-01,2026-08-31,CHF,5000.25,4000.00,2601.25,2399.00,50.000,62.500\r\n'
+		);
+
+		setLanguage('it');
+		try {
+			const itCsv = cashflowCsv(periods, totals, 'CHF', {
+				first: '2026-07-01',
+				last: '2026-08-31'
+			});
+			const lines = itCsv.trimEnd().split('\r\n');
+			expect(lines[0]).toBe(
+				'Periodo,Dal,Al,Valuta,Entrate,Stipendio,Spese,Risparmiato,% sulle entrate,% sullo stipendio'
+			);
+			expect(lines[1]).toContain('Lug 2026,2026-07-01,2026-07-31');
+			expect(lines[3]).toContain('Totale,2026-07-01,2026-08-31');
 		} finally {
 			setLanguage('en');
 		}

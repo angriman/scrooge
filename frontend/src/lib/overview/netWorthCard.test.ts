@@ -34,4 +34,12 @@ describe('NetWorthCard layout stability', () => {
 			/onclick=\{\(\) => interaction\.reset\(\)\}\s*class="[^"]*\bflex\b[^"]*\bitems-center\b[^"]*"/
 		);
 	});
+
+	it('tucks the month-ends table and CSV export behind TableButton and TableDialog rather than VIEWS', () => {
+		expect(source).not.toContain("value: 'table'");
+		expect(source).toContain('<TableButton');
+		expect(source).toContain('<TableDialog');
+		expect(source).toContain('monthEndsCsv(');
+		expect(source).toContain('<MonthEnds');
+	});
 });

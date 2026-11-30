@@ -37,6 +37,7 @@ export const it: Messages = {
 	'common.notKnownShorterHistory': 'Non noto: lo storico è più breve',
 
 	'ui.close': 'Chiudi',
+	'ui.downloadCsv': 'Scarica CSV',
 
 	'asset.Cash': 'Liquidità',
 	'asset.CashOwed': 'Scoperto di cassa',
@@ -135,6 +136,7 @@ export const it: Messages = {
 		'Vincolato comprende 2º pilastro, pilastro 3a e i conti indicati come vincolati in scrooge.yaml; il resto è liquido.',
 	'monthEnds.loading': 'Calcolo dei fine mese…',
 	'monthEnds.month': 'Mese',
+	'monthEnds.csvDate': 'Data',
 	'monthEnds.toDate': 'finora',
 	'monthEnds.upTo': 'Fino al {date}',
 	'monthEnds.empty': 'Nessun mese da mostrare.',
@@ -152,10 +154,10 @@ export const it: Messages = {
 	'overview.emptyBody':
 		'Patrimonio netto, posizioni e flussi di cassa appariranno qui dopo la conferma di un estratto.',
 	'overview.emptyCta': 'Importa estratti',
-	'overview.chart': 'Grafico',
 	'overview.viewNetWorth': 'Patrimonio',
 	'overview.viewPerformance': 'Rendimento',
-	'overview.table': 'Tabella',
+	'overview.openTableAria': 'Mostra tabella dei fine mese',
+	'overview.tableDialogTitle': 'Patrimonio netto a fine mese',
 	'overview.without': '{title} senza {excluded}',
 	'overview.onDay': 'Al {date}',
 	'overview.asOf': 'Al {date}',
@@ -417,6 +419,12 @@ export const it: Messages = {
 	'cashflow.colPctSalary': '% sullo stipendio',
 	'cashflow.colPctSalaryTitle': 'Sul reddito da lavoro',
 	'cashflow.tableNote': 'Lo stipendio corrisponde al reddito da lavoro.',
+	'cashflow.openTableAria': 'Mostra tabella dei flussi di cassa',
+	'cashflow.tableDialogTitle': 'Flussi di cassa nel tempo',
+	'cashflow.tableDialogMeta': '{currency} · {by} · {range}',
+	'cashflow.csvFrom': 'Dal',
+	'cashflow.csvTo': 'Al',
+	'cashflow.csvCurrency': 'Valuta',
 	'cashflow.spendingTitle': 'Dove sono andati i soldi',
 	'cashflow.spendingNote':
 		'Media mensile, rispetto alla media abituale e agli stessi mesi dell’anno scorso.',

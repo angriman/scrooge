@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { detailNavigation, detailOf, oneOf, pick, withQuery, type Address } from './view.js';
+import {
+	detailNavigation,
+	detailOf,
+	isTableOpen,
+	oneOf,
+	pick,
+	tableNavigation,
+	withQuery,
+	type Address
+} from './view.js';
 
 function at(href: string): Address {
 	const url = new URL(`http://x${href}`);
@@ -59,6 +68,43 @@ describe('the address of a page', () => {
 		});
 		expect(detailNavigation(open, 'holding', '')).toEqual({
 			href: '/app/investments?view=holdings&owner=Anna',
+			replace: false
+		});
+	});
+
+	it('opens, closes, and preserves params for the secondary table dialog including legacy ?view=table', () => {
+		expect(isTableOpen(at('/app'))).toBe(false);
+		expect(isTableOpen(at('/app?view=performance'))).toBe(false);
+		expect(isTableOpen(at('/app?table=1'))).toBe(true);
+		expect(isTableOpen(at('/app?view=table'))).toBe(true);
+		expect(isTableOpen(at('/app/cashflow?view=table&by=quarter'))).toBe(true);
+
+		// Closed -> open sets ?table=1 and preserves existing params (including ?view=performance).
+		expect(tableNavigation(at('/app?range=3m&owner=Anna'), false)).toBeNull();
+		expect(tableNavigation(at('/app?view=performance&range=3m&owner=Anna'), true)).toEqual({
+			href: '/app?view=performance&range=3m&owner=Anna&table=1',
+			replace: false
+		});
+
+		// Already open -> open is a no-op.
+		expect(tableNavigation(at('/app?table=1'), true)).toBeNull();
+		expect(tableNavigation(at('/app?view=table'), true)).toBeNull();
+
+		// Closing ?table=1 removes table while preserving view=performance and other params.
+		expect(tableNavigation(at('/app?view=performance&range=3m&table=1'), false)).toEqual({
+			href: '/app?view=performance&range=3m',
+			replace: false
+		});
+
+		// Closing legacy ?view=table clears view=table (and table if present) while keeping other params.
+		expect(
+			tableNavigation(at('/app/cashflow?owner=Anna&by=quarter&from=2025-01-01&view=table'), false)
+		).toEqual({
+			href: '/app/cashflow?owner=Anna&by=quarter&from=2025-01-01',
+			replace: false
+		});
+		expect(tableNavigation(at('/app?view=table&table=1'), false)).toEqual({
+			href: '/app',
 			replace: false
 		});
 	});

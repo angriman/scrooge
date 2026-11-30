@@ -23,6 +23,8 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 		onclose?: () => void;
 		/** Optional element to return focus to when the dialog closes. */
 		returnFocus?: () => HTMLElement | null | undefined;
+		/** Optional secondary controls shown in the header beside the close button. */
+		actions?: Snippet;
 		children: Snippet;
 		class?: string;
 	}
@@ -34,6 +36,7 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 		dismissible = true,
 		onclose,
 		returnFocus,
+		actions,
 		children,
 		class: className
 	}: Props = $props();
@@ -92,9 +95,9 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 			)}
 		>
 			<header
-				class="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4"
+				class="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4"
 			>
-				<div class="min-w-0">
+				<div class="min-w-[10rem] flex-1">
 					<BitsDialog.Title class="text-title font-medium text-ink">
 						{title}
 					</BitsDialog.Title>
@@ -104,14 +107,17 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 						</BitsDialog.Description>
 					{/if}
 				</div>
-				<BitsDialog.Close
-					disabled={!dismissible}
-					aria-label={t('ui.close')}
-					title={t('ui.close')}
-					class="-my-1.5 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 sm:m-0 sm:size-8 dark:hover:bg-raised"
-				>
-					<X class="size-4" aria-hidden="true" />
-				</BitsDialog.Close>
+				<div class="ml-auto flex shrink-0 items-center gap-2">
+					{@render actions?.()}
+					<BitsDialog.Close
+						disabled={!dismissible}
+						aria-label={t('ui.close')}
+						title={t('ui.close')}
+						class="-my-1.5 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 sm:m-0 sm:size-8 dark:hover:bg-raised"
+					>
+						<X class="size-4" aria-hidden="true" />
+					</BitsDialog.Close>
+				</div>
 			</header>
 			<div
 				class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
