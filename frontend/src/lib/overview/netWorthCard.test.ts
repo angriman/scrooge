@@ -2,6 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
+const perfSource = readFileSync(
+	new URL('./PortfolioPerformanceCard.svelte', import.meta.url),
+	'utf8'
+);
+const chartSource = readFileSync(
+	new URL('../charts/NetWorthChart.svelte', import.meta.url),
+	'utf8'
+);
 const legendSource = readFileSync(
 	new URL('../charts/SeriesLegend.svelte', import.meta.url),
 	'utf8'
@@ -41,5 +49,36 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('<TableDialog');
 		expect(source).toContain('monthEndsCsv(');
 		expect(source).toContain('<MonthEnds');
+	});
+});
+
+describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
+	it('uses bisect-x and a custom non-animated pointer-events-none highlight layer', () => {
+		expect(chartSource).toContain("tooltipContext={{ mode: 'bisect-x' }}");
+		expect(chartSource).toContain('{#snippet highlight({ context: chart })}');
+		expect(chartSource).toContain('<g class="pointer-events-none">');
+		expect(chartSource).toContain('data-chart-readout');
+		expect(chartSource).toContain('pointer-events-none absolute');
+	});
+
+	it('wires interactive slice pinning, Escape/outside dismissal, and keyboard attributes', () => {
+		expect(chartSource).toContain('data-chart-slice={interactive ? s.key : undefined}');
+		expect(chartSource).toContain("role={interactive ? 'button' : undefined}");
+		expect(chartSource).toContain('aria-pressed={interactive ? isPinned : undefined}');
+		expect(chartSource).toContain(
+			'<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />'
+		);
+		expect(chartSource).toContain("event.key === 'Escape'");
+	});
+
+	it('synchronizes slice hover and pinning with SeriesLegend in both Overview cards', () => {
+		expect(source).toContain('bind:pinned={pinnedSlice}');
+		expect(source).toContain('bind:activeSlice');
+		expect(source).toContain('highlighted={activeSlice}');
+		expect(perfSource).toContain('bind:pinned={pinnedSlice}');
+		expect(perfSource).toContain('bind:activeSlice');
+		expect(perfSource).toContain('highlighted={activeSlice}');
+		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40');
+		expect(legendSource).toContain('data-highlighted');
 	});
 });
