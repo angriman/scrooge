@@ -46,13 +46,7 @@
 		type PortfolioPerfLoader
 	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
-	import {
-		DEFAULT_RANGE,
-		rangeLabel,
-		rangeOptions,
-		rangeWindow,
-		type Range
-	} from '#lib/overview/range.js';
+	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
 	import { parseRange } from '#lib/period.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -273,11 +267,6 @@
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
 	const range = $derived<Range>(
 		availableRanges.some((option) => option.value === askedRange) ? askedRange : DEFAULT_RANGE
-	);
-	const assetsWindow = $derived(
-		data.assets.series?.first
-			? rangeWindow(range, data.assets.series.first, data.assets.series.total.length)
-			: null
 	);
 	// Net worth or portfolio performance chart: a shallow view of the page. Legacy `?view=table`
 	// falls back to `'chart'` underneath while opening the month-ends table dialog.
@@ -573,9 +562,10 @@
 			<Allocation
 				assets={figures.assets}
 				held={figures.held}
-				series={data.assets.series}
-				window={assetsWindow}
-				label={rangeLabel(range, series.first)}
+				liquidity={figures.liquidity}
+				liquidityHeld={figures.liquidity_held}
+				cash={figures.cash}
+				cashHeld={figures.cash_held}
 				{currency}
 			/>
 			<Investments {returned} paid={data.paid} {range} {returnsHref} {incomeHref} />

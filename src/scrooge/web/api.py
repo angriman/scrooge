@@ -140,7 +140,12 @@ def _overview(request: Request) -> Response:
     with db.reading(request.app.state.database) as conn:
         shown = wire.unless_rate_missing(
             errors,
-            lambda: overview.run(conn, owner=asked.owner, currency=asked.currency),
+            lambda: overview.run(
+                conn,
+                owner=asked.owner,
+                currency=asked.currency,
+                frozen=request.app.state.frozen,
+            ),
             None,
         )
         checks = wire.unless_rate_missing(
