@@ -30,6 +30,13 @@ name finds them alone.
 	let busyId = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
+	$effect.pre(() => {
+		void recurring;
+		ended = false;
+		dismissedOpen = false;
+		actionError = null;
+	});
+
 	async function handleDismiss(id: string) {
 		if (!ondismiss || busyId !== null) return;
 		busyId = id;

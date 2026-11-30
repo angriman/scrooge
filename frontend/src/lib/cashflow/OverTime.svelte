@@ -56,7 +56,7 @@ isolates it, rescaling the chart and updating the readout beneath.
 	const layout = $derived(
 		overTimeScale(periods, GROUPS, parts, hidden, { top: TOP, bottom: BOTTOM, height: HEIGHT })
 	);
-	const step = $derived((width - LEFT - RIGHT) / Math.max(1, periods.length));
+	const step = $derived(Math.max(0, width - LEFT - RIGHT) / Math.max(1, periods.length));
 	const bar = $derived(Math.max(3, Math.min(36, step * 0.6)));
 
 	const columns = $derived(
@@ -108,6 +108,8 @@ isolates it, rescaling the chart and updating the readout beneath.
 	let shown = $state<number | null>(null);
 	$effect.pre(() => {
 		void periods;
+		void colors;
+		void currency;
 		shown = null;
 	});
 	const activePeriod = $derived(periods[shown ?? periods.length - 1] ?? periods.at(-1));
