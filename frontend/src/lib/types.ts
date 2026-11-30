@@ -804,6 +804,10 @@ export interface InvestedDay {
 	/** The line of each of `PerformanceReport.benchmarks`, in its order: what the money put in
 	 * would be worth in it. */
 	benchmarks: Amount[];
+	/** Cumulative time-weighted return in percent on this day; null before TWR starts counting. */
+	twr: Amount | null;
+	/** Cumulative time-weighted return in percent of each benchmark, in `benchmarks` order. */
+	benchmark_returns: (Amount | null)[];
 }
 
 export type BaselineKind = 'asset' | 'portfolio' | 'custom';
