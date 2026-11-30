@@ -1362,7 +1362,12 @@ def _transactions_context(request: Request) -> Response:
             shown = wire.unless_rate_missing(
                 errors,
                 lambda: context.run(
-                    conn, asked.kind, asked.name, owner=asked.owner, currency=asked.currency
+                    conn,
+                    asked.kind,
+                    asked.name,
+                    owner=asked.owner,
+                    currency=asked.currency,
+                    side=asked.side,
                 ),
                 empty,
             )

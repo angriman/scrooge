@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from scrooge import context, holding_detail, networth, performance, query
+from scrooge import categories, context, holding_detail, networth, performance, query
 from scrooge.cashflow import Grouping
 from scrooge.models import Kind
 from scrooge.storage import money
@@ -190,18 +190,25 @@ class ContextView:
     kind: str  # one of `context.KINDS`; "" when it cannot be read
     name: str
     errors: tuple[str, ...]
+    side: str | None = None  # optional `expenses` or `income` for dual-side categories
 
 
 def context_view(params: Mapping[str, str]) -> ContextView:
-    """`owner`, `currency` (euros when left out) and exactly one of `category`, `merchant` and
-    `account`, which says what the context is of."""
+    """`owner`, `currency` (euros when left out), optional `side` (`expenses` or `income`), and
+    exactly one of `category`, `merchant` and `account`, which says what the context is of."""
     errors: list[str] = []
     currency = _currency(params, errors)
     given = [(kind, name) for kind in context.KINDS if (name := _text(params, kind))]
     if len(given) != 1:
         errors.append("Ask for exactly one of category, merchant and account.")
     kind, name = given[0] if len(given) == 1 else ("", "")
-    return ContextView(_text(params, "owner"), currency, kind, name, tuple(errors))
+    side = _text(params, "side")
+    if side is not None:
+        side = side.lower()
+        if side not in categories.SIDES:
+            errors.append(f"'{side}' is not {' or '.join(categories.SIDES)}.")
+            side = None
+    return ContextView(_text(params, "owner"), currency, kind, name, tuple(errors), side)
 
 
 def _currency(params: Mapping[str, str], errors: list[str]) -> str:

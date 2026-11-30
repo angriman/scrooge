@@ -330,3 +330,55 @@ def test_nothing_committed_has_no_months() -> None:
     db.migrate(connection, CLOSED_AT)
     found = context.run(connection, "merchant", "Coop", currency="CHF")
     assert (found.months, found.usual, found.this_month, found.partial) == ((), None, None, False)
+
+
+def test_side_disambiguates_a_dual_side_category() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    july = (date(2026, 7, 1), date(2026, 7, 31))
+    rows = [
+        txn(
+            "-75",
+            date=date(2026, 7, 4),
+            source_ref="1",
+            kind=Kind.EXPENSE,
+            category=categories.UNSORTED,
+            counterparty="Mystery Shop",
+        ),
+        txn(
+            "120",
+            date=date(2026, 7, 12),
+            source_ref="2",
+            kind=Kind.INCOME,
+            category=categories.UNSORTED,
+            counterparty="Mystery Payer",
+        ),
+    ]
+    close(connection, OWNER, july, july[1], ("migros", rows))
+
+    # Default keeps existing income-side precedence for keys present on both sides.
+    default = context.run(connection, "category", categories.UNSORTED, owner=OWNER, currency="CHF")
+    assert (default.earned, default.this_month) == (True, Decimal("120.00"))
+
+    as_expense = context.run(
+        connection, "category", categories.UNSORTED, owner=OWNER, currency="CHF", side="expenses"
+    )
+    assert (as_expense.earned, as_expense.this_month) == (False, Decimal("75.00"))
+    assert as_expense.merchants == (Merchant("Mystery Shop", Decimal("75.00"), 1),)
+
+    as_income = context.run(
+        connection, "category", categories.UNSORTED, owner=OWNER, currency="CHF", side="income"
+    )
+    assert (as_income.earned, as_income.this_month) == (True, Decimal("120.00"))
+    assert as_income.merchants == (Merchant("Mystery Payer", Decimal("120.00"), 1),)
+
+    with pytest.raises(ValueError, match="'transfers' is not one of expenses, income"):
+        context.run(
+            connection,
+            "category",
+            categories.UNSORTED,
+            owner=OWNER,
+            currency="CHF",
+            side="transfers",
+        )
+    connection.close()
