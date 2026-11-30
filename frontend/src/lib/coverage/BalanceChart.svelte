@@ -6,7 +6,7 @@ fallbacks for a single month-end.
 -->
 <script lang="ts">
 	import { day, month } from '#lib/format/date.js';
-	import { money } from '#lib/format/number.js';
+	import { currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Amount as AmountText, Day } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -44,10 +44,11 @@ fallbacks for a single month-end.
 		if (!plot) return '';
 		const first = plot.points[0];
 		const last = plot.points[plot.points.length - 1];
+		const unit = currencySymbol(currency);
 		return t('accounts.balanceChartAria', {
-			start: `${money(first.balance, 0)} ${currency}`,
+			start: `${money(first.balance, 0)} ${unit}`,
 			first: day(first.day),
-			end: `${money(last.balance, 0)} ${currency}`,
+			end: `${money(last.balance, 0)} ${unit}`,
 			last: day(last.day)
 		});
 	});
@@ -73,9 +74,9 @@ fallbacks for a single month-end.
 
 		<div class="rounded-control border border-line bg-raised/40 px-3 pt-2 pb-2">
 			<div class="mb-1 flex items-center justify-between text-caption text-ink-muted tabular-nums">
-				<span>{money(extremes.max, 0)} {currency}</span>
+				<span>{money(extremes.max, 0)} {currencySymbol(currency)}</span>
 				{#if extremes.min !== extremes.max}
-					<span>{money(extremes.min, 0)} {currency}</span>
+					<span>{money(extremes.min, 0)} {currencySymbol(currency)}</span>
 				{/if}
 			</div>
 			<svg

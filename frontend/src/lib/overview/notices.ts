@@ -1,6 +1,6 @@
 import { everyName } from '#lib/cashflow/recurring.js';
 import { day, dayOfYear } from '#lib/format/date.js';
-import { money } from '#lib/format/number.js';
+import { currencySymbol, money } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type { Attention, RecurringChange } from '#lib/types.js';
 
@@ -42,7 +42,8 @@ export function changeText(payment: RecurringChange, currency: string, onePerson
 		: t('notices.ownerPossessive', { owner: payment.owner, item: payment.name });
 	const since = dayOfYear(payment.since);
 	const every = everyName(payment.every);
-	const amount = payment.change === null ? null : `${money(payment.change)} ${currency}`;
+	const amount =
+		payment.change === null ? null : `${money(payment.change)} ${currencySymbol(currency)}`;
 	if (payment.kind === 'up') {
 		return amount === null
 			? t('notices.upUnknown', { name, since })

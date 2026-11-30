@@ -8,7 +8,7 @@ of securities alone.
 <script lang="ts">
 	import { PieChart, type ChartState } from 'layerchart';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { approximate, money, percent, sum } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money, percent, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Part, Series } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -76,7 +76,7 @@ of securities alone.
 				{:else}
 					<span class="text-caption text-ink-secondary">{t('overview.owned')}</span>
 					<span class="text-title font-medium text-ink">{money(heldTotal, 0)}</span>
-					<span class="text-caption text-ink-muted">{currency}</span>
+					<span class="text-caption text-ink-muted">{currencySymbol(currency)}</span>
 				{/if}
 			</div>
 		</div>

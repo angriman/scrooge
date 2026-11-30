@@ -10,7 +10,7 @@
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
-	import { money, shortSigned, signedPercent, sum } from '#lib/format/number.js';
+	import { currencySymbol, money, shortSigned, signedPercent, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import BaselinePicker from '#lib/investments/BaselinePicker.svelte';
 	import { baselineLabel } from '#lib/investments/baselines.js';
@@ -295,7 +295,10 @@
 			</p>
 		{:else if report?.totals && !hidden.size}
 			<p class="mt-1 text-small text-ink-muted tabular-nums [grid-area:arrived] sm:text-right">
-				{t('overview.perfWorthNow', { amount: money(report.totals.end, 0), currency })}
+				{t('overview.perfWorthNow', {
+					amount: money(report.totals.end, 0),
+					currency: currencySymbol(currency)
+				})}
 			</p>
 		{/if}
 	</div>
