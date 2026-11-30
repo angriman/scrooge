@@ -22,6 +22,7 @@ export const it: Messages = {
 	'nav.statementsCompleteLabel': 'Estratti completi fino al {date}',
 	'nav.statementsCompleteTitle':
 		'Gli estratti di tutti i conti mensili sono caricati fino a questo giorno',
+	'footer.buildLabel': 'Versione dell’applicazione',
 
 	'api.unreachable': 'Impossibile raggiungere l’app: controlla che sia in esecuzione e riprova.',
 	'api.stalePage': 'Questa pagina è più vecchia dell’app: ricaricala e riprova.',

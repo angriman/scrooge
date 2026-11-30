@@ -54,6 +54,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from scrooge import build as build_
 from scrooge import (
     cashflow,
     categories,
@@ -318,6 +319,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     frozen: Sequence[networth.FrozenAccount] = (),
     benchmarks: Sequence[str] = (),
     spa: Path | None = None,
+    build: build_.Info | None = None,
 ) -> Starlette:
     """The app over `database`, whose schema is already up to date.
 
@@ -339,6 +341,8 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     `benchmarks` are the symbols of what the investments' returns are set beside.
     `spa` is the folder of the frontend built from frontend/, served at /app: every address
     there that is not one of its files is its page. Without it there is no /app.
+    `build` is the version, short git SHA, and build date exposed by `/api/session`; resolved
+    once at startup from `scrooge.build.current()` when omitted.
     """
     if names and not password:
         msg = "the app is not served under other names without a password"
@@ -443,6 +447,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.hosts = hosts
     app.state.spa = spa
     app.state.shell = shell
+    app.state.build = build_.current() if build is None else build
     # Sent back by every form of these pages: a page of another site cannot read it, so it
     # cannot make the browser change anything here.
     app.state.token = secrets.token_urlsafe(32)
