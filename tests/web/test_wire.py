@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import networth, portfolio, query
+from scrooge import build, networth, portfolio, query
 from scrooge.web import wire
 
 
@@ -32,6 +32,19 @@ def test_any_other_error_is_not_swallowed() -> None:
 
     with pytest.raises(ValueError, match="a bug"):
         wire.unless_rate_missing([], broken, None)
+
+
+def test_build_info_is_serialized_with_and_without_sha() -> None:
+    assert wire.build(build.Info(version="0.1.0", sha="ccfa0c1", date="2026-11-30")) == {
+        "version": "0.1.0",
+        "sha": "ccfa0c1",
+        "date": "2026-11-30",
+    }
+    assert wire.build(build.Info(version="0.1.0", sha=None, date="2026-11-30")) == {
+        "version": "0.1.0",
+        "sha": None,
+        "date": "2026-11-30",
+    }
 
 
 def test_a_person_is_sent_without_a_day_covered_unless_one_is_given() -> None:

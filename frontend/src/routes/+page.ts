@@ -15,7 +15,8 @@ import {
 	perfCacheKey,
 	sanitizeAccountsParam
 } from '#lib/overview/portfolioPerformance.js';
-import { DEFAULT_RANGE, RANGES, type Range } from '#lib/overview/range.js';
+import { DEFAULT_RANGE, type Range } from '#lib/overview/range.js';
+import { parseRange } from '#lib/period.js';
 import type {
 	Attention,
 	InvestmentIncome,
@@ -42,12 +43,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 			by: asked === 'owner' && !people ? ('asset' as const) : asked,
 			monthParam: url.searchParams.get('month') ?? '',
 			recapMode: oneOf(url, 'recap', RECAP_MODES, 'month'),
-			range: oneOf(
-				url,
-				'range',
-				RANGES.map((option) => option.value),
-				DEFAULT_RANGE
-			),
+			range: parseRange(url.searchParams.get('range'), DEFAULT_RANGE),
 			view: url.searchParams.get('view'),
 			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner')),
 			compareParam: sanitizeCompareParam(url.searchParams.get('compare'))

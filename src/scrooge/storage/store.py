@@ -1256,3 +1256,70 @@ def logo(conn: sqlite3.Connection, symbol: str) -> Logo | None:
         "SELECT media_type, image, digest FROM logos WHERE symbol = ?", (symbol,)
     ).fetchone()
     return None if row is None else Logo(row[0], bytes(row[1]), row[2])
+
+
+@dataclass(frozen=True, slots=True)
+class DismissedRecurrence:
+    """A detected recurring payment that was dismissed as not recurring."""
+
+    id: str
+    owner: str
+    account: str
+    name: str
+    every: str  # "monthly" or "yearly"
+    dismissed_at: str
+
+
+def dismiss_recurrence(  # noqa: PLR0913  # one argument per column
+    conn: sqlite3.Connection,
+    recurrence_id: str,
+    owner: int,
+    *,
+    account: str,
+    name: str,
+    every: str,
+    dismissed_at: str,
+) -> None:
+    """Remember that `recurrence_id` was dismissed as not recurring."""
+    conn.execute(
+        "INSERT INTO dismissed_recurrences (id, owner_id, account, name, every, dismissed_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, account = excluded.account, "
+        "name = excluded.name, every = excluded.every, dismissed_at = excluded.dismissed_at",
+        (recurrence_id, owner, account, name, every, dismissed_at),
+    )
+
+
+def restore_recurrence(conn: sqlite3.Connection, recurrence_id: str) -> bool:
+    """Remove a dismissed recurrence so it is listed again; False when it was not dismissed."""
+    return (
+        conn.execute("DELETE FROM dismissed_recurrences WHERE id = ?", (recurrence_id,)).rowcount
+        > 0
+    )
+
+
+def dismissed_recurrences(
+    conn: sqlite3.Connection, owner: str | None = None
+) -> tuple[DismissedRecurrence, ...]:
+    """The dismissed recurrences of `owner`, or of everyone, most recently dismissed first."""
+    rows = conn.execute(
+        "SELECT d.id, o.name, d.account, d.name, d.every, d.dismissed_at "
+        "FROM dismissed_recurrences d JOIN owners o ON o.id = d.owner_id "
+        "WHERE o.name = coalesce(?, o.name) "
+        "ORDER BY d.dismissed_at DESC, d.name, d.id",
+        (owner,),
+    ).fetchall()
+    return tuple(
+        DismissedRecurrence(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), str(r[5]))
+        for r in rows
+    )
+
+
+def dismissed_recurrence_ids(conn: sqlite3.Connection, owner: str | None = None) -> set[str]:
+    """The ids of dismissed recurrences of `owner`, or of everyone."""
+    rows = conn.execute(
+        "SELECT d.id FROM dismissed_recurrences d JOIN owners o ON o.id = d.owner_id "
+        "WHERE o.name = coalesce(?, o.name)",
+        (owner,),
+    ).fetchall()
+    return {str(r[0]) for r in rows}

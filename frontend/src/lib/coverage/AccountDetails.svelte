@@ -10,7 +10,7 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 	import Download from '@lucide/svelte/icons/download';
 	import { errorMessage, send } from '#lib/api.js';
 	import { day, dayOfYear } from '#lib/format/date.js';
-	import { exact } from '#lib/format/number.js';
+	import { currencySymbol, exact } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { StatementFile, StatementsAccount, TypedFigureItem } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -253,7 +253,7 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 									<Amount value={item.amount} currency={item.currency} />
 								{:else if item.quantity !== null && item.symbol}
 									<span>{exact(item.quantity)} {item.symbol}</span>
-									<span class="text-caption text-ink-muted">({item.currency})</span>
+									<span class="text-caption text-ink-muted">({currencySymbol(item.currency)})</span>
 								{/if}
 							</p>
 							<p class="text-caption text-ink-muted">

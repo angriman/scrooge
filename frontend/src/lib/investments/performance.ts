@@ -6,7 +6,8 @@
 import { addDays, day, daysBetween } from '#lib/format/date.js';
 import { approximate, money, signedPercent } from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
-import { daysBack, RANGES, rangeOptions, type Range } from '#lib/overview/range.js';
+import { daysBack, rangeOptions } from '#lib/overview/range.js';
+import { isYearRange, parseRange, type Range } from '#lib/period.js';
 import type {
 	Amount,
 	BenchmarkReturn,
@@ -17,21 +18,27 @@ import type {
 } from '#lib/types.js';
 import { baselineLabel } from './baselines.js';
 
-export { RANGES, rangeOptions, type Range };
+export { rangeOptions, type Range };
 
 /** `performance.DEFAULT_RANGE`: the year to date, unless another range is asked. */
 export const DEFAULT_RANGE: Range = 'ytd';
 
-/** The range in an address, `ytd` when it names none the overview offers. */
+/** The range in an address, `ytd` when it names none offered. */
 export function rangeOf(asked: string | null): Range {
-	const value = asked?.toLowerCase();
-	return RANGES.some((range) => range.value === value) ? (value as Range) : DEFAULT_RANGE;
+	return parseRange(asked, DEFAULT_RANGE);
 }
 
-/** What the time-weighted return is called after a figure: `this year`, `over the past month`;
- * `since 1 Sep 2026` when it counts from a later day (money was first put in later, or the
- * history starts after the range would). */
+/** What the time-weighted return is called after a figure: `this year`, `over the past month`,
+ * `in 2025`; `since 1 Sep 2026` or `from ... to ...` when it counts from a later day (money was
+ * first put in later, or the history starts after the range would). */
 export function over(range: Range, first: Day, last: Day, since: Day | null = null): string {
+	if (isYearRange(range)) {
+		const start = since && since > first ? since : first;
+		if (start === `${range}-01-01` && last === `${range}-12-31`) {
+			return t('investments.inYear', { year: range });
+		}
+		return t('investments.fromTo', { first: day(start), last: day(last) });
+	}
 	if (since && since > first) return t('investments.sinceDay', { date: day(since) });
 	const back = daysBack(range, last);
 	if (back === null || addDays(last, 1 - back) !== first) {
@@ -40,14 +47,12 @@ export function over(range: Range, first: Day, last: Day, since: Day | null = nu
 	switch (range) {
 		case '1m':
 			return t('investments.overPastMonth');
-		case '3m':
-			return t('investments.overPast3Months');
-		case 'ytd':
-			return t('investments.thisYear');
+		case '6m':
+			return t('investments.overPast6Months');
 		case '1y':
 			return t('investments.overPastYear');
-		case '3y':
-			return t('investments.overPast3Years');
+		case 'ytd':
+			return t('investments.thisYear');
 	}
 	return t('investments.sinceDay', { date: day(first) });
 }

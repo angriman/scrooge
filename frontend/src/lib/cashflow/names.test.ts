@@ -11,6 +11,9 @@ import {
 
 describe('the names of the cash flow', () => {
 	it('says the range in words', () => {
+		expect(rangeName('1m', '2026-09-01', null, '2026-09-30')).toBe('over the last month');
+		expect(rangeName('6m', '2026-04-01', null, '2026-09-30')).toBe('over the last 6 months');
+		expect(rangeName('1y', '2025-10-01', null, '2026-09-30')).toBe('over the last 12 months');
 		expect(rangeName('Year to date', '2026-01-01', null, '2026-09-30')).toBe('this year so far');
 		expect(rangeName('12m', '2025-10-01', null, '2026-09-30')).toBe('over the last 12 months');
 		expect(rangeName('all', '2025-07-01', null, '2026-09-30')).toBe('since the first statement');
@@ -20,12 +23,22 @@ describe('the names of the cash flow', () => {
 	});
 
 	it('falls back to dates when a preset or year starts after its nominal start', () => {
+		expect(rangeName('6m', '2026-08-01', null, '2026-09-30')).toBe('since 1 Aug 2026');
 		expect(rangeName('ytd', '2026-08-01', null, '2026-09-30')).toBe('since 1 Aug 2026');
-		expect(rangeName('12m', '2026-08-01', null, '2026-09-30')).toBe('since 1 Aug 2026');
-		expect(rangeName('12m', '2026-01-01', '2026-08-31', '2026-08-31')).toBe('since 1 Jan 2026');
+		expect(rangeName('1y', '2026-08-01', null, '2026-09-30')).toBe('since 1 Aug 2026');
+		expect(rangeName('1y', '2026-01-01', '2026-08-31', '2026-08-31')).toBe('since 1 Jan 2026');
 		expect(rangeName('2025', '2025-07-01', '2025-12-31', '2026-09-30')).toBe(
 			'from 1 Jul 2025 to 31 Dec 2025'
 		);
+	});
+
+	it('formats standardized range pill labels in English', () => {
+		expect(rangePillLabel({ key: '1m', label: '1M' })).toBe('1M');
+		expect(rangePillLabel({ key: '6m', label: '6M' })).toBe('6M');
+		expect(rangePillLabel({ key: '1y', label: '1Y' })).toBe('1Y');
+		expect(rangePillLabel({ key: 'ytd', label: 'YTD' })).toBe('YTD');
+		expect(rangePillLabel({ key: '2025', label: '2025' })).toBe('2025');
+		expect(rangePillLabel({ key: 'all', label: 'All' })).toBe('All');
 	});
 
 	it('gives the largest categories a colour each and the rest one together', () => {
@@ -40,12 +53,18 @@ describe('the names of the cash flow', () => {
 	it('localizes range labels, range sentences, and spending slice names in Italian', () => {
 		setLanguage('it');
 		try {
-			expect(rangePillLabel({ key: 'ytd', label: 'Year to date' })).toBe('Da inizio anno');
-			expect(rangePillLabel({ key: '12m', label: 'Last 12 months' })).toBe('Ultimi 12 mesi');
+			expect(rangePillLabel({ key: '1m', label: '1M' })).toBe('1M');
+			expect(rangePillLabel({ key: '6m', label: '6M' })).toBe('6M');
+			expect(rangePillLabel({ key: '1y', label: '1Y' })).toBe('1A');
+			expect(rangePillLabel({ key: 'ytd', label: 'YTD' })).toBe('YTD');
+			expect(rangePillLabel({ key: '2025', label: '2025' })).toBe('2025');
 			expect(rangePillLabel({ key: 'all', label: 'All' })).toBe('Tutto');
+			expect(rangeName('1m', '2026-09-01', null, '2026-09-30')).toBe('nell’ultimo mese');
+			expect(rangeName('6m', '2026-04-01', null, '2026-09-30')).toBe('negli ultimi 6 mesi');
+			expect(rangeName('1y', '2025-10-01', null, '2026-09-30')).toBe('negli ultimi 12 mesi');
 			expect(rangeName('Year to date', '2026-01-01', null, '2026-09-30')).toBe('da inizio anno');
 			expect(rangeName('ytd', '2026-08-01', null, '2026-09-30')).toBe('dal 1 Ago 2026');
-			expect(rangeName('12m', '2026-01-01', '2026-08-31', '2026-08-31')).toBe('dal 1 Gen 2026');
+			expect(rangeName('1y', '2026-01-01', '2026-08-31', '2026-08-31')).toBe('dal 1 Gen 2026');
 			expect(rangeName('2025', '2025-01-01', '2025-12-31', '2026-09-30')).toBe('nel 2025');
 			expect(rangeName('2025', '2025-07-01', '2025-12-31', '2026-09-30')).toBe(
 				'dal 1 Lug 2025 al 31 Dic 2025'

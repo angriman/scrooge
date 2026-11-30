@@ -8,6 +8,10 @@ import { approximate } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { Amount, HeldInstrument, HoldingReturns, PeriodReturn } from '#lib/types.js';
 
+/** Fixed-width desktop grid shared by the column header bar and every holding row:
+ * holding · share · value · gain/return · chevron. */
+export const HOLDINGS_GRID = 'sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]';
+
 /** Unique key for one held instrument across currency and asset class. */
 export function holdingKey(holding: Pick<HeldInstrument, 'symbol' | 'currency' | 'asset'>): string {
 	return `${holding.symbol}|${holding.currency}|${holding.asset}`;
@@ -51,6 +55,11 @@ const SORT_KEYS: Record<Sort, MessageKey> = {
 /** The sort choices in the active language. */
 export function sortOptions(): { value: Sort; label: string }[] {
 	return SORTS.map((sort) => ({ value: sort.value, label: t(SORT_KEYS[sort.value]) }));
+}
+
+/** Column header message key for the gain/return column, adapting to the active sort. */
+export function returnHeaderKey(sort: Sort): MessageKey {
+	return sort === 'year' ? 'holdings.colYearReturn' : 'holdings.colGainReturn';
 }
 
 const PERIOD_KEYS: Record<PeriodReturn['range'], MessageKey> = {

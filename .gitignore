@@ -46,7 +46,10 @@ CLAUDE.local.md
 GEMINI.local.md
 AGENTS.md
 .claude/
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/scrooge-factory/
 
 # Tooling caches
 .mypy_cache/

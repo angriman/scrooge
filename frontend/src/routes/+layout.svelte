@@ -19,6 +19,7 @@
 	import type { LayoutProps } from './$types';
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { post } from '#lib/api.js';
+	import { formatBuildLabel } from '#lib/build.js';
 	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
 	import { asked, stepTo } from '#lib/moved.js';
 	import { renamed } from '#lib/renamed.js';
@@ -57,6 +58,7 @@
 
 	const owner = $derived(page.url.searchParams.get('owner') ?? EVERYONE);
 	const currency = $derived(page.url.searchParams.get('currency') ?? data.session.currency);
+	const buildLabel = $derived(formatBuildLabel(data.session.build, __BUILD_DATE__));
 	// Up to when the statements of whose figures are shown are all in.
 	const covered = $derived(coveredUpTo(data.session.people, owner));
 	const people = $derived([
@@ -94,7 +96,7 @@
 	<title>scrooge</title>
 </svelte:head>
 
-<div class="min-h-dvh">
+<div class="flex min-h-dvh flex-col">
 	<a
 		href="#content"
 		class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-brand focus:px-3 focus:py-2 focus:text-small focus:font-medium focus:text-on-brand focus:shadow-float"
@@ -210,8 +212,17 @@
 	<main
 		id="content"
 		tabindex="-1"
-		class="mx-auto max-w-[1440px] px-4 py-6 focus:outline-none sm:px-6"
+		class="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 focus:outline-none sm:px-6"
 	>
 		{@render children()}
 	</main>
+
+	{#if buildLabel}
+		<footer
+			aria-label={t('footer.buildLabel')}
+			class="mx-auto w-full max-w-[1440px] px-4 py-3 text-right text-caption text-ink-muted tabular-nums sm:px-6"
+		>
+			{buildLabel}
+		</footer>
+	{/if}
 </div>

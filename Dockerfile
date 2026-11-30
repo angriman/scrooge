@@ -16,6 +16,8 @@ WORKDIR /web/frontend
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci
 COPY frontend ./
+ARG SCROOGE_BUILD_DATE=""
+ENV SCROOGE_BUILD_DATE=$SCROOGE_BUILD_DATE
 # Into ../src/scrooge/web/spa, as `make web` does: /web/src/scrooge/web/spa.
 RUN npm run build
 
@@ -55,9 +57,14 @@ RUN apt-get update \
 
 COPY --from=build /opt/scrooge /opt/scrooge
 
+ARG SCROOGE_GIT_SHA=""
+ARG SCROOGE_BUILD_DATE=""
+
 ENV PATH=/opt/scrooge/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    SCROOGE_GIT_SHA=$SCROOGE_GIT_SHA \
+    SCROOGE_BUILD_DATE=$SCROOGE_BUILD_DATE
 
 # Not root. deploy/compose.yaml names the user that owns the data folder instead (.env);
 # nothing in the image belongs to this one, so any other works as well.

@@ -8,7 +8,7 @@ of securities alone.
 <script lang="ts">
 	import { PieChart, type ChartState } from 'layerchart';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { approximate, money, percent, sum } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money, percent, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Part, Series } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -17,7 +17,7 @@ of securities alone.
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { allocationChartLabel } from './allocation.js';
-	import { moved } from './range.js';
+	import { movedBetween, type RangeWindow } from './range.js';
 
 	interface Props {
 		/** Every type, with its share of net worth: what is owed is negative. */
@@ -26,13 +26,13 @@ of securities alone.
 		held: Part[];
 		/** The types day by day, for how each moved over the range. */
 		series: Series | null;
-		/** How many days the range goes back (null: all of the history), and its name. */
-		back: number | null;
+		/** The active index window over `series`, and its name. */
+		window: RangeWindow | null;
 		label: string;
 		currency: string;
 	}
 
-	let { assets, held, series, back, label, currency }: Props = $props();
+	let { assets, held, series, window, label, currency }: Props = $props();
 
 	const colorOf = assetColor;
 	// Cash below zero is a debt (a margin loan): it is called what it is.
@@ -41,7 +41,7 @@ of securities alone.
 	const heldTotal = $derived(sum(held.map((part) => part.value)));
 	const movedOf = (name: string) => {
 		const part = series?.parts.find((each) => each.name === name);
-		return part ? moved(part.values, back, part.arrived) : null;
+		return part ? movedBetween(part.values, window, part.arrived) : null;
 	};
 
 	let context = $state<ChartState<Part>>();
@@ -76,7 +76,7 @@ of securities alone.
 				{:else}
 					<span class="text-caption text-ink-secondary">{t('overview.owned')}</span>
 					<span class="text-title font-medium text-ink">{money(heldTotal, 0)}</span>
-					<span class="text-caption text-ink-muted">{currency}</span>
+					<span class="text-caption text-ink-muted">{currencySymbol(currency)}</span>
 				{/if}
 			</div>
 		</div>

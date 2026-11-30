@@ -46,7 +46,14 @@
 		type PortfolioPerfLoader
 	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
-	import { daysBack, DEFAULT_RANGE, RANGES, rangeLabel, type Range } from '#lib/overview/range.js';
+	import {
+		DEFAULT_RANGE,
+		rangeLabel,
+		rangeOptions,
+		rangeWindow,
+		type Range
+	} from '#lib/overview/range.js';
+	import { parseRange } from '#lib/period.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { here, oneOf, show } from '#lib/view.js';
@@ -261,13 +268,16 @@
 	}
 
 	// The range only changes the address: the page has every day already.
-	const range = $derived(
-		oneOf(
-			here(),
-			'range',
-			RANGES.map((option) => option.value),
-			DEFAULT_RANGE
-		)
+	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
+	const availableRanges = $derived(rangeOptions(series?.first ?? null, lastDay));
+	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
+	const range = $derived<Range>(
+		availableRanges.some((option) => option.value === askedRange) ? askedRange : DEFAULT_RANGE
+	);
+	const assetsWindow = $derived(
+		data.assets.series?.first
+			? rangeWindow(range, data.assets.series.first, data.assets.series.total.length)
+			: null
 	);
 	// The chart or the table of the month-ends: a view of the page, which loads nothing again.
 	const view = $derived(
@@ -365,8 +375,6 @@
 		perfHidden = new Set();
 		perfHovered = null;
 	});
-	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
-	const back = $derived(lastDay ? daysBack(range, lastDay) : null);
 
 	// The investments card follows the range: each is asked once, when first chosen. Signed out
 	// meanwhile, the card says so and the page goes to sign in, as a load of the page would.
@@ -562,7 +570,7 @@
 				assets={figures.assets}
 				held={figures.held}
 				series={data.assets.series}
-				{back}
+				window={assetsWindow}
 				label={rangeLabel(range, series.first)}
 				{currency}
 			/>
