@@ -718,7 +718,8 @@ def test_the_cash_flow_is_of_the_year_to_date_unless_a_range_is_asked(client: Te
     assert [category["name"] for category in shown["categories"]] == ["Food"]
     assert shown["categories"][0]["monthly"] == "120.00"
     assert shown["totals"]["spent"] == "120.00"
-    assert {line["currency"] for line in shown["as_paid"]} <= {"CHF", "EUR", "USD"}
+    assert "as_paid" not in shown
+    assert "as_paid_totals" not in shown
     quarters = client.get("/api/cashflow", params={"by": "quarter", "from": "2026-07"}).json()
     assert [period["name"] for period in quarters["report"]["periods"]] == ["2026-Q3"]
 

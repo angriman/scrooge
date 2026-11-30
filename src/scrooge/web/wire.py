@@ -695,9 +695,8 @@ def _totals(totals: savings.Totals | None) -> JSON | None:
 
 def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
     """The cash flow of a range: what was saved, where the money went and where it came from,
-    period by period and in all, converted into one currency; and income and expenses in each
-    currency as they were paid."""
-    spent, earned, kept, flow = shown.spending, shown.income, shown.savings, shown.cashflow
+    period by period and in all, converted into one currency."""
+    spent, earned, kept = shown.spending, shown.income, shown.savings
     # The same periods, by name: one of them may leave out those it has nothing for.
     spent_in = {period.name: period.parts for period in spent.periods}
     earned_in = {period.name: period.groups for period in earned.periods}
@@ -765,26 +764,6 @@ def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
                 "year_before": number(s.year_before),
             }
             for s in earned.sources
-        ],
-        "as_paid": [
-            {
-                "period": balance.period,
-                "currency": balance.currency,
-                "income": number(balance.income),
-                "expenses": number(balance.expenses),
-                "investing": number(balance.investing),
-            }
-            for balance in flow.balances
-        ],
-        "as_paid_totals": [
-            {
-                "currency": line.currency,
-                "side": line.side,
-                "category": label(line.category),
-                "count": line.count,
-                "total": number(line.total),
-            }
-            for line in flow.totals
         ],
         "through": day(kept.through),
         "paid_by": _paid_by(shown.paid_by, label),

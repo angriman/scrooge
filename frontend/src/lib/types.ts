@@ -651,21 +651,6 @@ export interface CashFlowReport {
 		usual: Amount | null;
 		year_before: Amount | null;
 	}[];
-	/** Income and expenses in each currency, as paid: nothing converted. */
-	as_paid: {
-		period: string;
-		currency: string;
-		income: Amount;
-		expenses: Amount;
-		investing: Amount;
-	}[];
-	as_paid_totals: {
-		currency: string;
-		side: string;
-		category: string;
-		count: number;
-		total: Amount;
-	}[];
 	through: string | null;
 	/** Who paid what the household spent; null for one person, or with only one. */
 	paid_by: PaidBy | null;

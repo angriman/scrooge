@@ -438,10 +438,6 @@ export const it: Messages = {
 	'cashflow.hideDismissed': 'Nascondi i {count} ignorati',
 	'cashflow.restoreRecurring': 'Ripristina',
 	'cashflow.restoreRecurringAria': 'Ripristina {name} tra i ricorrenti',
-	'cashflow.asPaidSummary': 'Per ciascuna valuta, al cambio originale',
-	'cashflow.asPaidNote':
-		'Entrate e uscite per valuta prima della conversione. Investimenti indica i flussi da e verso i titoli.',
-	'cashflow.colInvesting': 'Investimenti',
 
 	'investments.pageTitle': 'Investimenti · scrooge',
 	'investments.pageTitlePerformance': 'Rendimento · scrooge',
