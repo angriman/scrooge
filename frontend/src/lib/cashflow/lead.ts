@@ -38,6 +38,7 @@ export interface LeadSummary {
 	hasIncome: boolean;
 	hasIncomeRate: boolean;
 	hasSalary: boolean;
+	incomeBelowSalary: boolean;
 	fromWork: Amount | null;
 	spentOfIncome: Amount | null;
 	savedOfIncome: Amount | null;
@@ -144,12 +145,13 @@ export function summarizeLead(totals: Saved, yearBefore: Saved | null): LeadSumm
 	const hasIncome = incomeValue > 0;
 	const hasIncomeRate = totals.rate !== null && incomeValue > 0;
 	const hasSalary = totals.rate_salary !== null && workValue > 0;
+	const incomeBelowSalary = hasSalary && difference(totals.income, totals.work).startsWith('-');
 
 	const spentOfIncome = hasIncomeRate ? percentOf(totals.spent, totals.income, 4) : null;
 	const savedOfIncome = hasIncomeRate ? totals.rate : null;
 	const spentOfSalary = hasSalary ? percentOf(totals.spent, totals.work, 4) : null;
 	const savedOfSalary = hasSalary ? totals.rate_salary : null;
-	const fromWork = hasSalary ? totals.from_work : null;
+	const fromWork = hasSalary && !incomeBelowSalary ? totals.from_work : null;
 
 	const priorHasIncomeRate =
 		yearBefore !== null && yearBefore.rate !== null && approximate(yearBefore.income) > 0;
@@ -186,6 +188,7 @@ export function summarizeLead(totals: Saved, yearBefore: Saved | null): LeadSumm
 		hasIncome,
 		hasIncomeRate,
 		hasSalary,
+		incomeBelowSalary,
 		fromWork,
 		spentOfIncome,
 		savedOfIncome,
