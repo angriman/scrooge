@@ -423,6 +423,11 @@ export const en = {
 	'cashflow.flowIn': 'Came in',
 	'cashflow.saved': 'Saved',
 	'cashflow.flowAria': 'Where the money came from and where it went',
+	'cashflow.flowOfMoneyIn': '{pct} of money in',
+	'cashflow.flowOfSpending': '{pct} of spending',
+	'cashflow.flowOfTotalFlow': '{pct} of total flow',
+	'cashflow.flowNodeAria': '{label}: {amount}, {detail}',
+	'cashflow.downloadFlowPngAria': 'Download flow diagram as PNG',
 	'cashflow.overTimeAria':
 		'Income above the line and spending below it, period by period, with the savings rate',
 	'cashflow.overTimeEmptyPeriod': 'No income or spending in this period.',

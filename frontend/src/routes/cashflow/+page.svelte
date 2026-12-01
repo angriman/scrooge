@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { post } from '#lib/api.js';
 	import Flow from '#lib/cashflow/Flow.svelte';
+	import { flowRangeSlug } from '#lib/cashflow/flowExport.js';
 	import Income from '#lib/cashflow/Income.svelte';
 	import Lead from '#lib/cashflow/Lead.svelte';
 	import OverTime from '#lib/cashflow/OverTime.svelte';
@@ -174,9 +175,12 @@
 		paidBack={report.paid_back}
 	/>
 
-	<Panel class="mt-6" title={t('cashflow.viewFlow')}>
-		<Flow {report} {colors} />
-	</Panel>
+	<Flow
+		{report}
+		{colors}
+		rangeSlug={flowRangeSlug(chosen || null, flow.first, flow.last)}
+		class="mt-6"
+	/>
 
 	<Panel class="mt-6" title={t('cashflow.viewTime')}>
 		{#snippet actions()}
