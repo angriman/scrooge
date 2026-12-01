@@ -485,6 +485,34 @@
 					errors={perfErrors}
 				/>
 			{/snippet}
+			{#snippet performanceBreakdown()}
+				<PortfolioPerformanceCard
+					part="breakdown"
+					report={activePerfResponse?.performance ?? null}
+					title={perfTitle}
+					{currency}
+					through={null}
+					multiplePeople={Boolean(data.people)}
+					{range}
+					by={perfBy}
+					onby={(chosen: PerfBreakdown) =>
+						show(
+							here(),
+							{ perf_by: chosen === DEFAULT_PERF_BREAKDOWN ? null : chosen },
+							{ shallow: true }
+						)}
+					top={perfTop}
+					ontop={(chosen: number) => show(here(), { top: topParam(chosen) }, { shallow: true })}
+					onaccounts={(chosen: string | null) =>
+						show(here(), { accounts: chosen }, { shallow: true })}
+					hidden={perfHidden}
+					onhidden={(next) => (perfHidden = next)}
+					hovered={perfHovered}
+					onhover={(next) => (perfHovered = next)}
+					loading={perfLoading}
+					errors={perfErrors}
+				/>
+			{/snippet}
 			{#snippet performanceControls()}
 				<PortfolioPerformanceCard
 					part="controls"

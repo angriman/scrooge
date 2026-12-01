@@ -254,6 +254,7 @@ export const it: Messages = {
 		'Nessun conto selezionato. Scegli i conti sopra o ripristina la selezione predefinita.',
 	'overview.perfUseDefaultAccounts': 'Usa conti predefiniti',
 	'overview.perfLoading': 'Calcolo del rendimento del portafoglio…',
+	'overview.perfNotesAria': 'Note sul rendimento',
 
 	'monthSection.earlierMonth': 'Mese precedente: {month}',
 	'monthSection.laterMonth': 'Mese successivo: {month}',

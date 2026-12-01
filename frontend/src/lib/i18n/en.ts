@@ -248,6 +248,7 @@ export const en = {
 		'No accounts are selected. Choose accounts above or restore the default selection.',
 	'overview.perfUseDefaultAccounts': 'Use default accounts',
 	'overview.perfLoading': 'Working out portfolio performance…',
+	'overview.perfNotesAria': 'Performance notes',
 
 	'monthSection.earlierMonth': 'Earlier month: {month}',
 	'monthSection.laterMonth': 'Later month: {month}',

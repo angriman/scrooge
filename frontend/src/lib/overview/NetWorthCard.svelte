@@ -74,6 +74,7 @@ dialog.
 		/** The month-ends, asked for once the table dialog is opened. */
 		months: Promise<NetWorthMonths> | null;
 		performanceHeader?: Snippet;
+		performanceBreakdown?: Snippet;
 		performanceControls?: Snippet;
 		performanceBody?: Snippet;
 	}
@@ -99,6 +100,7 @@ dialog.
 		ontableopen,
 		months,
 		performanceHeader,
+		performanceBreakdown,
 		performanceControls,
 		performanceBody
 	}: Props = $props();
@@ -150,6 +152,21 @@ dialog.
 		);
 	});
 	const leftOut = $derived(change && change.arrived !== '0' ? change.arrived : null);
+	const leftOutText = $derived(
+		leftOut
+			? t('overview.leavesOutArrived', {
+					amount: money(leftOut, 0),
+					currency: currencySymbol(currency)
+				})
+			: ''
+	);
+	const whenText = $derived(
+		hovered
+			? t('overview.onDay', { date: day(hovered.day) })
+			: `${t('overview.asOf', { date: day(lastDay) })}${
+					through ? t('overview.statementsUpTo', { date: day(through) }) : ''
+				}`
+	);
 
 	// What the headline adds up: the fewer names, whether those left out or those kept.
 	const shownTitle = $derived(
@@ -239,14 +256,8 @@ dialog.
 			>
 				<Amount value={headline} {currency} />
 			</p>
-			<p class="mt-1 text-small text-ink-muted [grid-area:when]">
-				{#if hovered}
-					{t('overview.onDay', { date: day(hovered.day) })}
-				{:else}
-					{t('overview.asOf', { date: day(lastDay) })}{#if through}{t('overview.statementsUpTo', {
-							date: day(through)
-						})}{/if}
-				{/if}
+			<p class="mt-1 text-small text-ink-muted [grid-area:when] sm:truncate" title={whenText}>
+				{whenText}
 			</p>
 			<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
 				{rangeLabel(range, series.first)}
@@ -254,50 +265,71 @@ dialog.
 			<Performance
 				amount={change?.amount ?? null}
 				percent={change?.percent ?? null}
-				class="mt-1 [grid-area:moved] sm:justify-end sm:text-right"
+				class="mt-1 min-h-9 [grid-area:moved] sm:min-h-0 sm:justify-end sm:text-right"
 			/>
 			{#if leftOut}
-				<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
-					{t('overview.leavesOutArrived', {
-						amount: money(leftOut, 0),
-						currency: currencySymbol(currency)
-					})}
+				<p
+					class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:max-w-64 sm:justify-self-end sm:truncate sm:text-right md:max-w-88 lg:max-w-lg"
+					title={leftOutText}
+				>
+					{leftOutText}
+				</p>
+			{:else}
+				<p
+					class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right"
+					aria-hidden="true"
+				>
+					&nbsp;
 				</p>
 			{/if}
 		</div>
 	{/if}
 
-	<div class="mt-4 flex flex-wrap items-center justify-end gap-2 px-5">
-		<Segmented
-			label={t('overview.showAria')}
-			value={view}
-			options={views}
-			onchange={(chosen) => {
-				hidden = new Set();
-				hovered = null;
-				pinnedSlice = null;
-				activeSlice = null;
-				legendHovered = null;
-				onview(chosen);
-			}}
-		/>
-		{#if view === 'chart' && breakdowns.length > 1}
+	<div
+		class="mt-4 flex flex-col items-end gap-2 px-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-end lg:gap-1.5 xl:gap-2"
+	>
+		<div class="flex max-w-full flex-wrap items-center justify-end gap-2 lg:contents">
 			<Segmented
-				label={t('overview.cutChartByAria')}
-				value={by}
-				options={breakdowns}
-				onchange={onby}
+				label={t('overview.showAria')}
+				value={view}
+				options={views}
+				onchange={(chosen) => {
+					hidden = new Set();
+					hovered = null;
+					pinnedSlice = null;
+					activeSlice = null;
+					legendHovered = null;
+					onview(chosen);
+				}}
 			/>
-		{:else if view === 'performance' && performanceControls}
-			{@render performanceControls()}
-		{/if}
-		<Segmented label={t('overview.rangeAria')} value={range} options={ranges} onchange={onrange} />
-		<TableButton
-			bind:ref={tableButton}
-			label={t('overview.openTableAria')}
-			open={tableOpen}
-			onclick={() => ontableopen(!tableOpen)}
-		/>
+			{#if view === 'chart' && breakdowns.length > 1}
+				<Segmented
+					label={t('overview.cutChartByAria')}
+					value={by}
+					options={breakdowns}
+					onchange={onby}
+				/>
+			{:else if view === 'performance' && performanceBreakdown}
+				{@render performanceBreakdown()}
+			{/if}
+		</div>
+		<div class="flex max-w-full flex-wrap items-center justify-end gap-2 lg:contents">
+			{#if view === 'performance' && performanceControls}
+				{@render performanceControls()}
+			{/if}
+			<Segmented
+				label={t('overview.rangeAria')}
+				value={range}
+				options={ranges}
+				onchange={onrange}
+			/>
+			<TableButton
+				bind:ref={tableButton}
+				label={t('overview.openTableAria')}
+				open={tableOpen}
+				onclick={() => ontableopen(!tableOpen)}
+			/>
+		</div>
 	</div>
 
 	{#if view === 'performance' && performanceBody}

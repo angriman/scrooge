@@ -51,14 +51,15 @@
 	<Popover.Root bind:open>
 		<Popover.Trigger
 			aria-label={triggerAria}
+			title={buttonLabel}
 			class={cn(
-				'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors sm:h-8',
+				'inline-flex h-11 items-center gap-1 rounded-control border px-2 text-small transition-colors sm:h-8',
 				selected.length === 0
 					? 'border-line bg-sunken text-ink hover:border-line-strong'
 					: 'border-brand/40 bg-brand-soft text-ink'
 			)}
 		>
-			<span class="max-w-44 truncate">{buttonLabel}</span>
+			<span class="max-w-28 truncate xl:max-w-36">{buttonLabel}</span>
 			<ChevronDown class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 		</Popover.Trigger>
 		<Popover.Portal>
@@ -117,12 +118,13 @@
 						</ul>
 					</div>
 				{/each}
-				<div class="mt-2 flex items-center justify-end border-t border-line px-2 pt-2 text-small">
+				<div class="mt-2 flex items-center justify-between gap-3 border-t border-line px-2 pt-2">
+					<p class="text-caption text-ink-muted">{t('baselines.rebalanceNote')}</p>
 					<button
 						type="button"
 						disabled={selected.length === 0}
 						onclick={clearAll}
-						class="font-medium text-brand hover:text-brand-hover disabled:text-ink-muted"
+						class="shrink-0 text-small font-medium text-brand hover:text-brand-hover disabled:text-ink-muted"
 					>
 						{t('baselines.clear')}
 					</button>
