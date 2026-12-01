@@ -1,14 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
 import { assetName, liquidityName } from '#lib/design/data.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashPart, Part } from '#lib/types.js';
-import { ALLOCATION_MODES, allocationChartLabel, isCashPart } from './allocation.js';
+import Allocation from './Allocation.svelte';
+import {
+	ALLOCATION_MODES,
+	allocationChartLabel,
+	cashDivergingChartLabel,
+	hasNegativeCash,
+	isCashPart,
+	visibleCashParts
+} from './allocation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const allocationSource = readFileSync(resolve(here, 'Allocation.svelte'), 'utf8');
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 describe('allocationChartLabel', () => {
 	const held: Part[] = [
@@ -56,32 +69,91 @@ describe('allocationChartLabel', () => {
 
 	it('localizes the allocation ring label in Italian across all modes', () => {
 		setLanguage('it');
-		try {
-			expect(allocationChartLabel(held, (part) => assetName(part.name), 'asset')).toBe(
-				'Allocazione degli attivi per tipo: ETF 50.0%, Liquidità 30.0%, 2º pilastro 20.0%'
-			);
-			expect(allocationChartLabel([], (part) => assetName(part.name), 'asset')).toBe(
-				'Allocazione degli attivi per tipo'
-			);
-			expect(
-				allocationChartLabel(liquidityHeld, (part) => liquidityName(part.name), 'liquidity')
-			).toBe('Allocazione degli attivi per liquidità: Liquido 80.0%, Vincolato 20.0%');
-			expect(allocationChartLabel([], (part) => liquidityName(part.name), 'liquidity')).toBe(
-				'Allocazione degli attivi per liquidità'
-			);
-			expect(allocationChartLabel(cashHeld, (part) => part.name, 'cash')).toBe(
-				'Allocazione della cassa per valuta: CHF 60.0%, EUR 40.0%'
-			);
-			expect(allocationChartLabel([], (part) => part.name, 'cash')).toBe(
-				'Allocazione della cassa per valuta'
-			);
-		} finally {
-			setLanguage('en');
-		}
+		expect(allocationChartLabel(held, (part) => assetName(part.name), 'asset')).toBe(
+			'Allocazione degli attivi per tipo: ETF 50.0%, Liquidità 30.0%, 2º pilastro 20.0%'
+		);
+		expect(allocationChartLabel([], (part) => assetName(part.name), 'asset')).toBe(
+			'Allocazione degli attivi per tipo'
+		);
+		expect(
+			allocationChartLabel(liquidityHeld, (part) => liquidityName(part.name), 'liquidity')
+		).toBe('Allocazione degli attivi per liquidità: Liquido 80.0%, Vincolato 20.0%');
+		expect(allocationChartLabel([], (part) => liquidityName(part.name), 'liquidity')).toBe(
+			'Allocazione degli attivi per liquidità'
+		);
+		expect(allocationChartLabel(cashHeld, (part) => part.name, 'cash')).toBe(
+			'Allocazione della cassa per valuta: CHF 60.0%, EUR 40.0%'
+		);
+		expect(allocationChartLabel([], (part) => part.name, 'cash')).toBe(
+			'Allocazione della cassa per valuta'
+		);
 	});
 });
 
-describe('allocation helpers and Allocation.svelte structure', () => {
+describe('cash helpers (zero-balance filtering, negative detection, diverging ARIA)', () => {
+	it('filters out zero and rounds-to-zero native balances under half-even rounding', () => {
+		const parts: CashPart[] = [
+			{ name: 'CHF', native: '100.00', value: '100.00', share: '99.0' },
+			{ name: 'ZERO', native: '0', value: '0', share: '0.0' },
+			{ name: 'ZERO2', native: '0.00', value: '0.00', share: '0.0' },
+			{ name: 'NEGZERO', native: '-0.0', value: '-0.0', share: '0.0' },
+			{ name: 'DUST1', native: '0.49', value: '0.45', share: '0.0' },
+			{ name: 'DUST2', native: '-0.49', value: '-0.45', share: '0.0' },
+			{ name: 'TIE1', native: '0.50', value: '0.50', share: '0.0' },
+			{ name: 'TIE2', native: '-0.50', value: '-0.50', share: '0.0' },
+			{ name: 'EUR', native: '0.51', value: '0.46', share: '0.5' },
+			{ name: 'USD', native: '-1.00', value: '-0.80', share: '-0.5' }
+		];
+		expect(visibleCashParts(parts).map((part) => part.name)).toEqual(['CHF', 'EUR', 'USD']);
+	});
+
+	it('detects negative visible cash while ignoring negative balances that round to zero', () => {
+		expect(
+			hasNegativeCash([
+				{ name: 'CHF', native: '1000.00', value: '1000.00', share: '100.0' },
+				{ name: 'USD', native: '-0.49', value: '-0.40', share: '0.0' }
+			])
+		).toBe(false);
+		expect(
+			hasNegativeCash([
+				{ name: 'CHF', native: '1000.00', value: '1000.00', share: '125.0' },
+				{ name: 'USD', native: '-250.00', value: '-200.00', share: '-25.0' }
+			])
+		).toBe(true);
+		expect(
+			hasNegativeCash([{ name: 'USD', native: '-500.00', value: '-400.00', share: null }])
+		).toBe(true);
+	});
+
+	it('localizes diverging cash chart ARIA labels in English and Italian', () => {
+		const parts: CashPart[] = [
+			{ name: 'CHF', native: '1200.00', value: '1200.00', share: '150.0' },
+			{ name: 'USD', native: '-500.00', value: '-400.00', share: '-50.0' }
+		];
+		expect(cashDivergingChartLabel([])).toBe('Cash balances by currency');
+		expect(cashDivergingChartLabel(parts)).toBe('Cash balances by currency: CHF 1’200, USD −500');
+
+		setLanguage('it');
+		expect(cashDivergingChartLabel([])).toBe('Saldi di cassa per valuta');
+		expect(cashDivergingChartLabel(parts)).toBe('Saldi di cassa per valuta: CHF 1’200, USD −500');
+	});
+});
+
+describe('allocation helpers and Allocation.svelte structure & SSR', () => {
+	const assets: Part[] = [
+		{ name: 'Cash', value: '10000', share: '50.0', then: [] },
+		{ name: 'ETFs', value: '11000', share: '55.0', then: [] },
+		{ name: 'Card', value: '-1000', share: '-5.0', then: [] }
+	];
+	const held: Part[] = [
+		{ name: 'Cash', value: '10000', share: '47.6', then: [] },
+		{ name: 'ETFs', value: '11000', share: '52.4', then: [] }
+	];
+	const liquidity: Part[] = [
+		{ name: 'Liquid', value: '15000', share: '75.0', then: [] },
+		{ name: 'Frozen', value: '5000', share: '25.0', then: [] }
+	];
+
 	it('distinguishes CashPart from Part and exposes all three modes', () => {
 		expect(ALLOCATION_MODES).toEqual(['asset', 'liquidity', 'cash']);
 		expect(isCashPart({ name: 'CHF', native: '100', value: '100', share: '100.0' })).toBe(true);
@@ -97,5 +169,99 @@ describe('allocation helpers and Allocation.svelte structure', () => {
 		expect(allocationSource).toContain('outerRadius={active ? -1 : -6}');
 		expect(allocationSource).toContain('opacity={dimmed ? 0.35 : 1}');
 		expect(allocationSource).toContain('<Amount');
+	});
+
+	it('renders fixed desktop height, 4-column desktop grid, and Share in its own column', () => {
+		const { body } = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: [],
+				cashHeld: [],
+				currency: 'EUR'
+			}
+		});
+		expect(body).toContain('lg:h-160');
+		expect(body).toContain(
+			'sm:grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.85fr)_minmax(5rem,0.65fr)_5.25rem]'
+		);
+		expect(body).toContain('contents');
+		expect(body).toContain('Of net worth');
+		expect(body).toContain('data-allocation-row="Cash"');
+		expect(body).toContain('data-allocation-row="Card"');
+	});
+
+	it('renders Cash with native primary, conditional converted secondary, zero filtering, and donut for all-positive cash', () => {
+		const positiveCash: CashPart[] = [
+			{ name: 'EUR', native: '4000.00', value: '4000.00', share: '50.0' },
+			{ name: 'USD', native: '4500.00', value: '4000.00', share: '50.0' },
+			{ name: 'GBP', native: '0.40', value: '0.45', share: '0.0' }
+		];
+		const { body } = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: positiveCash,
+				cashHeld: positiveCash,
+				currency: 'EUR',
+				mode: 'cash',
+				hovered: 'USD'
+			}
+		});
+		// Zero-rounding GBP row filtered out
+		expect(body).not.toContain('data-allocation-row="GBP"');
+		expect(body).toContain('data-allocation-row="EUR"');
+		expect(body).toContain('data-allocation-row="USD"');
+		// All-positive cash uses donut (no diverging bar markup)
+		expect(body).not.toContain('data-cash-bar=');
+		// Native primary (4’500 $) and converted secondary (4’000 €) for USD; EUR not duplicated
+		expect(body).toContain('4’500');
+		expect(body).toContain('$');
+		expect(body).toContain('4’000');
+		expect(body).toContain('Of cash');
+	});
+
+	it('switches Cash to CashDivergingChart with var(--loss) when any currency is negative and shows empty copy when all filter out', () => {
+		const mixedCash: CashPart[] = [
+			{ name: 'CHF', native: '1200.00', value: '1200.00', share: '150.0' },
+			{ name: 'USD', native: '-500.00', value: '-400.00', share: '-50.0' },
+			{ name: 'GBP', native: '-0.40', value: '-0.44', share: '0.0' }
+		];
+		const mixed = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: mixedCash,
+				cashHeld: [mixedCash[0]],
+				currency: 'CHF',
+				mode: 'cash'
+			}
+		}).body;
+		expect(mixed).toContain('data-cash-bar="CHF"');
+		expect(mixed).toContain('data-cash-bar="USD"');
+		expect(mixed).not.toContain('data-cash-bar="GBP"');
+		expect(mixed).toContain('fill="var(--loss)"');
+		expect(mixed).toContain('background-color: var(--loss)');
+		expect(mixed).toContain('Net cash');
+
+		const empty = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: [{ name: 'EUR', native: '0.40', value: '0.40', share: '100.0' }],
+				cashHeld: [{ name: 'EUR', native: '0.40', value: '0.40', share: '100.0' }],
+				currency: 'EUR',
+				mode: 'cash'
+			}
+		}).body;
+		expect(empty).toContain('No cash held.');
 	});
 });

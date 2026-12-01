@@ -18,7 +18,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import { cn } from '#lib/ui/cn.js';
 	import { computeShareMetrics } from '#lib/ui/share.js';
 	import type { Address } from '#lib/view.js';
-	import { allHoldingsHref, holdingHref, restSummary } from './holdings.js';
+	import { allHoldingsHref, holdingHref } from './holdings.js';
 
 	interface Props {
 		top: Holding[];
@@ -41,6 +41,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	note={rest
 		? t('overview.holdingsCount', { shown: top.length, total: top.length + rest.count })
 		: undefined}
+	class="flex flex-col lg:h-160"
 >
 	{#snippet actions()}
 		<a
@@ -52,9 +53,11 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	{/snippet}
 
 	{#if top.length === 0}
-		<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
+		<div class="flex flex-1 items-center justify-center">
+			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
+		</div>
 	{:else}
-		<ul>
+		<ul class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
 			{#each top as holding (holdingKey(holding))}
 				{@const color = assetColor(holding.asset)}
 				{@const display = holdingName(holding)}
@@ -63,7 +66,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 				<li class="border-t border-line first:border-t-0">
 					<a
 						href={holdingHref(investmentsBase, url, holding)}
-						class="-mx-2 flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised"
+						class="flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised"
 					>
 						{#if withLogos}
 							{#if logos[holding.symbol]}
@@ -114,10 +117,5 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 				</li>
 			{/each}
 		</ul>
-		{#if rest}
-			<p class="mt-2 border-t border-line pt-2 text-small text-ink-secondary">
-				{restSummary(rest, currency)}
-			</p>
-		{/if}
 	{/if}
 </Panel>

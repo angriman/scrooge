@@ -151,7 +151,7 @@ def _cash_parts(
     for series in valued.series:
         if series.asset == networth.CASH:
             native[series.currency] = native.get(series.currency, Decimal(0)) + series.values[-1]
-    nonzero = {code: amount for code, amount in native.items() if amount}
+    nonzero = {code: amount for code, amount in native.items() if amount.quantize(_CENT)}
     if not nonzero:
         return ()
     last = {code: values[-1:] for code, values in rates.items()}
