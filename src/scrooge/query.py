@@ -165,6 +165,97 @@ def people(conn: sqlite3.Connection) -> tuple[Person, ...]:
 
 
 _BUILT_IN = categories.Labels()  # the labels of the taxonomy alone
+_CODE = re.compile(r"(.+) [A-Z]{3}")  # an account named by its stem and a currency's code
+# Sources whose rows are booked on another institution's account (matches staging._BOOKED_ON).
+_CANONICAL_SOURCE = {"revolut_savings": "revolut"}
+
+
+def canonical_source(source: str | None) -> str | None:
+    """The institution source that owns `source` (e.g. `revolut_savings` -> `revolut`)."""
+    if source is None:
+        return None
+    return _CANONICAL_SOURCE.get(source, source)
+
+
+def service_groups(
+    conn: sqlite3.Connection, owner: str | None = None
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    """Multi-currency service account groups, keyed by `(owner, stem)` -> sorted member names.
+
+    Accounts of one `(owner, stem, canonical_source)` named `<stem> <CCC>` (three capitals)
+    group under `stem` when at least two currencies exist, `(owner, stem)` is not itself a
+    booked account of that owner, no other canonical source shares `(owner, stem)`, and their
+    statement files do not carry conflicting non-empty `account_number`s.
+    """
+    acct_rows = conn.execute(
+        "SELECT o.name, a.name, a.source FROM accounts a JOIN owners o ON o.id = a.owner_id "
+        "WHERE o.name = coalesce(?, o.name) ORDER BY o.name, a.name",
+        (owner,),
+    ).fetchall()
+    num_rows = conn.execute(
+        "SELECT DISTINCT o.name, a.name, f.account_number "
+        "FROM statement_accounts s JOIN statement_files f ON f.id = s.statement_file_id "
+        "JOIN accounts a ON a.id = s.account_id JOIN owners o ON o.id = a.owner_id "
+        "WHERE o.name = coalesce(?, o.name) AND f.account_number <> ''",
+        (owner,),
+    ).fetchall()
+    raw_names = {(str(r[0]), str(r[1])) for r in acct_rows}
+    numbers: dict[tuple[str, str], set[str]] = {}
+    for acct_owner, acct_name, number in num_rows:
+        numbers.setdefault((str(acct_owner), str(acct_name)), set()).add(str(number))
+    candidates: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for acct_owner, acct_name, source in acct_rows:
+        canon = canonical_source(source)
+        matched = _CODE.fullmatch(str(acct_name)) if canon is not None else None
+        if matched is None:
+            continue
+        stem = matched[1]
+        if (str(acct_owner), stem) in raw_names:
+            continue
+        candidates.setdefault((str(acct_owner), stem), []).append((str(acct_name), canon or ""))
+    found: dict[tuple[str, str], tuple[str, ...]] = {}
+    for (acct_owner, stem), items in candidates.items():
+        names = tuple(sorted({name for name, _ in items}))
+        if len(names) < 2 or len({src for _, src in items}) != 1:
+            continue
+        acct_nums = {num for name in names for num in numbers.get((acct_owner, name), ())}
+        if len(acct_nums) > 1:
+            continue
+        found[acct_owner, stem] = names
+    return found
+
+
+def resolve_accounts(
+    conn: sqlite3.Connection, name: str, owner: str | None = None
+) -> tuple[str, ...]:
+    """The booked account names `name` stands for (for `owner`, or everyone without one):
+    an exact booked account, a multi-currency service parent group, or both across owners.
+    Raises `QueryError` when nothing matches."""
+    exact = (
+        conn.execute(
+            "SELECT 1 FROM accounts a JOIN owners o ON o.id = a.owner_id "
+            "WHERE a.name = ?1 AND o.name = coalesce(?2, o.name)",
+            (name, owner),
+        ).fetchone()
+        is not None
+    )
+    matched: set[str] = {name} if exact else set()
+    for (_, stem), parts in service_groups(conn, owner).items():
+        if stem == name:
+            matched.update(parts)
+    if not matched:
+        whose = f" of {owner}" if owner else ""
+        msg = f"no account named {name!r}{whose}"
+        raise QueryError(msg)
+    return tuple(sorted(matched))
+
+
+@dataclass(frozen=True, slots=True)
+class AccountGroup:
+    """One selectable account or multi-currency parent group for filters."""
+
+    name: str
+    parts: tuple[str, ...]  # booked account names; `(name,)` when standalone
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,9 +272,37 @@ class Choices:
     groups: tuple[str, ...] = ()
     # The label of each key, and of each heading.
     label: Labels = _BUILT_IN
+    # Grouped account choices (multi-currency parent -> parts, plus standalone accounts).
+    account_groups: tuple[AccountGroup, ...] = ()
 
 
 HEADINGS = {"income": "Income", "transfer": "Transfer"}  # the sides without groups
+
+
+def _account_groups(conn: sqlite3.Connection, owner: str | None) -> tuple[AccountGroup, ...]:
+    """Selectable accounts grouped by multi-currency service parent, keeping ungrouped
+    single-currency accounts visible even when another owner has a grouped service."""
+    acct_rows = conn.execute(
+        "SELECT o.name, a.name FROM accounts a JOIN owners o ON o.id = a.owner_id "
+        "WHERE o.name = coalesce(?, o.name) ORDER BY o.name, a.name",
+        (owner,),
+    ).fetchall()
+    groups = service_groups(conn, owner)
+    grouped_members = {
+        (acct_owner, part) for (acct_owner, _), parts in groups.items() for part in parts
+    }
+    by_name: dict[str, set[str]] = {}
+    for (_, stem), parts in groups.items():
+        by_name.setdefault(stem, set()).update(parts)
+    covered_parts = {part for parts in by_name.values() for part in parts}
+    for acct_owner, acct_name in acct_rows:
+        pair = (str(acct_owner), str(acct_name))
+        name = str(acct_name)
+        if pair not in grouped_members and name not in covered_parts:
+            by_name.setdefault(name, set()).add(name)
+    return tuple(
+        AccountGroup(name, tuple(sorted(parts))) for name, parts in sorted(by_name.items())
+    )
 
 
 def choices(
@@ -217,6 +336,7 @@ def choices(
         tuple((heading, tuple(names)) for heading, names in leaves.items()),
         tuple(r["name"] for r in found if r["side"] == "expenses" and r["parent"] is None),
         store.category_labels(conn, language=language),
+        _account_groups(conn, owner),
     )
 
 
@@ -257,12 +377,18 @@ def run(conn: sqlite3.Connection, wanted: Filter) -> Result:
     if wanted.category is not None:
         wanted = replace(wanted, category=category_key(conn, wanted.category))
     check_names(conn, wanted)
+    resolved_accounts = (
+        resolve_accounts(conn, wanted.account, wanted.owner) if wanted.account is not None else None
+    )
     column = "booking_date" if wanted.booking else "date"
     conditions: list[tuple[str, object]] = [
         (f"{column} >= ?", wanted.first and wanted.first.isoformat()),
         (f"{column} <= ?", wanted.last and wanted.last.isoformat()),
         ("owner = ?", wanted.owner),
-        ("account = ?", wanted.account),
+        (
+            "account IN (SELECT value FROM json_each(?))",
+            json.dumps(list(resolved_accounts)) if resolved_accounts is not None else None,
+        ),
         (f"? IN ({_CATEGORY}, {_PARENT})", wanted.category),
         ("kind = ?", wanted.kind and wanted.kind.value),
         (
@@ -314,27 +440,21 @@ def check_names(conn: sqlite3.Connection, wanted: Filter) -> None:
     """Refuse a name nothing can match: a typo would otherwise read as "no transactions". A
     category may be named by its key or its label."""
     category = wanted.category and category_key(conn, wanted.category)
-    checks = (
-        ("owner", wanted.owner, "SELECT 1 FROM owners WHERE name = ?"),
-        (
-            "account",
-            wanted.account,
-            (
-                "SELECT 1 FROM accounts a JOIN owners o ON o.id = a.owner_id "
-                "WHERE a.name = ?1 AND o.name = coalesce(?2, o.name)"
-            ),
-        ),
-        ("category", wanted.category, "SELECT 1 FROM categories WHERE key = ?"),
-    )
-    for what, name, sql in checks:
-        # Interest charged is no stored category, and always there to find (`run`).
-        if name is None or (what == "category" and category == categories.INTEREST_CHARGED):
-            continue
-        args = {"account": (name, wanted.owner), "category": (category,)}.get(what, (name,))
-        if conn.execute(sql, args).fetchone() is None:
-            whose = f" of {wanted.owner}" if what == "account" and wanted.owner else ""
-            msg = f"no {what} named {name!r}{whose}"
-            raise QueryError(msg)
+    if (
+        wanted.owner is not None
+        and conn.execute("SELECT 1 FROM owners WHERE name = ?", (wanted.owner,)).fetchone() is None
+    ):
+        msg = f"no owner named {wanted.owner!r}"
+        raise QueryError(msg)
+    if wanted.account is not None:
+        resolve_accounts(conn, wanted.account, wanted.owner)
+    if (
+        wanted.category is not None
+        and category != categories.INTEREST_CHARGED
+        and conn.execute("SELECT 1 FROM categories WHERE key = ?", (category,)).fetchone() is None
+    ):
+        msg = f"no category named {wanted.category!r}"
+        raise QueryError(msg)
 
 
 def _spent_at(

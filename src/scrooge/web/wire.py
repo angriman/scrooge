@@ -566,6 +566,7 @@ def manual_account(
         "statements": [],
         "holds": account_holds(held),
         "parts": [found.account],
+        "sub_accounts": [],
         "typed": [typed_figure(figure) for figure in figures],
         "typable": typed.typable(None),
     }
@@ -628,6 +629,9 @@ def choices(found: query.Choices) -> JSON:
     """What the filters can be set to, and the categories a row can be given."""
     return {
         "accounts": list(found.accounts),
+        "account_groups": [
+            {"name": group.name, "parts": list(group.parts)} for group in found.account_groups
+        ],
         "categories": _headed(found.categories, found.label),
         "leaves": _headed(found.leaves, found.label),
     }
@@ -1210,6 +1214,15 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
                 "kind": acct.kind,
                 "default_included": acct.default_included,
                 "included": acct.included,
+                "sub_accounts": [
+                    {
+                        "key": sub.key,
+                        "name": sub.name,
+                        "currency": sub.currency,
+                        "included": sub.included,
+                    }
+                    for sub in acct.sub_accounts
+                ],
             }
             for acct in shown.accounts
         ],

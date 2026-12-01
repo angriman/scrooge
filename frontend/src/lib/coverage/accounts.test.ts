@@ -5,6 +5,8 @@ import {
 	accountParam,
 	balancePlot,
 	findAccount,
+	findParentKey,
+	flattenAccounts,
 	nearestBalancePoint,
 	timelineTicks
 } from './accounts.js';
@@ -60,6 +62,41 @@ describe('account identity and query params', () => {
 		expect(findAccount(all, 'Migros')).toBe(lukasMigros);
 		expect(findAccount(all, 'Unknown')).toBeNull();
 		expect(findAccount(all, null)).toBeNull();
+	});
+
+	it('resolves nested sub_accounts in findAccount, accountParam, and findParentKey', () => {
+		const lukasRevChf = makeAccount('Lukas', 'Revolut CHF', 'revolut');
+		const lukasRevEur = makeAccount('Lukas', 'Revolut EUR', 'revolut');
+		const lukasRev: StatementsAccount = {
+			...makeAccount('Lukas', 'Revolut', 'revolut'),
+			parts: ['Revolut CHF', 'Revolut EUR'],
+			sub_accounts: [lukasRevChf, lukasRevEur]
+		};
+		const annaRevEur = makeAccount('Anna', 'Revolut EUR', 'revolut');
+		const annaRevUsd = makeAccount('Anna', 'Revolut USD', 'revolut');
+		const annaRev: StatementsAccount = {
+			...makeAccount('Anna', 'Revolut', 'revolut'),
+			parts: ['Revolut EUR', 'Revolut USD'],
+			sub_accounts: [annaRevEur, annaRevUsd]
+		};
+		const list = [lukasRev, annaRev, lukasMigros];
+
+		expect(flattenAccounts(list)).toHaveLength(7);
+		// Unique sub-account uses bare name; colliding sub-account across owners uses full key.
+		expect(accountParam(lukasRevChf, list)).toBe('Revolut CHF');
+		expect(accountParam(lukasRevEur, list)).toBe('Lukas|Revolut EUR|revolut');
+		expect(accountParam(annaRevEur, list)).toBe('Anna|Revolut EUR|revolut');
+
+		// findAccount finds nested sub-accounts by full key and bare name.
+		expect(findAccount(list, 'Revolut CHF')).toBe(lukasRevChf);
+		expect(findAccount(list, 'Anna|Revolut EUR|revolut')).toBe(annaRevEur);
+		expect(findAccount(list, 'Lukas|Revolut|revolut')).toBe(lukasRev);
+
+		// findParentKey locates the containing parent for auto-expanding deep-linked sub-accounts.
+		expect(findParentKey(list, accountKey(lukasRevEur))).toBe(accountKey(lukasRev));
+		expect(findParentKey(list, accountKey(annaRevUsd))).toBe(accountKey(annaRev));
+		expect(findParentKey(list, accountKey(lukasRev))).toBeNull();
+		expect(findParentKey(list, accountKey(lukasMigros))).toBeNull();
 	});
 });
 

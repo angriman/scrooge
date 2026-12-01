@@ -13,28 +13,57 @@ export function accountKey(
 	return `${account.owner}|${account.account}|${account.source ?? ''}`;
 }
 
-/** Query parameter value for `account`: the bare account name when unique across `accounts`,
- * falling back to its full key when two people share an account name. */
+/** All top-level accounts and their nested per-currency sub-accounts, in display order. */
+export function flattenAccounts(accounts: readonly StatementsAccount[]): StatementsAccount[] {
+	const flat: StatementsAccount[] = [];
+	for (const item of accounts) {
+		flat.push(item);
+		if (item.sub_accounts?.length) {
+			flat.push(...item.sub_accounts);
+		}
+	}
+	return flat;
+}
+
+/** Query parameter value for `account`: the bare account name when unique across `accounts`
+ * (including nested sub-accounts), falling back to its full key when two people share a name. */
 export function accountParam(
 	account: StatementsAccount,
 	accounts: readonly StatementsAccount[]
 ): string {
-	const matches = accounts.filter((item) => item.account === account.account).length;
+	const all = flattenAccounts(accounts);
+	const matches = all.filter((item) => item.account === account.account).length;
 	return matches === 1 ? account.account : accountKey(account);
 }
 
 /** Find the account named by an `account` query parameter (matching full key first, then bare
- * account name). */
+ * account name), searching both top-level accounts and nested sub-accounts. */
 export function findAccount(
 	accounts: readonly StatementsAccount[],
 	param: string | null
 ): StatementsAccount | null {
 	if (!param) return null;
+	const all = flattenAccounts(accounts);
 	return (
-		accounts.find((item) => accountKey(item) === param) ??
-		accounts.find((item) => item.account === param) ??
+		all.find((item) => accountKey(item) === param) ??
+		all.find((item) => item.account === param) ??
 		null
 	);
+}
+
+/** Return the `accountKey` of the parent account containing a sub-account with `targetKey`, or
+ * `null` when `targetKey` is not a nested sub-account. */
+export function findParentKey(
+	accounts: readonly StatementsAccount[],
+	targetKey: string | null
+): string | null {
+	if (!targetKey) return null;
+	for (const item of accounts) {
+		if (item.sub_accounts?.some((sub) => accountKey(sub) === targetKey)) {
+			return accountKey(item);
+		}
+	}
+	return null;
 }
 
 /** One tick on the statement-coverage timeline. Every month (or year on long ranges) draws a

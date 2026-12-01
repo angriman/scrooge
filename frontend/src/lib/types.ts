@@ -419,9 +419,11 @@ export interface StatementsAccount extends Account {
 	statements: StatementFile[];
 	/** What it holds by part; null when its balance is not known. */
 	holds: AccountHolds | null;
-	/** The accounts it is booked as elsewhere: a broker's one per currency, whose statements
+	/** The accounts it is booked as elsewhere: a service's one per currency, whose statements
 	 * it lists together; its own name alone otherwise. */
 	parts: string[];
+	/** Per-currency sub-accounts when aggregated under a multi-currency parent; empty otherwise. */
+	sub_accounts?: StatementsAccount[];
 	/** Balances and positions typed by hand for this account (or its parts), newest first. */
 	typed: TypedFigureItem[];
 	/** What kind of figure may be typed into this account. */
@@ -497,6 +499,12 @@ export interface CategoryTotal extends Total {
 	name: string;
 }
 
+/** One selectable account or multi-currency parent group in the Transactions filter. */
+export interface AccountGroup {
+	name: string;
+	parts: string[];
+}
+
 export interface Transactions {
 	/** How many rows match, of which `rows` are those from `offset` on. */
 	count: number;
@@ -506,6 +514,7 @@ export interface Transactions {
 	rows: Transaction[];
 	choices: {
 		accounts: string[];
+		account_groups?: AccountGroup[];
 		/** What the category filter can be set to: headings and the names under them. */
 		categories: Headed[];
 		/** What a row can be given. */
@@ -894,6 +903,13 @@ export interface InvestmentPerformance {
 
 export type PortfolioAccountKind = 'investment' | 'pillar3a' | 'bank' | 'pillar2' | 'card';
 
+export interface PortfolioSubAccountChoice {
+	key: string;
+	name: string;
+	currency: string | null;
+	included: boolean;
+}
+
 export interface PortfolioAccountChoice {
 	key: string;
 	owner: string;
@@ -902,6 +918,7 @@ export interface PortfolioAccountChoice {
 	kind: PortfolioAccountKind;
 	default_included: boolean;
 	included: boolean;
+	sub_accounts?: PortfolioSubAccountChoice[];
 }
 
 export type PortfolioSliceKind = 'account' | 'holding' | 'bills' | 'trading' | 'cash' | 'others';

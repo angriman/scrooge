@@ -315,3 +315,74 @@ def test_context_api_disambiguates_dual_side_category_with_side_param(tmp_path: 
 
     earned = asked(app_client, owner=OWNER, category=categories.UNSORTED, side="income")
     assert (earned["earned"], earned["this_month"]) == (True, "90.00")
+
+
+def test_multi_currency_parent_account_filter_and_context(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    close(
+        conn,
+        OWNER,
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        (
+            "revolut",
+            [
+                txn(
+                    "-50",
+                    date=date(2026, 8, 5),
+                    account="Revolut CHF",
+                    currency="CHF",
+                    source_file="rev_chf.tsv",
+                    source_ref="r1",
+                )
+            ],
+        ),
+        (
+            "revolut",
+            [
+                txn(
+                    "-100",
+                    date=date(2026, 8, 10),
+                    account="Revolut EUR",
+                    currency="EUR",
+                    source_file="rev_eur.tsv",
+                    source_ref="r2",
+                )
+            ],
+        ),
+    )
+    store.set_rate(conn, date(2026, 8, 1), "EUR", Decimal("0.90"), source="fetched:yahoo")
+    conn.close()
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+
+    listed = app_client.get("/api/transactions", params={"owner": OWNER, "account": "Revolut"})
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["count"] == 2
+    assert {r["account"] for r in body["rows"]} == {"Revolut CHF", "Revolut EUR"}
+    assert body["choices"]["account_groups"] == [
+        {"name": "Revolut", "parts": ["Revolut CHF", "Revolut EUR"]}
+    ]
+
+    ctx = app_client.get(
+        "/api/transactions/context",
+        params={"owner": OWNER, "account": "Revolut", "currency": "CHF"},
+    ).json()
+    # -50 CHF + (-100 EUR * 0.90) = -140.00 CHF combined monthly flow and balance.
+    assert (ctx["kind"], ctx["name"], ctx["this_month"], ctx["balance"]) == (
+        "account",
+        "Revolut",
+        "-140.00",
+        "-140.00",
+    )
+
+    eur_ctx = app_client.get(
+        "/api/transactions/context",
+        params={"owner": OWNER, "account": "Revolut EUR", "currency": "CHF"},
+    ).json()
+    assert (eur_ctx["name"], eur_ctx["this_month"], eur_ctx["balance"]) == (
+        "Revolut EUR",
+        "-90.00",
+        "-90.00",
+    )

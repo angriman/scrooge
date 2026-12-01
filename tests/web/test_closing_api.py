@@ -119,6 +119,37 @@ def test_a_broker_is_closed_and_opened_again_in_every_currency(site: Site) -> No
     assert _closed(site) == [("ACME CHF", None), ("ACME USD", None)]
 
 
+def test_separate_file_revolut_closes_whole_parent_or_individual_sub_account(site: Site) -> None:
+    conn = db.connect(site.database)
+    rate(conn, "EUR", date(2026, 9, 1), "0.90")
+    close(
+        conn,
+        account("revolut", "Revolut CHF", "CHF", "0", month=SEPTEMBER),
+        account("revolut", "Revolut EUR", "EUR", "0", month=SEPTEMBER),
+        month=SEPTEMBER,
+    )
+    conn.close()
+
+    # Closing individual sub-account closes only that sub-account; parent remains open.
+    assert _post(site, "close", owner=OWNER, account="Revolut EUR", day=END).status_code == 200
+    assert _closed(site) == [("Revolut CHF", None), ("Revolut EUR", date(2026, 9, 30))]
+    rev = site.client.get("/api/statements").json()["accounts"][0]
+    assert (rev["account"], rev["closed"]) == ("Revolut", None)
+    assert [(s["account"], s["closed"]) for s in rev["sub_accounts"]] == [
+        ("Revolut CHF", None),
+        ("Revolut EUR", END),
+    ]
+    assert _post(site, "reopen", owner=OWNER, account="Revolut EUR").status_code == 200
+    assert _closed(site) == [("Revolut CHF", None), ("Revolut EUR", None)]
+
+    # Closing parent closes all currencies atomically; reopening parent reopens all.
+    assert _post(site, "close", owner=OWNER, account="Revolut", day=END).status_code == 200
+    assert _closed(site) == [("Revolut CHF", date(2026, 9, 30)), ("Revolut EUR", date(2026, 9, 30))]
+    assert site.client.get("/api/statements").json()["accounts"][0]["closed"] == END
+    assert _post(site, "reopen", owner=OWNER, account="Revolut").status_code == 200
+    assert _closed(site) == [("Revolut CHF", None), ("Revolut EUR", None)]
+
+
 @pytest.mark.parametrize(
     "sent",
     [
