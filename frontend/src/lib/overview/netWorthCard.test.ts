@@ -30,22 +30,35 @@ const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
 
 describe('NetWorthCard layout stability', () => {
-	it('places the arrival note in row 3 beside the date on sm: and after moved on mobile', () => {
-		expect(source).toContain(
-			"[grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived']"
+	it('uses the symmetric 3-row header grid with date on the right and omits the arrived footnote', () => {
+		const mobileGrid = "[grid-template-areas:'title'_'figure'_'moved'_'when']";
+		const desktopGrid = "sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']";
+		expect(source).toContain(mobileGrid);
+		expect(source).toContain(desktopGrid);
+		expect(perfSource).toContain(mobileGrid);
+		expect(perfSource).toContain(desktopGrid);
+		expect(source).not.toContain('leavesOutArrived');
+		expect(source).not.toContain('[grid-area:arrived]');
+		expect(source).toMatch(
+			/<Performance[\s\S]*?size="compact"[\s\S]*?suffix=\{rangePhrase\(range, series\.first\)\}[\s\S]*?\[grid-area:moved\]/
 		);
-		expect(source).toContain("sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']");
-		expect(source).not.toContain("'when_.'");
 	});
 
-	it('renders leftOut in [grid-area:arrived] outside [grid-area:moved]', () => {
+	it('anchors the Net worth / Performance toggle on the left of the controls bar', () => {
+		expect(source).toContain('lg:justify-between');
+		expect(source).toContain('self-start lg:self-auto');
 		expect(source).toMatch(
-			/<Performance[\s\S]*?\[grid-area:moved\][\s\S]*?sm:justify-end[\s\S]*?sm:text-right/
+			/self-start lg:self-auto[\s\S]*?<Segmented[\s\S]*?overview\.showAria[\s\S]*?lg:ml-auto/
 		);
-		expect(source).toMatch(
-			/\{#if leftOut\}\s*<p[^>]*\[grid-area:arrived\][^>]*sm:text-right[^>]*>/
-		);
-		expect(source).not.toMatch(/<div[^>]*\[grid-area:moved\]/);
+	});
+
+	it('disables SVG path morphing in NetWorthChart and PerformanceChart while keeping hover opacity transitions', () => {
+		expect(chartSource).toContain('motion="none"');
+		expect(chartSource).not.toContain("type: 'tween'");
+		expect(chartSource).toContain('transition-opacity duration-150');
+		expect(perfChartSource).toContain('motion="none"');
+		expect(perfChartSource).not.toContain("type: 'tween'");
+		expect(perfChartSource).toContain('transition-opacity duration-150');
 	});
 
 	it('reserves 2-row legend height and aligns the Show all button box with legend pills', () => {
@@ -98,16 +111,24 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 });
 
 describe('Overview vertical jump stability and PerformanceChart contracts', () => {
-	it('always reserves the [grid-area:arrived] row and groups controls consistently across views', () => {
-		expect(source).toContain('aria-hidden="true"');
-		expect(source).toContain('lg:contents');
+	it('keeps symmetric headers, wires Performance TWR hero and daily % readout overlays', () => {
 		expect(perfSource).toContain('aria-hidden="true"');
 		expect(perfSource).toContain('min-h-17 px-5 pb-3');
 		expect(perfSource).toContain("part === 'breakdown'");
 		expect(perfSource).toContain("kind: 'line'");
+		expect(perfSource).toContain('shownTwrAt(');
+		expect(perfSource).toContain('totalReturns={activeTotalReturns}');
+		expect(perfSource).toContain('{sliceReturns}');
+		expect(perfSource).toContain('returns: baseline.returns');
+		expect(perfSource).toContain('rangePhrase(range, report?.first ?? null)');
 		expect(perfSource).not.toContain('baselines.rebalanceNote');
 		expect(baselinePickerSource).toContain('baselines.rebalanceNote');
 		expect(legendSource).toContain('max-w-44 truncate');
+		expect(perfChartSource).toContain('totalReturns = []');
+		expect(perfChartSource).toContain('sliceReturns');
+		expect(perfChartSource).toContain('signedPercent(row.rawReturn)');
+		expect(perfChartSource).toContain('signedPercent(overlay.rawReturn)');
+		expect(perfChartSource).toContain('currencySymbol(currency)');
 	});
 
 	it('renders PortfolioPerformanceCard with unstacked PerformanceChart and two-pass total line', () => {

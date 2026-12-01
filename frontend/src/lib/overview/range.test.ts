@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { daysBack, moved, movedBetween, rangeLabel, rangeOptions, rangeWindow } from './range.js';
+import {
+	daysBack,
+	moved,
+	movedBetween,
+	rangeLabel,
+	rangeOptions,
+	rangePhrase,
+	rangeWindow
+} from './range.js';
 
 describe('ranges', () => {
 	it('start a month, 6 months, a year or the year to date before the last day', () => {
@@ -28,6 +36,29 @@ describe('ranges', () => {
 		expect(rangeLabel('6m', '2026-08-31')).toBe('Past 6 months');
 		expect(rangeLabel('2025', '2024-01-01')).toBe('2025');
 		expect(rangeLabel('all', '2026-08-31')).toBe('Since 31 Aug 2026');
+	});
+
+	it('formats inline timeframe phrases in English and Italian', () => {
+		expect(rangePhrase('1m', '2026-08-31')).toBe('past month');
+		expect(rangePhrase('6m', '2026-08-31')).toBe('past 6 months');
+		expect(rangePhrase('ytd', '2026-08-31')).toBe('this year');
+		expect(rangePhrase('1y', '2026-08-31')).toBe('past year');
+		expect(rangePhrase('2025', '2024-01-01')).toBe('in 2025');
+		expect(rangePhrase('all', '2026-08-31')).toBe('since 31 Aug 2026');
+		expect(rangePhrase('all', null)).toBe('since the start');
+
+		setLanguage('it');
+		try {
+			expect(rangePhrase('1m', '2026-08-31')).toBe('nell’ultimo mese');
+			expect(rangePhrase('6m', '2026-08-31')).toBe('negli ultimi 6 mesi');
+			expect(rangePhrase('ytd', '2026-08-31')).toBe('quest’anno');
+			expect(rangePhrase('1y', '2026-08-31')).toBe('nell’ultimo anno');
+			expect(rangePhrase('2025', '2024-01-01')).toBe('nel 2025');
+			expect(rangePhrase('all', '2026-08-31')).toBe('dal 31 Ago 2026');
+			expect(rangePhrase('all', null)).toBe('dall’inizio');
+		} finally {
+			setLanguage('en');
+		}
 	});
 
 	it('orders range options chronologically without calendar year pills', () => {

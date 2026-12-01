@@ -29,7 +29,15 @@ from scrooge.networth import (
     rates_on,
     shared_out,
 )
-from scrooge.performance import DEFAULT_RANGE, Days, floors, measure, on_day, range_bounds
+from scrooge.performance import (
+    DEFAULT_RANGE,
+    Days,
+    floors,
+    measure,
+    on_day,
+    range_bounds,
+    time_weighted_series,
+)
 from scrooge.storage.bills import Event, fifo_costs
 from scrooge.storage.money import from_nano
 
@@ -114,6 +122,7 @@ class Slice:
     owner: str | None = None
     twr: Decimal | None = None
     twr_since: date | None = None
+    returns: tuple[Decimal | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +133,7 @@ class Baseline:
     gain: Decimal
     end: Decimal
     values: tuple[Decimal, ...]
+    returns: tuple[Decimal | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +155,7 @@ class PortfolioPerformance:
     notes: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
+    returns: tuple[Decimal | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +223,7 @@ class _ExactSlice:
     owner: str | None = None
     twr: Decimal | None = None
     twr_since: date | None = None
+    returns: tuple[Decimal | None, ...] = ()
 
 
 def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, ...]:
@@ -593,6 +605,9 @@ def _compute(
     exact_total = _cumulative_gains(every)
     rounded_total = tuple(val.quantize(_CENT) + 0 for val in exact_total)
     raw_totals = measure(every.values, every.flows, span.first, late=every.late, floor=span.floor)
+    daily_returns = time_weighted_series(
+        every.values, every.flows, late=every.late, floor=span.floor
+    )
     totals = Totals(
         start=raw_totals.start.quantize(_CENT) + 0,
         end=raw_totals.end.quantize(_CENT) + 0,
@@ -627,6 +642,7 @@ def _compute(
         notes=notes,
         missing=tuple(sorted(missing)),
         left_out=tuple(left_out),
+        returns=daily_returns,
     )
 
 
@@ -668,6 +684,7 @@ def _compute_baselines(
                 gain=followed.gains[-1],
                 end=followed.values[-1],
                 values=followed.gains,
+                returns=followed.returns,
             )
         )
     return tuple(found), tuple(missing)
@@ -864,6 +881,11 @@ def _build_account_slices(
             if is_pillar2
             else measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
         )
+        slice_returns = (
+            ()
+            if is_pillar2
+            else time_weighted_series(daily.values, daily.flows, late=daily.late, floor=span.floor)
+        )
         exact_items.append(
             _ExactSlice(
                 key=choice.key,
@@ -873,6 +895,7 @@ def _build_account_slices(
                 exact=_cumulative_gains(daily),
                 twr=None if measured is None else measured.twr,
                 twr_since=None if measured is None else measured.since,
+                returns=slice_returns,
             )
         )
     return _finalize_slices(exact_items, rounded_total, drop_zero_cash=False)
@@ -894,6 +917,9 @@ def _build_holding_slices(
         if not _has_range_activity(daily):
             continue
         measured = measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
+        slice_returns = time_weighted_series(
+            daily.values, daily.flows, late=daily.late, floor=span.floor
+        )
         inst_name = _instrument_label(instruments, symbol, inst_currency)
         exact_items.append(
             _ExactSlice(
@@ -906,6 +932,7 @@ def _build_holding_slices(
                 exact=_cumulative_gains(daily),
                 twr=measured.twr,
                 twr_since=measured.since,
+                returns=slice_returns,
             )
         )
     if bill_series or bill_flows:
@@ -918,6 +945,12 @@ def _build_holding_slices(
                 late=daily_bills.late,
                 floor=span.floor,
             )
+            bills_returns = time_weighted_series(
+                daily_bills.values,
+                daily_bills.flows,
+                late=daily_bills.late,
+                floor=span.floor,
+            )
             exact_items.append(
                 _ExactSlice(
                     key=SLICE_BILLS,
@@ -927,6 +960,7 @@ def _build_holding_slices(
                     exact=_cumulative_gains(daily_bills),
                     twr=measured_bills.twr,
                     twr_since=measured_bills.since,
+                    returns=bills_returns,
                 )
             )
     trading_exact = _trading_gains(conn, span, kept_ids)
@@ -1257,6 +1291,7 @@ def _finalize_slices(
                 owner=item.owner,
                 twr=item.twr,
                 twr_since=item.twr_since,
+                returns=item.returns,
             )
         )
     slices.sort(key=lambda s: (-abs(s.gain), -s.gain, s.key))

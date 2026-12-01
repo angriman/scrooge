@@ -26,6 +26,7 @@ from tests.test_networth import (
     day,
     deposit_and_pensions,
     ibkr,
+    price,
     rate,
     spent,
 )
@@ -1277,9 +1278,23 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
     assert perf["totals"] is not None
     assert perf["values"][0] == "0.00"
     assert perf["values"][-1] == perf["totals"]["gain"]
+    assert len(perf["returns"]) == len(perf["values"])
+    assert perf["returns"][-1] == perf["totals"]["twr"]
     assert perf["accounts"]
     assert perf["by_account"]
     assert perf["by_holding"]
+    for acct_slice in perf["by_account"]:
+        assert isinstance(acct_slice["returns"], list)
+        if acct_slice["returns"]:
+            assert len(acct_slice["returns"]) == len(perf["values"])
+            assert acct_slice["returns"][-1] == acct_slice["twr"]
+    for holding_slice in perf["by_holding"]:
+        assert isinstance(holding_slice["returns"], list)
+        if holding_slice["kind"] in ("holding", "bills"):
+            assert len(holding_slice["returns"]) == len(perf["values"])
+            assert holding_slice["returns"][-1] == holding_slice["twr"]
+        else:
+            assert holding_slice["returns"] == []
     assert perf["baselines"] == []
     assert perf["missing_baselines"] == []
     assert any(item["key"] == "60_40" for item in perf["available_baselines"])
@@ -1322,6 +1337,34 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
         client.get("/api/portfolio-performance", params={"compare": "Nonexistent"}).status_code
         == 400
     )
+
+
+def test_portfolio_performance_serializes_baseline_daily_returns(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(conn, ibkr(bought("WIDG", "10", "-1000", day(5))))
+    price(conn, "WIDG", day(5), "100")
+    price(conn, "WIDG", day(25), "115")
+    conn.execute(
+        "INSERT INTO instruments (symbol, type, currency, price_symbol) "
+        "VALUES ('VOO', 'etf', 'USD', 'VOO')"
+    )
+    price(conn, "VOO", day(28, 8), "100")
+    price(conn, "VOO", day(30), "110")
+    conn.close()
+
+    local = TestClient(webapp.create_app(path, currency="USD"), base_url=SITE)
+    resp = local.get("/api/portfolio-performance", params={"range": "1m", "compare": "sp500"})
+    assert resp.status_code == 200
+    perf = resp.json()["performance"]
+    assert len(perf["returns"]) == len(perf["values"])
+    assert perf["returns"][-1] == perf["totals"]["twr"]
+    assert len(perf["baselines"]) == 1
+    sp500 = perf["baselines"][0]
+    assert sp500["key"] == "sp500"
+    assert len(sp500["returns"]) == len(perf["values"])
+    assert sp500["returns"][-1] == sp500["return"]
 
 
 def test_options_in_holdings_and_detail_api_and_excluded_from_logos(tmp_path: Path) -> None:

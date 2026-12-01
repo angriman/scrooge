@@ -196,7 +196,8 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 		gain: values.at(-1) ?? '0.00',
 		twr: null,
 		twr_since: null,
-		values
+		values,
+		returns: []
 	};
 	return [...kept, others];
 }
@@ -276,25 +277,35 @@ export function toChartSeries(
 	};
 }
 
-export function shownTwr(
+export function shownTwrAt(
 	report: PortfolioPerformanceReport,
 	slices: readonly PortfolioSlice[],
-	hidden: ReadonlySet<string>
+	hidden: ReadonlySet<string>,
+	index: number | null
 ): { twr: Amount | null; twrSince: Day | null } {
 	if (hidden.size === 0) {
 		return {
-			twr: report.totals?.twr ?? null,
+			twr: index === null ? (report.totals?.twr ?? null) : (report.returns[index] ?? null),
 			twrSince: report.totals?.twr_since ?? null
 		};
 	}
 	const visible = slices.filter((slice) => !hidden.has(slice.key));
 	if (visible.length === 1) {
+		const only = visible[0];
 		return {
-			twr: visible[0].twr,
-			twrSince: visible[0].twr_since
+			twr: index === null ? only.twr : (only.returns[index] ?? null),
+			twrSince: only.twr_since
 		};
 	}
 	return { twr: null, twrSince: null };
+}
+
+export function shownTwr(
+	report: PortfolioPerformanceReport,
+	slices: readonly PortfolioSlice[],
+	hidden: ReadonlySet<string>
+): { twr: Amount | null; twrSince: Day | null } {
+	return shownTwrAt(report, slices, hidden, null);
 }
 
 export function perfCacheKey(

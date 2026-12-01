@@ -9,7 +9,15 @@ pins it together with its legend item.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Area, LineChart, Rule, Spline, type ChartState } from 'layerchart';
-	import { approximate, shortSigned, shortTick, signed, sum } from '#lib/format/number.js';
+	import {
+		approximate,
+		currencySymbol,
+		shortSigned,
+		shortTick,
+		signed,
+		signedPercent,
+		sum
+	} from '#lib/format/number.js';
 	import { addDays, day, dayOf, monthTickOf, toDate } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Series } from '#lib/types.js';
@@ -39,6 +47,10 @@ pins it together with its legend item.
 		/** Parts left out: the others are drawn, and the total line is what they add up to. */
 		hidden?: ReadonlySet<string>;
 		overlays?: readonly Overlay[];
+		/** Daily cumulative TWR % series for the portfolio total (or isolated slice). */
+		totalReturns?: readonly (string | null)[];
+		/** Daily cumulative TWR % series per slice key, when available. */
+		sliceReturns?: ReadonlyMap<string, readonly (string | null)[]>;
 		/** The day under the pointer, null when there is none. */
 		hovered?: Day | null;
 		/** Externally highlighted slice (for example from hovering a legend item). */
@@ -65,6 +77,8 @@ pins it together with its legend item.
 		window = null,
 		hidden = new Set(),
 		overlays = [],
+		totalReturns = [],
+		sliceReturns,
 		hovered = $bindable(null),
 		highlighted = null,
 		pinned = $bindable(null),
@@ -135,10 +149,6 @@ pins it together with its legend item.
 					]
 	);
 
-	const motion = matchMedia('(prefers-reduced-motion: reduce)').matches
-		? ('none' as const)
-		: { type: 'tween' as const, duration: 320 };
-
 	let context = $state<ChartState<Day>>();
 
 	const activeDay = $derived.by((): Day | null => {
@@ -197,8 +207,12 @@ pins it together with its legend item.
 		return value > 0 ? `+${text}` : text;
 	};
 
-	const formatTotalValue = (raw: string) =>
-		currency ? `${signed(raw, 0)} ${currency}` : shortSigned(raw);
+	const unit = $derived(currency ? currencySymbol(currency) : '');
+
+	const formatTotalValue = (raw: string) => (unit ? `${signed(raw, 0)} ${unit}` : shortSigned(raw));
+
+	const formatSliceValue = (raw: string) =>
+		unit ? `${shortSigned(raw)} ${unit}` : shortSigned(raw);
 
 	const hoverView = $derived.by(() => {
 		if (!activeDay || !context) return null;
@@ -220,6 +234,7 @@ pins it together with its legend item.
 					label: nameOf(part.name),
 					color: colors.get(part.name) ?? 'var(--data-other)',
 					rawValue: part.rawValues[index] ?? '0',
+					rawReturn: sliceReturns?.get(part.name)?.[index] ?? null,
 					numericValue,
 					plotY
 				});
@@ -236,6 +251,8 @@ pins it together with its legend item.
 			label: string;
 			color: string;
 			rawValue: string;
+			rawReturn: string | null;
+			hasReturns: boolean;
 			plotY: number;
 		}[] = [];
 		for (const overlay of overlayLines) {
@@ -251,6 +268,8 @@ pins it together with its legend item.
 				label: overlay.label,
 				color: overlay.color,
 				rawValue,
+				rawReturn: overlay.returns?.[index] ?? null,
+				hasReturns: overlay.returns !== undefined,
 				plotY
 			});
 		}
@@ -267,6 +286,7 @@ pins it together with its legend item.
 		const totalRaw = hidden.size
 			? sum(parts.map((part) => part.rawValues[index] ?? '0'))
 			: (series.total[index] ?? '0');
+		const totalReturn = totalReturns[index] ?? null;
 
 		const midPlotY = dotYs.length
 			? (Math.min(...dotYs) + Math.max(...dotYs)) / 2
@@ -274,7 +294,7 @@ pins it together with its legend item.
 		const placement = placeHoverReadout({
 			anchorX: context.padding.left + x,
 			anchorY: context.padding.top + midPlotY,
-			width: readoutWidth || 152,
+			width: readoutWidth || 184,
 			height: readoutHeight || 96,
 			plotLeft: context.padding.left,
 			plotRight: context.containerWidth - context.padding.right,
@@ -287,6 +307,7 @@ pins it together with its legend item.
 			x,
 			dateText: day(activeDay.day),
 			totalText: formatTotalValue(totalRaw),
+			totalReturnText: totalReturn !== null ? signedPercent(totalReturn) : null,
 			renderedPartDots,
 			hasTotalDot,
 			totalPlotY,
@@ -366,7 +387,7 @@ pins it together with its legend item.
 		tooltipContext={{ mode: 'bisect-x' }}
 		{yDomain}
 		padding={{ left: 28, right: 60, bottom: 24, top: 8 }}
-		{motion}
+		motion="none"
 		grid={{ x: false, y: true }}
 		rule={false}
 		props={{
@@ -542,14 +563,21 @@ pins it together with its legend item.
 					bind:offsetWidth={readoutWidth}
 					bind:offsetHeight={readoutHeight}
 					data-chart-readout
-					class="lc-tooltip-root pointer-events-none absolute z-20 min-w-32 max-w-52 rounded-panel border border-line bg-raised/95 px-2 py-1.5 text-caption text-ink shadow-float tabular-nums sm:min-w-36 sm:px-2.5 sm:py-2"
+					class="lc-tooltip-root pointer-events-none absolute z-20 min-w-36 max-w-64 rounded-panel border border-line bg-raised/95 px-2 py-1.5 text-caption text-ink shadow-float tabular-nums sm:min-w-40 sm:px-2.5 sm:py-2"
 					style:left="{hoverView.placement.left}px"
 					style:top="{hoverView.placement.top}px"
 				>
 					<div class="flex items-baseline justify-between gap-3">
 						<span class="text-ink-muted">{hoverView.dateText}</span>
 						{#if hoverView.readoutRows.length === 0 && hoverView.overlayItems.length === 0}
-							<span class="font-medium text-ink">{hoverView.totalText}</span>
+							<span class="flex shrink-0 items-baseline gap-1.5 font-medium text-ink">
+								{#if hoverView.totalReturnText}
+									<span>{hoverView.totalReturnText}</span>
+									<span class="font-normal text-ink-secondary">{hoverView.totalText}</span>
+								{:else}
+									<span>{hoverView.totalText}</span>
+								{/if}
+							</span>
 						{/if}
 					</div>
 					{#if hoverView.readoutRows.length > 0 || hoverView.overlayItems.length > 0}
@@ -561,7 +589,14 @@ pins it together with its legend item.
 								{/if}
 								<span class="truncate font-medium text-ink">{totalLabel}</span>
 							</span>
-							<span class="shrink-0 font-medium text-ink">{hoverView.totalText}</span>
+							<span class="flex shrink-0 items-baseline gap-1.5">
+								{#if hoverView.totalReturnText}
+									<span class="font-medium text-ink">{hoverView.totalReturnText}</span>
+									<span class="text-ink-secondary">{hoverView.totalText}</span>
+								{:else}
+									<span class="font-medium text-ink">{hoverView.totalText}</span>
+								{/if}
+							</span>
 						</div>
 					{/if}
 					{#if hoverView.readoutRows.length > 0}
@@ -590,8 +625,17 @@ pins it together with its legend item.
 											{row.label}
 										</span>
 									</span>
-									<span class={cn('shrink-0', isActive ? 'font-medium text-ink' : 'text-ink')}>
-										{shortSigned(row.rawValue)}
+									<span class="flex shrink-0 items-baseline gap-1.5">
+										{#if row.rawReturn !== null && row.rawReturn !== undefined}
+											<span class={cn(isActive ? 'font-medium text-ink' : 'text-ink')}>
+												{signedPercent(row.rawReturn)}
+											</span>
+											<span class="text-ink-secondary">{formatSliceValue(row.rawValue)}</span>
+										{:else}
+											<span class={cn(isActive ? 'font-medium text-ink' : 'text-ink')}>
+												{formatSliceValue(row.rawValue)}
+											</span>
+										{/if}
 									</span>
 								</li>
 							{/each}
@@ -624,7 +668,13 @@ pins it together with its legend item.
 										></span>
 										<span class="truncate text-ink-secondary">{overlay.label}</span>
 									</span>
-									<span class="shrink-0 text-ink">{shortSigned(overlay.rawValue)}</span>
+									<span class="shrink-0 text-ink">
+										{#if overlay.hasReturns}
+											{overlay.rawReturn !== null ? signedPercent(overlay.rawReturn) : '–'}
+										{:else}
+											{formatSliceValue(overlay.rawValue)}
+										{/if}
+									</span>
 								</li>
 							{/each}
 						</ul>
