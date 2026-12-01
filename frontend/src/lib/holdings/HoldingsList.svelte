@@ -143,26 +143,21 @@ year. Choosing a row opens its details in the side panel.
 						showLabel
 						class="hidden justify-end sm:inline-flex"
 					/>
-					<span class="text-right">
+					<span class="flex items-center justify-end text-right">
 						<Amount value={holding.value} {currency} places={0} />
 					</span>
-					<span class="hidden text-right sm:block">
+					<span class="hidden items-center justify-end text-right text-small leading-tight sm:flex">
 						{#if sort === 'year'}
 							{@const year = yearOf(holding.returns)}
 							{#if year === null}
-								<span class="text-small text-ink-muted">{t('holdings.notHeldAllYear')}</span>
+								<span class="text-ink-muted">{t('holdings.notHeldAllYear')}</span>
 							{:else}
-								<Change
-									amount={year.amount}
-									percent={year.percent}
-									label={t('range.1y')}
-									class="text-small"
-								/>
+								<Change amount={year.amount} percent={year.percent} label={t('range.1y')} />
 							{/if}
 						{:else if holding.gain === null}
-							<span class="text-small text-ink-muted">{t('holdings.costNotKnown')}</span>
+							<span class="text-ink-muted">{t('holdings.costNotKnown')}</span>
 						{:else}
-							<Change amount={holding.gain} percent={holding.return_percent} class="text-small" />
+							<Change amount={holding.gain} percent={holding.return_percent} />
 						{/if}
 					</span>
 					<ChevronRight

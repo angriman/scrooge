@@ -381,7 +381,17 @@
 		{/if}
 	{/if}
 
-	<!-- 4. Accounts performance breakdown table -->
+	<!-- 4. Asset allocation (Spread) & T-bills ladder -->
+	{#if hasSecurities && held}
+		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
+			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
+			{#if showBills && held.ladder_day}
+				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
+			{/if}
+		</div>
+	{/if}
+
+	<!-- 5. Accounts performance breakdown table -->
 	{#if perfReport?.totals && perfReport.accounts.length > 0}
 		<AccountsBreakdown
 			accounts={perfReport.accounts}
@@ -391,22 +401,13 @@
 		/>
 	{/if}
 
-	<!-- 5. Pensions, Spread & T-bills ladder -->
+	<!-- 6. Pensions -->
 	{@render pensionGroup()}
 
-	{#if hasSecurities && held}
-		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
-			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
-			{#if showBills && held.ladder_day}
-				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
-			{/if}
+	{#if hasSecurities && held && held.notes.length}
+		<div class="mt-8 grid gap-1 text-small text-ink-muted">
+			{#each held.notes as note (note)}<p>{note}</p>{/each}
 		</div>
-
-		{#if held.notes.length}
-			<div class="mt-8 grid gap-1 text-small text-ink-muted">
-				{#each held.notes as note (note)}<p>{note}</p>{/each}
-			</div>
-		{/if}
 	{/if}
 {/if}
 
