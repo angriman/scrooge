@@ -70,8 +70,8 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 				...(compare ? ([['compare', compare]] as [string, string][]) : [])
 			])
 		);
-	// The allocation sets each type against the range: the chart's own series, when cut by type.
-	// `total` is derived in memory from `asset`; only `owner` and `liquidity` need a second call.
+	// `by=asset` is the base series for NetWorthCard: `total` is derived in memory via
+	// `totalWorth(assets)`, while `owner` and `liquidity` fetch their own breakdown.
 	const [shown, assets, cut, month, attention, initialPerf] = await Promise.all([
 		get<Overview>(fetch, '/api/overview', whose),
 		get<NetWorth>(fetch, '/api/networth', new URLSearchParams([...whose, ['by', 'asset']])),
