@@ -50,6 +50,7 @@ def test_overview_and_investments_share_asset_colour_map() -> None:
     root = DATA.parents[1]
     for relative in (
         "overview/Allocation.svelte",
+        "overview/Holdings.svelte",
         "holdings/Spread.svelte",
         "holdings/HoldingsMap.svelte",
         "holdings/HoldingsList.svelte",

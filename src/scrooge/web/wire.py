@@ -132,6 +132,40 @@ def _cash_parts(parts: Sequence[overview.CashPart], whole: Decimal) -> list[JSON
     ]
 
 
+def _holding(holding: overview.Holding, share: str | None) -> JSON:
+    return {
+        "symbol": holding.symbol,
+        "name": holding.name,
+        "asset": holding.asset,
+        "type": holding.type,
+        "currency": holding.currency,
+        "maturity": day(holding.maturity),
+        "value": number(holding.value),
+        "share": share,
+    }
+
+
+def _top_and_rest(shown: overview.Overview) -> tuple[list[JSON], JSON | None]:
+    """The largest holdings and what is left, with shares of net worth to the tenth (`tenths`)."""
+    rest = shown.rest
+    values = [holding.value for holding in shown.top]
+    if rest is not None:
+        values.append(rest.value)
+    values.append(shown.total - shown.securities.value)
+    shares = tenths(values, shown.total)
+    top = [
+        _holding(holding, share)
+        for holding, share in zip(shown.top, shares[: len(shown.top)], strict=True)
+    ]
+    if rest is None:
+        return top, None
+    return top, {
+        "count": rest.count,
+        "value": number(rest.value),
+        "share": shares[len(shown.top)],
+    }
+
+
 def _change(change: overview.Change) -> JSON:
     return {
         "days": change.days,
@@ -145,6 +179,7 @@ def summary(shown: overview.Overview) -> JSON:
     """The first page's figures; the days behind them are `series`'."""
     liquidity_held = overview.positive(shown.liquidity)
     cash_held = [part for part in shown.cash if part.value > 0]
+    top, rest = _top_and_rest(shown)
     return {
         "currency": shown.currency,
         "day": day(shown.day),
@@ -160,6 +195,8 @@ def summary(shown: overview.Overview) -> JSON:
         "cash": _cash_parts(shown.cash, sum((part.value for part in shown.cash), Decimal(0))),
         "cash_held": _cash_parts(cash_held, sum((part.value for part in cash_held), Decimal(0))),
         "people": _parts(shown.people, shown.total),
+        "top": top,
+        "rest": rest,
         "securities": _parts([shown.securities], shown.total)[0],
     }
 

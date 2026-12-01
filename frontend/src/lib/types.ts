@@ -69,6 +69,26 @@ export interface Change {
 	percent: Amount | null;
 }
 
+export interface Holding {
+	symbol: string;
+	name: string;
+	asset: string;
+	/** Instrument kind as stored: `etf`, `stock`, `fund`, `bill`, or `bond`. */
+	type: string;
+	currency: string;
+	/** When a bill or bond is repaid; null otherwise. */
+	maturity: Day | null;
+	value: Amount;
+	/** Of net worth, in percent to the tenth; null when net worth is not above zero. */
+	share: Amount | null;
+}
+
+export interface HoldingsRest {
+	count: number;
+	value: Amount;
+	share: Amount | null;
+}
+
 export interface Summary {
 	currency: string;
 	day: Day | null;
@@ -82,6 +102,8 @@ export interface Summary {
 	cash: CashPart[];
 	cash_held: CashPart[];
 	people: Part[];
+	top: Holding[];
+	rest: HoldingsRest | null;
 	securities: Part;
 }
 
@@ -99,6 +121,7 @@ export interface Check {
 export interface Overview {
 	overview: Summary | null;
 	checks: Check[];
+	logos: Record<string, string>;
 	errors: string[];
 }
 

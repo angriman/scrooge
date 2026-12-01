@@ -75,6 +75,9 @@ class Holding:
     asset: str  # the line of net worth it is part of
     value: Decimal
     share: Decimal | None  # of net worth, in percent
+    currency: str = ""
+    type: str = ""  # of the instrument: etf, stock, fund, bill or bond
+    maturity: date | None = None  # bills and bonds
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +177,49 @@ def _change(total: tuple[Decimal, ...], days: int) -> Change:
     return Change(days, before, amount, percent)
 
 
+def _holdings(
+    held: portfolio.Portfolio, total: Decimal, top: int
+) -> tuple[tuple[Holding, ...], Rest | None, Part]:
+    """The largest `top` holdings, what is left, and every security together."""
+    sums: dict[tuple[str, str, str], Decimal] = {}
+    names: dict[tuple[str, str, str], str] = {}
+    types: dict[tuple[str, str, str], str] = {}
+    maturities: dict[tuple[str, str, str], date | None] = {}
+    for position in held.positions:
+        key = (position.symbol, position.currency, position.asset)
+        sums[key] = sums.get(key, Decimal(0)) + position.value
+        names[key] = names.get(key) or position.name
+        types[key] = types.get(key) or position.type
+        maturities[key] = maturities.get(key) or position.maturity
+    largest = sorted(sums, key=lambda key: (-sums[key], key))
+    # What is no security is shared out with them, so that every share is of net worth.
+    *shares, _ = _shares([*(sums[key] for key in largest), total - held.total], total)
+    holdings = [
+        Holding(
+            key[0],
+            names[key],
+            key[2],
+            sums[key],
+            share,
+            currency=key[1],
+            type=types[key],
+            maturity=maturities[key],
+        )
+        for key, share in zip(largest, shares, strict=True)
+    ]
+    cut = holdings[top:]
+    rest = (
+        Rest(
+            len(cut),
+            sum((holding.value for holding in cut), Decimal(0)),
+            _added([holding.share for holding in cut]),
+        )
+        if cut
+        else None
+    )
+    return tuple(holdings[:top]), rest, Part("Securities", held.total, _added(shares))
+
+
 def run(
     conn: sqlite3.Connection,
     *,
@@ -193,28 +239,11 @@ def run(
     held = portfolio.positions_of(conn, valued, currency)
     total = worth.total[-1]
     people = _parts(worth.by("owner"), total) if owner is None else ()
-    sums: dict[tuple[str, str, str], Decimal] = {}
-    names: dict[tuple[str, str, str], str] = {}
-    for position in held.positions:
-        key = (position.symbol, position.currency, position.asset)
-        sums[key] = sums.get(key, Decimal(0)) + position.value
-        names[key] = names.get(key) or position.name
-    largest = sorted(sums, key=lambda key: (-sums[key], key))
-    # What is no security is shared out with them, so that every share is of net worth.
-    *shares, _ = _shares([*(sums[key] for key in largest), total - held.total], total)
-    holdings = [
-        Holding(key[0], names[key], key[2], sums[key], share)
-        for key, share in zip(largest, shares, strict=True)
-    ]
+    largest, rest, securities = _holdings(held, total, top)
     by_asset = sorted(_parts(worth.by("asset"), total), key=lambda p: networth.STACK.index(p.name))
     by_liquidity = sorted(
         _parts(worth.by("liquidity"), total), key=lambda p: networth.LIQUIDITY.index(p.name)
     )
-    cut = holdings[top:]
-    rest = None
-    if cut:
-        value = sum((holding.value for holding in cut), Decimal(0))
-        rest = Rest(len(cut), value, _added([holding.share for holding in cut]))
     return Overview(
         currency=currency,
         day=worth.days[-1],
@@ -223,9 +252,9 @@ def run(
         assets=tuple(by_asset),
         held=positive(by_asset),
         people=people if len(people) > 1 else (),
-        top=tuple(holdings[:top]),
+        top=largest,
         rest=rest,
-        securities=Part("Securities", held.total, _added(shares)),
+        securities=securities,
         worth=worth,
         through=valued.covered,
         liquidity=tuple(by_liquidity),

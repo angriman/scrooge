@@ -3,9 +3,16 @@
 // already-loaded views is synchronous; uncached requests are deduplicated, cached on success,
 // and sequence-guarded so out-of-order responses never overwrite a newer selection.
 
-import { isRedirect } from '@sveltejs/kit';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { t } from '#lib/i18n/index.svelte.js';
 import type { Month, NetWorth } from '#lib/types.js';
-import { refusal } from './investments.js';
+
+/** Why `what` is not known, after `failure`: the app's own sentences when it refused. */
+export function refusal(failure: unknown, what: string): string {
+	if (isRedirect(failure)) return t('overview.notKnownWhy', { what, why: t('api.signedOut') });
+	const why = isHttpError(failure) ? failure.body.message : t('api.unreachable');
+	return t('overview.notKnownWhy', { what, why });
+}
 
 export const BREAKDOWNS = ['asset', 'owner', 'liquidity', 'total'] as const;
 export type Breakdown = (typeof BREAKDOWNS)[number];

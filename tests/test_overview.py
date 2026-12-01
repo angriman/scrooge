@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -133,10 +134,23 @@ def test_everyone_s_net_worth_is_cut_by_kind_by_person_and_by_holding(
         Part(OWNER, D("20747.50"), D("67.26"), (D("20875.00"), None)),
     )
     assert shown.top == (
-        Holding("912797ZZ1", "", BILLS, D("9872.50"), D("32.00")),
-        Holding("GADG", "", STOCKS, D("900.00"), D("2.92")),  # worth the same: by symbol
+        Holding(
+            "912797ZZ1",
+            "",
+            BILLS,
+            D("9872.50"),
+            D("32.00"),
+            currency="USD",
+            type="bill",
+            maturity=date(2026, 12, 24),
+        ),
+        Holding(
+            "GADG", "", STOCKS, D("900.00"), D("2.92"), currency="USD", type="stock"
+        ),  # worth the same: by symbol
         # Lukas's ten and Anna's eight at two brokers: one row
-        Holding("WIDG", "Widget Index Fund", ETFS, D("900.00"), D("2.92")),
+        Holding(
+            "WIDG", "Widget Index Fund", ETFS, D("900.00"), D("2.92"), currency="USD", type="etf"
+        ),
     )
     assert shown.rest is None
     assert shown.securities == Part("Securities", D("11672.50"), D("37.84"))
@@ -168,7 +182,11 @@ def test_one_person_is_not_cut_by_person(conn: sqlite3.Connection) -> None:
         Part(CASH, D("7760.00"), D("96.04"), (D("8080.00"), None)),
         Part(ETFS, D("320.00"), D("3.96"), (D("0.00"), None)),
     )
-    assert hers.top == (Holding("WIDG", "Widget Index Fund", ETFS, D("320.00"), D("3.96")),)
+    assert hers.top == (
+        Holding(
+            "WIDG", "Widget Index Fund", ETFS, D("320.00"), D("3.96"), currency="USD", type="etf"
+        ),
+    )
 
 
 def test_everyone_is_not_cut_by_person_when_they_are_one(conn: sqlite3.Connection) -> None:
@@ -219,7 +237,7 @@ def test_a_net_worth_that_is_not_above_zero_has_no_shares_and_no_percent(
     )
     # What is held is above zero whatever is owed: it has its shares.
     assert shown.held == (Part(ETFS, D("100.00"), HUNDRED),)
-    assert shown.top == (Holding("WIDG", "", ETFS, D("100.00"), None),)
+    assert shown.top == (Holding("WIDG", "", ETFS, D("100.00"), None, currency="USD", type="etf"),)
     assert shown.securities == Part("Securities", D("100.00"), None)
     assert overview.run(conn, currency="USD", top=0).rest == Rest(1, D("100.00"), None)
     # 31 August: 300 francs owed and 100 dollars, less than nothing to take a percent of.

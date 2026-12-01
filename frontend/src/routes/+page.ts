@@ -1,6 +1,5 @@
 import { get } from '#lib/api.js';
 import { sanitizeCompareParam } from '#lib/investments/baselines.js';
-import { loaded, paidLabel, returnedLabel, type Loaded } from '#lib/overview/investments.js';
 import {
 	BREAKDOWNS,
 	createMonthLoader,
@@ -19,8 +18,6 @@ import { DEFAULT_RANGE, type Range } from '#lib/overview/range.js';
 import { parseRange } from '#lib/period.js';
 import type {
 	Attention,
-	InvestmentIncome,
-	InvestmentPerformance,
 	Month,
 	NetWorth,
 	NetWorthMonths,
@@ -73,22 +70,6 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 				...(compare ? ([['compare', compare]] as [string, string][]) : [])
 			])
 		);
-	// What the investments returned over a range, asked once a range is first looked at: the
-	// range changes only the address, so another is asked when it is chosen. Neither that nor
-	// what they paid is waited for: the card shows each when it comes, and what the app cannot
-	// answer for as a sentence, so neither holds up nor stops the page.
-	const returns = new Map<Range, Promise<Loaded<InvestmentPerformance>>>();
-	const returnsOver = (over: Range) => {
-		let asked = returns.get(over);
-		if (!asked) {
-			const query = new URLSearchParams([...whose, ['range', over]]);
-			asked = loaded(get<InvestmentPerformance>(fetch, '/api/performance', query), returnedLabel());
-			returns.set(over, asked);
-		}
-		return asked;
-	};
-	returnsOver(range);
-	const paid = loaded(get<InvestmentIncome>(fetch, '/api/income', whose), paidLabel());
 	// The allocation sets each type against the range: the chart's own series, when cut by type.
 	// `total` is derived in memory from `asset`; only `owner` and `liquidity` need a second call.
 	const [shown, assets, cut, month, attention, initialPerf] = await Promise.all([
@@ -130,8 +111,6 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		initialPerf,
 		initialPerfKey,
 		attention,
-		monthEnds,
-		returnsOver,
-		paid
+		monthEnds
 	};
 };
