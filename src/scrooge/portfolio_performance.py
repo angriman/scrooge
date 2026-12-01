@@ -6,7 +6,7 @@ import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -70,6 +70,14 @@ _INVESTING_KEYS = (categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categor
 
 
 @dataclass(frozen=True, slots=True)
+class SubAccountChoice:
+    key: str
+    name: str
+    currency: str | None
+    included: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AccountChoice:
     key: str
     owner: str
@@ -78,6 +86,7 @@ class AccountChoice:
     kind: str
     default_included: bool
     included: bool
+    sub_accounts: tuple[SubAccountChoice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +189,7 @@ class _Span:
     range_: str = DEFAULT_RANGE
     wanted_baselines: tuple[str, ...] = ()
     offered_baselines: tuple[benchmark.BaselineSpec, ...] = ()
+    conflicts: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,7 +250,8 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
     wanted_baselines = benchmark.validate_requested(conn, compare, extra_benchmarks)
     valued = networth.value(conn, owner)
     all_accounts = _load_accounts(conn)
-    known_keys = _all_account_keys(all_accounts)
+    conflicts = _conflicting_stems(conn, all_accounts)
+    known_keys = _all_account_keys(all_accounts, conflicts)
     if selected is not None and ALL_ACCOUNTS not in selected:
         _validate_selected(selected, known_keys)
     if valued is None:
@@ -258,7 +269,7 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
             (),
             available_baselines=offered,
         )
-    grouped = _group_accounts(all_accounts, valued.series)
+    grouped = _group_accounts(all_accounts, valued.series, conflicts)
     if not grouped:
         return PortfolioPerformance(
             currency,
@@ -312,6 +323,7 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
         range_=range_,
         wanted_baselines=wanted_baselines,
         offered_baselines=offered,
+        conflicts=frozenset(conflicts),
     )
     return _compute(conn, span, choices, active_groups)
 
@@ -326,27 +338,67 @@ def _load_accounts(conn: sqlite3.Connection) -> dict[int, _AccountRow]:
     }
 
 
-def _holder_name(account: _AccountRow, raw_names: set[tuple[str, str]]) -> str:
+def _raw_stem(account: _AccountRow, raw_names: set[tuple[str, str]]) -> str | None:
     if account.source is not None and account.currency:
         suffix = f" {account.currency}"
         if account.name.endswith(suffix):
             stem = account.name.removesuffix(suffix)
             if (account.owner, stem) not in raw_names:
                 return stem
+    return None
+
+
+def _conflicting_stems(
+    conn: sqlite3.Connection, accounts: Mapping[int, _AccountRow]
+) -> set[tuple[str, str]]:
+    """`(owner, stem)` pairs whose currency-suffixed accounts carry conflicting non-empty
+    `statement_files.account_number`s (e.g. distinct bank IBANs) and must stay apart."""
+    rows = conn.execute(
+        "SELECT DISTINCT a.id, f.account_number "
+        "FROM statement_accounts s JOIN statement_files f ON f.id = s.statement_file_id "
+        "JOIN accounts a ON a.id = s.account_id WHERE f.account_number <> ''"
+    ).fetchall()
+    raw_names = {(row.owner, row.name) for row in accounts.values()}
+    by_stem: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for account_id, number in rows:
+        acct = accounts.get(int(account_id))
+        stem = None if acct is None else _raw_stem(acct, raw_names)
+        if acct is not None and stem is not None:
+            by_stem[acct.owner, stem].add(str(number))
+    return {pair for pair, nums in by_stem.items() if len(nums) > 1}
+
+
+def _holder_name(
+    account: _AccountRow,
+    raw_names: set[tuple[str, str]],
+    conflicts: Collection[tuple[str, str]] = (),
+) -> str:
+    stem = _raw_stem(account, raw_names)
+    if stem is not None and (account.owner, stem) not in conflicts:
+        return stem
     return account.name
 
 
-def _all_account_keys(accounts: Mapping[int, _AccountRow]) -> set[str]:
+def _all_account_keys(
+    accounts: Mapping[int, _AccountRow],
+    conflicts: Collection[tuple[str, str]] = (),
+) -> set[str]:
     raw_names = {(row.owner, row.name) for row in accounts.values()}
     keys: set[str] = set()
     by_stem: dict[str, set[str]] = defaultdict(set)
+    by_name: dict[str, set[str]] = defaultdict(set)
     for row in accounts.values():
-        stem = _holder_name(row, raw_names)
+        stem = _holder_name(row, raw_names, conflicts)
         keys.add(f"{row.owner}:{stem}")
+        keys.add(f"{row.owner}:{row.name}")
         by_stem[stem].add(row.owner)
+        by_name[row.name].add(row.owner)
     for stem, owners in by_stem.items():
         if len(owners) == 1:
             keys.add(stem)
+    for name, owners in by_name.items():
+        if len(owners) == 1:
+            keys.add(name)
     return keys
 
 
@@ -358,14 +410,16 @@ def _validate_selected(selected: Collection[str], known_keys: set[str]) -> None:
 
 
 def _group_accounts(
-    accounts: Mapping[int, _AccountRow], series: Sequence[Series]
+    accounts: Mapping[int, _AccountRow],
+    series: Sequence[Series],
+    conflicts: Collection[tuple[str, str]] = (),
 ) -> dict[tuple[str, str], list[int]]:
     raw_names = {(row.owner, row.name) for row in accounts.values()}
     seen_ids = sorted({each.account_id for each in series if each.account_id in accounts})
     grouped: dict[tuple[str, str], list[int]] = defaultdict(list)
     for account_id in seen_ids:
         row = accounts[account_id]
-        grouped[row.owner, _holder_name(row, raw_names)].append(account_id)
+        grouped[row.owner, _holder_name(row, raw_names, conflicts)].append(account_id)
     return grouped
 
 
@@ -398,26 +452,49 @@ def _resolve_choices(
     by_account: dict[int, list[Series]] = defaultdict(list)
     for each in series:
         by_account[each.account_id].append(each)
-    stem_owners: dict[str, set[str]] = defaultdict(set)
-    for acct_owner, name in grouped:
-        stem_owners[name].add(acct_owner)
-    matched_keys = _matched_keys(grouped, stem_owners, selected)
-    provisional: list[tuple[AccountChoice, list[int]]] = []
+    matched = _matched_members(grouped, accounts, selected)
+    provisional: list[tuple[AccountChoice, AccountChoice, list[int]]] = []
     for (acct_owner, name), members in grouped.items():
-        kind = _account_kind(members, accounts, by_account)
+        ordered = sorted(members, key=lambda m: accounts[m].name)
+        kind = _account_kind(ordered, accounts, by_account)
         default_in = kind in DEFAULT_INCLUDED
         key = f"{acct_owner}:{name}"
-        included = default_in if matched_keys is None else key in matched_keys
+        if matched is None:
+            active_members = ordered if default_in else []
+        else:
+            active_members = [m for m in ordered if m in matched]
+        active_set = set(active_members)
+        sub_accounts = (
+            tuple(
+                SubAccountChoice(
+                    key=f"{acct_owner}:{accounts[m].name}",
+                    name=accounts[m].name,
+                    currency=accounts[m].currency,
+                    included=m in active_set,
+                )
+                for m in ordered
+            )
+            if len(ordered) > 1
+            else ()
+        )
         choice = AccountChoice(
             key=key,
             owner=acct_owner,
             name=name,
-            accounts=tuple(sorted(accounts[m].name for m in members)),
+            accounts=tuple(accounts[m].name for m in ordered),
             kind=kind,
             default_included=default_in,
-            included=included,
+            included=bool(active_members),
+            sub_accounts=sub_accounts,
         )
-        provisional.append((choice, members))
+        if len(ordered) > 1 and len(active_members) == 1:
+            only = accounts[active_members[0]]
+            slice_choice = replace(
+                choice, key=f"{acct_owner}:{only.name}", name=only.name, accounts=(only.name,)
+            )
+        else:
+            slice_choice = choice
+        provisional.append((choice, slice_choice, active_members))
     provisional.sort(
         key=lambda item: (
             not item[0].default_included,
@@ -426,27 +503,39 @@ def _resolve_choices(
             item[0].name,
         )
     )
-    choices = tuple(choice for choice, _ in provisional)
-    active = [(choice, members) for choice, members in provisional if choice.included]
+    choices = tuple(choice for choice, _, _ in provisional)
+    active = [(slice_choice, members) for _, slice_choice, members in provisional if members]
     return choices, active
 
 
-def _matched_keys(
+def _matched_members(
     grouped: Mapping[tuple[str, str], list[int]],
-    stem_owners: Mapping[str, set[str]],
+    accounts: Mapping[int, _AccountRow],
     selected: Collection[str] | None,
-) -> set[str] | None:
+) -> set[int] | None:
     if selected is None:
         return None
     if ALL_ACCOUNTS in selected:
-        return {f"{acct_owner}:{name}" for acct_owner, name in grouped}
+        return {m for members in grouped.values() for m in members}
     if not selected:
         return set()
-    matched: set[str] = set()
-    for acct_owner, name in grouped:
+    stem_owners: dict[str, set[str]] = defaultdict(set)
+    name_owners: dict[str, set[str]] = defaultdict(set)
+    for (acct_owner, name), members in grouped.items():
+        stem_owners[name].add(acct_owner)
+        for m in members:
+            name_owners[accounts[m].name].add(acct_owner)
+    matched: set[int] = set()
+    for (acct_owner, name), members in grouped.items():
         key = f"{acct_owner}:{name}"
         if key in selected or (name in selected and len(stem_owners[name]) == 1):
-            matched.add(key)
+            matched.update(members)
+            continue
+        for m in members:
+            m_name = accounts[m].name
+            m_key = f"{acct_owner}:{m_name}"
+            if m_key in selected or (m_name in selected and len(name_owners[m_name]) == 1):
+                matched.add(m)
     return matched or None
 
 
@@ -1036,7 +1125,7 @@ def _add_payout_flows(
             ):
                 buckets.bill_flows.append(_Flow(booked, ccy, -amount))
             continue
-        holder = (acct.owner, _holder_name(acct, raw_names))
+        holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
         targets = by_acct.get((acct.id, matched_symbol)) or by_holder.get((holder, matched_symbol))
         if targets:
             buckets.holding_flows[targets[0]].append(_Flow(booked, ccy, -amount))
@@ -1077,13 +1166,13 @@ def _holding_lookup(
         for acct_id in seen_accts:
             acct = span.accounts[acct_id]
             by_acct[acct_id, symbol_upper].append(key)
-            holder = (acct.owner, _holder_name(acct, raw_names))
+            holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
             if key not in by_holder[holder, symbol_upper]:
                 by_holder[holder, symbol_upper].append(key)
         if not seen_accts and key in buckets.holding_flows:
             for acct_id in kept_ids:
                 acct = span.accounts[acct_id]
-                holder = (acct.owner, _holder_name(acct, raw_names))
+                holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
                 if key not in by_holder[holder, symbol_upper]:
                     by_holder[holder, symbol_upper].append(key)
     return by_acct, by_holder

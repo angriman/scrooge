@@ -25,7 +25,7 @@ from scrooge.portfolio_performance import (
     top_slices,
 )
 from scrooge.storage import db
-from tests.storage.helpers import OWNER, PARTNER, certificate, certified
+from tests.storage.helpers import OWNER, PARTNER, SEPTEMBER, certificate, certified
 from tests.test_networth import (
     NOW,
     account,
@@ -585,3 +585,105 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
     assert by_name[(SLICE_HOLDING, "NQ 16OCT26 22000 P")] == D("905.00")
     by_key = {s.key: s.gain for s in perf.by_holding}
     assert by_key[SLICE_TRADING] == D("50.00")
+
+
+def test_multi_currency_sub_accounts_selection_slice_naming_and_fx_flows(
+    conn: sqlite3.Connection,
+) -> None:
+    # Revolut CHF and Revolut EUR open in Aug with 1000 each, then do an FX exchange on Sep 10:
+    # CHF: starts 1000, sends -100 CHF (kind=fx) -> ends 900.
+    # EUR: starts 1000, receives +100 EUR (kind=fx) -> ends 1100.
+    # EUR/CHF rate moves from 0.90 to 1.00 on Sep 20 -> EUR gains +110 CHF over September.
+    aug = date(2026, 8, 1)
+    close(
+        conn,
+        account("revolut", "Revolut CHF", "CHF", "1000", month=aug),
+        account("revolut", "Revolut EUR", "EUR", "1000", month=aug),
+        month=aug,
+    )
+    chf_fx = Transaction(
+        date=day(10),
+        booking_date=day(10),
+        amount=D("-100"),
+        currency="CHF",
+        description="FX to EUR",
+        counterparty="Revolut",
+        account="Revolut CHF",
+        kind=Kind.FX,
+        category=categories.OWN_TRANSFER,
+        source_file="rev_chf.tsv",
+        source_ref="fx1",
+    )
+    eur_fx = Transaction(
+        date=day(10),
+        booking_date=day(10),
+        amount=D("100"),
+        currency="EUR",
+        description="FX from CHF",
+        counterparty="Revolut",
+        account="Revolut EUR",
+        kind=Kind.FX,
+        category=categories.OWN_TRANSFER,
+        source_file="rev_eur.tsv",
+        source_ref="fx2",
+    )
+    close(
+        conn,
+        account("revolut", "Revolut CHF", "CHF", "1000", chf_fx, month=SEPTEMBER),
+        account("revolut", "Revolut EUR", "EUR", "1000", eur_fx, month=SEPTEMBER),
+        month=SEPTEMBER,
+    )
+    rate(conn, "EUR", day(1, 8), "0.90")
+    rate(conn, "EUR", day(20), "1.00")
+
+    # Selecting parent `Lukas:Revolut` includes both sub-accounts and cancels paired FX internally.
+    both = portfolio_performance.run(
+        conn, currency="CHF", range_="1m", selected={f"{OWNER}:Revolut"}
+    )
+    rev_choice = next(c for c in both.accounts if c.name == "Revolut")
+    assert [(s.name, s.currency, s.included) for s in rev_choice.sub_accounts] == [
+        ("Revolut CHF", "CHF", True),
+        ("Revolut EUR", "EUR", True),
+    ]
+    assert both.totals is not None
+    # Start: 1000 CHF + 1000*0.90 = 1900; End: 900 CHF + 1100*1.00 = 2000; FX net_flows = 0.
+    assert (both.totals.start, both.totals.end, both.totals.net_flows, both.totals.gain) == (
+        D("1900.00"),
+        D("2000.00"),
+        D("0.00"),
+        D("100.00"),
+    )
+    assert [(s.key, s.name) for s in both.by_account] == [(f"{OWNER}:Revolut", "Revolut")]
+
+    # Selecting ONLY `Lukas:Revolut EUR` marks CHF unchecked, names slice `Revolut EUR`, and
+    # counts the +100 EUR FX leg as an external inflow (+90 CHF at Sep 10 rate 0.90).
+    eur_only = portfolio_performance.run(
+        conn, currency="CHF", range_="1m", selected={f"{OWNER}:Revolut EUR"}
+    )
+    rev_partial = next(c for c in eur_only.accounts if c.name == "Revolut")
+    assert [(s.name, s.included) for s in rev_partial.sub_accounts] == [
+        ("Revolut CHF", False),
+        ("Revolut EUR", True),
+    ]
+    assert eur_only.totals is not None
+    # Start: 900 CHF, inflow: +90 CHF (100 EUR @ 0.90), End: 1100 CHF -> gain: +110 CHF.
+    assert (
+        eur_only.totals.start,
+        eur_only.totals.end,
+        eur_only.totals.net_flows,
+        eur_only.totals.gain,
+    ) == (D("900.00"), D("1100.00"), D("90.00"), D("110.00"))
+    assert [(s.key, s.name) for s in eur_only.by_account] == [
+        (f"{OWNER}:Revolut EUR", "Revolut EUR")
+    ]
+
+    # Bare unambiguous sub-account name also works; unknown sub-account raises QueryError.
+    bare = portfolio_performance.run(conn, currency="CHF", range_="1m", selected={"Revolut CHF"})
+    assert [(s.key, s.name) for s in bare.by_account] == [(f"{OWNER}:Revolut CHF", "Revolut CHF")]
+    assert bare.totals is not None
+    assert (bare.totals.net_flows, bare.totals.gain) == (D("-100.00"), D("0.00"))
+
+    with pytest.raises(query.QueryError, match="No account named 'Lukas:Revolut JPY'"):
+        portfolio_performance.run(
+            conn, currency="CHF", range_="1m", selected={f"{OWNER}:Revolut JPY"}
+        )

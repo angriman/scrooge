@@ -30,10 +30,14 @@
 		accountKindLabel,
 		accountsButtonLabel,
 		accountsParamFor,
+		choiceState,
 		clampTop,
+		isAllSelection,
+		isDefaultSelection,
 		MAX_TOP,
 		MIN_TOP,
 		parseTop,
+		selectedLeafKeys,
 		shownTwr,
 		sliceColors,
 		sliceLabel,
@@ -148,10 +152,16 @@
 
 	const choices = $derived(report?.accounts ?? []);
 	const accountsLabel = $derived(accountsButtonLabel(choices, multiplePeople));
-	const isDefaultAccounts = $derived(
-		choices.every((choice) => choice.included === choice.default_included)
-	);
-	const isAllAccounts = $derived(choices.length > 0 && choices.every((choice) => choice.included));
+	const isDefaultAccounts = $derived(isDefaultSelection(choices));
+	const isAllAccounts = $derived(isAllSelection(choices));
+	let expandedAccounts = $state<Record<string, boolean>>({});
+	$effect(() => {
+		for (const choice of choices) {
+			if (choiceState(choice) === 'mixed' && !expandedAccounts[choice.key]) {
+				expandedAccounts[choice.key] = true;
+			}
+		}
+	});
 
 	const whenText = $derived(
 		hovered
@@ -249,14 +259,40 @@
 	);
 
 	function toggleAccount(target: PortfolioAccountChoice) {
-		const next = new Set(choices.filter((c) => c.included).map((c) => c.key));
-		if (next.has(target.key)) next.delete(target.key);
-		else next.add(target.key);
+		const next = selectedLeafKeys(choices);
+		const subs = target.sub_accounts;
+		if (subs && subs.length > 1) {
+			const allSelected = subs.every((sub) => next.has(sub.key));
+			for (const sub of subs) {
+				if (allSelected) next.delete(sub.key);
+				else next.add(sub.key);
+			}
+		} else if (next.has(target.key)) {
+			next.delete(target.key);
+		} else {
+			next.add(target.key);
+		}
+		onaccounts(accountsParamFor(choices, next));
+	}
+
+	function toggleSubAccount(subKey: string) {
+		const next = selectedLeafKeys(choices);
+		if (next.has(subKey)) next.delete(subKey);
+		else next.add(subKey);
 		onaccounts(accountsParamFor(choices, next));
 	}
 
 	function selectOnlyAccount(target: PortfolioAccountChoice) {
-		onaccounts(accountsParamFor(choices, new Set([target.key])));
+		const keys =
+			target.sub_accounts && target.sub_accounts.length > 1
+				? target.sub_accounts.map((sub) => sub.key)
+				: [target.key];
+		onaccounts(accountsParamFor(choices, new Set(keys)));
+		accountsOpen = false;
+	}
+
+	function selectOnlySubAccount(subKey: string) {
+		onaccounts(accountsParamFor(choices, new Set([subKey])));
 		accountsOpen = false;
 	}
 
@@ -373,43 +409,108 @@
 							{@const displayName = multiplePeople
 								? `${choice.name} (${choice.owner})`
 								: choice.name}
-							<li
-								class="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
-							>
-								<button
-									type="button"
-									role="checkbox"
-									aria-checked={choice.included}
-									onclick={() => toggleAccount(choice)}
-									class="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 text-left text-small sm:min-h-0"
+							{@const state = choiceState(choice)}
+							{@const subs = choice.sub_accounts ?? []}
+							{@const hasSubs = subs.length > 1}
+							{@const isExpanded = hasSubs && Boolean(expandedAccounts[choice.key])}
+							<li>
+								<div
+									class="flex items-center justify-between gap-1 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
 								>
-									<span
-										class={cn(
-											'grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors',
-											choice.included
-												? 'border-brand bg-brand text-on-brand'
-												: 'border-line-strong bg-panel'
-										)}
-										aria-hidden="true"
+									{#if hasSubs}
+										<button
+											type="button"
+											aria-expanded={isExpanded}
+											aria-label={t(
+												isExpanded ? 'accounts.collapseSubAccounts' : 'accounts.expandSubAccounts',
+												{ account: displayName }
+											)}
+											onclick={() => (expandedAccounts[choice.key] = !isExpanded)}
+											class="-ml-1 grid min-h-9 min-w-7 shrink-0 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-6 sm:min-h-0 sm:min-w-0"
+										>
+											<ChevronDown
+												class={cn('size-3.5 transition-transform', !isExpanded && '-rotate-90')}
+												aria-hidden="true"
+											/>
+										</button>
+									{/if}
+									<button
+										type="button"
+										role="checkbox"
+										aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}
+										onclick={() => toggleAccount(choice)}
+										class="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 text-left text-small sm:min-h-0"
 									>
-										{#if choice.included}
-											<Check class="size-3 stroke-[2.5]" />
-										{/if}
-									</span>
-									<span class="min-w-0 flex-1">
-										<span class="block truncate text-ink">{displayName}</span>
-										<span class="block text-caption text-ink-muted">
-											{accountKindLabel(choice.kind)}
+										<span
+											class={cn(
+												'grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors',
+												state !== 'unchecked'
+													? 'border-brand bg-brand text-on-brand'
+													: 'border-line-strong bg-panel'
+											)}
+											aria-hidden="true"
+										>
+											{#if state === 'checked'}
+												<Check class="size-3 stroke-[2.5]" />
+											{:else if state === 'mixed'}
+												<Minus class="size-3 stroke-[2.5]" />
+											{/if}
 										</span>
-									</span>
-								</button>
-								<button
-									type="button"
-									onclick={() => selectOnlyAccount(choice)}
-									class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
-								>
-									{t('overview.perfAccountOnly')}
-								</button>
+										<span class="min-w-0 flex-1">
+											<span class="block truncate text-ink">{displayName}</span>
+											<span class="block text-caption text-ink-muted">
+												{accountKindLabel(choice.kind)}{#if hasSubs}
+													· {t('accounts.currenciesCount', { count: subs.length })}{/if}
+											</span>
+										</span>
+									</button>
+									<button
+										type="button"
+										onclick={() => selectOnlyAccount(choice)}
+										class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
+									>
+										{t('overview.perfAccountOnly')}
+									</button>
+								</div>
+								{#if isExpanded}
+									<ul class="mt-0.5 ml-5 grid gap-0.5 border-l border-line pl-2">
+										{#each subs as sub (sub.key)}
+											<li
+												class="flex items-center justify-between gap-2 rounded-control px-2 py-1 hover:bg-sunken dark:hover:bg-panel"
+											>
+												<button
+													type="button"
+													role="checkbox"
+													aria-checked={sub.included}
+													onclick={() => toggleSubAccount(sub.key)}
+													class="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left text-small sm:min-h-0"
+												>
+													<span
+														class={cn(
+															'grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors',
+															sub.included
+																? 'border-brand bg-brand text-on-brand'
+																: 'border-line-strong bg-panel'
+														)}
+														aria-hidden="true"
+													>
+														{#if sub.included}
+															<Check class="size-2.5 stroke-[2.5]" />
+														{/if}
+													</span>
+													<span class="truncate text-ink">{sub.name}</span>
+												</button>
+												<button
+													type="button"
+													onclick={() => selectOnlySubAccount(sub.key)}
+													class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
+												>
+													{t('overview.perfAccountOnly')}
+												</button>
+											</li>
+										{/each}
+									</ul>
+								{/if}
 							</li>
 						{/each}
 					</ul>

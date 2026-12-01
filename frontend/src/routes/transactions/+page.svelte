@@ -161,6 +161,7 @@
 	<Filters
 		{values}
 		accounts={listed.choices.accounts}
+		accountGroups={listed.choices.account_groups}
 		categories={listed.choices.categories}
 		kinds={listed.kinds}
 		{today}

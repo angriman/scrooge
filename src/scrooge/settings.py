@@ -669,7 +669,7 @@ def listed_people(
     configured = counterparties or {}
     names = list(dict.fromkeys([*configured, *sorted(in_db)]))
     by_owner: dict[str, list[ListedAccount]] = defaultdict(list)
-    for row in together.rows(conn):
+    for row in together.service_rows(conn):
         line = row.line
         by_owner[line.owner].append(
             ListedAccount(line.account, line.source, line.label, row.parts, line.closed)

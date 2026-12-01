@@ -1,11 +1,12 @@
 <!--
 @component
-Every account, one row each (a broker's currencies, booked as an account each, in one row):
-its name and status, the days its statements cover on a line of time (committed solid, staged
-hatched, a gap left open), and what it holds now. Choosing a row opens its details (balance
-over time, statements, typed figures) in the side panel.
+Every account, one row each (multi-currency services like brokers or Revolut aggregated into one
+parent row with an expandable dropdown for each currency sub-account): its name and status, the
+days its statements cover on a line of time (committed solid, staged hatched, a gap left open),
+and what it holds now. Choosing a parent or sub-account row opens its details in the side panel.
 -->
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import type { Snippet } from 'svelte';
 	import { addDays, day, daysBetween } from '#lib/format/date.js';
@@ -16,7 +17,7 @@ over time, statements, typed figures) in the side panel.
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { here, show } from '#lib/view.js';
-	import { accountKey, timelineTicks } from './accounts.js';
+	import { accountKey, findParentKey, timelineTicks } from './accounts.js';
 
 	interface Props {
 		accounts: StatementsAccount[];
@@ -54,7 +55,33 @@ over time, statements, typed figures) in the side panel.
 	}: Props = $props();
 	const titleId = $props.id();
 
-	const COLUMNS = 'md:grid-cols-[16rem_minmax(0,1fr)_9rem_1rem]';
+	const hasAnySubs = $derived(accounts.some((account) => (account.sub_accounts?.length ?? 0) > 1));
+	const rowColumns = $derived(
+		hasAnySubs
+			? 'md:grid-cols-[14.25rem_minmax(0,1fr)_9rem_1rem]'
+			: 'md:grid-cols-[16rem_minmax(0,1fr)_9rem_1rem]'
+	);
+
+	let expanded = $state<Record<string, boolean>>({});
+	$effect(() => {
+		const parent = findParentKey(accounts, selected);
+		if (parent && !expanded[parent]) {
+			expanded[parent] = true;
+		}
+	});
+
+	function toggleExpanded(key: string) {
+		expanded[key] = !expanded[key];
+	}
+
+	function nativeCash(
+		account: StatementsAccount
+	): { currency: string; amount: string; converted: string } | null {
+		if (!account.holds || account.holds.securities !== null || account.holds.cash.length !== 1) {
+			return null;
+		}
+		return account.holds.cash[0];
+	}
 
 	const localEarliest = $derived(
 		accounts
@@ -114,6 +141,43 @@ over time, statements, typed figures) in the side panel.
 	}
 </script>
 
+{#snippet timelineBar(account: StatementsAccount)}
+	<!-- The line of the account's days: hidden on a phone, where the words say it. -->
+	<span class="relative hidden h-5 md:block" aria-hidden="true">
+		<span class="absolute inset-x-0 top-1/2 h-px bg-line"></span>
+		{#each ticks as tick, index (index)}
+			<span class="absolute top-0 h-full w-px bg-line/60" style:left="{tick.left}%"></span>
+		{/each}
+		{#each account.spans as run, index (index)}
+			{#if run.last >= start && run.first <= end}
+				<span
+					class={cn('absolute top-1 h-3 rounded-mark', run.committed ? 'bg-data-7' : 'staged')}
+					style:left="{at(run.first)}%"
+					style:width="max(3px, {at(run.last) - at(run.first)}%)"
+				></span>
+			{/if}
+		{/each}
+	</span>
+{/snippet}
+
+{#snippet statusLine(account: StatementsAccount)}
+	<span class={cn('block truncate text-small', account.behind ? 'text-caution' : 'text-ink-muted')}>
+		{#if !account.source}
+			{t('accounts.typedOnly')}
+		{:else if account.behind}
+			{t('accounts.behindEnd', {
+				date: account.committed ? day(account.committed) : t('accounts.noDay')
+			})}
+		{:else if account.committed}
+			{t('nav.upTo', { date: day(account.committed) })}{#if account.staged}{t('accounts.stagedTo', {
+					date: day(account.staged)
+				})}{/if}
+		{:else}
+			{t('accounts.stagedOnly')}
+		{/if}
+	</span>
+{/snippet}
+
 <section class="mt-10" aria-labelledby={titleId}>
 	<header class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
 		<h2 id={titleId} class="text-heading font-medium text-ink">
@@ -146,16 +210,18 @@ over time, statements, typed figures) in the side panel.
 	<div class="overflow-hidden rounded-panel bg-panel">
 		<!-- Column headers: desktop only, aligned with the row and timeline axis grid. -->
 		<div
-			class={cn(
-				'hidden items-center gap-x-4 border-b border-line px-4 py-2 text-caption text-ink-muted md:grid',
-				COLUMNS
-			)}
+			class="hidden items-center border-b border-line px-4 py-2 text-caption text-ink-muted md:flex"
 			aria-hidden="true"
 		>
-			<span>{t('accounts.colAccount')}</span>
-			<span>{t('accounts.colStatements')}</span>
-			<span class="text-right">{t('accounts.colBalance')}</span>
-			<span></span>
+			{#if hasAnySubs}
+				<span class="w-7 shrink-0"></span>
+			{/if}
+			<div class={cn('grid min-w-0 flex-1 items-center gap-x-4', rowColumns)}>
+				<span>{t('accounts.colAccount')}</span>
+				<span>{t('accounts.colStatements')}</span>
+				<span class="text-right">{t('accounts.colBalance')}</span>
+				<span></span>
+			</div>
 		</div>
 
 		{#each groups as group (group.owner)}
@@ -168,110 +234,190 @@ over time, statements, typed figures) in the side panel.
 				{#each group.accounts as account (accountKey(account))}
 					{@const key = accountKey(account)}
 					{@const active = selected === key}
+					{@const subs = account.sub_accounts ?? []}
+					{@const hasSubs = subs.length > 1}
+					{@const isExpanded = hasSubs && Boolean(expanded[key])}
 					<li class="border-b border-line last:border-b-0">
-						<button
-							type="button"
-							use:trackButton={key}
-							aria-haspopup="dialog"
-							aria-expanded={active}
-							onclick={() => onchoose(account)}
+						<div
 							class={cn(
-								'grid w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-4 gap-y-2 px-4 py-3 text-left',
-								COLUMNS,
+								'flex items-center px-4',
 								active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 							)}
 						>
-							<span class="min-w-0">
-								<span class="block truncate font-medium text-ink">{account.account}</span>
-								<span
-									class={cn(
-										'block truncate text-small',
-										account.behind ? 'text-caution' : 'text-ink-muted'
-									)}
-								>
-									{#if !account.source}
-										{t('accounts.typedOnly')}
-									{:else if account.behind}
-										{t('accounts.behindEnd', {
-											date: account.committed ? day(account.committed) : t('accounts.noDay')
-										})}
-									{:else if account.committed}
-										{t('nav.upTo', { date: day(account.committed) })}{#if account.staged}{t(
-												'accounts.stagedTo',
-												{ date: day(account.staged) }
-											)}{/if}
-									{:else}
-										{t('accounts.stagedOnly')}
+							{#if hasAnySubs}
+								<span class="flex w-7 shrink-0 items-center justify-start">
+									{#if hasSubs}
+										<button
+											type="button"
+											aria-expanded={isExpanded}
+											aria-label={t(
+												isExpanded ? 'accounts.collapseSubAccounts' : 'accounts.expandSubAccounts',
+												{ account: account.account }
+											)}
+											onclick={() => toggleExpanded(key)}
+											class="-ml-2 grid min-h-11 min-w-9 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
+										>
+											<ChevronDown
+												class={cn('size-4 transition-transform', !isExpanded && '-rotate-90')}
+												aria-hidden="true"
+											/>
+										</button>
 									{/if}
 								</span>
-							</span>
-							<!-- The line of the account's days: hidden on a phone, where the words say it. -->
-							<span class="relative hidden h-5 md:block" aria-hidden="true">
-								<span class="absolute inset-x-0 top-1/2 h-px bg-line"></span>
-								{#each ticks as tick, index (index)}
-									<span class="absolute top-0 h-full w-px bg-line/60" style:left="{tick.left}%"
-									></span>
-								{/each}
-								{#each account.spans as run, index (index)}
-									{#if run.last >= start && run.first <= end}
-										<span
-											class={cn(
-												'absolute top-1 h-3 rounded-mark',
-												run.committed ? 'bg-data-7' : 'staged'
-											)}
-											style:left="{at(run.first)}%"
-											style:width="max(3px, {at(run.last) - at(run.first)}%)"
-										></span>
+							{/if}
+							<button
+								type="button"
+								use:trackButton={key}
+								aria-haspopup="dialog"
+								aria-expanded={active}
+								onclick={() => onchoose(account)}
+								class={cn(
+									'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-4 gap-y-2 py-3 text-left',
+									rowColumns
+								)}
+							>
+								<span class="min-w-0">
+									<span class="flex items-baseline gap-2">
+										<span class="truncate font-medium text-ink">{account.account}</span>
+										{#if hasSubs}
+											<span class="shrink-0 text-caption text-ink-muted">
+												{t('accounts.currenciesCount', { count: subs.length })}
+											</span>
+										{/if}
+									</span>
+									{@render statusLine(account)}
+								</span>
+								{@render timelineBar(account)}
+								<!-- What it holds: the balance figure alone. -->
+								<span class="text-right">
+									{#if account.balance !== null}
+										<Amount
+											value={account.balance}
+											{currency}
+											places={0}
+											class="text-title font-medium text-ink"
+										/>
+									{:else}
+										<span class="text-small text-ink-muted">{t('accounts.notKnown')}</span>
 									{/if}
+								</span>
+								<ChevronRight
+									class={cn('size-4', active ? 'text-brand' : 'text-ink-muted')}
+									aria-hidden="true"
+								/>
+							</button>
+						</div>
+
+						{#if isExpanded}
+							<ul class="border-t border-line/60 bg-sunken/40 dark:bg-raised/30">
+								{#each subs as sub (accountKey(sub))}
+									{@const subKey = accountKey(sub)}
+									{@const subActive = selected === subKey}
+									{@const cash = nativeCash(sub)}
+									<li class="border-t border-line/50 first:border-t-0">
+										<div
+											class={cn(
+												'flex items-center px-4',
+												subActive ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
+											)}
+										>
+											<span class="w-7 shrink-0" aria-hidden="true"></span>
+											<button
+												type="button"
+												use:trackButton={subKey}
+												aria-haspopup="dialog"
+												aria-expanded={subActive}
+												onclick={() => onchoose(sub)}
+												class={cn(
+													'grid min-h-11 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-4 gap-y-1.5 py-2.5 text-left sm:min-h-0',
+													rowColumns
+												)}
+											>
+												<span class="min-w-0 border-l-2 border-line pl-3">
+													<span class="flex items-center gap-2">
+														<span class="truncate text-small font-medium text-ink"
+															>{sub.account}</span
+														>
+														{#if sub.closed}
+															<span
+																class="shrink-0 rounded-control bg-sunken px-1.5 py-0.5 text-caption text-ink-muted dark:bg-panel"
+															>
+																{t('accounts.subClosedBadge')}
+															</span>
+														{/if}
+													</span>
+													{@render statusLine(sub)}
+												</span>
+												{@render timelineBar(sub)}
+												<span class="text-right">
+													{#if cash !== null}
+														<Amount
+															value={cash.amount}
+															currency={cash.currency}
+															places={0}
+															class="text-small font-medium text-ink"
+														/>
+														{#if cash.currency !== currency && sub.balance !== null}
+															<Amount
+																value={sub.balance}
+																{currency}
+																places={0}
+																class="block text-caption text-ink-muted"
+															/>
+														{/if}
+													{:else if sub.balance !== null}
+														<Amount
+															value={sub.balance}
+															{currency}
+															places={0}
+															class="text-small font-medium text-ink"
+														/>
+													{:else}
+														<span class="text-caption text-ink-muted">{t('accounts.notKnown')}</span
+														>
+													{/if}
+												</span>
+												<ChevronRight
+													class={cn('size-3.5', subActive ? 'text-brand' : 'text-ink-muted')}
+													aria-hidden="true"
+												/>
+											</button>
+										</div>
+									</li>
 								{/each}
-							</span>
-							<!-- What it holds: the balance figure alone. -->
-							<span class="text-right">
-								{#if account.balance !== null}
-									<Amount
-										value={account.balance}
-										{currency}
-										places={0}
-										class="text-title font-medium text-ink"
-									/>
-								{:else}
-									<span class="text-small text-ink-muted">{t('accounts.notKnown')}</span>
-								{/if}
-							</span>
-							<ChevronRight
-								class={cn('size-4', active ? 'text-brand' : 'text-ink-muted')}
-								aria-hidden="true"
-							/>
-						</button>
+							</ul>
+						{/if}
 					</li>
 				{/each}
 			</ul>
 		{/each}
 
 		<!-- The months of the line, under the rows, sharing the exact same column grid. -->
-		<div
-			class={cn('hidden items-center gap-x-4 border-t border-line px-4 md:grid', COLUMNS)}
-			aria-hidden="true"
-		>
-			<span></span>
-			<div class="relative h-6" bind:clientWidth={trackWidth}>
-				{#each ticks as tick, index (index)}
-					{#if tick.label}
-						<span
-							class={cn(
-								'absolute top-1 text-caption whitespace-nowrap text-ink-muted',
-								tick.align === 'center' && '-translate-x-1/2',
-								tick.align === 'right' && '-translate-x-full'
-							)}
-							style:left="{tick.left}%"
-						>
-							{tick.label}
-						</span>
-					{/if}
-				{/each}
+		<div class="hidden items-center border-t border-line px-4 md:flex" aria-hidden="true">
+			{#if hasAnySubs}
+				<span class="w-7 shrink-0"></span>
+			{/if}
+			<div class={cn('grid min-w-0 flex-1 items-center gap-x-4', rowColumns)}>
+				<span></span>
+				<div class="relative h-6" bind:clientWidth={trackWidth}>
+					{#each ticks as tick, index (index)}
+						{#if tick.label}
+							<span
+								class={cn(
+									'absolute top-1 text-caption whitespace-nowrap text-ink-muted',
+									tick.align === 'center' && '-translate-x-1/2',
+									tick.align === 'right' && '-translate-x-full'
+								)}
+								style:left="{tick.left}%"
+							>
+								{tick.label}
+							</span>
+						{/if}
+					{/each}
+				</div>
+				<span></span>
+				<span></span>
 			</div>
-			<span></span>
-			<span></span>
 		</div>
 	</div>
 </section>

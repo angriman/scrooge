@@ -88,11 +88,11 @@ def _reopen(conn: sqlite3.Connection, owner: str, account: str) -> date:
 
 
 def booked_as(conn: sqlite3.Connection, owner: str, account: str) -> tuple[str, ...]:
-    """The accounts the books keep what the accounts page lists as `account`: a broker's
-    currencies together (`together`), the account itself alone otherwise."""
+    """The accounts the books keep what the accounts page lists as `account`: a service's
+    currencies together (`together.service_rows`), the account itself alone otherwise."""
     found = [
         part
-        for row in together.rows(conn, owner)
+        for row in together.service_rows(conn, owner)
         if row.line.account == account
         for part in row.parts
     ]

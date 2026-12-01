@@ -54,19 +54,80 @@ export function sanitizeAccountsParam(raw: string | null, owner: string | null):
 	return kept.length ? kept.join('|') : null;
 }
 
+export type ChoiceState = 'checked' | 'mixed' | 'unchecked';
+
+export function choiceState(choice: PortfolioAccountChoice): ChoiceState {
+	const subs = choice.sub_accounts;
+	if (subs && subs.length > 1) {
+		const count = subs.filter((sub) => sub.included).length;
+		if (count === 0) return 'unchecked';
+		if (count === subs.length) return 'checked';
+		return 'mixed';
+	}
+	return choice.included ? 'checked' : 'unchecked';
+}
+
+export function selectedLeafKeys(choices: readonly PortfolioAccountChoice[]): Set<string> {
+	const keys = new Set<string>();
+	for (const choice of choices) {
+		const subs = choice.sub_accounts;
+		if (subs && subs.length > 1) {
+			for (const sub of subs) {
+				if (sub.included) keys.add(sub.key);
+			}
+		} else if (choice.included) {
+			keys.add(choice.key);
+		}
+	}
+	return keys;
+}
+
+export function isDefaultSelection(choices: readonly PortfolioAccountChoice[]): boolean {
+	return choices.every(
+		(choice) => choiceState(choice) === (choice.default_included ? 'checked' : 'unchecked')
+	);
+}
+
+export function isAllSelection(choices: readonly PortfolioAccountChoice[]): boolean {
+	return choices.length > 0 && choices.every((choice) => choiceState(choice) === 'checked');
+}
+
 export function accountsParamFor(
 	choices: readonly PortfolioAccountChoice[],
 	selected: ReadonlySet<string>
 ): string | null {
 	if (!choices.length) return null;
-	const isDefault = choices.every((choice) => selected.has(choice.key) === choice.default_included);
-	if (isDefault) return null;
-	if (selected.size === 0) return 'none';
-	if (selected.size === choices.length) return '*';
-	return choices
-		.filter((choice) => selected.has(choice.key))
-		.map((choice) => choice.key)
-		.join('|');
+	const tokens: string[] = [];
+	let allSelected = true;
+	let noneSelected = true;
+	let matchesDefault = true;
+
+	for (const choice of choices) {
+		const subs = choice.sub_accounts;
+		if (subs && subs.length > 1) {
+			const picked = selected.has(choice.key) ? subs : subs.filter((sub) => selected.has(sub.key));
+			const full = picked.length === subs.length;
+			const empty = picked.length === 0;
+			if (!full) allSelected = false;
+			if (!empty) noneSelected = false;
+			if ((choice.default_included && !full) || (!choice.default_included && !empty)) {
+				matchesDefault = false;
+			}
+			if (full) tokens.push(choice.key);
+			else tokens.push(...picked.map((sub) => sub.key));
+		} else {
+			const active = selected.has(choice.key);
+			if (!active) allSelected = false;
+			if (active) noneSelected = false;
+			if (active !== choice.default_included) matchesDefault = false;
+			if (active) tokens.push(choice.key);
+		}
+	}
+
+	if (matchesDefault) return null;
+	if (noneSelected) return 'none';
+	if (allSelected) return '*';
+	return tokens.join('|');
 }
 
 export function accountsButtonLabel(
@@ -74,12 +135,26 @@ export function accountsButtonLabel(
 	multiplePeople: boolean
 ): string {
 	if (!choices.length) return t('overview.perfAccountsButton');
-	const active = choices.filter((choice) => choice.included);
-	const isDefault = choices.every((choice) => choice.included === choice.default_included);
-	if (isDefault) return t('overview.perfAccountsButton');
+	if (isDefaultSelection(choices)) return t('overview.perfAccountsButton');
+	const active = choices.filter((choice) => choiceState(choice) !== 'unchecked');
 	if (active.length === 0) return t('overview.perfAccountsNone');
 	if (active.length === 1) {
 		const only = active[0];
+		const subs = only.sub_accounts;
+		if (subs && subs.length > 1) {
+			const picked = subs.filter((sub) => sub.included);
+			if (picked.length === 1) {
+				return multiplePeople ? `${picked[0].name} (${only.owner})` : picked[0].name;
+			}
+			if (picked.length < subs.length) {
+				const parentLabel = multiplePeople ? `${only.name} (${only.owner})` : only.name;
+				return t('overview.perfAccountPartial', {
+					name: parentLabel,
+					selected: picked.length,
+					total: subs.length
+				});
+			}
+		}
 		return multiplePeople ? `${only.name} (${only.owner})` : only.name;
 	}
 	return t('overview.perfAccountsCount', { selected: active.length, total: choices.length });
