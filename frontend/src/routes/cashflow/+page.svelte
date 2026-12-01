@@ -13,17 +13,19 @@
 	import Table from '#lib/cashflow/Table.svelte';
 	import WhoPaid from '#lib/cashflow/WhoPaid.svelte';
 	import { partColors, rangeName, rangePillLabel } from '#lib/cashflow/names.js';
-	import { anyRecurring } from '#lib/cashflow/recurring.js';
+	import { anyRecurring, merchantRecurrences } from '#lib/cashflow/recurring.js';
 	import { cashflowCsv } from '#lib/cashflow/table.js';
 	import { downloadCsv } from '#lib/format/csv.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
+	import { formatDetail, parseDetail, type DetailKind } from '#lib/transactions/detail.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
 	import { choose, chosen as presetOf } from '#lib/period.js';
-	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
+	import { detailOf, here, isTableOpen, oneOf, setDetail, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -31,6 +33,56 @@
 	const flow = $derived(data.flow);
 	const report = $derived(flow.report);
 	const colors = $derived(partColors(report?.parts ?? []));
+	const owner = $derived(page.url.searchParams.get('owner'));
+	const detailCurrency = $derived(
+		report?.currency ?? here().searchParams.get('currency') ?? data.session.currency
+	);
+	const recurrences = $derived(merchantRecurrences(data.recurring));
+
+	// SidePanel state for category and merchant details, backed by URL query param `detail`.
+	const rawDetail = $derived(detailOf(here(), 'detail'));
+	const detail = $derived(parseDetail(rawDetail));
+	let detailSide = $state<'expenses' | 'income' | null>(null);
+	let lastDetailTrigger = $state<HTMLElement | null>(null);
+	let resolvedDetailName = $state<string | null>(null);
+
+	$effect.pre(() => {
+		if (!detail || detail.kind !== 'category') detailSide = null;
+	});
+
+	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
+	const selectedIncome = $derived(
+		detail?.kind === 'category' && detailSide !== 'expenses' ? activeDetailName : null
+	);
+	const selectedSpendingCategory = $derived(
+		detail?.kind === 'category' && detailSide !== 'income' ? activeDetailName : null
+	);
+	const selectedMerchant = $derived(detail?.kind === 'merchant' ? activeDetailName : null);
+
+	function openDetail(
+		kind: DetailKind,
+		name: string,
+		trigger?: HTMLElement | null,
+		side: 'expenses' | 'income' | null = null
+	) {
+		if (trigger) lastDetailTrigger = trigger;
+		const encoded = formatDetail(kind, name);
+		const nextSide = kind === 'category' ? side : null;
+		const sameTarget =
+			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
+		if (sameTarget && detailSide === nextSide) {
+			detailSide = null;
+			void setDetail('detail', null);
+			return;
+		}
+		detailSide = nextSide;
+		void setDetail('detail', encoded);
+	}
+
+	function closeDetail() {
+		detailSide = null;
+		void setDetail('detail', null);
+	}
 
 	// The range asked for: one offered, by its ends or by the period another page chose; none
 	// asked is the year to date.
@@ -169,9 +221,24 @@
 		<Table periods={report.periods} totals={report.totals} currency={report.currency} />
 	</TableDialog>
 
-	<div class="mt-6 grid items-start gap-6 lg:grid-cols-2">
-		<Income {report} {transactions} />
-		<Spending {report} {colors} {transactions} />
+	<div class="mt-6">
+		<Income
+			{report}
+			selected={selectedIncome}
+			onselect={(name, trigger) => openDetail('category', name, trigger, 'income')}
+		/>
+	</div>
+
+	<div class="mt-6">
+		<Spending
+			{report}
+			{colors}
+			{recurrences}
+			selectedCategory={selectedSpendingCategory}
+			{selectedMerchant}
+			onselectCategory={(name, trigger) => openDetail('category', name, trigger, 'expenses')}
+			onselectMerchant={(name, trigger) => openDetail('merchant', name, trigger)}
+		/>
 	</div>
 
 	{#if anyRecurring(data.recurring, data.session.read_only)}
@@ -191,4 +258,25 @@
 			<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
 		</div>
 	{/if}
+
+	<ContextPanel
+		raw={rawDetail}
+		{owner}
+		currency={detailCurrency}
+		language={data.session.language}
+		side={detailSide}
+		bind:resolvedName={resolvedDetailName}
+		actionHref={(kind, name) =>
+			transactions(kind === 'category' ? { category: name } : { merchant: name })}
+		actionLabel={(kind) =>
+			t(
+				kind === 'category'
+					? 'cashflow.viewCategoryTransactions'
+					: 'cashflow.viewMerchantTransactions'
+			)}
+		actionIcon="link"
+		returnFocus={() => lastDetailTrigger}
+		onclose={closeDetail}
+		onmerchant={(name) => openDetail('merchant', name)}
+	/>
 {/if}

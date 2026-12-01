@@ -29,7 +29,7 @@ from datetime import date
 from decimal import Decimal
 from statistics import median
 
-from scrooge import analysis, income, networth, query, spending
+from scrooge import analysis, categories, income, networth, query, spending
 from scrooge.analysis import CENT, Converted
 from scrooge.cashflow import _INVESTING, Counted
 from scrooge.extractors.common import month_end
@@ -93,19 +93,25 @@ class Context:
         return self.through is not None and self.through < month_end(self.through)
 
 
-def run(
+def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optional side
     conn: sqlite3.Connection,
     kind: str,
     name: str,
     *,
     owner: str | None = None,
     currency: str = DEFAULT_CURRENCY,
+    side: str | None = None,
 ) -> Context:
     """`name`, a category, a merchant or an account (`kind`), of `owner` or of everyone, month
-    by month in `currency`. Raises `query.QueryError` for an owner, an account or a category
+    by month in `currency`. When `side` (`expenses` or `income`) is given for a category, it
+    decides whether the category is read as spending or income (for keys on both sides, such
+    as `uncategorized`). Raises `query.QueryError` for an owner, an account or a category
     the database does not have; a merchant nothing was paid to is only empty."""
     if kind not in KINDS:
         msg = f"{kind!r} is not one of {', '.join(KINDS)}"
+        raise ValueError(msg)
+    if side is not None and side not in categories.SIDES:
+        msg = f"{side!r} is not one of {', '.join(categories.SIDES)}"
         raise ValueError(msg)
     query.check_names(
         conn,
@@ -117,7 +123,7 @@ def run(
     )
     if kind == "category":  # named by its key or its label
         name = query.category_key(conn, name)
-    earned = kind == "category" and _is_earned(conn, name)
+    earned = kind == "category" and _is_earned(conn, name, side)
     # Every counted row, so that the months known are those of the history, not only those
     # of the rows that match.
     found = analysis.rows(conn, owner, currency, lambda _: True)
@@ -174,8 +180,11 @@ def balance(
     return sum(found, Decimal(0)) if found else None
 
 
-def _is_earned(conn: sqlite3.Connection, category: str) -> bool:
-    """Whether `category` is one of income: what it adds up to is then money earned."""
+def _is_earned(conn: sqlite3.Connection, category: str, side: str | None = None) -> bool:
+    """Whether `category` is one of income: what it adds up to is then money earned. When
+    `side` is given, it overrides the default lookup (useful for keys on both sides)."""
+    if side is not None:
+        return side == _EARNED
     found = conn.execute(
         "SELECT 1 FROM categories WHERE key = ? AND side = ?", (category, _EARNED)
     ).fetchone()

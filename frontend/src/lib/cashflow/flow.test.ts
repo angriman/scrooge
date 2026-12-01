@@ -315,7 +315,7 @@ describe('Cash Flow reactive component guards', () => {
 
 		const spending = readFileSync(new URL('./Spending.svelte', import.meta.url), 'utf8');
 		expect(spending).toContain('void report;');
-		expect(spending).toContain('merchants = false;');
+		expect(spending).toContain("tab = 'categories';");
 
 		const recurring = readFileSync(new URL('./Recurring.svelte', import.meta.url), 'utf8');
 		expect(recurring).toContain('void recurring;');

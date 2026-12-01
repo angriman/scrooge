@@ -43,3 +43,33 @@ export function monthsBefore(day: string, months: number): string {
 export function everyName(every: RecurringPayment['every']): string {
 	return every === 'monthly' ? t('recurring.aMonth') : t('recurring.aYear');
 }
+
+/** Case-insensitive lookup key for matching a merchant across spending and recurring lists. */
+export function merchantKey(name: string): string {
+	return name.trim().toLowerCase();
+}
+
+/** Normalized merchant name -> recurring cadence (`monthly` | `yearly`), preferring active
+ * payments over ended ones and `monthly` over `yearly` when multiple accounts share a merchant
+ * name. Dismissed payments are excluded. */
+export function merchantRecurrences(recurring: Recurring): Map<string, RecurringPayment['every']> {
+	const map = new Map<string, RecurringPayment['every']>();
+	for (const payment of recurring.active) {
+		const key = merchantKey(payment.name);
+		if (!key) continue;
+		const existing = map.get(key);
+		if (!existing || (existing === 'yearly' && payment.every === 'monthly')) {
+			map.set(key, payment.every);
+		}
+	}
+	const activeKeys = new Set(map.keys());
+	for (const payment of recurring.ended) {
+		const key = merchantKey(payment.name);
+		if (!key || activeKeys.has(key)) continue;
+		const existing = map.get(key);
+		if (!existing || (existing === 'yearly' && payment.every === 'monthly')) {
+			map.set(key, payment.every);
+		}
+	}
+	return map;
+}

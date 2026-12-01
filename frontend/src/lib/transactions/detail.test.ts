@@ -29,19 +29,19 @@ describe('transactions detail parameter', () => {
 	});
 
 	it('pushes on open/close and replaces history when switching between details', () => {
-		const closed = at('/app/transactions?view=categories');
+		const closed = at('/app/cashflow?range=1y');
 		expect(detailNavigation(closed, 'detail', formatDetail('category', 'Food'))).toEqual({
-			href: '/app/transactions?view=categories&detail=category%3AFood',
+			href: '/app/cashflow?range=1y&detail=category%3AFood',
 			replace: false
 		});
 
-		const open = at('/app/transactions?view=categories&detail=category%3AFood');
+		const open = at('/app/cashflow?range=1y&detail=category%3AFood');
 		expect(detailNavigation(open, 'detail', formatDetail('merchant', 'Coop Bern'))).toEqual({
-			href: '/app/transactions?view=categories&detail=merchant%3ACoop+Bern',
+			href: '/app/cashflow?range=1y&detail=merchant%3ACoop+Bern',
 			replace: true
 		});
 		expect(detailNavigation(open, 'detail', null)).toEqual({
-			href: '/app/transactions?view=categories',
+			href: '/app/cashflow?range=1y',
 			replace: false
 		});
 	});

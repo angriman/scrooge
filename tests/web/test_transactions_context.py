@@ -163,6 +163,10 @@ def test_a_missing_rate_leaves_the_figures_out_and_says_why(client: TestClient) 
         ({"account": "IBKR USD", "owner": PARTNER}, "No account named 'IBKR USD' of Anna."),
         ({"merchant": "Coop", "owner": "Nobody"}, "No owner named 'Nobody'."),
         ({"merchant": "Coop", "currency": "XYZ"}, "'XYZ' is not one of EUR, CHF, USD, GBP, JPY."),
+        (
+            {"category": categories.GROUP_FOOD, "side": "other"},
+            "'other' is not expenses or income.",
+        ),
     ],
 )
 def test_what_cannot_be_read_is_a_400_with_a_sentence(
@@ -277,3 +281,37 @@ def test_transaction_row_context_excludes_inter_person_household_and_investment_
     assert by_kind["trading"]["category_context"] is True
     assert by_kind["internal"]["category_context"] is False
     assert by_kind["expense"]["category_context"] is False  # categorized as own_transfer
+
+
+def test_context_api_disambiguates_dual_side_category_with_side_param(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "-45",
+            date=date(2026, 8, 4),
+            source_ref="1",
+            kind=Kind.EXPENSE,
+            category=categories.UNSORTED,
+            counterparty="Corner Shop",
+        ),
+        txn(
+            "90",
+            date=date(2026, 8, 10),
+            source_ref="2",
+            kind=Kind.INCOME,
+            category=categories.UNSORTED,
+            counterparty="Side Gig",
+        ),
+    ]
+    close(conn, OWNER, span, ("migros", rows))
+    conn.close()
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+
+    spent = asked(app_client, owner=OWNER, category=categories.UNSORTED, side="expenses")
+    assert (spent["earned"], spent["this_month"]) == (False, "45.00")
+
+    earned = asked(app_client, owner=OWNER, category=categories.UNSORTED, side="income")
+    assert (earned["earned"], earned["this_month"]) == (True, "90.00")

@@ -1,7 +1,16 @@
-// Shared bar width, baseline comparison and colour tone for cash flow category/source lists.
+// Shared layout grids, bar width, baseline comparison and colour tone for cash flow lists.
 
 import { approximate, difference, percentOf } from '#lib/format/number.js';
 import type { Amount } from '#lib/types.js';
+
+/** Fixed-width desktop grid shared by the column header and every row in Income & Spending:
+ * name+count · bar · total · / month · vs usual · vs year before · chevron. */
+export const INSIGHT_GRID =
+	'md:grid-cols-[minmax(9.5rem,1.25fr)_minmax(4.5rem,1fr)_5.75rem_5.5rem_4.75rem_6rem_1rem] lg:grid-cols-[minmax(12rem,1.3fr)_minmax(8rem,1fr)_6.75rem_6.5rem_5.5rem_6.75rem_1rem]';
+
+/** Fixed-width desktop grid shared by the column header and every row in Top places:
+ * place (+ recurring tag) · category · visits · total · chevron. */
+export const PLACES_GRID = 'md:grid-cols-[minmax(12rem,1.6fr)_minmax(8rem,1fr)_5rem_6.75rem_1rem]';
 
 /** Bar width in percent of `largest`: 0 for zero or negative amounts, otherwise at least 1.5%
  * so a small positive slice stays visible. */

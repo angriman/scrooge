@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CategoryTotal, Transaction } from '#lib/types.js';
-import { groupByDay, hasWideCurrency, orderCurrencies } from './summary.js';
+import type { Transaction } from '#lib/types.js';
+import { groupByDay, hasWideCurrency } from './summary.js';
 
 function row(overrides: Partial<Transaction> = {}): Transaction {
 	return {
@@ -25,38 +25,6 @@ function row(overrides: Partial<Transaction> = {}): Transaction {
 		...overrides
 	};
 }
-
-function cat(currency: string, count: number, key = 'food'): CategoryTotal {
-	return { key, name: 'Food', currency, count, total: '-100.00' };
-}
-
-describe('orderCurrencies', () => {
-	it('puts headerCurrency first when present in totals, then sorts the rest by row count', () => {
-		const totals = [
-			cat('CHF', 20, 'food'),
-			cat('EUR', 12, 'home'),
-			cat('USD', 3, 'shopping'),
-			cat('USD', 2, 'food')
-		];
-		expect(orderCurrencies(totals, 'USD')).toEqual(['USD', 'CHF', 'EUR']);
-		expect(orderCurrencies(totals, 'EUR')).toEqual(['EUR', 'CHF', 'USD']);
-	});
-
-	it('falls back to the currency with the most rows when headerCurrency is absent or null', () => {
-		const totals = [cat('EUR', 4), cat('CHF', 15), cat('USD', 9)];
-		expect(orderCurrencies(totals, 'GBP')).toEqual(['CHF', 'USD', 'EUR']);
-		expect(orderCurrencies(totals, null)).toEqual(['CHF', 'USD', 'EUR']);
-	});
-
-	it('breaks equal row counts alphabetically and handles empty totals', () => {
-		expect(orderCurrencies([cat('USD', 5), cat('CHF', 5), cat('EUR', 5)], 'GBP')).toEqual([
-			'CHF',
-			'EUR',
-			'USD'
-		]);
-		expect(orderCurrencies([], 'CHF')).toEqual([]);
-	});
-});
 
 describe('groupByDay', () => {
 	it('groups consecutive rows by occurrence date and sums per currency without float drift', () => {
