@@ -604,13 +604,13 @@ together with its legend item.
 						</div>
 					{/if}
 					{#if hoverView.readoutRows.length > 0}
-						<ul class="mt-1 grid gap-0.5">
+						<ul class="mt-1 grid grid-cols-[minmax(0,1fr)] gap-0.5">
 							{#each hoverView.readoutRows as row (row.key)}
 								{@const isActive = resolvedSlice === row.key}
 								{@const isDimmed = resolvedSlice !== null && !isActive}
 								<li
 									class={cn(
-										'flex items-center justify-between gap-2.5 transition-opacity duration-150 motion-reduce:transition-none',
+										'flex min-w-0 items-center justify-between gap-2.5 transition-opacity duration-150 motion-reduce:transition-none',
 										isDimmed && 'opacity-45'
 									)}
 								>
@@ -644,14 +644,14 @@ together with its legend item.
 					{#if hoverView.overlayItems.length > 0}
 						<ul
 							class={cn(
-								'grid gap-0.5',
+								'grid grid-cols-[minmax(0,1fr)] gap-0.5',
 								hoverView.readoutRows.length > 0 ? 'mt-1 border-t border-line/60 pt-1' : 'mt-1'
 							)}
 						>
 							{#each hoverView.overlayItems as overlay (overlay.key)}
 								<li
 									class={cn(
-										'flex items-center justify-between gap-2.5',
+										'flex min-w-0 items-center justify-between gap-2.5',
 										resolvedSlice !== null && 'opacity-55'
 									)}
 								>

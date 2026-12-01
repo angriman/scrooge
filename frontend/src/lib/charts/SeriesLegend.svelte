@@ -59,8 +59,8 @@ or restores all when already isolated, and a "Show all" control resets any activ
 		interaction.clear();
 	});
 
-	function tooltip(item: SeriesLegendItem, shown: boolean, isolated: boolean): string | undefined {
-		if (!canFilter) return undefined;
+	function tooltip(item: SeriesLegendItem, shown: boolean, isolated: boolean): string {
+		if (!canFilter) return item.label;
 		if (isolated) return t('chart.legendRestore', { name: item.label });
 		if (shown) return t('chart.legendHide', { name: item.label });
 		return t('chart.legendShow', { name: item.label });
@@ -132,6 +132,7 @@ or restores all when already isolated, and a "Show all" control resets any activ
 					{/if}
 					<span
 						class={cn(
+							'max-w-44 truncate',
 							!shown
 								? 'text-ink-muted line-through'
 								: isHighlighted

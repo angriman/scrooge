@@ -10,8 +10,16 @@ const chartSource = readFileSync(
 	new URL('../charts/NetWorthChart.svelte', import.meta.url),
 	'utf8'
 );
+const perfChartSource = readFileSync(
+	new URL('../charts/PerformanceChart.svelte', import.meta.url),
+	'utf8'
+);
 const legendSource = readFileSync(
 	new URL('../charts/SeriesLegend.svelte', import.meta.url),
+	'utf8'
+);
+const baselinePickerSource = readFileSync(
+	new URL('../investments/BaselinePicker.svelte', import.meta.url),
 	'utf8'
 );
 
@@ -80,5 +88,39 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(perfSource).toContain('highlighted={activeSlice}');
 		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40');
 		expect(legendSource).toContain('data-highlighted');
+	});
+});
+
+describe('Overview vertical jump stability and PerformanceChart contracts', () => {
+	it('always reserves the [grid-area:arrived] row and groups controls consistently across views', () => {
+		expect(source).toContain('aria-hidden="true"');
+		expect(source).toContain('lg:contents');
+		expect(perfSource).toContain('aria-hidden="true"');
+		expect(perfSource).toContain('min-h-17 px-5 pb-3');
+		expect(perfSource).toContain("part === 'breakdown'");
+		expect(perfSource).toContain("kind: 'line'");
+		expect(perfSource).not.toContain('baselines.rebalanceNote');
+		expect(baselinePickerSource).toContain('baselines.rebalanceNote');
+		expect(legendSource).toContain('max-w-44 truncate');
+	});
+
+	it('renders PortfolioPerformanceCard with unstacked PerformanceChart and two-pass total line', () => {
+		expect(perfSource).toContain('<PerformanceChart');
+		expect(perfSource).not.toContain('<NetWorthChart');
+		expect(perfChartSource).toContain('<LineChart');
+		expect(perfChartSource).not.toContain('stackDiverging');
+		expect(perfChartSource).toContain('stroke-panel stroke-[5]');
+		expect(perfChartSource).toContain('stroke-ink stroke-[2.5]');
+		expect(perfChartSource).toContain('<Rule y={0}');
+		expect(perfChartSource).toContain('y0={() => 0}');
+		expect(perfChartSource).toContain('strokeWidth={14}');
+		expect(perfChartSource).toContain('data-chart-slice={s.key}');
+		expect(perfChartSource).toContain("event.key === 'Escape'");
+		expect(perfChartSource).toContain("event.key !== 'Enter' && event.key !== ' '");
+	});
+
+	it('constrains tooltip lists to minmax(0,1fr) so long holding names truncate without horizontal overflow', () => {
+		expect(perfChartSource).toContain('grid-cols-[minmax(0,1fr)]');
+		expect(chartSource).toContain('grid-cols-[minmax(0,1fr)]');
 	});
 });

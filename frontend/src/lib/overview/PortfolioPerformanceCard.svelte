@@ -2,11 +2,13 @@
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import Info from '@lucide/svelte/icons/info';
 	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { Popover } from 'bits-ui';
 	import { errorMessage, send } from '#lib/api.js';
-	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import type { Day } from '#lib/charts/NetWorthChart.svelte';
+	import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
@@ -42,7 +44,7 @@
 	import { rangeLabel, type Range } from './range.js';
 
 	interface Props {
-		part: 'header' | 'controls' | 'body';
+		part: 'header' | 'breakdown' | 'controls' | 'body';
 		report: PortfolioPerformanceReport | null;
 		title: string;
 		currency: string;
@@ -93,6 +95,7 @@
 
 	let accountsOpen = $state(false);
 	let topOpen = $state(false);
+	let notesOpen = $state(false);
 
 	const breakdowns = $derived([
 		{ value: 'holding' as const, label: t('overview.perfByHolding') },
@@ -144,10 +147,33 @@
 	);
 
 	const choices = $derived(report?.accounts ?? []);
+	const accountsLabel = $derived(accountsButtonLabel(choices, multiplePeople));
 	const isDefaultAccounts = $derived(
 		choices.every((choice) => choice.included === choice.default_included)
 	);
 	const isAllAccounts = $derived(choices.length > 0 && choices.every((choice) => choice.included));
+
+	const whenText = $derived(
+		hovered
+			? t('overview.onDay', { date: day(hovered.day) })
+			: report?.first && report?.last
+				? `${t('overview.perfSpanFromTo', {
+						from: day(report.first),
+						to: day(report.last)
+					})}${through ? t('overview.statementsUpTo', { date: day(through) }) : ''}`
+				: loading
+					? t('overview.perfLoading')
+					: ''
+	);
+	const arrivedText = $derived(
+		sinceNote ??
+			(report?.totals && !hidden.size
+				? t('overview.perfWorthNow', {
+						amount: money(report.totals.end, 0),
+						currency: currencySymbol(currency)
+					})
+				: null)
+	);
 
 	const gainWay = $derived(direction(headlineGain, 2));
 	const twrWay = $derived(direction(activeReturn.twr, 1));
@@ -217,7 +243,8 @@
 			key: slice.key,
 			label: nameOf(slice.key),
 			color: colors.get(slice.key) ?? 'var(--data-other)',
-			value: shortSigned(slice.values[at])
+			value: shortSigned(slice.values[at]),
+			kind: 'line' as const
 		}))
 	);
 
@@ -270,23 +297,18 @@
 				<Amount value={headlineGain} {currency} sign />
 			{/if}
 		</p>
-		<p class="mt-1 text-small text-ink-muted [grid-area:when]">
-			{#if hovered}
-				{t('overview.onDay', { date: day(hovered.day) })}
-			{:else if report?.first && report?.last}
-				{t('overview.perfSpanFromTo', {
-					from: day(report.first),
-					to: day(report.last)
-				})}{#if through}{t('overview.statementsUpTo', { date: day(through) })}{/if}
-			{:else if loading}
-				{t('overview.perfLoading')}
-			{/if}
-		</p>
+		{#if whenText}
+			<p class="mt-1 text-small text-ink-muted [grid-area:when] sm:truncate" title={whenText}>
+				{whenText}
+			</p>
+		{:else}
+			<p class="mt-1 text-small text-ink-muted [grid-area:when]" aria-hidden="true">&nbsp;</p>
+		{/if}
 		<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
 			{rangeLabel(range, report?.first ?? null)}
 		</p>
 		<p
-			class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:moved] sm:justify-end sm:text-right"
+			class="mt-1 flex min-h-9 flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:moved] sm:min-h-0 sm:justify-end sm:text-right"
 		>
 			{#if activeReturn.twr !== null}
 				<span
@@ -303,32 +325,41 @@
 				<span class="text-body text-ink-muted">{t('overview.nothingInvested')}</span>
 			{/if}
 		</p>
-		{#if sinceNote}
-			<p class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right">
-				{sinceNote}
+		{#if arrivedText}
+			<p
+				class={cn(
+					'mt-1 text-small text-ink-muted [grid-area:arrived] sm:max-w-64 sm:justify-self-end sm:truncate sm:text-right md:max-w-88 lg:max-w-lg',
+					!sinceNote && 'tabular-nums'
+				)}
+				title={arrivedText}
+			>
+				{arrivedText}
 			</p>
-		{:else if report?.totals && !hidden.size}
-			<p class="mt-1 text-small text-ink-muted tabular-nums [grid-area:arrived] sm:text-right">
-				{t('overview.perfWorthNow', {
-					amount: money(report.totals.end, 0),
-					currency: currencySymbol(currency)
-				})}
+		{:else}
+			<p
+				class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right"
+				aria-hidden="true"
+			>
+				&nbsp;
 			</p>
 		{/if}
 	</div>
+{:else if part === 'breakdown'}
+	<Segmented label={t('overview.cutChartByAria')} value={by} options={breakdowns} onchange={onby} />
 {:else if part === 'controls'}
 	{#if choices.length > 0}
 		<Popover.Root bind:open={accountsOpen}>
 			<Popover.Trigger
 				aria-label={t('overview.perfAccountsAria')}
+				title={accountsLabel}
 				class={cn(
-					'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors sm:h-8',
+					'inline-flex h-11 items-center gap-1 rounded-control border px-2 text-small transition-colors sm:h-8',
 					isDefaultAccounts
 						? 'border-line bg-sunken text-ink hover:border-line-strong'
 						: 'border-brand/40 bg-brand-soft text-ink'
 				)}
 			>
-				<span class="max-w-44 truncate">{accountsButtonLabel(choices, multiplePeople)}</span>
+				<span class="max-w-28 truncate xl:max-w-36">{accountsLabel}</span>
 				<ChevronDown class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 			</Popover.Trigger>
 			<Popover.Portal>
@@ -412,82 +443,6 @@
 		selected={compare}
 		onchange={(next) => oncompare?.(next)}
 	/>
-
-	<Segmented label={t('overview.cutChartByAria')} value={by} options={breakdowns} onchange={onby} />
-
-	{#if by !== 'total'}
-		<Popover.Root bind:open={topOpen}>
-			<Popover.Trigger
-				aria-label={t('overview.perfTopAria')}
-				class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 text-small text-ink hover:border-line-strong sm:h-8"
-			>
-				<span class="tabular-nums">{t('overview.perfTopButton', { count: top })}</span>
-				<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
-			</Popover.Trigger>
-			<Popover.Portal>
-				<Popover.Content
-					sideOffset={6}
-					align="end"
-					class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
-				>
-					<div class="grid grid-cols-4 gap-1">
-						{#each TOP_PRESETS as preset (preset)}
-							<button
-								type="button"
-								onclick={() => {
-									ontop(preset);
-									topOpen = false;
-								}}
-								class={cn(
-									'min-h-9 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
-									top === preset
-										? 'bg-brand text-on-brand'
-										: 'bg-sunken text-ink-secondary hover:text-ink'
-								)}
-							>
-								{preset}
-							</button>
-						{/each}
-					</div>
-					<div class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
-						<label for="perf-top-custom" class="text-small text-ink-secondary">
-							{t('overview.perfTopCustomLabel')}
-						</label>
-						<div class="inline-flex items-center rounded-control border border-line bg-sunken">
-							<button
-								type="button"
-								aria-label={t('overview.perfDecreaseTopAria')}
-								disabled={top <= MIN_TOP}
-								onclick={() => ontop(clampTop(top - 1))}
-								class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
-							>
-								<Minus class="size-3.5" aria-hidden="true" />
-							</button>
-							<input
-								id="perf-top-custom"
-								type="number"
-								min={MIN_TOP}
-								max={MAX_TOP}
-								value={top}
-								onchange={(event) =>
-									ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
-								class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
-							/>
-							<button
-								type="button"
-								aria-label={t('overview.perfIncreaseTopAria')}
-								disabled={top >= MAX_TOP}
-								onclick={() => ontop(clampTop(top + 1))}
-								class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
-							>
-								<Plus class="size-3.5" aria-hidden="true" />
-							</button>
-						</div>
-					</div>
-				</Popover.Content>
-			</Popover.Portal>
-		</Popover.Root>
-	{/if}
 {:else}
 	{#each errors as problem (problem)}
 		<p
@@ -501,7 +456,7 @@
 
 	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
 		{#if series && series.total.length >= 2}
-			<NetWorthChart
+			<PerformanceChart
 				{series}
 				{colors}
 				{nameOf}
@@ -513,51 +468,159 @@
 				highlighted={legendHovered}
 				bind:pinned={pinnedSlice}
 				bind:activeSlice
-				zeroLine
-				signedTicks
 				label={chartLabel}
 				bind:hovered={localHovered}
 				class="h-[clamp(220px,38vh,380px)] px-2 pt-2 pb-1"
 			/>
 			<div class="min-h-17 px-5 pb-3">
-				<SeriesLegend
-					items={legendItems}
-					{hidden}
-					highlighted={activeSlice}
-					pinned={pinnedSlice !== null}
-					onhover={(key) => (legendHovered = key)}
-					onchange={onhidden}
-					label={t('overview.partsShownAria')}
-				/>
-				{#if baselines.length}
-					<ul
-						class={cn(
-							'flex flex-wrap items-center gap-x-4 gap-y-1 text-small',
-							slices.length && 'mt-1.5 border-t border-line/60 pt-1.5'
-						)}
-						aria-label={t('baselines.legendAria')}
-					>
-						{#each baselines as baseline, index (baseline.key)}
-							<li class="flex items-center gap-1.5 py-0.5">
-								<span
-									class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
-									style:border-color={benchmarkColor(index)}
-									aria-hidden="true"
-								></span>
-								<span class="text-ink-secondary">{baselineLabel(baseline.key)}</span>
-								<span class="text-ink tabular-nums">
-									{shortSigned(baseline.values[at] ?? baseline.gain)}
-								</span>
-								{#if !hovered}
-									<span class="text-caption text-ink-muted tabular-nums">
-										({signedPercent(baseline.return)})
-									</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-					<p class="mt-1 text-caption text-ink-muted">{t('baselines.rebalanceNote')}</p>
-				{/if}
+				<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+					<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+						<SeriesLegend
+							items={legendItems}
+							{hidden}
+							highlighted={activeSlice}
+							pinned={pinnedSlice !== null}
+							onhover={(key) => (legendHovered = key)}
+							onchange={onhidden}
+							label={t('overview.partsShownAria')}
+						/>
+						{#if baselines.length}
+							<ul
+								class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small"
+								aria-label={t('baselines.legendAria')}
+							>
+								{#each baselines as baseline, index (baseline.key)}
+									<li class="flex items-center gap-1.5 py-1">
+										<span
+											class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
+											style:border-color={benchmarkColor(index)}
+											aria-hidden="true"
+										></span>
+										<span
+											class="max-w-36 truncate text-ink-secondary"
+											title={baselineLabel(baseline.key)}
+										>
+											{baselineLabel(baseline.key)}
+										</span>
+										<span class="text-ink tabular-nums">
+											{shortSigned(baseline.values[at] ?? baseline.gain)}
+										</span>
+										{#if !hovered}
+											<span class="text-caption text-ink-muted tabular-nums">
+												({signedPercent(baseline.return)})
+											</span>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+					{#if by !== 'total' || report?.notes.length}
+						<div class="flex shrink-0 items-center gap-1.5">
+							{#if report?.notes.length}
+								<Popover.Root bind:open={notesOpen}>
+									<Popover.Trigger
+										aria-label={t('overview.perfNotesAria')}
+										title={t('overview.perfNotesAria')}
+										class="inline-flex size-9 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink sm:size-7"
+									>
+										<Info class="size-3.5" aria-hidden="true" />
+									</Popover.Trigger>
+									<Popover.Portal>
+										<Popover.Content
+											sideOffset={6}
+											align="end"
+											class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+										>
+											<div class="grid gap-1.5 text-caption text-ink-secondary">
+												{#each report.notes as note (note)}
+													<p>{note}</p>
+												{/each}
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+							{/if}
+							{#if by !== 'total'}
+								<Popover.Root bind:open={topOpen}>
+									<Popover.Trigger
+										aria-label={t('overview.perfTopAria')}
+										class="inline-flex h-9 items-center gap-1 rounded-control border border-line bg-sunken px-2 text-small text-ink hover:border-line-strong sm:h-7"
+									>
+										<span class="tabular-nums">{t('overview.perfTopButton', { count: top })}</span>
+										<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
+									</Popover.Trigger>
+									<Popover.Portal>
+										<Popover.Content
+											sideOffset={6}
+											align="end"
+											class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
+										>
+											<div class="grid grid-cols-4 gap-1">
+												{#each TOP_PRESETS as preset (preset)}
+													<button
+														type="button"
+														onclick={() => {
+															ontop(preset);
+															topOpen = false;
+														}}
+														class={cn(
+															'min-h-9 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
+															top === preset
+																? 'bg-brand text-on-brand'
+																: 'bg-sunken text-ink-secondary hover:text-ink'
+														)}
+													>
+														{preset}
+													</button>
+												{/each}
+											</div>
+											<div
+												class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"
+											>
+												<label for="perf-top-custom" class="text-small text-ink-secondary">
+													{t('overview.perfTopCustomLabel')}
+												</label>
+												<div
+													class="inline-flex items-center rounded-control border border-line bg-sunken"
+												>
+													<button
+														type="button"
+														aria-label={t('overview.perfDecreaseTopAria')}
+														disabled={top <= MIN_TOP}
+														onclick={() => ontop(clampTop(top - 1))}
+														class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+													>
+														<Minus class="size-3.5" aria-hidden="true" />
+													</button>
+													<input
+														id="perf-top-custom"
+														type="number"
+														min={MIN_TOP}
+														max={MAX_TOP}
+														value={top}
+														onchange={(event) =>
+															ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
+														class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
+													/>
+													<button
+														type="button"
+														aria-label={t('overview.perfIncreaseTopAria')}
+														disabled={top >= MAX_TOP}
+														onclick={() => ontop(clampTop(top + 1))}
+														class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+													>
+														<Plus class="size-3.5" aria-hidden="true" />
+													</button>
+												</div>
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+							{/if}
+						</div>
+					{/if}
+				</div>
 				{#if missingNote}
 					<p class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption text-ink-muted">
 						<span>{missingNote}</span>
@@ -577,13 +640,6 @@
 					<div class="mt-1 grid gap-0.5 text-caption text-loss" role="alert">
 						{#each fetchErrors as problem (problem)}
 							<p>{problem}</p>
-						{/each}
-					</div>
-				{/if}
-				{#if report?.notes.length}
-					<div class="mt-2 grid gap-0.5 text-caption text-ink-muted">
-						{#each report.notes as note (note)}
-							<p>{note}</p>
 						{/each}
 					</div>
 				{/if}
