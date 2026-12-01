@@ -235,18 +235,14 @@ center of the ring. The investments page has the allocation of securities alone.
 									{/if}
 								</div>
 							</td>
-							<td class="py-2.5 pr-2 pl-4">
+							<td class="py-2.5 pr-2 pl-4 text-right">
 								{#if part.share !== null}
-									<span class="flex items-center justify-end gap-2">
-										<Share
-											share={part.share}
-											color={colorOf(part.name)}
-											class="hidden w-24 sm:block"
-										/>
-										<span class="w-12 text-right text-small text-ink-secondary tabular-nums"
-											>{percent(part.share)}</span
-										>
-									</span>
+									<Share
+										share={part.share}
+										color={colorOf(part.name)}
+										showLabel
+										barClass="hidden sm:block"
+									/>
 								{/if}
 							</td>
 						</tr>

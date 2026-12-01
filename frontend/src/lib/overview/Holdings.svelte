@@ -7,7 +7,6 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { percent } from '#lib/format/number.js';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -16,6 +15,8 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import Panel from '#lib/ui/Panel.svelte';
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
+	import { cn } from '#lib/ui/cn.js';
+	import { computeShareMetrics } from '#lib/ui/share.js';
 	import type { Address } from '#lib/view.js';
 	import { allHoldingsHref, holdingHref, restSummary } from './holdings.js';
 
@@ -58,6 +59,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 				{@const color = assetColor(holding.asset)}
 				{@const display = holdingName(holding)}
 				{@const due = holdingDue(holding)}
+				{@const shareMetrics = computeShareMetrics(holding.share)}
 				<li class="border-t border-line first:border-t-0">
 					<a
 						href={holdingHref(investmentsBase, url, holding)}
@@ -88,14 +90,24 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 							</span>
 						</span>
 						{#if holding.share !== null}
-							<Share share={holding.share} {color} class="hidden w-20 sm:block" />
+							<Share
+								share={holding.share}
+								{color}
+								showLabel
+								class="hidden shrink-0 sm:inline-flex"
+							/>
 						{/if}
 						<span class="min-w-24 shrink-0 text-right">
 							<Amount value={holding.value} {currency} places={0} />
-							{#if holding.share !== null}
-								<span class="block text-caption text-ink-muted tabular-nums"
-									>{percent(holding.share)}</span
+							{#if shareMetrics.label !== null}
+								<span
+									class={cn(
+										'block text-caption tabular-nums sm:hidden',
+										shareMetrics.negative ? 'text-loss' : 'text-ink-muted'
+									)}
 								>
+									{shareMetrics.label}
+								</span>
 							{/if}
 						</span>
 					</a>
