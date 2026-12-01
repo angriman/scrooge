@@ -1117,6 +1117,7 @@ def listed_person(person: settings.ListedPerson) -> JSON:
         "patterns": list(person.patterns),
         "committed": person.committed,
         "staged": person.staged,
+        "configured": person.configured,
         "accounts": [
             {
                 "name": acct.name,

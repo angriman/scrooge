@@ -79,3 +79,16 @@ export const removable = (category: ListedCategory, unmatched: string | null = n
 /** Whether it can be merged away into another. */
 export const mergeable = (category: ListedCategory, unmatched: string | null = null): boolean =>
 	category.name !== unmatched;
+
+/** Deduplicated leaf categories grouped by heading, for choosing the `unmatched` fallback. */
+export function unmatchedOptions(listed: readonly ListedCategory[]): Headed[] {
+	const seen = new Set<string>();
+	return sections(listed)
+		.map(({ heading, categories }) => ({
+			heading,
+			names: categories
+				.map((item) => item.name)
+				.filter((name) => !seen.has(name) && Boolean(seen.add(name)))
+		}))
+		.filter((group) => group.names.length);
+}

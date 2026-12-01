@@ -15,6 +15,7 @@ letter jumps to it, and a phone shows its own picker.
 		label: string;
 		/** Shown while nothing is chosen. */
 		placeholder?: string;
+		disabled?: boolean;
 		onchange?: (value: string) => void;
 		class?: string;
 	}
@@ -24,6 +25,7 @@ letter jumps to it, and a phone shows its own picker.
 		leaves,
 		label,
 		placeholder = t('import.chooseCategoryPlaceholder'),
+		disabled = false,
 		onchange,
 		class: className
 	}: Props = $props();
@@ -31,10 +33,11 @@ letter jumps to it, and a phone shows its own picker.
 
 <select
 	bind:value
+	{disabled}
 	onchange={() => onchange?.(value)}
 	aria-label={label}
 	class={cn(
-		'h-11 max-w-full min-w-0 rounded-control border bg-raised px-2 text-small focus:border-brand focus:outline-none sm:h-8',
+		'h-11 max-w-full min-w-0 rounded-control border bg-raised px-2 text-small focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8',
 		value ? 'border-brand/50 text-ink' : 'border-line text-ink-secondary',
 		className
 	)}

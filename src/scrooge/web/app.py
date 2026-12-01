@@ -321,6 +321,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     benchmarks: Sequence[str] = (),
     config_path: Path | None = None,
     ui: configfile.UIPreferences | None = None,
+    default_owner: str = "",
     spa: Path | None = None,
     build: build_.Info | None = None,
 ) -> Starlette:
@@ -446,6 +447,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.benchmarks = tuple(benchmarks)
     app.state.config_path = config_path
     app.state.ui = configfile.UIPreferences() if ui is None else ui
+    app.state.default_owner = default_owner
     app.state.held = {}
     app.state.access = access
     app.state.read_only = read_only
@@ -651,7 +653,8 @@ def _import_form(  # noqa: PLR0913  # what the page shows after each of the form
     with db.reading(state.database) as conn:
         people = query.people(conn)
         owners = list(state.imports.people) if state.imports else [p.name for p in people]
-        owner = owner or _owner(request) or next(iter(owners), "")
+        fallback = state.default_owner if state.default_owner in owners else next(iter(owners), "")
+        owner = owner or _owner(request) or fallback
         if owner not in owners:
             raise HTTPException(404)
         choices = query.choices(conn, owner)

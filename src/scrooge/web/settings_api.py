@@ -11,11 +11,14 @@ change but the built-in categories.
 
 from __future__ import annotations
 
+import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import State
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -233,6 +236,7 @@ def _listed_categories(request: Request) -> Response:
             "groups": [label(group) for group in categories.groups(extras)],
             "unmatched": label(categories.key(unmatched)) if unmatched else None,
             "editable": _editable(request),
+            "unmatched_editable": _config_editable(request),
             "errors": [],
         }
     )
@@ -327,18 +331,251 @@ async def _remove_category(request: Request) -> Response:
     return await _change(request, act)
 
 
+def _config_editable(request: Request) -> bool:
+    state = request.app.state
+    return state.config_path is not None and not state.read_only
+
+
+async def _change_config(
+    request: Request, act: Callable[[dict[str, object], Path], object]
+) -> Response:
+    """Validate CSRF/read-only and config presence, then run `act(sent, config_path)`."""
+    sent = await _sent(request)
+    config_path: Path | None = request.app.state.config_path
+    if config_path is None:
+        raise HTTPException(404)
+    if sent is None:
+        return _refused(("Send the change as JSON.",))
+    try:
+        done = await run_in_threadpool(act, sent, config_path)
+    except _UnreadableError as exc:
+        return _refused((str(exc),))
+    except _REFUSED as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({**(done if isinstance(done, dict) else {}), "errors": []})
+
+
+def _sync_people(
+    state: State,
+    people: dict[str, list[re.Pattern[str]]],
+    default_owner: str | None = None,
+) -> None:
+    """Keep live `rules`, `imports`, and `default_owner` aligned under `yamlfiles.LOCK`."""
+    if state.rules is not None:
+        state.rules = replace(state.rules, people=people)
+    if state.imports is not None:
+        state.imports = replace(state.imports, people=people)
+    if default_owner is not None:
+        state.default_owner = default_owner
+
+
+def _configured_people(
+    request: Request,
+) -> tuple[Mapping[str, Sequence[re.Pattern[str]]] | None, list[str]]:
+    state = request.app.state
+    if state.rules is not None:
+        return state.rules.people, []
+    if state.config_path is not None:
+        try:
+            return configfile.read_owners(state.config_path), []
+        except ConfigError as exc:
+            return None, [wire.sentence(exc)]
+    return None, []
+
+
 def _listed_people(request: Request) -> Response:
     """Every person in the config or database, with their counterparty patterns and accounts."""
-    rules = request.app.state.rules
-    patterns = None if rules is None else rules.people
-    with db.reading(request.app.state.database) as conn:
+    state = request.app.state
+    patterns, errors = _configured_people(request)
+    with db.reading(state.database) as conn:
         listed = settings.listed_people(conn, patterns)
     return JSONResponse(
         {
             "people": [wire.listed_person(person) for person in listed],
-            "errors": [],
+            "default_owner": state.default_owner or None,
+            "editable": _config_editable(request),
+            "errors": errors,
         }
     )
+
+
+def _test_person_pattern(request: Request) -> Response:
+    """Test a counterparty regex against committed rows and optional `sample` text."""
+    _origin_and_token(request, request.headers.get("x-token", ""))
+    params = request.query_params
+    match = params.get("match", "")
+    sample = params.get("sample", "")
+    with db.reading(request.app.state.database) as conn:
+        try:
+            tested = settings.try_counterparty_pattern(
+                conn,
+                match,
+                sample=sample,
+                budget=settings.BUDGET,
+            )
+        except settings.SettingsError as exc:
+            return _refused((wire.sentence(exc),))
+        label = store.category_labels(conn, language=language_of(request))
+    errors: list[str] = []
+    if not tested.tried.complete:
+        errors.append(f"It took too long: only the {tested.tried.tried} newest rows were tried.")
+    if not tested.sample_complete:
+        errors.append("It took too long to test the sample text.")
+    return JSONResponse(
+        {
+            "count": tested.tried.count,
+            "rows": [wire.transaction(row, None, label) for row in tested.tried.rows],
+            "sample_matched": tested.sample_matched,
+            "errors": errors,
+        }
+    )
+
+
+async def _set_default_owner(request: Request) -> Response:
+    """Set the default import `owner` in `scrooge.yaml` and in-memory state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        try:
+            owner = configfile.validate_owner_name(sent.get("owner"), where="owner")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+        with yamlfiles.LOCK:
+            chosen = configfile.update_owner(config_path, owner)
+            request.app.state.default_owner = chosen
+        return {"default_owner": chosen}
+
+    return await _change_config(request, act)
+
+
+async def _add_person(request: Request) -> Response:
+    """Add a person and optional counterparty regex patterns to `owners` in `scrooge.yaml`."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        try:
+            name = configfile.validate_owner_name(sent.get("name"), where="name")
+            raw_patterns = sent.get("patterns", [])
+            patterns = configfile.normalize_patterns(raw_patterns, where="patterns")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+        with yamlfiles.LOCK:
+            updated = configfile.add_owner(config_path, name, patterns)
+            _sync_people(request.app.state, updated)
+        return {"name": name, "patterns": list(patterns)}
+
+    return await _change_config(request, act)
+
+
+async def _update_person(request: Request) -> Response:
+    """Replace counterparty regex patterns for a configured person in `scrooge.yaml`."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        if "patterns" not in sent:
+            msg = "Send 'patterns' as a list of regex patterns."
+            raise _UnreadableError(msg)
+        try:
+            name = configfile.validate_owner_name(sent.get("name"), where="name")
+            patterns = configfile.normalize_patterns(sent["patterns"], where="patterns")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+        with yamlfiles.LOCK:
+            updated = configfile.update_owner_patterns(config_path, name, patterns)
+            _sync_people(request.app.state, updated)
+        return {"name": name, "patterns": list(patterns)}
+
+    return await _change_config(request, act)
+
+
+async def _remove_person(request: Request) -> Response:
+    """Remove an unreferenced person from `owners` in `scrooge.yaml`."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        try:
+            name = configfile.validate_owner_name(sent.get("name"), where="name")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+        state = request.app.state
+        with yamlfiles.LOCK:
+            with db.reading(state.database) as conn:
+                committed, staged, accounts = settings.owner_usage(conn, name)
+            if committed:
+                unit = "statement" if committed == 1 else "statements"
+                msg = f"{name} has {committed} committed {unit} and cannot be removed"
+                raise settings.SettingsError(msg)
+            if staged:
+                unit = "statement" if staged == 1 else "statements"
+                msg = f"{name} has {staged} staged {unit}: discard them first"
+                raise settings.SettingsError(msg)
+            if accounts:
+                unit = "account" if accounts == 1 else "accounts"
+                msg = f"{name} still has {accounts} {unit} in the database and cannot be removed"
+                raise settings.SettingsError(msg)
+            updated, next_default = configfile.remove_owner(config_path, name)
+            _sync_people(state, updated, next_default)
+        return {"name": name, "default_owner": next_default or None}
+
+    return await _change_config(request, act)
+
+
+async def _update_unmatched(request: Request) -> Response:
+    """Set or clear the `unmatched` fallback category in `scrooge.yaml` and live app state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        if "unmatched" not in sent:
+            msg = "Send 'unmatched' as a category name or null."
+            raise _UnreadableError(msg)
+        raw = sent["unmatched"]
+        if raw is not None and not isinstance(raw, str):
+            msg = "Send 'unmatched' as a category name or null."
+            raise _UnreadableError(msg)
+        state = request.app.state
+        cat_file = _categories_file(request)
+        if cat_file is None and state.imports is not None:
+            cat_file = state.imports.categories_file
+        extras = categories.load(cat_file) if cat_file else ()
+        if isinstance(raw, str) and raw.strip():
+            key = categories.key(raw)
+            if key not in categories.names(extras):
+                msg = f"There is no category {raw!r}."
+                raise _UnreadableError(msg)
+        with yamlfiles.LOCK:
+            updated_key = configfile.update_unmatched(config_path, raw, extras=extras)
+            state.unmatched = updated_key
+            if state.imports is not None:
+                state.imports = replace(state.imports, unmatched=updated_key)
+        label = categories.Labels.of(extras, language=language_of(request))
+        return {"unmatched": label(updated_key) if updated_key else None}
+
+    return await _change_config(request, act)
+
+
+_CURRENCY_KEYS = frozenset({"currency", "table_currencies"})
+
+
+def _parse_currency_updates(
+    sent: dict[str, object],
+) -> tuple[str | configfile.UnsetType, tuple[str, ...] | configfile.UnsetType]:
+    if not sent:
+        msg = "Send 'currency' or 'table_currencies' to update."
+        raise _UnreadableError(msg)
+    unknown = sorted(key for key in sent if key not in _CURRENCY_KEYS)
+    if unknown:
+        msg = f"Unknown currency setting(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+    currency: str | configfile.UnsetType = configfile.UNSET
+    if "currency" in sent:
+        try:
+            currency = configfile.normalize_currency(sent["currency"], where="currency")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+    table_currencies: tuple[str, ...] | configfile.UnsetType = configfile.UNSET
+    if "table_currencies" in sent:
+        try:
+            table_currencies = configfile.normalize_currencies(
+                sent["table_currencies"], where="table_currencies"
+            )
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+    return currency, table_currencies
 
 
 def _currencies(request: Request) -> Response:
@@ -351,9 +588,34 @@ def _currencies(request: Request) -> Response:
             "table_currencies": list(state.currencies),
             "language": language_of(request),
             "languages": list(categories.LANGUAGES),
+            "editable": _config_editable(request),
             "errors": [],
         }
     )
+
+
+async def _update_currencies(request: Request) -> Response:
+    """Update default `currency` and/or month-end `currencies` in `scrooge.yaml` and live state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        currency, table_currencies = _parse_currency_updates(sent)
+        state = request.app.state
+        with yamlfiles.LOCK:
+            next_currency, next_currencies = configfile.update_currencies(
+                config_path,
+                currency=currency,
+                currencies=table_currencies,
+            )
+            state.currency = next_currency
+            state.currencies = next_currencies
+        return {
+            "currency": next_currency,
+            "currencies": list(networth.CURRENCIES),
+            "table_currencies": list(next_currencies),
+            "editable": True,
+        }
+
+    return await _change_config(request, act)
 
 
 def _listed_logos(request: Request) -> Response:
@@ -382,16 +644,11 @@ _PREFERENCE_KEYS = frozenset(
 )
 
 
-def _ui_editable(request: Request) -> bool:
-    state = request.app.state
-    return state.config_path is not None and not state.read_only
-
-
 def _preferences(request: Request) -> Response:
     """Current UI display preferences from `scrooge.yaml` and whether they can be edited."""
     return JSONResponse(
         {
-            "ui": wire.ui_preferences(request.app.state.ui, editable=_ui_editable(request)),
+            "ui": wire.ui_preferences(request.app.state.ui, editable=_config_editable(request)),
             "errors": [],
         }
     )
@@ -494,13 +751,35 @@ routes = [
     Route("/rules/move", _move_rule, methods=["POST"], name="api_settings_rules_move"),
     Route("/rules/file", _move_rule_file, methods=["POST"], name="api_settings_rules_file"),
     Route("/categories", _listed_categories, name="api_settings_categories"),
+    Route(
+        "/categories/unmatched",
+        _update_unmatched,
+        methods=["POST"],
+        name="api_settings_categories_unmatched",
+    ),
     Route("/categories/add", _add_category, methods=["POST"], name="api_settings_add"),
     Route("/categories/rename", _rename_category, methods=["POST"], name="api_settings_rename"),
     Route("/categories/merge", _merge_category, methods=["POST"], name="api_settings_merge"),
     Route("/categories/move", _move_category, methods=["POST"], name="api_settings_move"),
     Route("/categories/remove", _remove_category, methods=["POST"], name="api_settings_remove"),
     Route("/people", _listed_people, name="api_settings_people"),
-    Route("/currencies", _currencies, name="api_settings_currencies"),
+    Route("/people/test", _test_person_pattern, name="api_settings_people_test"),
+    Route(
+        "/people/default",
+        _set_default_owner,
+        methods=["POST"],
+        name="api_settings_people_default",
+    ),
+    Route("/people/add", _add_person, methods=["POST"], name="api_settings_people_add"),
+    Route("/people/update", _update_person, methods=["POST"], name="api_settings_people_update"),
+    Route("/people/remove", _remove_person, methods=["POST"], name="api_settings_people_remove"),
+    Route("/currencies", _currencies, methods=["GET"], name="api_settings_currencies"),
+    Route(
+        "/currencies",
+        _update_currencies,
+        methods=["POST"],
+        name="api_settings_currencies_update",
+    ),
     Route("/logos", _listed_logos, name="api_settings_logos"),
     Route("/preferences", _preferences, methods=["GET"], name="api_settings_preferences"),
     Route(

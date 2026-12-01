@@ -144,7 +144,6 @@ import argparse
 import getpass
 import ipaddress
 import os
-import re
 import sqlite3
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -573,22 +572,7 @@ def _config(path: Path) -> dict[str, object]:
 
 def _people(config: dict[str, object], path: Path) -> People:
     """`owners: {Name: {match: [regex, ...]}}` -> the patterns that recognise each person."""
-    owners = config.get("owners", {})
-    if not isinstance(owners, dict):
-        msg = f"{path}: 'owners' must map each person to their 'match' list"
-        raise ConfigError(msg)
-    people: dict[str, list[re.Pattern[str]]] = {}
-    for name, entry in owners.items():
-        matches = (entry or {}).get("match", []) if isinstance(entry or {}, dict) else None
-        if not isinstance(matches, list):
-            msg = f"{path}: owners: {name}: expected 'match' with a list of names or IBANs"
-            raise ConfigError(msg)
-        try:
-            people[str(name)] = [re.compile(str(match), re.IGNORECASE) for match in matches]
-        except re.error as exc:
-            msg = f"{path}: owners: {name}: {exc}"
-            raise ConfigError(msg) from None
-    return people
+    return configfile.parse_owners(config, path)
 
 
 def _labels(config: dict[str, object], path: Path) -> dict[str, str]:
@@ -658,23 +642,12 @@ def _instruments(args: argparse.Namespace, config: dict[str, object]) -> Path:
 
 def _currency(config: dict[str, object], path: Path) -> str:
     """`currency`: what the pages show figures in until another is chosen there."""
-    named = config.get("currency", networth.DEFAULT_CURRENCY)
-    if not isinstance(named, str) or named.upper() not in networth.CURRENCIES:
-        msg = f"{path}: 'currency' must be one of {', '.join(networth.CURRENCIES)}"
-        raise ConfigError(msg)
-    return named.upper()
+    return configfile.parse_currency(config, path)
 
 
 def _currencies(config: dict[str, object], path: Path) -> tuple[str, ...]:
     """`currencies`: those the month-end table of net worth shows side by side."""
-    named = config.get("currencies", list(networth.DEFAULT_COLUMNS))
-    if not isinstance(named, list) or not named:
-        named = [None]
-    codes = [code.upper() if isinstance(code, str) else "" for code in named]
-    if not set(codes) <= set(networth.CURRENCIES):
-        msg = f"{path}: 'currencies' must be a list of {', '.join(networth.CURRENCIES)}"
-        raise ConfigError(msg)
-    return tuple(dict.fromkeys(codes))  # each once, in the order named
+    return configfile.parse_currencies(config, path)
 
 
 def _benchmarks(config: dict[str, object], path: Path) -> tuple[str, ...]:
@@ -713,11 +686,7 @@ def _frozen(config: dict[str, object], path: Path) -> tuple[networth.FrozenAccou
 def _unmatched(config: dict[str, object], path: Path) -> str:
     """`unmatched`: the category of the expenses and income no rule matches, for who tracks
     net worth alone; without it they go to review."""
-    named = config.get("unmatched", "")
-    if not isinstance(named, str):
-        msg = f"{path}: 'unmatched' must be the name of a category"
-        raise ConfigError(msg)
-    return categories.key(named)
+    return configfile.parse_unmatched(config, path)
 
 
 def _migrate_files(args: argparse.Namespace, out: TextIO) -> int:
@@ -810,6 +779,7 @@ def _run(args: argparse.Namespace, console: _Console, now: datetime) -> int:
             _benchmarks(config, args.config),
             config_path=args.config if args.config.is_file() else None,
             ui=configfile.parse_ui(config, args.config),
+            default_owner=configfile.parse_owner(config, args.config),
         )
         return _serve(path, args.port, pages, reach, out)
     conn = _open(path, origin, now, out)
@@ -1137,6 +1107,7 @@ class _Pages:
     benchmarks: tuple[str, ...]  # the symbols of what the investments are compared with
     config_path: Path | None  # `scrooge.yaml` on disk when one is in use
     ui: configfile.UIPreferences  # UI display preferences from `scrooge.yaml`
+    default_owner: str = ""  # default `owner` from `scrooge.yaml`
 
 
 def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO) -> int:
@@ -1163,6 +1134,7 @@ def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO)
         benchmarks=pages.benchmarks,
         config_path=pages.config_path,
         ui=pages.ui,
+        default_owner=pages.default_owner,
         spa=webapp.SPA,
     )
     uvicorn.run(app, host=reach.host, port=port, log_level="warning")

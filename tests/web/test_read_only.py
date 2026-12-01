@@ -208,3 +208,54 @@ def test_a_copy_refuses_settings_preferences_updates_and_leaves_config_untouched
         == 403
     )
     assert cfg.read_text(encoding="utf-8") == original
+
+
+def test_a_copy_refuses_settings_config_updates_and_allows_pattern_test(
+    database: Path, tmp_path: Path
+) -> None:
+    posts: list[tuple[str, dict[str, object]]] = [
+        ("/api/settings/currencies", {"currency": "CHF"}),
+        ("/api/settings/people/default", {"owner": "Lukas"}),
+        ("/api/settings/people/add", {"name": "Clara", "patterns": []}),
+        ("/api/settings/people/update", {"name": "Lukas", "patterns": ["LUKAS"]}),
+        ("/api/settings/people/remove", {"name": "Lukas"}),
+        ("/api/settings/categories/unmatched", {"unmatched": "Uncategorized"}),
+    ]
+
+    # Without config_path, read_only still enforces 403 before 404.
+    no_cfg = TestClient(webapp.create_app(database, read_only=True), base_url=SITE)
+    no_cfg_token = no_cfg.get("/api/session").json()["token"]
+    for path, body in posts:
+        assert no_cfg.post(path, json=body, headers={"x-token": no_cfg_token}).status_code == 403
+
+    # With config_path, GET reports editable=False, POST returns 403 without writing disk,
+    # and /api/settings/people/test remains allowed with valid X-Token.
+    cfg = tmp_path / "scrooge.yaml"
+    original = (
+        f"database: {database}\n"
+        "currency: EUR\n"
+        "owner: Lukas\n"
+        "owners:\n"
+        "  Lukas: {match: ['LUKAS MEIER']}\n"
+        "unmatched: Uncategorized\n"
+    )
+    cfg.write_text(original, encoding="utf-8")
+    with_cfg = TestClient(
+        webapp.create_app(database, config_path=cfg, default_owner="Lukas", read_only=True),
+        base_url=SITE,
+    )
+    token = with_cfg.get("/api/session").json()["token"]
+    assert with_cfg.get("/api/settings/currencies").json()["editable"] is False
+    assert with_cfg.get("/api/settings/people").json()["editable"] is False
+    assert with_cfg.get("/api/settings/categories").json()["unmatched_editable"] is False
+    for path, body in posts:
+        assert with_cfg.post(path, json=body, headers={"x-token": token}).status_code == 403
+    assert cfg.read_text(encoding="utf-8") == original
+
+    tested = with_cfg.get(
+        "/api/settings/people/test",
+        params={"match": "LUKAS", "sample": "Lukas Meier"},
+        headers={"x-token": token},
+    )
+    assert tested.status_code == 200
+    assert tested.json()["sample_matched"] is True
