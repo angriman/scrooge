@@ -409,4 +409,12 @@ describe('Overview range isolation', () => {
 		);
 		expect(holdingHref('/app/investments', with1m, stock)).not.toContain('range=');
 	});
+
+	it('preserves calendar-year deep links via resolveRange without highlighting a range pill', () => {
+		expect(pageSource).toContain(
+			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'
+		);
+		expect(source).toContain("ranges.some((option) => option.value === range) ? range : ''");
+		expect(source).toContain('value={selectedRange}');
+	});
 });

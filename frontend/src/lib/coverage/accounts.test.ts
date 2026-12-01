@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StatementsAccount } from '#lib/types.js';
 import {
@@ -246,5 +247,18 @@ describe('balancePlot and nearestBalancePoint', () => {
 		);
 		expect(plot!.points.map((p) => p.y)).toEqual([60, 60]);
 		expect(nearestBalancePoint([], 50)).toBe(-1);
+	});
+});
+
+describe('Coverage timeframe presets', () => {
+	const coverageSource = readFileSync(new URL('./Coverage.svelte', import.meta.url), 'utf8');
+
+	it('uses standardRangeOptions and resolveRange so year deep links work without year pills', () => {
+		expect(coverageSource).toContain('standardRangeOptions(earliest, today)');
+		expect(coverageSource).toContain("resolveRange(askedRange, ranges, '1y', earliest, today)");
+		expect(coverageSource).toContain(
+			"ranges.some((option) => option.value === range) ? range : ''"
+		);
+		expect(coverageSource).toContain('value={selectedRange}');
 	});
 });

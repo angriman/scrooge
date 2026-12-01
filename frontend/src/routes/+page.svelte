@@ -44,7 +44,7 @@
 	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
-	import { parseRange } from '#lib/period.js';
+	import { parseRange, resolveRange } from '#lib/period.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
@@ -263,7 +263,7 @@
 	const availableRanges = $derived(rangeOptions(series?.first ?? null, lastDay));
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
 	const range = $derived<Range>(
-		availableRanges.some((option) => option.value === askedRange) ? askedRange : DEFAULT_RANGE
+		resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)
 	);
 	// Net worth or portfolio performance chart: a shallow view of the page. Legacy `?view=table`
 	// falls back to `'chart'` underneath while opening the month-ends table dialog.

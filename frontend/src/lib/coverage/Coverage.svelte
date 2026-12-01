@@ -11,7 +11,13 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import type { Snippet } from 'svelte';
 	import { addDays, day, daysBetween } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
-	import { isYearRange, parseRange, standardRangeOptions, type Range } from '#lib/period.js';
+	import {
+		isYearRange,
+		parseRange,
+		resolveRange,
+		standardRangeOptions,
+		type Range
+	} from '#lib/period.js';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -91,8 +97,9 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	const earliest = $derived(scopeEarliest ?? localEarliest);
 	const ranges = $derived(standardRangeOptions(earliest, today));
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), '1y'));
-	const range = $derived<Range>(
-		ranges.some((option) => option.value === askedRange) ? askedRange : '1y'
+	const range = $derived<Range>(resolveRange(askedRange, ranges, '1y', earliest, today));
+	const selectedRange = $derived<Range | ''>(
+		ranges.some((option) => option.value === range) ? range : ''
 	);
 
 	const span = $derived.by((): { start: string; end: string } => {
@@ -197,9 +204,11 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 			</span>
 			<Segmented
 				label={t('accounts.timelineAria')}
-				value={range}
+				value={selectedRange}
 				options={ranges}
-				onchange={(chosen) => show(here(), { range: chosen }, { shallow: true })}
+				onchange={(chosen) => {
+					if (chosen) show(here(), { range: chosen }, { shallow: true });
+				}}
 			/>
 			{#if headerAction}
 				{@render headerAction()}
