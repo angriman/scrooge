@@ -180,6 +180,7 @@ class _Span:
     range_: str = DEFAULT_RANGE
     wanted_baselines: tuple[str, ...] = ()
     offered_baselines: tuple[benchmark.BaselineSpec, ...] = ()
+    conflicts: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +314,7 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
         range_=range_,
         wanted_baselines=wanted_baselines,
         offered_baselines=offered,
+        conflicts=frozenset(conflicts),
     )
     return _compute(conn, span, choices, active_groups)
 
@@ -1101,7 +1103,7 @@ def _add_payout_flows(
             ):
                 buckets.bill_flows.append(_Flow(booked, ccy, -amount))
             continue
-        holder = (acct.owner, _holder_name(acct, raw_names))
+        holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
         targets = by_acct.get((acct.id, matched_symbol)) or by_holder.get((holder, matched_symbol))
         if targets:
             buckets.holding_flows[targets[0]].append(_Flow(booked, ccy, -amount))
@@ -1142,13 +1144,13 @@ def _holding_lookup(
         for acct_id in seen_accts:
             acct = span.accounts[acct_id]
             by_acct[acct_id, symbol_upper].append(key)
-            holder = (acct.owner, _holder_name(acct, raw_names))
+            holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
             if key not in by_holder[holder, symbol_upper]:
                 by_holder[holder, symbol_upper].append(key)
         if not seen_accts and key in buckets.holding_flows:
             for acct_id in kept_ids:
                 acct = span.accounts[acct_id]
-                holder = (acct.owner, _holder_name(acct, raw_names))
+                holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
                 if key not in by_holder[holder, symbol_upper]:
                     by_holder[holder, symbol_upper].append(key)
     return by_acct, by_holder
