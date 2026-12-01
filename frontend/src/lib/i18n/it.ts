@@ -546,12 +546,32 @@ export const it: Messages = {
 	'investments.benchmarkOutperform': '{delta} sopra',
 	'investments.benchmarkUnderperform': '{delta} sotto',
 	'investments.benchmarkEven': 'in linea',
-	'investments.leftAxisLabel': 'Valore ({currency})',
-	'investments.rightAxisLabel': 'Rendimento (%)',
-	'investments.dualChartAria':
-		'Grafico a doppio asse del portafoglio: valore e capitale investito in {currency} sull’asse sinistro, rendimento cumulativo TWR e benchmark selezionati in percentuale sull’asse destro. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
-	'investments.dualChartNote':
-		'Investito è il valore iniziale più i flussi netti successivi.{weekly}',
+	'investments.chartModeAria': 'Modalità grafico',
+	'investments.chartModeTwr': 'TWR %',
+	'investments.chartModeAbsolute': 'Assoluto',
+	'investments.portfolioValueLegend': 'Valore portafoglio',
+	'investments.netInvestedLegend': 'Capitale investito',
+	'investments.returnAxisLabel': 'Rendimento (%)',
+	'investments.valueAxisLabel': 'Valore ({currency})',
+	'investments.twrChartAria':
+		'Rendimento cumulativo ponderato per il tempo del portafoglio e benchmark selezionati in percentuale. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
+	'investments.absoluteChartAria':
+		'Valore del portafoglio e capitale investito netto in {currency}. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
+	'investments.twrChartNote':
+		'Il rendimento cumulativo ponderato per il tempo misura la performance del portafoglio indipendentemente da versamenti e prelievi.{weekly}',
+	'investments.absoluteChartNote':
+		'Il capitale investito netto è il valore iniziale più i flussi netti successivi.{weekly}',
+	'investments.benchmarksDisabledHint':
+		'Il confronto con i benchmark è disponibile nella vista TWR %',
+	'investments.benchmarksSavedOne':
+		'Il benchmark salvato ({benchmarks}) è nascosto nella vista Assoluto.',
+	'investments.benchmarksSavedMany':
+		'I benchmark salvati ({benchmarks}) sono nascosti nella vista Assoluto.',
+	'investments.switchToTwr': 'Mostra in TWR %',
+	'investments.noTwrReturnsHeading': 'Nessun dato di rendimento percentuale per questo periodo',
+	'investments.noTwrReturnsBody':
+		'Il capitale investito era insufficiente per calcolare un rendimento TWR in questi giorni. Passa ad Assoluto per vedere il valore del portafoglio.',
+	'investments.switchToAbsolute': 'Passa ad Assoluto',
 	'investments.holdingsSummaryOneAccount': '{holdings} posizioni in 1 conto, al {date}',
 	'investments.holdingsSummaryManyAccounts': '{holdings} posizioni in {accounts} conti, al {date}',
 	'investments.sinceBought': 'Dall’acquisto',

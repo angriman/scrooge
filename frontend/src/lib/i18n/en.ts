@@ -536,11 +536,29 @@ export const en = {
 	'investments.benchmarkOutperform': '{delta} ahead',
 	'investments.benchmarkUnderperform': '{delta} behind',
 	'investments.benchmarkEven': 'even',
-	'investments.leftAxisLabel': 'Value ({currency})',
-	'investments.rightAxisLabel': 'Return (%)',
-	'investments.dualChartAria':
-		'Dual-axis portfolio chart: value and invested capital in {currency} on the left axis, cumulative time-weighted return and selected benchmarks in percent on the right axis. Use Left and Right arrow keys to inspect individual days.',
-	'investments.dualChartNote': 'Invested is the starting value plus net flows since.{weekly}',
+	'investments.chartModeAria': 'Chart display mode',
+	'investments.chartModeTwr': 'TWR %',
+	'investments.chartModeAbsolute': 'Absolute',
+	'investments.portfolioValueLegend': 'Portfolio value',
+	'investments.netInvestedLegend': 'Net invested',
+	'investments.returnAxisLabel': 'Return (%)',
+	'investments.valueAxisLabel': 'Value ({currency})',
+	'investments.twrChartAria':
+		'Portfolio cumulative time-weighted return and selected benchmarks in percent. Use Left and Right arrow keys to inspect individual days.',
+	'investments.absoluteChartAria':
+		'Portfolio value and net invested capital in {currency}. Use Left and Right arrow keys to inspect individual days.',
+	'investments.twrChartNote':
+		'Cumulative time-weighted return measures portfolio performance independently of deposits and withdrawals.{weekly}',
+	'investments.absoluteChartNote':
+		'Net invested is the starting value plus net flows since.{weekly}',
+	'investments.benchmarksDisabledHint': 'Benchmark comparisons are available in TWR % view',
+	'investments.benchmarksSavedOne': 'Saved benchmark ({benchmarks}) is hidden in Absolute view.',
+	'investments.benchmarksSavedMany': 'Saved benchmarks ({benchmarks}) are hidden in Absolute view.',
+	'investments.switchToTwr': 'Show in TWR %',
+	'investments.noTwrReturnsHeading': 'No percentage return data for this period',
+	'investments.noTwrReturnsBody':
+		'Too little was invested to compute a time-weighted return over these days. Switch to Absolute to inspect portfolio value.',
+	'investments.switchToAbsolute': 'Switch to Absolute',
 	'investments.holdingsSummaryOneAccount': '{holdings} holdings in 1 account, as of {date}',
 	'investments.holdingsSummaryManyAccounts':
 		'{holdings} holdings in {accounts} accounts, as of {date}',
