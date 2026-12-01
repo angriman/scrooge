@@ -425,6 +425,10 @@ export const en = {
 	'cashflow.flowAria': 'Where the money came from and where it went',
 	'cashflow.overTimeAria':
 		'Income above the line and spending below it, period by period, with the savings rate',
+	'cashflow.overTimeEmptyPeriod': 'No income or spending in this period.',
+	'cashflow.overTimeColumnAria': '{period}: view breakdown',
+	'cashflow.overTimeColumnHint':
+		'Use Left and Right arrow keys to move between periods, or Escape to clear.',
 	'cashflow.inShort': 'In',
 	'cashflow.outShort': 'Out',
 	'cashflow.savedShort': 'Saved',
