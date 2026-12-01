@@ -711,7 +711,7 @@ def listed_logos(conn: sqlite3.Connection) -> list[ListedLogo]:
     deduplicated by symbol (since logos are keyed by symbol across currencies)."""
     found = conn.execute(
         "SELECT i.symbol, i.name, i.type, i.currency FROM instruments i "
-        "WHERE i.type NOT IN ('bill', 'bond') "
+        "WHERE i.type NOT IN ('bill', 'bond', 'option') "
         "AND (EXISTS (SELECT 1 FROM positions p WHERE p.instrument_id = i.id) "
         "OR EXISTS (SELECT 1 FROM trades t WHERE t.instrument_id = i.id) "
         "OR EXISTS (SELECT 1 FROM logos l WHERE l.symbol = i.symbol)) "

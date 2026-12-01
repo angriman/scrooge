@@ -363,6 +363,8 @@ def _staged_before_0005(monkeypatch: pytest.MonkeyPatch) -> sqlite3.Connection:
     conn.execute("ALTER TABLE categories ADD COLUMN key TEXT NOT NULL DEFAULT ''")
     # and it looks for closed accounts (0013): none is
     conn.execute("ALTER TABLE accounts ADD COLUMN closed_on TEXT")
+    # and holdings reads position_effect on trades (0016): empty here
+    conn.execute("ALTER TABLE trades ADD COLUMN position_effect TEXT NOT NULL DEFAULT ''")
     # and it names the sides in English (0012): the CHECK of then waits while it stages
     conn.execute("PRAGMA ignore_check_constraints = ON")
     rows = _revolut_rows()
@@ -377,6 +379,7 @@ def _staged_before_0005(monkeypatch: pytest.MonkeyPatch) -> sqlite3.Connection:
     conn.execute("PRAGMA ignore_check_constraints = OFF")
     conn.execute("ALTER TABLE categories DROP COLUMN key")
     conn.execute("ALTER TABLE accounts DROP COLUMN closed_on")
+    conn.execute("ALTER TABLE trades DROP COLUMN position_effect")
     monkeypatch.undo()
     return conn
 
@@ -910,3 +913,40 @@ def test_dismissed_recurrences_round_trip_and_constraints(conn: sqlite3.Connecti
             every="weekly",
             dismissed_at="2026-10-01T10:00:00+00:00",
         )
+
+
+def test_migration_0016_upgrades_instruments_and_enforces_option_constraints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = db.connect(":memory:")
+    assert _migrate_up_to(conn, monkeypatch, 15) == list(range(1, 16))
+    monkeypatch.undo()
+    conn.execute("INSERT INTO currencies (code, decimals) VALUES ('USD', 2)")
+    conn.execute(
+        "INSERT INTO instruments (symbol, name, type, currency) "
+        "VALUES ('ACME', 'Acme Corp', 'stock', 'USD')"
+    )
+    assert db.migrate(conn, CLOSED_AT) == [16]
+    row = conn.execute(
+        "SELECT symbol, name, type, underlying, expiry, strike, put_call, multiplier "
+        "FROM instruments WHERE symbol = 'ACME'"
+    ).fetchone()
+    assert tuple(row) == ("ACME", "Acme Corp", "stock", None, None, None, None, None)
+
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute(
+            "INSERT INTO instruments (symbol, type, currency) "
+            "VALUES ('NQ 16OCT26 21500 P', 'option', 'USD')"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute(
+            "INSERT INTO instruments (symbol, type, currency, underlying) "
+            "VALUES ('BAD', 'stock', 'USD', 'BAD')"
+        )
+    conn.execute(
+        "INSERT INTO instruments (symbol, type, currency, underlying, expiry, strike, "
+        "put_call, multiplier) "
+        "VALUES ('NQ 16OCT26 21500 P', 'option', 'USD', 'NQ', '2026-10-16', '21500', 'put', '20')"
+    )
+    assert conn.execute("SELECT * FROM committed_closes").fetchall() == []
+    conn.close()

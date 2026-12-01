@@ -32,7 +32,7 @@ over each range, its latest committed transactions, and its logo.
 		holdingTransactionsParams,
 		nearestPoint
 	} from './detail.js';
-	import { holdingName } from './names.js';
+	import { holdingName, optionDirection, optionMultiplier, optionPutCall } from './names.js';
 
 	interface Props {
 		holding: HeldInstrument;
@@ -67,6 +67,8 @@ over each range, its latest committed transactions, and its logo.
 
 	const color = $derived(assetColor(holding.asset));
 	const displayName = $derived(holdingName(holding));
+	const optDir = $derived(optionDirection(holding));
+	const optMult = $derived(optionMultiplier(holding));
 
 	let detail = $state<HoldingDetail | null>(null);
 	let detailErrors = $state<string[]>([]);
@@ -174,6 +176,36 @@ over each range, its latest committed transactions, and its logo.
 		{/if}
 	</div>
 </div>
+
+{#if holding.option}
+	<dl
+		class="mb-5 grid grid-cols-2 gap-x-4 gap-y-2 border-b border-line pb-4 text-small sm:grid-cols-4"
+	>
+		<div>
+			<dt class="text-caption text-ink-muted">{t('holdings.optionUnderlying')}</dt>
+			<dd class="mt-0.5 font-medium text-ink">{holding.option.underlying}</dd>
+		</div>
+		<div>
+			<dt class="text-caption text-ink-muted">{t('holdings.optionTypeLabel')}</dt>
+			<dd class="mt-0.5 font-medium text-ink">
+				{#if optDir}{optDir}
+				{/if}{optionPutCall(holding.option)}
+			</dd>
+		</div>
+		<div>
+			<dt class="text-caption text-ink-muted">{t('holdings.optionStrike')}</dt>
+			<dd class="mt-0.5 font-medium text-ink tabular-nums">{exact(holding.option.strike)}</dd>
+		</div>
+		<div>
+			<dt class="text-caption text-ink-muted">{t('holdings.optionExpiryLabel')}</dt>
+			<dd class="mt-0.5 font-medium text-ink tabular-nums">{day(holding.option.expiry)}</dd>
+		</div>
+		<div>
+			<dt class="text-caption text-ink-muted">{t('holdings.optionMultiplierLabel')}</dt>
+			<dd class="mt-0.5 font-medium text-ink tabular-nums">{optMult}</dd>
+		</div>
+	</dl>
+{/if}
 
 <!-- Value over time chart -->
 <section class="mb-5 border-b border-line pb-4">
@@ -285,7 +317,11 @@ over each range, its latest committed transactions, and its logo.
 						{position.account}{#if people}<span class="text-ink-muted">, {position.owner}</span
 							>{/if}
 					</td>
-					<td class="py-2 pl-3 text-right tabular-nums">{exact(position.quantity)}</td>
+					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
+						{exact(position.quantity)}{#if optMult}<span class="block text-caption text-ink-muted"
+								>{optMult}</span
+							>{/if}
+					</td>
 					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
 						{priced(position)}
 						{#if priceNote(position)}<span class="block text-caption text-ink-muted"
@@ -362,6 +398,6 @@ over each range, its latest committed transactions, and its logo.
 	</section>
 {/if}
 
-{#if token && holding.asset !== 'Bills'}
+{#if token && holding.asset !== 'Bills' && holding.asset !== 'Options'}
 	<LogoControl symbol={holding.symbol} has={hasLogo} {token} onchange={onlogo} />
 {/if}

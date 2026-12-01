@@ -16,6 +16,7 @@ from scrooge.models import (
     ControlTotal,
     Holding,
     Kind,
+    OptionContract,
     PrintedValue,
     Rate,
     SecurityTrade,
@@ -1189,9 +1190,23 @@ def test_a_statement_s_own_valuation_is_set_against_what_is_derived(
         PrintedValue("Stock", "CHF", D(440)),
         PrintedValue("Bonds", "CHF", D(7900)),
         PrintedValue("Options", "CHF", D(-644)),
-        PrintedValue("Total", "CHF", D(15416)),
+        PrintedValue("Interest Accruals", "CHF", D(12)),
+        PrintedValue("Total", "CHF", D(15428)),
     )
-    held = (Holding("IBKR USD", "WIDG", "USD", D(10), D(55), D(550), "ETFs"),)
+    opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    held = (
+        Holding("IBKR USD", "WIDG", "USD", D(10), D(55), D(550), "ETFs"),
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=opt,
+        ),
+    )
     close(
         conn,
         replace(base, extraction=replace(base.extraction, values=values, holdings=held)),
@@ -1202,9 +1217,10 @@ def test_a_statement_s_own_valuation_is_set_against_what_is_derived(
     assert [(c.label, c.printed, c.derived, c.difference) for c in found] == [
         ("Bonds", D(7900), D(7898), D(-2)),  # 9872.5 dollars in a straight line
         ("Cash", D(7720), D(7720), D(0)),  # the broker's cash only, not the bank's
-        ("Options", D(-644), None, None),  # not an asset here
+        ("Interest Accruals", D(12), None, None),  # not counted here
+        ("Options", D(-644), D(-644), D(0)),  # -1 * 20 * 40.25 USD * 0.8 CHF/USD
         ("Stock", D(440), D(440), D(0)),  # at the close the statement prints
-        ("Total", D(15416), D(16058), D(642)),  # the options, less the 2 on the bill
+        ("Total", D(15428), D(15414), D(-14)),  # -2 on the bill and -12 uncounted accruals
     ]
     assert {(c.owner, c.accounts, c.day, c.currency) for c in found} == {
         (OWNER, "IBKR USD", day(30), "CHF")

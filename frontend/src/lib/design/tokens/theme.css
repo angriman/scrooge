@@ -54,6 +54,7 @@
 	--color-asset-etfs: var(--asset-etfs);
 	--color-asset-funds: var(--asset-funds);
 	--color-asset-stocks: var(--asset-stocks);
+	--color-asset-options: var(--asset-options);
 
 	--color-liquidity-liquid: var(--liquidity-liquid);
 	--color-liquidity-frozen: var(--liquidity-frozen);

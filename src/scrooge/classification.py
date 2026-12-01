@@ -30,7 +30,7 @@ from scrooge import categories, yamlfiles
 from scrooge.errors import ConfigError, not_yaml
 from scrooge.models import Holding, Kind, SecurityTrade, Transaction
 
-ASSET_TABS = frozenset({"ETFs", "Stocks", "Bonds"})
+ASSET_TABS = frozenset({"ETFs", "Stocks", "Bonds", "Options"})
 _FLOWS = frozenset({Kind.EXPENSE, Kind.INCOME})
 
 Patterns = Sequence[re.Pattern[str]]  # what recognises a person: names, IBANs

@@ -3,13 +3,14 @@
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from scrooge import categories, holding_returns, networth, portfolio
 from scrooge.holding_returns import Period, Returns
-from scrooge.models import Holding, Kind
+from scrooge.models import Holding, Kind, OptionContract
 from scrooge.performance import instrument_ranges
 from scrooge.storage import db, store
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER
@@ -222,3 +223,178 @@ def test_nothing_held_has_no_returns(conn: sqlite3.Connection) -> None:
         [series], [], [day(1), day(2)], ("1m", "all"), currency="USD", rates={}
     )
     assert found == {"1m": None, "all": None}
+
+
+def test_short_option_open_close_expiration_and_pre_history_realised(
+    conn: sqlite3.Connection,
+) -> None:
+    short_open = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    short_part = OptionContract("NQ", date(2026, 10, 16), D(22000), "put", D(20))
+    pre_hist = OptionContract("DAX", date(2026, 10, 16), D(23000), "put", D(5))
+
+    rows = (
+        # Purely open short option: credit 910, now worth -805 -> unrealised +105, sold=False.
+        bought(
+            "NQ 16OCT26 21500 P",
+            "-1",
+            "910",
+            day(10),
+            price=D("45.5"),
+            asset_tab="Options",
+            option=short_open,
+            position_effect="open",
+        ),
+        # Short 2 @ 85.5 (+3420), close 1 @ 40.25 (-805) -> realised +905, 1 still open @ 40.25.
+        bought(
+            "NQ 16OCT26 22000 P",
+            "-2",
+            "3420",
+            day(10),
+            price=D("85.5"),
+            asset_tab="Options",
+            option=short_part,
+            position_effect="open",
+        ),
+        bought(
+            "NQ 16OCT26 22000 P",
+            "1",
+            "-805",
+            day(20),
+            price=D("40.25"),
+            asset_tab="Options",
+            option=short_part,
+            position_effect="close",
+        ),
+        # Pre-history short option partially bought to close without opening lot: realised=None.
+        bought(
+            "DAX 16OCT26 23000 P",
+            "1",
+            "-100",
+            day(18),
+            price=D("20"),
+            asset_tab="Options",
+            option=pre_hist,
+            position_effect="close",
+        ),
+    )
+    base = ibkr(*rows)
+    held = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=short_open,
+        ),
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 22000 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=short_part,
+        ),
+        Holding(
+            "IBKR USD",
+            "DAX 16OCT26 23000 P",
+            "USD",
+            D(-1),
+            D("15"),
+            D(-75),
+            "Options",
+            option=pre_hist,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=held)))
+    found = returned(conn)
+
+    open_ret = only(found, "NQ 16OCT26 21500 P")
+    assert (open_ret.sold, open_ret.realised, open_ret.unrealised) == (False, D(0), D("105.00"))
+
+    part_ret = only(found, "NQ 16OCT26 22000 P")
+    assert (part_ret.sold, part_ret.realised, part_ret.unrealised) == (
+        True,
+        D("905.00"),
+        D("905.00"),
+    )
+
+    pre_ret = only(found, "DAX 16OCT26 23000 P")
+    assert (pre_ret.sold, pre_ret.realised, pre_ret.unrealised) == (True, None, None)
+
+
+def test_option_worthless_expiration_and_intraday_round_trip_realised(
+    conn: sqlite3.Connection,
+) -> None:
+    opt = OptionContract("ACME", date(2026, 9, 18), D(100), "put", D(100))
+    # Same-day short open + close (+200 credit, -50 debit -> +150), plus a second short open
+    # that stays open at month end so the holding is in `returned(conn)` for verification.
+    rows = (
+        bought(
+            "ACME 18SEP26 100 P",
+            "-1",
+            "200",
+            day(10),
+            price=D("2"),
+            asset_tab="Options",
+            option=opt,
+            position_effect="open",
+        ),
+        bought(
+            "ACME 18SEP26 100 P",
+            "1",
+            "-50",
+            day(10),
+            price=D("0.5"),
+            asset_tab="Options",
+            option=opt,
+            position_effect="close",
+        ),
+        # Second contract opened and expires worthless at 0 (realises full +300 credit).
+        bought(
+            "ACME 18SEP26 100 P",
+            "-1",
+            "300",
+            day(15),
+            price=D("3"),
+            asset_tab="Options",
+            option=opt,
+            position_effect="open",
+        ),
+        bought(
+            "ACME 18SEP26 100 P",
+            "1",
+            "0",
+            day(18),
+            price=D("0"),
+            asset_tab="Options",
+            option=opt,
+            position_effect="close",
+        ),
+        # Re-opened so the instrument is held at period end and appears in `holding_returns`.
+        bought(
+            "ACME 18SEP26 100 P",
+            "-1",
+            "250",
+            day(25),
+            price=D("2.5"),
+            asset_tab="Options",
+            option=opt,
+            position_effect="open",
+        ),
+    )
+    base = ibkr(*rows)
+    held = (
+        Holding(
+            "IBKR USD", "ACME 18SEP26 100 P", "USD", D(-1), D("2"), D(-200), "Options", option=opt
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=held)))
+    ret = only(returned(conn), "ACME 18SEP26 100 P")
+    assert ret.sold
+    assert ret.realised == D("450.00")  # +150 intraday + +300 expired worthless
+    assert ret.unrealised == D("50.00")  # 250 credit vs -200 mark

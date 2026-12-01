@@ -57,6 +57,7 @@
 	--asset-etfs: var(--violet-700);
 	--asset-funds: var(--orchid-650);
 	--asset-stocks: var(--plum-600);
+	--asset-options: var(--coral-600);
 
 	/* Liquidity buckets: neutral slate for Liquid (distinct from every asset class) and warm
 	 * copper for Frozen (paired with the pension family). */

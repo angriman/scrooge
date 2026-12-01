@@ -449,7 +449,7 @@ def external_flows(
         found[account].append(_Flow(date.fromisoformat(day), str(currency), from_nano(nano)))
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "  # noqa: S608  # only "?" marks and the fixed conditions above and of `store.committed_or_typed` are interpolated
-        "tr.cost_nano FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "tr.cost_nano, i.multiplier FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {accounts} AND t.kind = 'transfer' AND {committed_or_typed('t.statement_file_id')}",
         within,
@@ -458,10 +458,11 @@ def external_flows(
     # them, for those days alone.
     when = sorted({date.fromisoformat(row[1]) for row in moved})
     closes = networth.closes_on(conn, when) if when else {}
-    for account, day, instrument, currency, quantity, cost in moved:
+    for account, day, instrument, currency, quantity, cost, mult in moved:
         on = closes.get(instrument)
         at = when.index(date.fromisoformat(day))
-        worth = Decimal(quantity) * on[at] if on else from_nano(cost)
+        multiplier = Decimal(mult) if mult is not None else Decimal(1)
+        worth = Decimal(quantity) * multiplier * on[at] if on else from_nano(cost)
         found[account].append(_Flow(date.fromisoformat(day), str(currency), worth, True))
     return found
 

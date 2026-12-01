@@ -34,7 +34,8 @@ const ASSET_TOKENS = [
 	'--asset-pillar-2',
 	'--asset-etfs',
 	'--asset-funds',
-	'--asset-stocks'
+	'--asset-stocks',
+	'--asset-options'
 ];
 const LIQUIDITY_TOKENS = ['--liquidity-liquid', '--liquidity-frozen'];
 

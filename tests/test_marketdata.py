@@ -10,7 +10,7 @@ import pytest
 
 from scrooge import marketdata, staging
 from scrooge.marketdata import Refreshed
-from scrooge.models import CashBalance, Holding, SecurityTrade
+from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade
 from scrooge.prices import Dividend, Split
 from scrooge.storage import db, store
 from tests.fakes import FakeMaturities, FakeSource
@@ -115,7 +115,15 @@ def test_an_instrument_sold_needs_no_close_after_the_last_of_it_went(
 
 def test_bills_and_instruments_never_held_are_not_fetched(conn: sqlite3.Connection) -> None:
     bill = bought("912797ZZ1", "10000", day(9), asset_tab="Bonds", maturity=date(2026, 12, 24))
-    hold(conn, bill, bought("WIDG", "10", day(15)), bought("WIDG", "-10", day(15)))
+    opt = bought(
+        "NQ 16OCT26 21500 P",
+        "-1",
+        day(10),
+        asset_tab="Options",
+        option=OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20)),
+        position_effect="open",
+    )
+    hold(conn, bill, opt, bought("WIDG", "10", day(15)), bought("WIDG", "-10", day(15)))
     conn.execute("INSERT INTO instruments (symbol, type, currency) VALUES ('ACME', 'stock', 'USD')")
     source = FakeSource({"USDCHF=X": USD})
     assert marketdata.refresh(conn, source, through=END, now=NOW).problems == ()

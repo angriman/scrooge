@@ -57,10 +57,10 @@ how much the largest single holding weighs. The overview has the allocation of n
 			<div>
 				<h3 class="mb-2 text-small text-ink-secondary">{lens.title}</h3>
 				<div class="flex h-2.5 gap-0.5" aria-hidden="true">
-					{#each lens.slices as slice (slice.name)}
+					{#each lens.slices.filter((slice) => approximate(slice.share) > 0) as slice (slice.name)}
 						<span
 							class="h-full rounded-mark"
-							style:width="{Math.max(0, approximate(slice.share))}%"
+							style:width="{approximate(slice.share)}%"
 							style:background-color={colors.get(slice.name)}
 						></span>
 					{/each}

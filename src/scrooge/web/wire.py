@@ -48,7 +48,7 @@ from scrooge import build as build_
 from scrooge import holding_detail as holding_detail_
 from scrooge.context import Context
 from scrooge.merchants import Merchants
-from scrooge.models import Kind
+from scrooge.models import Kind, OptionContract
 
 JSON = dict[str, object]
 _T = TypeVar("_T")
@@ -327,6 +327,18 @@ def month(shown: recap.Recap, label: categories.Labels) -> JSON:
     }
 
 
+def _option(contract: OptionContract | None) -> JSON | None:
+    if contract is None:
+        return None
+    return {
+        "underlying": contract.underlying,
+        "expiry": day(contract.expiry),
+        "strike": number(contract.strike),
+        "put_call": contract.put_call,
+        "multiplier": number(contract.multiplier),
+    }
+
+
 def _position(position: portfolio.Position) -> JSON:
     return {
         "owner": position.owner,
@@ -412,6 +424,7 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
                 "type": h.type,
                 "currency": h.currency,
                 "maturity": day(h.maturity),
+                "option": _option(h.option),
                 "value": number(h.value),
                 "share": share,
                 "cost": number(h.cost),
@@ -457,6 +470,7 @@ def holding_detail(
     return {
         "symbol": detail.symbol,
         "currency": detail.currency,
+        "option": _option(detail.option),
         "series": [
             {"day": day(point.day), "value": number(point.value)} for point in detail.series
         ],

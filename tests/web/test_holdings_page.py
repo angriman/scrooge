@@ -426,7 +426,7 @@ def test_a_currency_without_a_rate_is_said_and_nothing_is_listed(odd: TestClient
 
 def test_the_fixed_notes_say_what_is_not_counted_and_what_a_cost_is(client: TestClient) -> None:
     said = text(client.get("/holdings").text)
-    assert "Options and futures are not counted as assets" in said
+    assert "Futures are not counted as assets" in said
     assert "what the lots still held cost, the oldest sold first, without commissions" in said
     assert "cost what they were worth on the day they arrived" in said
 
@@ -436,7 +436,7 @@ def test_nothing_committed_is_said(empty: TestClient) -> None:
     assert response.status_code == 200
     assert "Nothing is committed yet." in response.text
     assert "<table" not in response.text
-    assert "Options and futures" not in response.text
+    assert "Futures are not" not in response.text
 
 
 def test_cash_alone_is_no_securities_and_no_empty_table(tmp_path: Path) -> None:
@@ -449,7 +449,7 @@ def test_cash_alone_is_no_securities_and_no_empty_table(tmp_path: Path) -> None:
     assert "No securities are held on 2026-09-30." in page
     assert "<table" not in page
     assert "Nothing is committed yet" not in page
-    assert "Options and futures are not counted as assets" in text(page)
+    assert "Futures are not counted as assets" in text(page)
 
 
 def test_a_person_the_database_does_not_have_is_not_found(client: TestClient) -> None:
@@ -612,8 +612,9 @@ def test_past_the_colours_there_are_the_smallest_accounts_are_grey_together() ->
         ("Broker 6", Decimal(60), 4),
         ("Broker 5", Decimal(50), 5),
         ("Broker 4", Decimal(40), 6),
-        ("3 others", Decimal(60), 8),
+        ("Broker 3", Decimal(30), 7),
+        ("2 others", Decimal(30), 9),
     ]
-    seven = portfolio.Portfolio("USD", NOW, held.positions[:7], ())
-    shown = dict(webapp._lenses(seven, [], OWNER))["Account"]
-    assert [piece.slot for piece in shown] == [1, 2, 3, 4, 5, 6, 7]
+    eight = portfolio.Portfolio("USD", NOW, held.positions[:8], ())
+    shown = dict(webapp._lenses(eight, [], OWNER))["Account"]
+    assert [piece.slot for piece in shown] == [1, 2, 3, 4, 5, 6, 7, 8]

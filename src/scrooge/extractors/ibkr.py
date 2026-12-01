@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from scrooge.categories import (
     DIVIDENDS,
@@ -35,6 +36,7 @@ from scrooge.models import (
     Extraction,
     Holding,
     Kind,
+    OptionContract,
     PrintedValue,
     Rate,
     SecurityTrade,
@@ -62,11 +64,15 @@ _Sections = dict[str, list[_Row]]
 
 _PERIOD = re.compile(r"(\w+) (\d{1,2}), (\d{4}) - (\w+) (\d{1,2}), (\d{4})")
 _MONTHS = {name: number for number, name in enumerate(calendar.month_name) if name}
+_MONTH_ABBR = {name.upper(): number for number, name in enumerate(calendar.month_abbr) if name}
 _OPTION_CATEGORIES = {"Options On Futures", "Equity and Index Options"}
+_IBKR_OPTION = re.compile(r"^(.+?)\s+(\d{1,2})([A-Z]{3})(\d{2})\s+(\d+(?:\.\d+)?)\s+([CP])$")
+_OCC_OPTION = re.compile(r"^([A-Z0-9./]+?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$")
+_CASH_SETTLE_SYMBOL = re.compile(r"\(\s*(.+?)\s*\)")
 # Shares promised and taken back before they vest never were in the account.
 _UNVESTED_GRANTS = ("Stock Award Grant", "Stock Award Return")
 _STOCK_TABS = {"ETF": "ETFs", "COMMON": "Stocks", "ADR": "Stocks", "REIT": "Stocks"}
-_HELD_CATEGORIES = {"Stocks", "Treasury Bills"}  # what counts as an asset (D20)
+_HELD_CATEGORIES = {"Stocks", "Treasury Bills", *_OPTION_CATEGORIES}  # what counts as an asset
 _PRICE_STEP = Decimal("0.000001")  # a transfer prints its value, not its price
 _T_BILL_MATURITY = re.compile(r"Treasury Bill Maturity \((\w+), B (\d\d)/(\d\d)/(\d\d),")
 
@@ -75,16 +81,22 @@ def extract(content: str, source_file: str) -> Extraction:
     """Parse the text of an IBKR Activity Statement CSV."""
     sections = _read_sections(content.removeprefix("\ufeff"))
     start, end = _period(_fields(sections, "Statement"))
+    info_rows = sections.get("Financial Instrument Information", [])
+    pos_rows = sections.get("Open Positions", [])
+    trade_rows = sections.get("Trades", [])
+    opt_by_symbol, opt_by_underlying = _option_multipliers(info_rows, pos_rows, trade_rows)
     instruments = _Instruments(
-        maturities=_maturities(sections.get("Financial Instrument Information", [])),
-        asset_tabs=_asset_tabs(sections.get("Financial Instrument Information", [])),
+        maturities=_maturities(info_rows),
+        asset_tabs=_asset_tabs(info_rows),
         futures=_futures_positions(sections.get("Mark-to-Market Performance Summary", [])),
+        opt_by_symbol=opt_by_symbol,
+        opt_by_underlying=opt_by_underlying,
     )
     parser = _Parser(source_file, start, end, instruments)
 
     transactions: list[Transaction] = []
     transactions += parser.deposits_withdrawals(sections.get("Deposits & Withdrawals", []))
-    transactions += parser.trades(sections.get("Trades", []))
+    transactions += parser.trades(trade_rows)
     transactions += parser.corporate_actions(sections.get("Corporate Actions", []))
     transactions += parser.grants(sections.get("Grant Activity", []))
     transactions += parser.transfers(sections.get("Transfers", []))
@@ -108,13 +120,10 @@ def extract(content: str, source_file: str) -> Extraction:
         FEES,
         backdated=True,  # a trade of the last day of the previous period keeps its date
     )
-    # Cash-settled index options (SPX) exercised or assigned: the cash is in no trade's proceeds.
-    transactions += parser.cash_items(
-        "Option Cash Settlements",
-        sections.get("Option Cash Settlements", []),
-        Kind.TRADING,
-        TRADING,
-        backdated=True,  # an expiry of the last day of the previous period keeps its date
+    # Cash-settled index options (SPX) exercised or assigned: fold into matching 0-proceeds
+    # Trades closeouts when present, otherwise book as standalone Trading cash items.
+    transactions += parser.option_cash_settlements(
+        sections.get("Option Cash Settlements", []), transactions
     )
     if "GST/VAT Details" in sections:
         transactions += parser.vat(sections["GST/VAT Details"])
@@ -131,7 +140,7 @@ def extract(content: str, source_file: str) -> Extraction:
         balances=balances,
         end=end,
         account_id=account.get("Account", ""),
-        holdings=_holdings(sections.get("Open Positions", []), instruments.asset_tabs),
+        holdings=_holdings(pos_rows, instruments.asset_tabs, opt_by_symbol, opt_by_underlying),
         values=_values(sections.get("Net Asset Value", []), base),
         rates=_rates(sections.get("Forex Balances", []), base),
     )
@@ -247,9 +256,132 @@ def _asset_tabs(rows: list[_Row]) -> dict[str, str]:
     return tabs
 
 
-def _holdings(rows: list[_Row], asset_tabs: dict[str, str]) -> tuple[Holding, ...]:
-    """Shares, ETFs and bills held at the end of the period. Options and futures are not
-    assets (D20) and are left out; a statement without the section holds nothing.
+def _parse_option_symbol(symbol: str) -> tuple[str, date, Decimal, Literal["call", "put"]]:
+    """Parse IBKR option symbol (`NQ 16OCT26 21500 P` or OCC `ACME  261016P00100000`)."""
+    text = symbol.strip()
+    found = _IBKR_OPTION.fullmatch(text)
+    if found is not None:
+        month = _MONTH_ABBR.get(found[3])
+        if month is not None:
+            try:
+                expiry = date(2000 + int(found[4]), month, int(found[2]))
+            except ValueError:
+                pass
+            else:
+                side: Literal["call", "put"] = "call" if found[6] == "C" else "put"
+                return found[1].strip(), expiry, Decimal(found[5]), side
+    occ = _OCC_OPTION.fullmatch(text)
+    if occ is not None:
+        try:
+            expiry = date(2000 + int(occ[2]), int(occ[3]), int(occ[4]))
+        except ValueError:
+            pass
+        else:
+            strike = (Decimal(int(occ[6])) / Decimal(1000)).normalize() + Decimal(0)
+            side = "call" if occ[5] == "C" else "put"
+            return occ[1].strip(), expiry, strike, side
+    msg = f"cannot parse option symbol {symbol!r}"
+    raise ExtractionError(msg)
+
+
+def _add_info_multipliers(
+    rows: list[_Row], by_symbol: dict[str, Decimal], by_underlying: dict[str, Decimal]
+) -> None:
+    for row in rows:
+        if _asset_category(row) not in _OPTION_CATEGORIES:
+            continue
+        raw = row.get("Multiplier", "").strip()
+        if not raw:
+            continue
+        mult = parse_decimal(raw, "Financial Instrument Information multiplier")
+        if mult > 0:
+            by_symbol[row["Symbol"]] = mult
+            underlying = row.get("Underlying", "").strip()
+            if underlying:
+                by_underlying[underlying] = mult
+
+
+def _add_pos_multipliers(
+    rows: list[_Row], by_symbol: dict[str, Decimal], by_underlying: dict[str, Decimal]
+) -> None:
+    for row in rows:
+        if row["DataDiscriminator"] != "Summary" or _asset_category(row) not in _OPTION_CATEGORIES:
+            continue
+        mult = parse_decimal(row["Mult"], "Open Positions multiplier")
+        if mult > 0:
+            symbol = row["Symbol"]
+            by_symbol.setdefault(symbol, mult)
+            underlying, _, _, _ = _parse_option_symbol(symbol)
+            by_underlying.setdefault(underlying, mult)
+
+
+def _add_trade_multipliers(
+    rows: list[_Row], by_symbol: dict[str, Decimal], by_underlying: dict[str, Decimal]
+) -> None:
+    for row in rows:
+        if row["DataDiscriminator"] != "Order" or _asset_category(row) not in _OPTION_CATEGORIES:
+            continue
+        qty = parse_decimal(row["Quantity"], "Trades quantity")
+        price = parse_decimal(row["T. Price"], "Trades price")
+        proceeds = parse_decimal(row["Proceeds"], "Trades proceeds")
+        if qty != 0 and price != 0 and proceeds != 0:
+            mult = (abs(proceeds) / (abs(qty) * abs(price))).quantize(_PRICE_STEP).normalize()
+            mult = mult + Decimal(0)
+            if mult > 0:
+                symbol = row["Symbol"]
+                by_symbol.setdefault(symbol, mult)
+                underlying, _, _, _ = _parse_option_symbol(symbol)
+                by_underlying.setdefault(underlying, mult)
+
+
+def _option_multipliers(
+    info_rows: list[_Row], pos_rows: list[_Row], trade_rows: list[_Row]
+) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+    """Collect option multipliers per symbol and per underlying from statement sections."""
+    by_symbol: dict[str, Decimal] = {}
+    by_underlying: dict[str, Decimal] = {}
+    _add_info_multipliers(info_rows, by_symbol, by_underlying)
+    _add_pos_multipliers(pos_rows, by_symbol, by_underlying)
+    _add_trade_multipliers(trade_rows, by_symbol, by_underlying)
+    return by_symbol, by_underlying
+
+
+def _option_contract(
+    symbol: str,
+    category: str,
+    mult: Decimal | None,
+    by_symbol: dict[str, Decimal],
+    by_underlying: dict[str, Decimal],
+) -> OptionContract:
+    underlying, expiry, strike, put_call = _parse_option_symbol(symbol)
+    resolved = (
+        mult if mult is not None else (by_symbol.get(symbol) or by_underlying.get(underlying))
+    )
+    if resolved is None:
+        resolved = Decimal(100) if category == "Equity and Index Options" else Decimal(1)
+    if resolved <= 0:
+        msg = f"invalid option multiplier {resolved} for {symbol!r}"
+        raise ExtractionError(msg)
+    return OptionContract(underlying, expiry, strike, put_call, resolved)
+
+
+def _position_effect(code: str) -> Literal["", "open", "close"]:
+    codes = set(code.split(";"))
+    if "O" in codes and "C" not in codes:
+        return "open"
+    if codes & {"C", "Ep", "Ex", "A"} and "O" not in codes:
+        return "close"
+    return ""
+
+
+def _holdings(
+    rows: list[_Row],
+    asset_tabs: dict[str, str],
+    opt_by_symbol: dict[str, Decimal],
+    opt_by_underlying: dict[str, Decimal],
+) -> tuple[Holding, ...]:
+    """Shares, ETFs, bills, and options held at the end of the period. Futures settle daily
+    and are left out; a statement without the section holds nothing.
 
     Shares awarded are listed from the day they are granted, in lots that say when they vest.
     """
@@ -260,8 +392,18 @@ def _holdings(rows: list[_Row], asset_tabs: dict[str, str]) -> tuple[Holding, ..
         if row["DataDiscriminator"] != "Summary" or category not in _HELD_CATEGORIES:
             continue
         bill = category == "Treasury Bills"
+        is_option = category in _OPTION_CATEGORIES
         # A bill is listed as "<CUSIP> - <description>".
         symbol = row["Symbol"].split(maxsplit=1)[0] if bill else row["Symbol"]
+        option: OptionContract | None = None
+        if is_option:
+            mult = parse_decimal(row["Mult"], "Open Positions multiplier")
+            option = _option_contract(symbol, category, mult, opt_by_symbol, opt_by_underlying)
+            tab = "Options"
+        elif bill:
+            tab = "Bonds"
+        else:
+            tab = asset_tabs.get(symbol, "")
         held.append(
             Holding(
                 account=_account(row["Currency"]),
@@ -270,8 +412,9 @@ def _holdings(rows: list[_Row], asset_tabs: dict[str, str]) -> tuple[Holding, ..
                 quantity=parse_decimal(row["Quantity"], "Open Positions quantity"),
                 price=parse_decimal(row["Close Price"], "Open Positions close price"),
                 value=parse_decimal(row["Value"], "Open Positions value"),
-                asset_tab="Bonds" if bill else asset_tabs.get(symbol, ""),
+                asset_tab=tab,
                 unvested=symbol in awarded,
+                option=option,
             )
         )
     return tuple(held)
@@ -322,6 +465,8 @@ class _Instruments:
     maturities: dict[str, date]
     asset_tabs: dict[str, str]
     futures: dict[str, tuple[Decimal, Decimal]]
+    opt_by_symbol: dict[str, Decimal]
+    opt_by_underlying: dict[str, Decimal]
 
 
 class _Parser:
@@ -332,6 +477,8 @@ class _Parser:
         self._maturities = instruments.maturities
         self._asset_tabs = instruments.asset_tabs
         self._futures = instruments.futures
+        self._opt_by_symbol = instruments.opt_by_symbol
+        self._opt_by_underlying = instruments.opt_by_underlying
         # symbol -> (contracts held, notional value so far) of positions not yet closed
         self._open_futures: dict[str, tuple[Decimal, Decimal]] = {}
 
@@ -714,6 +861,7 @@ class _Parser:
             cost=-proceeds,
             asset_tab="Bonds" if maturity else self._asset_tabs.get(symbol, ""),
             maturity=maturity,
+            position_effect=_position_effect(row["Code"]),
         )
 
     def _futures_trade(self, row: _Row, ref: str) -> list[Transaction]:
@@ -752,22 +900,89 @@ class _Parser:
         ]
 
     def _option_trade(self, row: _Row, ref: str) -> list[Transaction]:
-        proceeds = parse_decimal(row["Proceeds"], "Trades proceeds")
-        if proceeds == 0:  # expiry: no cash moves
-            return []
+        symbol = row["Symbol"]
+        category = _asset_category(row)
         quantity = parse_decimal(row["Quantity"], "Trades quantity")
         price = parse_decimal(row["T. Price"], "Trades price")
+        proceeds = parse_decimal(row["Proceeds"], "Trades proceeds")
+        option = _option_contract(
+            symbol, category, None, self._opt_by_symbol, self._opt_by_underlying
+        )
         return [
-            self._txn(
-                day=parse_iso_date(row["Date/Time"], "Trades"),
-                currency=row["Currency"],
+            SecurityTrade(
+                date=self._in_period(parse_iso_date(row["Date/Time"], "Trades")),
+                account=_account(row["Currency"]),
                 amount=proceeds,
-                description=_describe(quantity, row["Symbol"], price, row["Code"]),
-                kind=Kind.TRADING,
-                category=TRADING,
-                ref=ref,
+                currency=row["Currency"],
+                description=_describe(quantity, symbol, price, row["Code"]),
+                kind=Kind.SECURITY_TRADE,
+                source_file=self._source_file,
+                source_ref=ref,
+                category=INVESTMENTS,
+                ticker=symbol,
+                quantity=quantity,
+                price=price,
+                cost=-proceeds,
+                asset_tab="Options",
+                option=option,
+                position_effect=_position_effect(row["Code"]),
             )
         ]
+
+    def option_cash_settlements(
+        self, rows: list[_Row], transactions: list[Transaction]
+    ) -> list[Transaction]:
+        """Fold cash-settled option exercise/assignment cash into matching 0-proceeds Trades
+        closeouts when present; keep standalone settlements as `Kind.TRADING`."""
+        unmatched: list[Transaction] = []
+        matched_indices: set[int] = set()
+        for n, row in enumerate(rows, start=1):
+            if row.is_total():
+                continue
+            day = parse_iso_date(row["Date"], "Option Cash Settlements")
+            currency = row["Currency"]
+            amount = parse_decimal(row["Amount"], "Option Cash Settlements")
+            description = row["Description"]
+            found_sym = _CASH_SETTLE_SYMBOL.search(description)
+            symbol = found_sym[1].strip() if found_sym else ""
+            target = next(
+                (
+                    idx
+                    for idx, txn in enumerate(transactions)
+                    if idx not in matched_indices
+                    and isinstance(txn, SecurityTrade)
+                    and txn.option is not None
+                    and txn.ticker == symbol
+                    and txn.currency == currency
+                    and txn.date == day
+                    and txn.amount == 0
+                    and txn.position_effect == "close"
+                ),
+                None,
+            )
+            if target is not None:
+                trade = transactions[target]
+                if isinstance(trade, SecurityTrade) and trade.option is not None:
+                    denom = abs(trade.quantity) * trade.option.multiplier
+                    price = (abs(amount) / denom).quantize(_PRICE_STEP).normalize() + Decimal(0)
+                    transactions[target] = replace(trade, amount=amount, cost=-amount, price=price)
+                    matched_indices.add(target)
+                    continue
+            ticker = re.match(r"(\S+?)\(", description)
+            unmatched.append(
+                self._txn(
+                    day=day,
+                    currency=currency,
+                    amount=amount,
+                    description=description,
+                    kind=Kind.TRADING,
+                    category=TRADING,
+                    ref=f"Option Cash Settlements:{n}",
+                    counterparty=ticker[1] if ticker else "",
+                    backdated=True,
+                )
+            )
+        return unmatched
 
     def _forex_trade(self, row: _Row, ref: str) -> list[Transaction]:
         base, _, quote = row["Symbol"].partition(".")

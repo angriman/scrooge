@@ -12,7 +12,13 @@
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
 	import HoldingsMap from '#lib/holdings/HoldingsMap.svelte';
 	import Spread from '#lib/holdings/Spread.svelte';
-	import { holdingDue, holdingName } from '#lib/holdings/names.js';
+	import {
+		holdingDue,
+		holdingName,
+		optionDirection,
+		optionExpiry,
+		optionMultiplier
+	} from '#lib/holdings/names.js';
 	import { findHolding, holdingKey, holdingParam } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import AccountsBreakdown from '#lib/investments/AccountsBreakdown.svelte';
@@ -328,9 +334,18 @@
 				{#if panelHolding}
 					{@const display = holdingName(panelHolding)}
 					{@const due = holdingDue(panelHolding)}
+					{@const optDir = optionDirection(panelHolding)}
+					{@const optExp = optionExpiry(panelHolding)}
+					{@const optMult = optionMultiplier(panelHolding)}
 					<span class="flex flex-wrap items-center gap-1.5">
 						<Swatch color={assetColor(panelHolding.asset)} class="size-2 rounded-full" />
 						<span class="text-ink-secondary">{assetName(panelHolding.asset)}</span>
+						{#if optDir}<span
+								class="rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
+								>{optDir}</span
+							>{/if}
+						{#if optExp}<span class="text-ink-secondary">{optExp}</span>{/if}
+						{#if optMult}<span class="tabular-nums">{optMult}</span>{/if}
 						{#if due}<span class="text-ink-secondary">{due}</span>{/if}
 						{#if display !== panelHolding.symbol}<span>{panelHolding.symbol}</span>{/if}
 						{#if panelHolding.positions.length > 1}

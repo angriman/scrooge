@@ -53,8 +53,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from math import prod
+from typing import Literal
 
 from scrooge import networth
+from scrooge.models import OptionContract
 from scrooge.storage import store
 from scrooge.storage.bills import Event, open_lots
 from scrooge.storage.money import from_nano
@@ -91,25 +93,24 @@ class Position:
     # when it is not known.
     cost: Decimal | None = None
     gain: Decimal | None = None  # `value` less `cost`
+    option: OptionContract | None = None  # contract metadata when `type == "option"`
 
     @property
     def gain_percent(self) -> Decimal | None:
-        """`gain_native` in percent of `cost_native`, to two decimals; None when either is
-        not known, or nothing was paid."""
-        if self.gain_native is None or not self.cost_native:
-            return None
-        return (self.gain_native * 100 / self.cost_native).quantize(_CENT)
+        """`gain_native` in percent of `abs(cost_native)`, to two decimals; None when either is
+        not known, or nothing was paid/received."""
+        return _percent(self.gain_native, self.cost_native)
 
     @property
     def return_percent(self) -> Decimal | None:
-        """`gain` in percent of `cost`: in `Portfolio.currency`, with the change of the rate."""
+        """`gain` in percent of `abs(cost)`, in `Portfolio.currency`, with rate changes."""
         return _percent(self.gain, self.cost)
 
 
 def _percent(gain: Decimal | None, cost: Decimal | None) -> Decimal | None:
     if gain is None or not cost:
         return None
-    return (gain * 100 / cost).quantize(_CENT)
+    return (gain * 100 / abs(cost)).quantize(_CENT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,8 +166,9 @@ class Holding:
     # In `Portfolio.currency`; None when that of any of its positions is not known.
     cost: Decimal | None
     gain: Decimal | None
-    type: str = ""  # of the instrument: etf, stock, fund, bill or bond
+    type: str = ""  # of the instrument: etf, stock, fund, bill, bond, or option
     maturity: date | None = None  # bills and bonds
+    option: OptionContract | None = None  # options
 
     @property
     def return_percent(self) -> Decimal | None:
@@ -234,7 +236,7 @@ class Portfolio:
         of them are zero when the total is.
         """
         total = self.total
-        if not total:
+        if total <= 0:
             return dict.fromkeys(self.positions, Decimal(0))
         exact = [position.value * 100 / total for position in self.positions]
         return dict(zip(self.positions, shared_out(exact), strict=True))
@@ -264,6 +266,7 @@ class Portfolio:
                     gain=None if cost is None else value - cost,
                     type=parts[0].type,
                     maturity=next((p.maturity for p in parts if p.maturity is not None), None),
+                    option=next((p.option for p in parts if p.option is not None), None),
                 )
             )
         return tuple(sorted(holdings, key=lambda h: (-h.value, h.symbol)))
@@ -286,7 +289,7 @@ class Portfolio:
         total = self.total
         shares = (
             shared_out([sums[name] * 100 / total for name in names])
-            if total
+            if total > 0
             else [Decimal(0)] * len(names)
         )
         return tuple(
@@ -333,6 +336,7 @@ def lot_events(
             trade.event.quantity
             * prod(new if day > trade.day else old for day, new, old in splits),
             trade.event.cost_nano,
+            trade.event.effect,
         )
         for trade in trades
         if trade.day <= last
@@ -341,12 +345,17 @@ def lot_events(
 
 
 def _lots(
-    trades: Sequence[networth.LotTrade], splits: Sequence[Split], held: Decimal, last: date
+    trades: Sequence[networth.LotTrade],
+    splits: Sequence[Split],
+    held: Decimal,
+    last: date,
+    *,
+    allow_short: bool = False,
 ) -> list[tuple[date, Decimal]] | None:
-    """The day each lot that makes up `held` at the end of `last` was bought and what it cost;
-    None when that is not known."""
+    """The day each lot that makes up `held` at the end of `last` was bought/opened and what it
+    cost; None when that is not known."""
     events, per_share = lot_events(trades, splits, last)
-    lots = open_lots(events)
+    lots = open_lots(events, allow_short=allow_short)
     if sum((left for _, left, _ in lots), Decimal(0)) != held * per_share:
         return None
     unpriced = {trade.event.txn_id for trade in trades if not trade.priced}
@@ -420,8 +429,11 @@ def positions_of(
             values[n] = value
     accounts = store.account_names(conn)
     instruments = {
-        row[0]: row[1:]
-        for row in conn.execute("SELECT id, symbol, name, type, maturity FROM instruments")
+        int(row[0]): row[1:]
+        for row in conn.execute(
+            "SELECT id, symbol, name, type, maturity, "
+            "underlying, expiry, strike, put_call, multiplier FROM instruments"
+        )
     }
     trades = networth.lot_trades(conn)
     splits = splits_through(conn, last[0])
@@ -432,7 +444,13 @@ def positions_of(
         for s, i in zip(held, held_ids, strict=True)
     ]
     lots = [
-        _lots(made_of, splits[i], s.quantity or Decimal(0), last[0])
+        _lots(
+            made_of,
+            splits[i],
+            s.quantity or Decimal(0),
+            last[0],
+            allow_short=instruments[i][2] == "option",
+        )
         for s, i, made_of in zip(held, held_ids, traded, strict=True)
     ]
     bought = sorted({day for each in lots for day, _ in each or ()})
@@ -443,7 +461,27 @@ def positions_of(
     for series, instrument, value, made_of, its_lots in zip(
         held, held_ids, values, traded, lots, strict=True
     ):
-        symbol, name, kind, maturity = instruments[instrument]
+        (
+            symbol,
+            name,
+            kind,
+            maturity,
+            underlying,
+            expiry,
+            strike,
+            put_call,
+            multiplier,
+        ) = instruments[instrument]
+        option: OptionContract | None = None
+        if kind == "option":
+            side: Literal["call", "put"] = "call" if put_call == "call" else "put"
+            option = OptionContract(
+                str(underlying),
+                date.fromisoformat(str(expiry)),
+                Decimal(str(strike)),
+                side,
+                Decimal(str(multiplier)),
+            )
         quote = series.quote
         quantity = series.quantity or Decimal(0)
         worth = series.values[-1].quantize(_CENT)
@@ -475,6 +513,7 @@ def positions_of(
                 gain_native=None if cost is None else worth - cost,
                 cost=converted,
                 gain=None if converted is None else value - converted,
+                option=option,
             )
         )
         if kind in _LADDER:

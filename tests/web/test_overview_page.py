@@ -144,7 +144,7 @@ def test_everyone_s_net_worth_is_the_headline_with_what_it_is_made_of(client: Te
     ]
     assert persons_total == kinds_total
     assert "what is owed counts below zero, and so does its share" in text(page)
-    assert "Options and futures are not counted as assets" in text(page)
+    assert "Futures are not counted as assets" in text(page)
     assert "Only committed statements are shown" in text(page)
     assert errors(page) == []
     assert " style=" not in page  # the page's own policy would refuse it
@@ -190,7 +190,7 @@ def test_the_figures_come_first_then_the_chart_the_panels_and_the_details(
         "<h2>In detail</h2>",
         "<summary>Each kind of asset and each person, against 30 days and a year before",
         "The same instrument in several accounts is one holding here.",
-        "Options and futures are not",
+        "Futures are not",
     ]
     places = [page.find(section) for section in sections]
     assert -1 not in places
@@ -211,7 +211,7 @@ def test_the_brokers_own_figures_are_last(tmp_path: Path) -> None:
     conn.close()
     page = served(path).get("/", params={"currency": "CHF"}).text
     details = page.find("<summary>Against the brokers&#39; own figures</summary>")
-    assert page.find("<h2>In detail</h2>") < page.find("Options and futures") < details
+    assert page.find("<h2>In detail</h2>") < page.find("Futures are not") < details
     assert page.rfind("<h2>") < details
 
 
@@ -235,7 +235,7 @@ def test_the_notes_on_the_figures_are_folded_away_at_the_bottom(tmp_path: Path) 
     notes = page.find("<details>\n  <summary>2 notes on how the figures are worked out</summary>")
     brokers = page.find("<summary>Against the brokers&#39; own figures</summary>")
     assert -1 < brokers < notes < page.find(typed)
-    assert page.find("<h2>In detail</h2>") < page.find("Options and futures") < notes
+    assert page.find("<h2>In detail</h2>") < page.find("Futures are not") < notes
     assert page.rfind("<h2>") < notes
     assert page.rfind("</details>") > page.find(typed)  # inside it, the page's last part
     assert typed not in page.partition("<h2>Holdings</h2>")[0]  # no longer under the ring
@@ -379,7 +379,7 @@ def test_nothing_committed_is_said(empty: TestClient) -> None:
     assert response.status_code == 200
     assert "Nothing is committed yet." in response.text
     assert "<table" not in response.text
-    assert "Options and futures" not in response.text
+    assert "Futures are not" not in response.text
 
 
 def test_cash_alone_is_no_holdings_and_no_empty_table(tmp_path: Path) -> None:

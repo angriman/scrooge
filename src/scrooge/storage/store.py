@@ -12,11 +12,24 @@ from datetime import date
 from decimal import Decimal
 
 from scrooge import categories
-from scrooge.models import Holding, PrintedValue, SecurityTrade, Transaction, TypedHolding
+from scrooge.models import (
+    Holding,
+    OptionContract,
+    PrintedValue,
+    SecurityTrade,
+    Transaction,
+    TypedHolding,
+)
 from scrooge.storage.money import from_nano, to_nano, to_text
 
 _CURRENCY_DECIMALS = 2
-_INSTRUMENT_TYPES = {"ETFs": "etf", "Stocks": "stock", "Bonds": "bill", "Funds": "fund"}
+_INSTRUMENT_TYPES = {
+    "ETFs": "etf",
+    "Stocks": "stock",
+    "Bonds": "bill",
+    "Funds": "fund",
+    "Options": "option",
+}
 _SIDES = ("expenses", "income")
 
 
@@ -635,34 +648,74 @@ def instrument_id(  # noqa: PLR0913  # which instrument, and what a statement sa
     maturity: date | None = None,
     *,
     name: str = "",
+    option: OptionContract | None = None,
+    keep_multiplier: bool = False,
 ) -> int:
     """The instrument's id, creating it on first sight; what is said now replaces its type.
 
     `name` is kept only while the instrument has none: the first statement to name it wins.
+    With `keep_multiplier`, an existing option keeps its stored multiplier when a later
+    zero-proceeds expiration row only carries an inferred fallback.
     """
+    opt_cols = (
+        (
+            option.underlying,
+            option.expiry.isoformat(),
+            to_text(option.strike),
+            option.put_call,
+            to_text(option.multiplier),
+        )
+        if option is not None
+        else (None, None, None, None, None)
+    )
+    mult_update = (
+        "coalesce(multiplier, excluded.multiplier)" if keep_multiplier else "excluded.multiplier"
+    )
     row = conn.execute(
-        "INSERT INTO instruments (symbol, name, type, currency, maturity) VALUES (?, ?, ?, ?, ?) "
+        "INSERT INTO instruments (symbol, name, type, currency, maturity, "  # noqa: S608  # `mult_update` is one of two fixed SQL expressions
+        "underlying, expiry, strike, put_call, multiplier) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (symbol, currency) DO UPDATE SET type = excluded.type, "
         "maturity = coalesce(excluded.maturity, maturity), "
-        "name = CASE name WHEN '' THEN excluded.name ELSE name END RETURNING id",
-        (symbol, name, _INSTRUMENT_TYPES[tab], currency, maturity and maturity.isoformat()),
+        "name = CASE name WHEN '' THEN excluded.name ELSE name END, "
+        "underlying = excluded.underlying, "
+        "expiry = excluded.expiry, "
+        "strike = excluded.strike, "
+        "put_call = excluded.put_call, "
+        f"multiplier = {mult_update} RETURNING id",
+        (
+            symbol,
+            name,
+            _INSTRUMENT_TYPES[tab],
+            currency,
+            maturity and maturity.isoformat(),
+            *opt_cols,
+        ),
     ).fetchone()
     return int(row[0])
 
 
 def _insert_trade(conn: sqlite3.Connection, txn_id: str, trade: SecurityTrade) -> None:
     instrument = instrument_id(
-        conn, trade.ticker, trade.asset_tab, trade.currency, trade.maturity, name=trade.name
+        conn,
+        trade.ticker,
+        trade.asset_tab,
+        trade.currency,
+        trade.maturity,
+        name=trade.name,
+        option=trade.option,
+        keep_multiplier=trade.option is not None and trade.price == 0,
     )
     conn.execute(
-        "INSERT INTO trades (transaction_id, instrument_id, quantity, price, cost_nano) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO trades (transaction_id, instrument_id, quantity, price, cost_nano, "
+        "position_effect) VALUES (?, ?, ?, ?, ?, ?)",
         (
             txn_id,
             instrument,
             to_text(trade.quantity),
             None if trade.price is None else to_text(trade.price),
             to_nano(trade.cost),
+            trade.position_effect,
         ),
     )
 
@@ -839,7 +892,9 @@ def set_holding(
     long as the statement is committed. A bill's is a percentage of its face, and no price of
     the bill: its worth is the value on the row.
     """
-    instrument = instrument_id(conn, holding.ticker, holding.asset_tab, holding.currency)
+    instrument = instrument_id(
+        conn, holding.ticker, holding.asset_tab, holding.currency, option=holding.option
+    )
     conn.execute(
         "INSERT OR REPLACE INTO positions (account_id, instrument_id, date, quantity, price, "
         "value_nano, source, statement_file_id, unvested) "

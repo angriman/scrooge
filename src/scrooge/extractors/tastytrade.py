@@ -8,6 +8,7 @@ on share trades (off by a cent), so the trade amount is `Total` minus commission
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Literal
 
 from scrooge.categories import DIVIDENDS, FEES, INTEREST, INVESTMENTS, TRADING
 from scrooge.errors import ExtractionError, UnsupportedStatementError
@@ -16,10 +17,18 @@ from scrooge.extractors.common import (
     month_start,
     parse_decimal,
     parse_iso_date,
+    parse_us_date,
     read_table,
 )
 from scrooge.extractors.source import Source, starts_with
-from scrooge.models import ControlTotal, Extraction, Kind, SecurityTrade, Transaction
+from scrooge.models import (
+    ControlTotal,
+    Extraction,
+    Kind,
+    OptionContract,
+    SecurityTrade,
+    Transaction,
+)
 
 ACCOUNT = "Tastytrade"
 CURRENCY = "USD"
@@ -37,14 +46,20 @@ _COLUMNS = (
     "Average Price",
     "Commissions",
     "Fees",
+    "Multiplier",
     "Underlying Symbol",
+    "Expiration Date",
+    "Strike Price",
+    "Call or Put",
     "Total",
     "Currency",
 )
 _ROUNDING = Decimal("0.01")
-# Shares, ETFs and T-bills are investments (D11), not trading P/L, and go to the asset tabs.
+# Shares, ETFs, T-bills, and options are investments (D11), not trading P/L.
 _T_BILL = "Fixed Income Security"
-_SECURITIES = {"Equity", _T_BILL}
+_OPTION_TYPES = frozenset({"Equity Option", "Future Option"})
+_OPTION_CLOSE_SUBTYPES = frozenset({"Expiration", "Assignment", "Exercise"})
+_SECURITIES = frozenset({"Equity", _T_BILL, *_OPTION_TYPES})
 _MONEY_MOVEMENTS = {
     "Mark to Market": (Kind.TRADING, TRADING),
     "Credit Interest": (Kind.INTEREST, INTEREST),
@@ -81,14 +96,18 @@ def extract(content: str, source_file: str) -> Extraction:
             raise ExtractionError(msg)
         total += cash
         kind, category = _classify(row, n)
-        if kind is Kind.SECURITY_TRADE and gross == 0:
+        option_close = (
+            row["Instrument Type"] in _OPTION_TYPES and row["Sub Type"] in _OPTION_CLOSE_SUBTYPES
+        )
+        if kind is Kind.SECURITY_TRADE and gross == 0 and not option_close:
             _refuse_in_kind_move(row, n)
         day = parse_iso_date(row["Date"], "Tastytrade Date")
         for ref, amount, leg_kind, leg_category in (
             (str(n), gross, kind, category),
             (f"{n}:fees", charges, Kind.COMMISSION, FEES),
         ):
-            if amount != 0:  # expirations and futures opens move no cash
+            emit_zero_option = leg_kind is Kind.SECURITY_TRADE and option_close
+            if amount != 0 or emit_zero_option:  # futures opens move no cash
                 txn = Transaction(
                     date=day,
                     account=ACCOUNT,
@@ -132,12 +151,40 @@ def _amount(text: str, what: str) -> Decimal:
     return Decimal(0) if text == "--" else parse_decimal(text, f"Tastytrade {what}")
 
 
+def _option_contract(row: dict[str, str], n: int) -> OptionContract:
+    underlying = row["Underlying Symbol"].strip() or row.get("Root Symbol", "").strip()
+    if not underlying:
+        msg = f"Tastytrade row {n}: option has no underlying symbol"
+        raise ExtractionError(msg)
+    expiry = parse_us_date(row["Expiration Date"], "Tastytrade Expiration Date")
+    strike = parse_decimal(row["Strike Price"], "Tastytrade Strike Price")
+    side = row["Call or Put"].strip().lower()
+    if side not in {"call", "put"}:
+        msg = f"Tastytrade row {n}: invalid option type {row['Call or Put']!r}"
+        raise ExtractionError(msg)
+    multiplier = parse_decimal(row["Multiplier"], "Tastytrade Multiplier")
+    if multiplier <= 0:
+        msg = f"Tastytrade row {n}: invalid option multiplier {row['Multiplier']!r}"
+        raise ExtractionError(msg)
+    put_call: Literal["call", "put"] = "call" if side == "call" else "put"
+    return OptionContract(underlying, expiry, strike, put_call, multiplier)
+
+
+def _position_effect(action: str) -> Literal["", "open", "close"]:
+    if action.endswith("_TO_OPEN"):
+        return "open"
+    if action.endswith("_TO_CLOSE"):
+        return "close"
+    return ""
+
+
 def _security_trade(txn: Transaction, row: dict[str, str], n: int) -> SecurityTrade:
-    """A share, ETF or T-bill trade, in the asset tabs' terms (D11).
+    """A share, ETF, T-bill, or option trade, in the asset tabs' terms (D11).
 
     T-bills are quoted per 1000 of face value ("Bought 10 ... @ 985.10"): quantity becomes the
-    face value and price the % of face, as on IBKR. The export has neither the instrument type
-    nor a bill's maturity, so the tab (and maturity) must come from `instruments.yaml`.
+    face value and price the % of face, as on IBKR. Options quote `Average Price` per contract
+    (already scaled by `Multiplier` for equity options), so `price` is divided by `multiplier`
+    to satisfy `quantity * multiplier * price == abs(cost)` uniformly.
     """
     action = row["Action"]
     if not action.startswith(("BUY", "SELL")):
@@ -146,16 +193,25 @@ def _security_trade(txn: Transaction, row: dict[str, str], n: int) -> SecurityTr
     quantity = parse_decimal(row["Quantity"], "Tastytrade Quantity")
     price = abs(parse_decimal(row["Average Price"], "Tastytrade Average Price"))
     bill = row["Instrument Type"] == _T_BILL
+    option = _option_contract(row, n) if row["Instrument Type"] in _OPTION_TYPES else None
     if bill:
         quantity, price = quantity * 1000, price / 10
+        asset_tab = "Bonds"
+    elif option is not None:
+        price = (price / option.multiplier).normalize() + Decimal(0) if price != 0 else Decimal(0)
+        asset_tab = "Options"
+    else:
+        asset_tab = ""
     return SecurityTrade.from_transaction(
         txn,
         ticker=row["Symbol"],
         quantity=quantity if action.startswith("BUY") else -quantity,
         price=price,
         cost=-txn.amount,
-        asset_tab="Bonds" if bill else "",
+        asset_tab=asset_tab,
         maturity=txn.date if _is_maturity(row) else None,
+        option=option,
+        position_effect=_position_effect(action),
     )
 
 

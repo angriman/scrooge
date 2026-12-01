@@ -41,6 +41,7 @@ much one of them weighs. A tile chosen opens that holding in the list.
 			.paddingInner(3)
 			.round(true)(root)
 			.leaves()
+			.filter((leaf) => leaf.x1 - leaf.x0 > 0 && leaf.y1 - leaf.y0 > 0)
 			.map((leaf) => ({
 				holding: leaf.data as HeldInstrument,
 				x: leaf.x0,

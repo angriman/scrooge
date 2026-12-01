@@ -45,9 +45,9 @@ Cash Report,Data,Ending Settled Cash,USD,10261.84,10211.84,50
 Net Asset Value,Header,Asset Class,Prior Total,Current Long,Current Short,Current Total,Change
 Net Asset Value,Data,Cash ,4688.5,5986.2,0,5986.2,1297.7
 Net Asset Value,Data,Stock,434,2626.8,0,2626.8,2192.8
-Net Asset Value,Data,Options,0,0,-644,-644,-644
+Net Asset Value,Data,Options,0,209,-986,-777,-777
 Net Asset Value,Data,Bonds,3920,7896.8,0,7896.8,3976.8
-Net Asset Value,Data,Total,9042.5,16509.8,-644,15865.8,6823.3
+Net Asset Value,Data,Total,9042.5,16718.8,-986,15732.8,6690.3
 Net Asset Value,Header,Time Weighted Rate of Return
 Net Asset Value,Data,1.234567890%
 Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Unrealized P/L %,Code
@@ -59,6 +59,10 @@ Open Positions,Total,,Stocks - Held with Interactive Brokers (U.K.) Limited carr
 Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Unrealized P/L %,Code
 Open Positions,Data,Summary,Options On Futures,USD,NQ 16OCT26 21500 P,-1,20,45.5,-910,40.25,-805,105,11.54,
 Open Positions,Total,,Options On Futures,USD,,,,,-910,,-805,105,,
+Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Unrealized P/L %,Code
+Open Positions,Data,Summary,Equity and Index Options,EUR,DAX 16OCT26 22500 P,-2,5,41.2,-412,36,-360,52,12.62,
+Open Positions,Data,Summary,Equity and Index Options,EUR,DAX 16OCT26 22000 P,2,5,25.6,256,22,220,-36,-14.06,
+Open Positions,Total,,Equity and Index Options,EUR,,,,,-156,,-140,16,,
 Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Unrealized P/L %,Code
 Open Positions,Data,Summary,Treasury Bills - Held with Interactive Brokers (U.K.) Limited carried by Interactive Brokers LLC,USD,912797ZZ1 - United States Treasury B 12/24/26,"10,000",1,98.55,9855,98.71,9871,16,0.16,
 Open Positions,Total,,Treasury Bills - Held with Interactive Brokers (U.K.) Limited carried by Interactive Brokers LLC,USD,,,,,9855,,9871,16,,

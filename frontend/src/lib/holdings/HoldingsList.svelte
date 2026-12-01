@@ -16,7 +16,13 @@ year. Choosing a row opens its details in the side panel.
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { holdingDue, holdingName } from './names.js';
+	import {
+		holdingDue,
+		holdingName,
+		optionDirection,
+		optionExpiry,
+		optionMultiplier
+	} from './names.js';
 	import {
 		HOLDINGS_GRID,
 		holdingKey,
@@ -82,6 +88,9 @@ year. Choosing a row opens its details in the side panel.
 			{@const color = assetColor(holding.asset)}
 			{@const display = holdingName(holding)}
 			{@const due = holdingDue(holding)}
+			{@const optDir = optionDirection(holding)}
+			{@const optExp = optionExpiry(holding)}
+			{@const optMult = optionMultiplier(holding)}
 			<li id="holding-{key}" class="scroll-mt-20 border-t border-line first:border-t-0">
 				<button
 					type="button"
@@ -113,8 +122,16 @@ year. Choosing a row opens its details in the side panel.
 							>
 								<Swatch {color} class="size-2 rounded-full" />
 								<span class="text-ink-secondary">{assetName(holding.asset)}</span>
+								{#if optDir}<span
+										class="shrink-0 rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
+										>{optDir}</span
+									>{/if}
+								{#if optExp}<span class="shrink-0 text-ink-secondary">{optExp}</span>{/if}
+								{#if optMult}<span class="shrink-0 tabular-nums">{optMult}</span>{/if}
 								{#if due}<span class="shrink-0 text-ink-secondary">{due}</span>{/if}
-								{#if display !== holding.symbol}<span class="truncate">{holding.symbol}</span>{/if}
+								{#if display !== holding.symbol && !holding.option}<span class="truncate"
+										>{holding.symbol}</span
+									>{/if}
 								{#if holding.positions.length > 1}<span class="shrink-0"
 										>{t('holdings.inAccounts', { count: holding.positions.length })}</span
 									>{/if}

@@ -97,7 +97,7 @@ _CONVERTING = ("/", "/holdings", "/analysis")
 # Neighbours in the stack wear neighbouring colours: those are the pairs the palette was
 # checked for.
 _SLOTS = {asset: n for n, asset in enumerate(networth.STACK, 1)}
-_COLOURS = 7  # the series colours there are
+_COLOURS = 8  # the series colours there are
 _REST = _COLOURS + 1  # grey, for what is folded together
 # The space between two slices of the ring, in hundredths of its circle; a slice not twice
 # that wide has none.
@@ -1271,7 +1271,9 @@ def _holdings(request: Request, notice: str = "", status: int = 200) -> Response
         )
         # Bills wear their own icon; every other holding is asked for a logo it has not got.
         without = (
-            store_logos.missing(conn, [h.symbol for h in held.holdings if h.asset != "Bills"])
+            store_logos.missing(
+                conn, [h.symbol for h in held.holdings if h.asset not in {"Bills", "Options"}]
+            )
             if held and held.positions
             else []
         )

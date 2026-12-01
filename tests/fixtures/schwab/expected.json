@@ -32,7 +32,9 @@
     "cost": "596.36880",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-10-28",
@@ -67,7 +69,9 @@
     "cost": "293.200",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-10-14",
@@ -130,6 +134,8 @@
     "cost": "1779.74503",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   }
 ]

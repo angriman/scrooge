@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { billName, holdingDue, holdingName, isBill, mapLabel, payingName } from './names.js';
+import {
+	billName,
+	holdingDue,
+	holdingName,
+	isBill,
+	isOption,
+	mapLabel,
+	optionDirection,
+	optionExpiry,
+	optionMultiplier,
+	optionName,
+	optionPutCall,
+	payingName
+} from './names.js';
 
 describe('holding names and bill maturity formatting', () => {
 	const bill = {
@@ -130,6 +143,64 @@ describe('holding names and bill maturity formatting', () => {
 					account: null
 				})
 			).toBe('Buono del Tesoro 16 Set 2026');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('formats option contract names, direction, expiry, multiplier, and map labels in EN and IT', () => {
+		const shortPut = {
+			symbol: 'NQ 16OCT26 21500 P',
+			name: '',
+			type: 'option',
+			asset: 'Options',
+			maturity: null,
+			option: {
+				underlying: 'NQ',
+				expiry: '2026-10-16',
+				strike: '21500',
+				put_call: 'put' as const,
+				multiplier: '20'
+			},
+			positions: [{ quantity: '-1' }]
+		};
+		const longCall = {
+			symbol: 'ACME 20NOV26 120 C',
+			name: '',
+			type: 'option',
+			asset: 'Options',
+			maturity: null,
+			option: {
+				underlying: 'ACME',
+				expiry: '2026-11-20',
+				strike: '120',
+				put_call: 'call' as const,
+				multiplier: '100'
+			},
+			positions: [{ quantity: '2' }]
+		};
+
+		expect(isOption(shortPut)).toBe(true);
+		expect(isOption(stock)).toBe(false);
+		expect(optionPutCall(shortPut.option)).toBe('Put');
+		expect(optionPutCall(longCall.option)).toBe('Call');
+		expect(optionName(shortPut)).toBe('NQ 21’500 Put');
+		expect(holdingName(shortPut)).toBe('NQ 21’500 Put');
+		expect(holdingName(longCall)).toBe('ACME 120 Call');
+		expect(optionDirection(shortPut)).toBe('Short');
+		expect(optionDirection(longCall)).toBe('Long');
+		expect(optionExpiry(shortPut)).toBe('exp 16 Oct 2026');
+		expect(optionMultiplier(shortPut)).toBe('×20');
+		expect(mapLabel(shortPut)).toBe('NQ 21’500P');
+		expect(mapLabel(longCall)).toBe('ACME 120C');
+		expect(holdingDue(shortPut)).toBe('');
+
+		setLanguage('it');
+		try {
+			expect(optionExpiry(shortPut)).toBe('scad. 16 Ott 2026');
+			expect(optionDirection(shortPut)).toBe('Short');
+			expect(optionDirection(longCall)).toBe('Long');
+			expect(optionMultiplier(longCall)).toBe('×100');
 		} finally {
 			setLanguage('en');
 		}
