@@ -52,7 +52,7 @@ from scrooge.payouts import holding_of, named_instruments
 from scrooge.performance import instrument_ranges, on_day
 from scrooge.portfolio import Portfolio, Position, Split, lot_events, splits_through
 from scrooge.storage import store
-from scrooge.storage.bills import Event, fifo_costs
+from scrooge.storage.bills import Event, fifo_costs, order_trades
 from scrooge.storage.money import from_nano, to_nano
 from scrooge.storage.store import committed_or_typed
 
@@ -223,8 +223,7 @@ def _cents(amount: Decimal) -> Decimal:
 
 
 def _trades(conn: sqlite3.Connection, days: Sequence[date]) -> list[_Trade]:
-    """Every committed trade booked within `days`, in the order lots close: on one day,
-    opens before closes (and purchases before disposals when unspecified)."""
+    """Every committed trade booked within `days`, ordered per position as lots close."""
     rows = conn.execute(
         "SELECT t.account_id, tr.instrument_id, t.booking_date, t.id, tr.quantity, tr.cost_nano, "  # noqa: S608  # only "?" marks and the fixed condition of `store.committed_or_typed` are interpolated
         "tr.price IS NOT NULL, t.kind = 'transfer', tr.position_effect, i.type = 'option', "
@@ -232,24 +231,37 @@ def _trades(conn: sqlite3.Connection, days: Sequence[date]) -> list[_Trade]:
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {committed_or_typed('t.statement_file_id')} AND t.booking_date BETWEEN ? AND ? "
-        "ORDER BY t.booking_date, tr.position_effect = 'close', tr.quantity LIKE '-%', t.id",
+        "ORDER BY t.booking_date, t.id",
         (days[0].isoformat(), days[-1].isoformat()),
     )
-    return [
-        _Trade(
-            int(acct),
-            int(inst),
-            LotTrade(
-                date.fromisoformat(day),
-                Event(str(txn), Decimal(qty), int(cost), str(effect)),
-                bool(priced),
-            ),
-            bool(in_kind),
-            bool(is_opt),
-            Decimal(mult) if mult is not None else Decimal(1),
+    grouped: dict[tuple[int, int], list[_Trade]] = defaultdict(list)
+    for acct, inst, day, txn, qty, cost, priced, in_kind, effect, is_opt, mult in rows:
+        grouped[int(acct), int(inst)].append(
+            _Trade(
+                int(acct),
+                int(inst),
+                LotTrade(
+                    date.fromisoformat(day),
+                    Event(str(txn), Decimal(qty), int(cost), str(effect)),
+                    bool(priced),
+                ),
+                bool(in_kind),
+                bool(is_opt),
+                Decimal(mult) if mult is not None else Decimal(1),
+            )
         )
-        for acct, inst, day, txn, qty, cost, priced, in_kind, effect, is_opt, mult in rows
-    ]
+    ordered: list[_Trade] = []
+    for items in grouped.values():
+        ordered.extend(
+            order_trades(
+                items,
+                day=lambda trade: trade.lot.day,
+                quantity=lambda trade: trade.lot.event.quantity,
+                effect=lambda trade: trade.lot.event.effect,
+                allow_short=items[0].is_option,
+            )
+        )
+    return ordered
 
 
 def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert them

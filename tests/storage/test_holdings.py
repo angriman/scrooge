@@ -336,3 +336,31 @@ def test_unprinted_account_closing_trades_infer_opening_without_phantom_position
         ]
     )
     assert (opening, steps) == (D(0), [Step(day(15), D(0))])
+
+    # Carrying LONG (+1), same-day SELL_TO_CLOSE (-1) + SELL_TO_OPEN (-1) flips to -1 cleanly.
+    opening, steps, mismatches = timeline(
+        [
+            Change(day(1), TRADE, D(1), effect="open"),
+            Change(day(10), TRADE, D(-1), effect="open"),
+            Change(day(10), TRADE, D(-1), effect="close"),
+        ]
+    )
+    assert (opening, steps, mismatches) == (
+        D(0),
+        [Step(day(1), D(1)), Step(day(10), D(-1))],
+        [],
+    )
+
+    # Carrying SHORT (-1), same-day BUY_TO_CLOSE (+1) + BUY_TO_OPEN (+1) flips to +1 cleanly.
+    opening, steps, mismatches = timeline(
+        [
+            Change(day(1), TRADE, D(-1), effect="open"),
+            Change(day(10), TRADE, D(1), effect="open"),
+            Change(day(10), TRADE, D(1), effect="close"),
+        ]
+    )
+    assert (opening, steps, mismatches) == (
+        D(0),
+        [Step(day(1), D(-1)), Step(day(10), D(1))],
+        [],
+    )

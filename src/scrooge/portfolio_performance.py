@@ -929,7 +929,7 @@ def _security_flows(
         "AND (t.statement_file_id IS NULL OR EXISTS ("
         "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
         "AND sf.committed_at IS NOT NULL)) "
-        "ORDER BY t.booking_date, tr.position_effect = 'close', tr.quantity LIKE '-%', t.id",
+        "ORDER BY t.booking_date, tr.quantity LIKE '-%', t.id",
         (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
     ).fetchall()
     unlotted_bills = _unlotted_bill_disposals(trade_rows, instruments)

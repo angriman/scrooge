@@ -21,7 +21,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import groupby
 
+from scrooge.storage.bills import order_day
 from scrooge.storage.store import committed_or_typed
 from scrooge.validation import HoldingsMismatchError
 
@@ -97,15 +99,41 @@ class Holding:
         return quantity
 
 
+def _order_changes(changes: Iterable[Change]) -> list[Change]:
+    """Order changes by day and kind, ordering intraday trades using carried inventory."""
+    by_day = sorted(changes, key=lambda change: (change.day, change.kind))
+    ordered: list[Change] = []
+    carried = Decimal(0)
+    for _, group in groupby(by_day, key=lambda change: change.day):
+        day_changes = list(group)
+        splits = [c for c in day_changes if c.kind == _SPLIT]
+        trades = [c for c in day_changes if c.kind == _TRADE]
+        known = [c for c in day_changes if c.kind in _KNOWN]
+        for split in splits:
+            carried = carried * split.amount / split.per
+            ordered.append(split)
+        if trades:
+            day_trades, carried = order_day(
+                trades,
+                carried,
+                quantity=lambda c: c.amount,
+                effect=lambda c: c.effect,
+                allow_short=True,
+            )
+            ordered.extend(day_trades)
+        for point in known:
+            carried = point.amount
+            ordered.append(point)
+    return ordered
+
+
 def timeline(changes: Iterable[Change]) -> tuple[Decimal, list[Step], list[Mismatch]]:
     """The quantity held after each day of `changes`: (opening, steps, mismatches).
 
     Every statement after the first is checked against what the changes before it lead to,
     and the quantity goes on from what it prints.
     """
-    ordered = sorted(
-        changes, key=lambda change: (change.day, change.kind, change.effect == "close")
-    )
+    ordered = _order_changes(changes)
     quantity = _opening(ordered)
     opening = quantity
     steps: list[Step] = []

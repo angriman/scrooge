@@ -1,9 +1,10 @@
+from datetime import date
 from decimal import Decimal
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from scrooge.storage.bills import Event, fifo_costs, open_lots
+from scrooge.storage.bills import Event, fifo_costs, open_lots, order_day, order_trades
 
 
 def test_the_oldest_lots_are_closed_first() -> None:
@@ -121,3 +122,73 @@ def test_short_option_costs_handed_out_equal_total_credits(
     costs = fifo_costs(events, allow_short=True)
     assert all(cost is not None and cost <= 0 for cost in costs.values())
     assert sum(cost or 0 for cost in costs.values()) == -sum(cost for _, cost in lots)
+
+
+def test_order_trades_respects_carried_inventory_on_same_day_flips_and_round_trips() -> None:
+    d1, d10 = date(2026, 9, 1), date(2026, 9, 10)
+    # Non-option (allow_short=False): buys always precede sells.
+    sell_then_buy = [(d1, Event("sell", Decimal(-5), -500)), (d1, Event("buy", Decimal(5), 500))]
+    non_opt = order_trades(
+        sell_then_buy,
+        day=lambda item: item[0],
+        quantity=lambda item: item[1].quantity,
+        effect=lambda item: item[1].effect,
+        allow_short=False,
+    )
+    assert [e.txn_id for _, e in non_opt] == ["buy", "sell"]
+
+    # Carrying LONG (+1), same-day SELL_TO_CLOSE (-1) + SELL_TO_OPEN (-1) closes before opening.
+    long_to_short = [
+        (d1, Event("bto", Decimal(1), 500_000_000_000, "open")),
+        (d10, Event("sto", Decimal(-1), -700_000_000_000, "open")),
+        (d10, Event("stc", Decimal(-1), -800_000_000_000, "close")),
+    ]
+    ordered = order_trades(
+        long_to_short,
+        day=lambda item: item[0],
+        quantity=lambda item: item[1].quantity,
+        effect=lambda item: item[1].effect,
+        allow_short=True,
+    )
+    assert [e.txn_id for _, e in ordered] == ["bto", "stc", "sto"]
+    events = [e for _, e in ordered]
+    assert fifo_costs(events, allow_short=True) == {"stc": 500_000_000_000}
+    assert open_lots(events, allow_short=True) == [("sto", Decimal(-1), -700_000_000_000)]
+
+    # Carrying SHORT (-1), same-day BUY_TO_CLOSE (+1) + BUY_TO_OPEN (+1) closes before opening.
+    short_to_long = [
+        (d1, Event("sto", Decimal(-1), -800_000_000_000, "open")),
+        (d10, Event("bto", Decimal(1), 600_000_000_000, "open")),
+        (d10, Event("btc", Decimal(1), 500_000_000_000, "close")),
+    ]
+    ordered_rev = order_trades(
+        short_to_long,
+        day=lambda item: item[0],
+        quantity=lambda item: item[1].quantity,
+        effect=lambda item: item[1].effect,
+        allow_short=True,
+    )
+    assert [e.txn_id for _, e in ordered_rev] == ["sto", "btc", "bto"]
+    rev_events = [e for _, e in ordered_rev]
+    assert fifo_costs(rev_events, allow_short=True) == {"btc": -800_000_000_000}
+    assert open_lots(rev_events, allow_short=True) == [("bto", Decimal(1), 600_000_000_000)]
+
+    # Flat day with pre-history short close (+1) + new long open (+1): close precedes open.
+    pre_short, carried_after = order_day(
+        [Event("bto", Decimal(1), 600, "open"), Event("btc", Decimal(1), 500, "close")],
+        Decimal(0),
+        quantity=lambda e: e.quantity,
+        effect=lambda e: e.effect,
+        allow_short=True,
+    )
+    assert ([e.txn_id for e in pre_short], carried_after) == (["btc", "bto"], Decimal(1))
+
+    # Flat day with pre-history long close (-1) + new short open (-1): close precedes open.
+    pre_long, carried_after_short = order_day(
+        [Event("sto", Decimal(-1), -600, "open"), Event("stc", Decimal(-1), -500, "close")],
+        Decimal(0),
+        quantity=lambda e: e.quantity,
+        effect=lambda e: e.effect,
+        allow_short=True,
+    )
+    assert ([e.txn_id for e in pre_long], carried_after_short) == (["stc", "sto"], Decimal(-1))

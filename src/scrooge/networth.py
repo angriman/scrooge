@@ -50,7 +50,7 @@ from scrooge import query
 from scrooge.extractors.common import month_end
 from scrooge.models import CERTIFICATE_SOURCES
 from scrooge.storage import holdings, store
-from scrooge.storage.bills import Event, open_lots
+from scrooge.storage.bills import Event, open_lots, order_trades
 from scrooge.storage.money import from_nano
 from scrooge.storage.store import committed_or_typed
 
@@ -756,17 +756,29 @@ def lot_trades(conn: sqlite3.Connection) -> dict[tuple[int, int], list[LotTrade]
     """(account, instrument) -> its committed purchases and disposals, in the order lots close."""
     rows = conn.execute(
         "SELECT t.account_id, tr.instrument_id, t.booking_date, t.id, tr.quantity, tr.cost_nano, "  # noqa: S608  # only the fixed condition of `store.committed_or_typed` is interpolated
-        "tr.price IS NOT NULL, tr.position_effect "
+        "tr.price IS NOT NULL, tr.position_effect, i.type = 'option' "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {committed_or_typed('t.statement_file_id')} "
-        # on one day, opens come before closes (and buys before sells when unspecified)
-        "ORDER BY t.booking_date, tr.position_effect = 'close', tr.quantity LIKE '-%', t.id"
+        "ORDER BY t.booking_date, t.id"
     )
-    trades: dict[tuple[int, int], list[LotTrade]] = defaultdict(list)
-    for account, instrument, day, txn_id, quantity, cost, priced, effect in rows:
+    grouped: dict[tuple[int, int], list[LotTrade]] = defaultdict(list)
+    is_option: dict[tuple[int, int], bool] = {}
+    for account, instrument, day, txn_id, quantity, cost, priced, effect, opt in rows:
         event = Event(str(txn_id), Decimal(quantity), int(cost), str(effect))
-        trades[account, instrument].append(LotTrade(date.fromisoformat(day), event, bool(priced)))
-    return trades
+        key = (int(account), int(instrument))
+        grouped[key].append(LotTrade(date.fromisoformat(day), event, bool(priced)))
+        is_option[key] = bool(opt)
+    return {
+        key: order_trades(
+            items,
+            day=lambda trade: trade.day,
+            quantity=lambda trade: trade.event.quantity,
+            effect=lambda trade: trade.event.effect,
+            allow_short=is_option[key],
+        )
+        for key, items in grouped.items()
+    }
 
 
 def bill_values(

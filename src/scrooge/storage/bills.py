@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import sqlite3
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from itertools import groupby
+from typing import TypeVar
 
 from scrooge.categories import INTEREST
 from scrooge.validation import MissingLotsError
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,81 @@ def open_lots(
         (str(bought), Decimal(left), int(paid))
         for bought, left, paid in _fifo(events, allow_short=allow_short)[1]
     ]
+
+
+def order_day(
+    trades: Sequence[_T],
+    carried: Decimal,
+    *,
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+    allow_short: bool,
+) -> tuple[list[_T], Decimal]:
+    """Order one day's trades of an instrument given `carried` inventory entering the day.
+
+    When `allow_short` is false, buys precede sells. Otherwise, same-side opens precede
+    opposite-side closes so carried inventory is closed before opening on the opposite side,
+    and flat days put opens before closes unless an explicit close exceeds same-day opens.
+    Returns `(ordered, next_carried)`.
+    """
+    if not allow_short:
+        return sorted(trades, key=lambda item: quantity(item) < 0), carried
+    open_pos: list[_T] = []
+    close_neg: list[_T] = []
+    open_neg: list[_T] = []
+    close_pos: list[_T] = []
+    for item in trades:
+        qty, eff = quantity(item), effect(item)
+        if qty > 0:
+            (close_pos if eff == "close" else open_pos).append(item)
+        else:
+            (close_neg if eff == "close" else open_neg).append(item)
+    short_first = carried < 0 or (
+        carried == 0
+        and sum((quantity(i) for i in close_pos), Decimal(0))
+        > -sum((quantity(i) for i in open_neg), Decimal(0))
+    )
+    ordered = (
+        [*open_neg, *close_pos, *open_pos, *close_neg]
+        if short_first
+        else [*open_pos, *close_neg, *open_neg, *close_pos]
+    )
+    return ordered, _advance_carried(ordered, carried, quantity=quantity, effect=effect)
+
+
+def _advance_carried(
+    ordered: Sequence[_T],
+    carried: Decimal,
+    *,
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+) -> Decimal:
+    for item in ordered:
+        qty, eff = quantity(item), effect(item)
+        if eff == "close" and ((qty > 0 and carried + qty > 0) or (qty < 0 and carried + qty < 0)):
+            carried = Decimal(0)
+        else:
+            carried += qty
+    return carried
+
+
+def order_trades(
+    trades: Sequence[_T],
+    *,
+    day: Callable[[_T], date],
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+    allow_short: bool,
+) -> list[_T]:
+    """Order one instrument's trades across days with carried-inventory intraday ordering."""
+    carried = Decimal(0)
+    ordered: list[_T] = []
+    for _, group in groupby(sorted(trades, key=day), key=day):
+        day_ordered, carried = order_day(
+            list(group), carried, quantity=quantity, effect=effect, allow_short=allow_short
+        )
+        ordered.extend(day_ordered)
+    return ordered
 
 
 def _consume(lots: deque[list[Decimal | int | str]], needed: Decimal) -> tuple[Decimal, int]:

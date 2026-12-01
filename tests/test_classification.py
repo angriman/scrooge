@@ -18,12 +18,13 @@ from scrooge.classification import (
     load_rules,
     personal_file,
     problems,
+    resolve_holding,
     resolve_instruments,
     uncategorized,
     unmatched,
 )
 from scrooge.errors import ConfigError
-from scrooge.models import Kind, SecurityTrade, Transaction
+from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
 
 
 def _txn(
@@ -481,3 +482,67 @@ def test_a_rule_names_its_category_by_italian_name_english_label_or_key(
 ) -> None:
     rules = load_rules([_rules(tmp_path, f"rules:\n  - {{match: konsum, category: {named}}}\n")])
     assert classify([_txn("KONSUM 12")], rules)[0].category == categories.GROCERIES
+
+
+def test_option_tab_cannot_be_set_in_instruments_yaml_or_mismatched_with_contract(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ConfigError, match="unknown tab 'Options'"):
+        load_instruments(_rules(tmp_path, "instruments:\n  ACME: {tab: Options}\n"))
+
+    opt = OptionContract("NQ", date(2026, 10, 16), Decimal(21500), "put", Decimal(20))
+    opt_trade = SecurityTrade.from_transaction(
+        _txn("Sell NQ put", "910", kind=Kind.SECURITY_TRADE, account="IBKR USD"),
+        ticker="NQ 16OCT26 21500 P",
+        quantity=Decimal(-1),
+        price=Decimal("45.5"),
+        cost=Decimal(-910),
+        asset_tab="Options",
+        option=opt,
+    )
+    opt_holding = Holding(
+        "IBKR USD",
+        "NQ 16OCT26 21500 P",
+        "USD",
+        Decimal(-1),
+        Decimal("40.25"),
+        Decimal(-805),
+        "Options",
+        option=opt,
+    )
+    # Overriding an option's tab to a non-option asset class is rejected before staging.
+    override_stocks = {"NQ 16OCT26 21500 P": Instrument(tab="Stocks")}
+    with pytest.raises(ConfigError, match="option contract cannot be mapped to tab 'Stocks'"):
+        resolve_instruments([opt_trade], override_stocks)
+    with pytest.raises(ConfigError, match="option contract cannot be mapped to tab 'Stocks'"):
+        resolve_holding(opt_holding, override_stocks)
+
+    # Non-option rows carrying asset_tab="Options" without OptionContract are also rejected.
+    bad_trade = SecurityTrade.from_transaction(
+        _txn("Buy ACME", "-100", kind=Kind.SECURITY_TRADE, account="IBKR USD"),
+        ticker="ACME",
+        quantity=Decimal(1),
+        price=Decimal(100),
+        cost=Decimal(100),
+        asset_tab="Options",
+    )
+    bad_holding = Holding(
+        "IBKR USD", "ACME", "USD", Decimal(1), Decimal(100), Decimal(100), "Options"
+    )
+    with pytest.raises(ConfigError, match="tab 'Options' requires option contract metadata"):
+        resolve_instruments([bad_trade], {})
+    with pytest.raises(ConfigError, match="tab 'Options' requires option contract metadata"):
+        resolve_holding(bad_holding, {})
+
+    # Valid option rows pass when instruments.yaml does not override tab.
+    [resolved_trade] = resolve_instruments(
+        [opt_trade], {"NQ 16OCT26 21500 P": Instrument(ticker="NQ_PUT")}
+    )
+    assert isinstance(resolved_trade, SecurityTrade)
+    assert (resolved_trade.asset_tab, resolved_trade.ticker, resolved_trade.option) == (
+        "Options",
+        "NQ_PUT",
+        opt,
+    )
+    resolved_holding = resolve_holding(opt_holding, {})
+    assert (resolved_holding.asset_tab, resolved_holding.option) == ("Options", opt)
