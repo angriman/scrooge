@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -9,8 +10,8 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import build, categories, networth, overview, staging
-from scrooge.models import Kind
+from scrooge import build, categories, networth, overview, settings, staging
+from scrooge.models import Holding, Kind, OptionContract
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
@@ -1276,3 +1277,59 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
         client.get("/api/portfolio-performance", params={"compare": "Nonexistent"}).status_code
         == 400
     )
+
+
+def test_options_in_holdings_and_detail_api_and_excluded_from_logos(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    contract = OptionContract("NQ", date(2026, 10, 16), Decimal(21500), "put", Decimal(20))
+    sto = bought(
+        "NQ 16OCT26 21500 P",
+        "-1",
+        "910",
+        day(10),
+        price=Decimal("45.5"),
+        asset_tab="Options",
+        option=contract,
+        position_effect="open",
+    )
+    base = ibkr(sto)
+    held = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            Decimal(-1),
+            Decimal("40.25"),
+            Decimal(-805),
+            "Options",
+            option=contract,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=held)))
+    assert settings.listed_logos(conn) == []
+    conn.close()
+
+    client = TestClient(webapp.create_app(path, currency="USD"), base_url=SITE)
+    holdings_resp = client.get("/api/holdings")
+    assert holdings_resp.status_code == 200
+    [item] = holdings_resp.json()["holdings"]["holdings"]
+    expected_opt = {
+        "underlying": "NQ",
+        "expiry": "2026-10-16",
+        "strike": "21500",
+        "put_call": "put",
+        "multiplier": "20",
+    }
+    assert item["asset"] == "Options"
+    assert item["option"] == expected_opt
+    assert item["positions"][0]["quantity"] == "-1"
+
+    detail_resp = client.get(
+        "/api/holdings/detail", params={"symbol": "NQ 16OCT26 21500 P", "asset": "Options"}
+    )
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()["detail"]
+    assert detail["option"] == expected_opt
+    assert detail["series"][-1]["value"] == "-805.00"

@@ -256,16 +256,27 @@ export interface Position {
 	returns: HoldingReturns | null;
 }
 
+/** Option contract metadata attached to option instruments. */
+export interface OptionMetadata {
+	underlying: string;
+	expiry: Day;
+	strike: Amount;
+	put_call: 'call' | 'put';
+	multiplier: Amount;
+}
+
 /** One instrument, every account together, with its positions. */
 export interface HeldInstrument {
 	symbol: string;
 	name: string;
 	asset: string;
-	/** Instrument kind as stored: `etf`, `stock`, `fund`, `bill`, or `bond`. */
+	/** Instrument kind as stored: `etf`, `stock`, `fund`, `bill`, `bond`, or `option`. */
 	type: string;
 	currency: string;
 	/** When a bill or bond is repaid; null otherwise. */
 	maturity: Day | null;
+	/** Contract terms when `type === 'option'`; null otherwise. */
+	option?: OptionMetadata | null;
 	value: Amount;
 	/** Of all securities, in percent to the tenth, shared out so that the holdings add up to
 	 * 100. */
@@ -288,6 +299,7 @@ export interface HoldingValuePoint {
 export interface HoldingDetail {
 	symbol: string;
 	currency: string;
+	option?: OptionMetadata | null;
 	series: HoldingValuePoint[];
 	transactions: Transaction[];
 	total_transactions: number;

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 
 class Kind(StrEnum):
@@ -64,18 +65,45 @@ class Transaction:
             raise TypeError(msg)
 
 
+@dataclass(frozen=True, slots=True)
+class OptionContract:
+    """Contract terms of an equity, index, or futures option."""
+
+    underlying: str
+    expiry: _Date
+    strike: Decimal
+    put_call: Literal["call", "put"]
+    multiplier: Decimal
+
+    def __post_init__(self) -> None:
+        strike: object = self.strike
+        multiplier: object = self.multiplier
+        if not isinstance(strike, Decimal):
+            msg = f"strike must be Decimal, got {type(strike).__name__}"
+            raise TypeError(msg)
+        if not isinstance(multiplier, Decimal):
+            msg = f"multiplier must be Decimal, got {type(multiplier).__name__}"
+            raise TypeError(msg)
+        if self.multiplier <= 0:
+            msg = f"multiplier must be positive, got {self.multiplier}"
+            raise ValueError(msg)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SecurityTrade(Transaction):
     """A buy/sell of an instrument that also lands in an asset tab (D11).
 
     `amount` is the signed cash flow excluding commissions (buys negative). `quantity` is signed
     (sells negative). `cost` is the asset tabs' "total paid": `-amount`, so positive for buys.
-    It equals price x quantity for shares, but not for bonds (accrued interest is included).
+    It equals price x quantity for shares, price x quantity x multiplier for options, and not for
+    bonds (accrued interest is included).
     `price` is None for shares moved in kind where the statement prints no price.
     `asset_tab` is what the statement says the instrument is, when it says so; `instruments.yaml`
     overrides it and must supply it otherwise (D12).
     `name` is what the statement calls the instrument, when it does: kept for one that has none
     yet, so that the pages show it instead of its symbol.
+    `option` carries structured contract metadata when `asset_tab == "Options"`.
+    `position_effect` records `"open"` or `"close"` when the statement specifies it.
     """
 
     ticker: str
@@ -85,6 +113,8 @@ class SecurityTrade(Transaction):
     asset_tab: str = ""
     maturity: date | None = None
     name: str = ""
+    option: OptionContract | None = None
+    position_effect: Literal["", "open", "close"] = ""
 
     @classmethod
     def from_transaction(  # noqa: PLR0913  # the fields a trade adds to a transaction
@@ -99,6 +129,8 @@ class SecurityTrade(Transaction):
         maturity: date | None = None,
         name: str = "",
         description: str | None = None,
+        option: OptionContract | None = None,
+        position_effect: Literal["", "open", "close"] = "",
     ) -> SecurityTrade:
         """The trade `txn` is: every field of it as it is (`description` may be given another),
         with what makes it a trade of an instrument."""
@@ -114,6 +146,8 @@ class SecurityTrade(Transaction):
             asset_tab=asset_tab,
             maturity=maturity,
             name=name,
+            option=option,
+            position_effect=position_effect,
         )
 
 
@@ -153,6 +187,7 @@ class Holding:
     value: Decimal
     asset_tab: str = ""
     unvested: bool = False
+    option: OptionContract | None = None
 
 
 @dataclass(frozen=True, slots=True)

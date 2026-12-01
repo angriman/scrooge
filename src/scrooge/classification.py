@@ -28,7 +28,7 @@ import yaml
 
 from scrooge import categories, yamlfiles
 from scrooge.errors import ConfigError, not_yaml
-from scrooge.models import Holding, Kind, SecurityTrade, Transaction
+from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
 
 ASSET_TABS = frozenset({"ETFs", "Stocks", "Bonds"})
 _FLOWS = frozenset({Kind.EXPENSE, Kind.INCOME})
@@ -330,6 +330,15 @@ def uncategorized(transactions: Iterable[Transaction]) -> tuple[Transaction, ...
     return tuple(t for t in transactions if not t.category and t.kind is not Kind.INTERNAL)
 
 
+def _check_option_tab(ticker: str, tab: str, option: OptionContract | None) -> None:
+    if option is not None and tab != "Options":
+        msg = f"{ticker}: option contract cannot be mapped to tab {tab!r}"
+        raise ConfigError(msg)
+    if option is None and tab == "Options":
+        msg = f"{ticker}: tab 'Options' requires option contract metadata"
+        raise ConfigError(msg)
+
+
 def resolve_holding(holding: Holding, instruments: Mapping[str, Instrument]) -> Holding:
     """Apply `instruments.yaml` to a holding; one left without a tab is an error."""
     override = instruments.get(holding.ticker, Instrument())
@@ -337,6 +346,7 @@ def resolve_holding(holding: Holding, instruments: Mapping[str, Instrument]) -> 
     if not tab:
         msg = f"{holding.ticker}: no asset tab; add it to instruments.yaml (ETFs/Stocks/Bonds)"
         raise UnknownInstrumentError(msg)
+    _check_option_tab(holding.ticker, tab, holding.option)
     return replace(holding, asset_tab=tab, ticker=override.ticker or holding.ticker)
 
 
@@ -354,6 +364,7 @@ def resolve_instruments(
             if not tab:
                 msg = f"{txn.ticker}: no asset tab; add it to instruments.yaml (ETFs/Stocks/Bonds)"
                 raise UnknownInstrumentError(msg)
+            _check_option_tab(txn.ticker, tab, txn.option)
             maturity = txn.maturity or override.maturity
             if tab == "Bonds" and maturity is None and txn.ticker not in undated:
                 undated.append(txn.ticker)

@@ -11,8 +11,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from scrooge import categories, networth, portfolio
-from scrooge.models import Holding, Kind, SecurityTrade
-from scrooge.networth import BILLS, ETFS, PENSION, STOCKS, LotTrade
+from scrooge.models import Holding, Kind, OptionContract, SecurityTrade
+from scrooge.networth import BILLS, ETFS, OPTIONS, PENSION, STOCKS, LotTrade
 from scrooge.portfolio import Portfolio, Position
 from scrooge.storage import db, holdings, store
 from scrooge.storage.bills import Event, fifo_costs, open_lots
@@ -606,3 +606,97 @@ def test_without_a_pension_account_there_is_no_cash_of_one(conn: sqlite3.Connect
     assert portfolio.run(conn).pension_cash is None
     close(conn, ibkr(bought("WIDG", "10", "-500", day(15))))
     assert portfolio.run(conn, currency="USD").pension_cash is None
+
+
+def test_option_contract_validates_decimal_fields_and_positive_multiplier() -> None:
+    with pytest.raises(TypeError, match="strike must be Decimal"):
+        OptionContract("NQ", date(2026, 10, 16), 21500, "put", D(20))  # type: ignore[arg-type]  # runtime guard test
+    with pytest.raises(TypeError, match="multiplier must be Decimal"):
+        OptionContract("NQ", date(2026, 10, 16), D(21500), "put", 20)  # type: ignore[arg-type]  # runtime guard test
+    with pytest.raises(ValueError, match="multiplier must be positive"):
+        OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(0))
+
+
+def test_short_and_long_options_value_with_multiplier_and_positive_short_gain_percent(
+    conn: sqlite3.Connection,
+) -> None:
+    short_opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    long_opt = OptionContract("ACME", date(2026, 10, 16), D(100), "call", D(100))
+    sto = bought(
+        "NQ 16OCT26 21500 P",
+        "-1",
+        "910",
+        day(10),
+        price=D("45.5"),
+        asset_tab="Options",
+        option=short_opt,
+        position_effect="open",
+    )
+    bto = bought(
+        "ACME 16OCT26 100 C",
+        "1",
+        "-400",
+        day(12),
+        price=D("4"),
+        asset_tab="Options",
+        option=long_opt,
+        position_effect="open",
+    )
+    base = ibkr(sto, bto)
+    printed = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=short_opt,
+        ),
+        Holding(
+            "IBKR USD",
+            "ACME 16OCT26 100 C",
+            "USD",
+            D(1),
+            D("5.5"),
+            D(550),
+            "Options",
+            option=long_opt,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    rate(conn, "USD", day(1), "0.80")
+
+    held = agrees_with_net_worth(conn, None, "USD")
+    by_sym = {p.symbol: p for p in held.positions}
+    short_p = by_sym["NQ 16OCT26 21500 P"]
+    long_p = by_sym["ACME 16OCT26 100 C"]
+    assert short_p.asset == OPTIONS
+    assert short_p.option == short_opt
+    assert (short_p.quantity, short_p.cost_native, short_p.value_native, short_p.gain_native) == (
+        D(-1),
+        D("-910.00"),
+        D("-805.00"),
+        D("105.00"),
+    )
+    # Profitable short: credit 910, now liability 805 -> +105 / |-910| = +11.54%.
+    assert short_p.gain_percent == D("11.54")
+    assert long_p.option == long_opt
+    assert (long_p.cost_native, long_p.value_native, long_p.gain_native, long_p.gain_percent) == (
+        D("400.00"),
+        D("550.00"),
+        D("150.00"),
+        D("37.50"),
+    )
+    # Total market value is negative (-255 USD): shares are zero and spread carries share=0.
+    assert held.total == D("-255.00")
+    assert set(held.shares.values()) == {D(0)}
+    assert held.spread("asset") == (portfolio.Slice("Options", D("-255.00"), D(0)),)
+    assert {h.symbol: h.option for h in held.holdings} == {
+        "NQ 16OCT26 21500 P": short_opt,
+        "ACME 16OCT26 100 C": long_opt,
+    }
+    in_chf = portfolio.run(conn, currency="CHF")
+    assert in_chf.total == D("-204.00")
+    assert in_chf.gain == D("204.00")  # (+105 + +150) * 0.80 = +204 CHF

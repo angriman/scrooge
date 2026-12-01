@@ -2,13 +2,14 @@
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from scrooge import categories, portfolio_performance, query, staging
-from scrooge.models import Kind, SecurityTrade, Transaction
+from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
 from scrooge.portfolio_performance import (
     ALL_ACCOUNTS,
     BANK,
@@ -517,6 +518,73 @@ def test_calendar_year_bounds_gains_and_trading_and_handles_out_of_history(
     y2024 = portfolio_performance.run(conn, currency="USD", range_="2024")
     assert (y2024.first, y2024.last, y2024.totals, y2024.values) == (None, None, None, ())
     assert y2024.accounts  # account choices remain available even when range has no overlap
+
+
+def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_in_trading(
+    conn: sqlite3.Connection,
+) -> None:
+    open_opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    closed_opt = OptionContract("NQ", date(2026, 10, 16), D(22000), "put", D(20))
+    rows = (
+        # Open short option: +910 credit, marked at 40.25 * 20 = -805 -> +105 MTM gain.
+        bought(
+            "NQ 16OCT26 21500 P",
+            "-1",
+            "910",
+            day(10),
+            price=D("45.5"),
+            asset_tab="Options",
+            option=open_opt,
+            position_effect="open",
+        ),
+        # Closed short option: +1710 credit, -805 buy-to-close -> +905 realised gain.
+        bought(
+            "NQ 16OCT26 22000 P",
+            "-1",
+            "1710",
+            day(12),
+            price=D("85.5"),
+            asset_tab="Options",
+            option=closed_opt,
+            position_effect="open",
+        ),
+        bought(
+            "NQ 16OCT26 22000 P",
+            "1",
+            "-805",
+            day(20),
+            price=D("40.25"),
+            asset_tab="Options",
+            option=closed_opt,
+            position_effect="close",
+        ),
+        # Futures remain Kind.TRADING -> SLICE_TRADING.
+        option_trade("50", day(22), symbol="MESZ6"),
+    )
+    base = ibkr(*rows)
+    held = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=open_opt,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=held)))
+
+    perf = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert perf.totals is not None
+    # +105 open option MTM + +905 closed option realised + +50 futures trading = +1060.00.
+    assert perf.totals.gain == D("1060.00")
+    by_name = {(s.kind, s.name): s.gain for s in perf.by_holding}
+    assert by_name[(SLICE_HOLDING, "NQ 16OCT26 21500 P")] == D("105.00")
+    assert by_name[(SLICE_HOLDING, "NQ 16OCT26 22000 P")] == D("905.00")
+    by_key = {s.key: s.gain for s in perf.by_holding}
+    assert by_key[SLICE_TRADING] == D("50.00")
 
 
 def test_multi_currency_sub_accounts_selection_slice_naming_and_fx_flows(

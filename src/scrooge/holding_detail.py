@@ -13,9 +13,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from scrooge import categories, networth, payouts, query
-from scrooge.models import Kind
+from scrooge.models import Kind, OptionContract
 from scrooge.storage import store
 from scrooge.storage.money import from_nano
 
@@ -30,6 +31,7 @@ _ASSET_BY_TYPE: dict[str, str] = {
     "bill": networth.BILLS,
     "bond": networth.BILLS,
     "fund": networth.PENSION,
+    "option": networth.OPTIONS,
 }
 _PAYOUT_CATEGORIES = (categories.DIVIDENDS, categories.INTEREST, categories.WITHHOLDING_TAX)
 _INSTRUMENT_KINDS = (
@@ -58,6 +60,7 @@ class Detail:
     transactions: tuple[query.Row, ...]  # newest first, up to `limit`
     total_transactions: int
     series_error: str | None = None  # set when a missing FX rate prevented series conversion
+    option: OptionContract | None = None
 
 
 def run(  # noqa: PLR0913  # holding identity, owner scope, display currency and row cap
@@ -77,6 +80,7 @@ def run(  # noqa: PLR0913  # holding identity, owner scope, display currency and
         return None
     instrument_ids = [item[0] for item in matched_instruments]
     instrument_currencies = {item[1] for item in matched_instruments}
+    option = next((item[2] for item in matched_instruments if item[2] is not None), None)
 
     valued = networth.value(conn, owner)
     accounts = store.account_names(conn)
@@ -103,6 +107,7 @@ def run(  # noqa: PLR0913  # holding identity, owner scope, display currency and
         transactions=rows[:capped],
         total_transactions=len(rows),
         series_error=series_error,
+        option=option,
     )
 
 
@@ -111,18 +116,30 @@ def _instruments(
     symbol: str,
     instrument_currency: str | None,
     asset: str | None,
-) -> list[tuple[int, str]]:
-    """Matching `(instrument_id, currency)` pairs for `symbol`, currency, and asset."""
+) -> list[tuple[int, str, OptionContract | None]]:
+    """Matching `(instrument_id, currency, option)` tuples for `symbol`, currency, and asset."""
     rows = conn.execute(
-        "SELECT id, currency, type FROM instruments WHERE symbol = ? ORDER BY id",
+        "SELECT id, currency, type, underlying, expiry, strike, put_call, multiplier "
+        "FROM instruments WHERE symbol = ? ORDER BY id",
         (symbol,),
     ).fetchall()
-    return [
-        (int(row_id), str(row_currency))
-        for row_id, row_currency, row_type in rows
-        if (instrument_currency is None or str(row_currency) == instrument_currency)
-        and (asset is None or _ASSET_BY_TYPE.get(str(row_type)) == asset)
-    ]
+    matched: list[tuple[int, str, OptionContract | None]] = []
+    for row_id, row_currency, row_type, underlying, expiry, strike, put_call, multiplier in rows:
+        if (instrument_currency is None or str(row_currency) == instrument_currency) and (
+            asset is None or _ASSET_BY_TYPE.get(str(row_type)) == asset
+        ):
+            opt: OptionContract | None = None
+            if str(row_type) == "option":
+                side: Literal["call", "put"] = "call" if put_call == "call" else "put"
+                opt = OptionContract(
+                    str(underlying),
+                    date.fromisoformat(str(expiry)),
+                    Decimal(str(strike)),
+                    side,
+                    Decimal(str(multiplier)),
+                )
+            matched.append((int(row_id), str(row_currency), opt))
+    return matched
 
 
 def _matching_series(

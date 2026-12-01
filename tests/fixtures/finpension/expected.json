@@ -32,7 +32,9 @@
     "cost": "150.05",
     "asset_tab": "Funds",
     "maturity": null,
-    "name": "ALPHA (CH) Index Fund - Equities Switzerland I-acc"
+    "name": "ALPHA (CH) Index Fund - Equities Switzerland I-acc",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-07-07",
@@ -53,7 +55,9 @@
     "cost": "1300.25",
     "asset_tab": "Funds",
     "maturity": null,
-    "name": "ALPHA (CH) Index Fund - Equities World ex CH I-acc"
+    "name": "ALPHA (CH) Index Fund - Equities World ex CH I-acc",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-07-08",
@@ -130,7 +134,9 @@
     "cost": "-26.2",
     "asset_tab": "Funds",
     "maturity": null,
-    "name": "ALPHA (CH) Index Fund - Equities World ex CH I-acc"
+    "name": "ALPHA (CH) Index Fund - Equities World ex CH I-acc",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-09-16",
@@ -151,6 +157,8 @@
     "cost": "75.5",
     "asset_tab": "Funds",
     "maturity": null,
-    "name": "ALPHA (CH) Index Fund - Equities Switzerland I-acc"
+    "name": "ALPHA (CH) Index Fund - Equities Switzerland I-acc",
+    "option": null,
+    "position_effect": ""
   }
 ]

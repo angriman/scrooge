@@ -26,7 +26,9 @@ held at the latest prices, not at those of the last statement.
   the price of the last trade stands in, and a note says so.
 - **Bills** have no quoted price: each lot runs in a straight line from what it cost on the
   day it was bought to its face value at maturity.
-- **Options and futures are not assets**: their premiums are cash, nothing else is counted.
+- **Options** are valued from statement closes (or last trade prices) as
+  `quantity x multiplier x price`; short positions carry negative value.
+- **Futures are not assets**: they settle daily as cash, and nothing else is counted.
 
 **Liquid and frozen** (decided 2026-11-24): what is in a pension, of the second pillar or the
 third, is frozen until retirement, and so is what an account the config names `frozen` holds
@@ -48,7 +50,7 @@ from scrooge import query
 from scrooge.extractors.common import month_end
 from scrooge.models import CERTIFICATE_SOURCES
 from scrooge.storage import holdings, store
-from scrooge.storage.bills import Event, open_lots
+from scrooge.storage.bills import Event, open_lots, order_trades
 from scrooge.storage.money import from_nano
 from scrooge.storage.store import committed_or_typed
 
@@ -56,18 +58,33 @@ BASE = "CHF"  # every stored rate is francs per unit of the currency
 CURRENCIES = ("EUR", "CHF", "USD", "GBP", "JPY")  # what net worth can be shown in
 DEFAULT_CURRENCY = "EUR"
 DEFAULT_COLUMNS = ("CHF", "USD", "EUR")  # the currencies of the month-end table, side by side
-CASH, ETFS, STOCKS, BILLS, PENSION, CARD = "Cash", "ETFs", "Stocks", "Bills", "Pillar 3a", "Card"
+CASH, ETFS, STOCKS, BILLS, OPTIONS, PENSION, CARD = (
+    "Cash",
+    "ETFs",
+    "Stocks",
+    "Bills",
+    "Options",
+    "Pillar 3a",
+    "Card",
+)
 PILLAR2 = "Pillar 2"  # an occupational pension fund: only the figure its certificates state
-ASSETS = (CASH, ETFS, STOCKS, BILLS, PILLAR2, PENSION, CARD)  # in the order they are listed
+ASSETS = (CASH, ETFS, STOCKS, BILLS, OPTIONS, PILLAR2, PENSION, CARD)  # in the order listed
 # From the bottom of a stacked chart up: what moves least first, so that the swings of the
 # rest do not shake it. A card is only ever owed: it comes last and hangs below zero.
-STACK = (CASH, BILLS, PILLAR2, PENSION, ETFS, STOCKS, CARD)
+STACK = (CASH, BILLS, PILLAR2, PENSION, ETFS, STOCKS, OPTIONS, CARD)
 LIQUID, FROZEN = "Liquid", "Frozen"
 LIQUIDITY = (LIQUID, FROZEN)  # in the order they are listed
 FROZEN_ASSETS = (PILLAR2, PENSION)  # frozen whichever account holds them
 _PENSION_SOURCE = "finpension"
 _CARRIED_FLAT = "manual"  # the kind of an account without rows: typed, or a pension fund's
-_BY_TYPE = {"etf": ETFS, "stock": STOCKS, "bill": BILLS, "bond": BILLS, "fund": PENSION}
+_BY_TYPE = {
+    "etf": ETFS,
+    "stock": STOCKS,
+    "bill": BILLS,
+    "bond": BILLS,
+    "fund": PENSION,
+    "option": OPTIONS,
+}
 _CENT = Decimal("0.01")
 _ONE_DAY = timedelta(days=1)
 # Which close counts when a day has several: typed, printed by a statement, fetched; the
@@ -592,8 +609,16 @@ def _securities(
     notes: list[str],
 ) -> list[Series]:
     instruments = {
-        int(r[0]): (str(r[1]), str(r[2]), str(r[3]), r[4] and date.fromisoformat(r[4]))
-        for r in conn.execute("SELECT id, symbol, type, currency, maturity FROM instruments")
+        int(r[0]): (
+            str(r[1]),
+            str(r[2]),
+            str(r[3]),
+            r[4] and date.fromisoformat(r[4]),
+            Decimal(r[5]) if r[5] is not None else Decimal(1),
+        )
+        for r in conn.execute(
+            "SELECT id, symbol, type, currency, maturity, multiplier FROM instruments"
+        )
     }
     closes = _closes(conn)
     lots = lot_trades(conn)
@@ -601,7 +626,7 @@ def _securities(
     series: list[Series] = []
     for holding in held:
         account = accounts[holding.account_id]
-        symbol, kind, currency, maturity = instruments[holding.instrument_id]
+        symbol, kind, currency, maturity, multiplier = instruments[holding.instrument_id]
         quote = None
         if kind in {"bill", "bond"}:
             trades = [
@@ -614,7 +639,9 @@ def _securities(
                 notes.append(f"{symbol} was bought before the history starts: it is not counted.")
         else:
             points = closes.get(holding.instrument_id, [])
-            values = _share_values(holding, [(day, close) for day, _, close in points], days)
+            values = _share_values(
+                holding, [(day, close) for day, _, close in points], days, multiplier=multiplier
+            )
             quoted = [(day, Quote(day, close, rank == _TRADE_PRICE)) for day, rank, close in points]
             quote = carried(quoted, days[-1:])[0] if quoted else None
             if any(values) and all(rank == _TRADE_PRICE for _, rank, _ in points):
@@ -623,11 +650,12 @@ def _securities(
                 notes.append(f"{symbol} has no price at all: it is not counted.")
         if not any(values):
             continue
-        # Shares held before the history starts come into view with what they are worth on
-        # its first day; those bought then do not.
+        # Shares (and options, long or short) held before the history starts come into view with
+        # what they are worth on its first day; those opened then do not.
         arrival = None
         start = holding.steps[0]
-        if kind not in {"bill", "bond"} and holding.opening > 0 and start.quantity:
+        has_opening = holding.opening != 0 if kind == "option" else holding.opening > 0
+        if kind not in {"bill", "bond"} and has_opening and start.quantity:
             worth = values[(start.day - days[0]).days]
             arrival = (start.day, worth * holding.opening / start.quantity)
         asset = PENSION if account.source == _PENSION_SOURCE else _BY_TYPE[kind]
@@ -694,7 +722,11 @@ def carried(points: Sequence[tuple[date, _T]], days: Sequence[date]) -> list[_T]
 
 
 def _share_values(
-    holding: holdings.Holding, closes: Sequence[tuple[date, Decimal]], days: Sequence[date]
+    holding: holdings.Holding,
+    closes: Sequence[tuple[date, Decimal]],
+    days: Sequence[date],
+    *,
+    multiplier: Decimal = Decimal(1),
 ) -> list[Decimal]:
     if not closes:
         return [Decimal(0)] * len(days)
@@ -707,7 +739,7 @@ def _share_values(
         # is counted before. Shares held when the account's statements begin are known from
         # their first day (`holdings.held`).
         quantity = steps[index - 1][1] if index else Decimal(0)
-        values.append(quantity * price)
+        values.append(quantity * multiplier * price)
     return values
 
 
@@ -724,17 +756,29 @@ def lot_trades(conn: sqlite3.Connection) -> dict[tuple[int, int], list[LotTrade]
     """(account, instrument) -> its committed purchases and disposals, in the order lots close."""
     rows = conn.execute(
         "SELECT t.account_id, tr.instrument_id, t.booking_date, t.id, tr.quantity, tr.cost_nano, "  # noqa: S608  # only the fixed condition of `store.committed_or_typed` is interpolated
-        "tr.price IS NOT NULL "
+        "tr.price IS NOT NULL, tr.position_effect, i.type = 'option' "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {committed_or_typed('t.statement_file_id')} "
-        # on one day, purchases come before disposals
-        "ORDER BY t.booking_date, tr.quantity LIKE '-%', t.id"
+        "ORDER BY t.booking_date, t.id"
     )
-    trades: dict[tuple[int, int], list[LotTrade]] = defaultdict(list)
-    for account, instrument, day, txn_id, quantity, cost, priced in rows:
-        event = Event(str(txn_id), Decimal(quantity), int(cost))
-        trades[account, instrument].append(LotTrade(date.fromisoformat(day), event, bool(priced)))
-    return trades
+    grouped: dict[tuple[int, int], list[LotTrade]] = defaultdict(list)
+    is_option: dict[tuple[int, int], bool] = {}
+    for account, instrument, day, txn_id, quantity, cost, priced, effect, opt in rows:
+        event = Event(str(txn_id), Decimal(quantity), int(cost), str(effect))
+        key = (int(account), int(instrument))
+        grouped[key].append(LotTrade(date.fromisoformat(day), event, bool(priced)))
+        is_option[key] = bool(opt)
+    return {
+        key: order_trades(
+            items,
+            day=lambda trade: trade.day,
+            quantity=lambda trade: trade.event.quantity,
+            effect=lambda trade: trade.event.effect,
+            allow_short=is_option[key],
+        )
+        for key, items in grouped.items()
+    }
 
 
 def bill_values(
@@ -1025,7 +1069,12 @@ def by_month(worths: Sequence[NetWorth]) -> tuple[MonthEnd, ...]:
 
 # What a statement calls an asset, and what that is here. Its total is set against the sum
 # of these: the difference is then what the statement counts and these pages do not.
-_PRINTED = {"Cash": (CASH,), "Stock": (ETFS, STOCKS), "Bonds": (BILLS,)}
+_PRINTED = {
+    "Cash": (CASH,),
+    "Stock": (ETFS, STOCKS),
+    "Bonds": (BILLS,),
+    "Options": (OPTIONS,),
+}
 _PRINTED["Total"] = tuple(asset for assets in _PRINTED.values() for asset in assets)
 
 
@@ -1034,7 +1083,7 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
 
     A difference is expected and small: another close, a bill valued in a straight line,
     shares awarded and not yet vested. What the statement counts and these pages do not
-    (options, accruals) has nothing derived next to it, and shows in the total.
+    (futures, accruals) has nothing derived next to it, and shows in the total.
     """
     valued = value(conn, owner)
     if valued is None:

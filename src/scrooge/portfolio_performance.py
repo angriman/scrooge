@@ -17,6 +17,7 @@ from scrooge.networth import (
     CARD,
     DEFAULT_CURRENCY,
     ETFS,
+    OPTIONS,
     PENSION,
     PILLAR2,
     STOCKS,
@@ -57,7 +58,14 @@ _ONE_DAY = timedelta(days=1)
 _BROKERS = frozenset({"broker_cash", "broker_securities"})
 _PENSION_SOURCE = "finpension"
 _BILLS_TYPES = frozenset({"bill", "bond"})
-_ASSET_BY_TYPE = {"etf": ETFS, "stock": STOCKS, "bill": BILLS, "bond": BILLS, "fund": PENSION}
+_ASSET_BY_TYPE = {
+    "etf": ETFS,
+    "stock": STOCKS,
+    "bill": BILLS,
+    "bond": BILLS,
+    "fund": PENSION,
+    "option": OPTIONS,
+}
 _INVESTING_KEYS = (categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING)
 
 
@@ -164,6 +172,7 @@ class _Instrument:
     name: str
     kind: str
     currency: str
+    multiplier: Decimal = Decimal(1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,7 +745,7 @@ def _add_in_kind_flows(
 ) -> None:
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "
-        "tr.cost_nano FROM trades tr "
+        "tr.cost_nano, i.multiplier FROM trades tr "
         "JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN instruments i ON i.id = tr.instrument_id "
         "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
@@ -749,10 +758,13 @@ def _add_in_kind_flows(
     when = sorted({date.fromisoformat(r[1]) for r in moved})
     closes = closes_on(conn, when) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
-    for account_id, day_text, instrument_id, inst_currency, quantity, cost_nano in moved:
+    for account_id, day_text, instrument_id, inst_currency, quantity, cost_nano, mult in moved:
         booked = date.fromisoformat(day_text)
         on = closes.get(int(instrument_id))
-        worth = Decimal(quantity) * on[when_index[booked]] if on else from_nano(cost_nano)
+        multiplier = Decimal(mult) if mult is not None else Decimal(1)
+        worth = (
+            Decimal(quantity) * multiplier * on[when_index[booked]] if on else from_nano(cost_nano)
+        )
         found[int(account_id)].append(_Flow(booked, str(inst_currency), worth, True))
 
 
@@ -949,9 +961,17 @@ def _build_holding_slices(
 
 
 def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
-    rows = conn.execute("SELECT id, symbol, name, type, currency FROM instruments")
+    rows = conn.execute("SELECT id, symbol, name, type, currency, multiplier FROM instruments")
     return {
-        int(r[0]): _Instrument(int(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])) for r in rows
+        int(r[0]): _Instrument(
+            int(r[0]),
+            str(r[1]),
+            str(r[2]),
+            str(r[3]),
+            str(r[4]),
+            Decimal(r[5]) if r[5] is not None else Decimal(1),
+        )
+        for r in rows
     }
 
 
@@ -1016,7 +1036,9 @@ def _security_flows(
         if str(txn_id) in unlotted_bills:
             continue
         on = closes.get(inst.id) if in_kind else None
-        worth = Decimal(qty) * on[when_index[booked]] if on else from_nano(cost_nano)
+        worth = (
+            Decimal(qty) * inst.multiplier * on[when_index[booked]] if on else from_nano(cost_nano)
+        )
         flow = _Flow(booked, inst.currency, worth, bool(in_kind))
         if inst.kind in _BILLS_TYPES:
             bill_flows.append(flow)

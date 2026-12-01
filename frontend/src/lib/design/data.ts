@@ -19,7 +19,8 @@ export const ASSET_COLORS: Readonly<Record<string, string>> = {
 	'Pillar 2': 'var(--asset-pillar-2)',
 	ETFs: 'var(--asset-etfs)',
 	Funds: 'var(--asset-funds)',
-	Stocks: 'var(--asset-stocks)'
+	Stocks: 'var(--asset-stocks)',
+	Options: 'var(--asset-options)'
 };
 
 /** What can be reached and what cannot, `networth.LIQUIDITY`. Liquid holds shares and bills as
@@ -66,6 +67,7 @@ const ASSET_KEYS: Readonly<Record<string, MessageKey>> = {
 	ETFs: 'asset.ETFs',
 	Stocks: 'asset.Stocks',
 	Bills: 'asset.Bills',
+	Options: 'asset.Options',
 	Funds: 'asset.Funds',
 	'Pillar 2': 'asset.Pillar2',
 	'Pillar 3a': 'asset.Pillar3a',

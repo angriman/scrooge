@@ -68,12 +68,14 @@ def test_both_people_every_kind_of_asset_and_a_chart(tmp_path: Path) -> None:
     assert {part.name for part in shown.assets} >= {
         networth.CASH,
         networth.BILLS,
+        networth.OPTIONS,
         networth.PILLAR2,
         networth.PENSION,
         networth.ETFS,
         networth.STOCKS,
     }
-    assert all(holding.value > 0 for holding in shown.top)
+    assert any(holding.value > 0 for holding in shown.top)
+    assert all(holding.value != 0 for holding in shown.top)
     assert f"net worth {shown.total:,.2f} CHF on {shown.day}" in said
 
 

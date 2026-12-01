@@ -42,7 +42,28 @@ def test_holdings_values_and_rates_of_the_fixture_month_are_stored(
     assert held == [
         ("IBKR USD", "912797ZZ1", "bill", "2026-09-30", "10000", "98.71", 9_871_000_000_000, 0),
         ("IBKR USD", "ACME", "stock", "2026-09-30", "20", "113.1", 2_262_000_000_000, 0),
+        ("IBKR EUR", "DAX 16OCT26 22000 P", "option", "2026-09-30", "2", "22", 220_000_000_000, 0),
+        (
+            "IBKR EUR",
+            "DAX 16OCT26 22500 P",
+            "option",
+            "2026-09-30",
+            "-2",
+            "36",
+            -360_000_000_000,
+            0,
+        ),
         ("IBKR USD", "GOOG", "stock", "2026-09-30", "5", "204.3", 1_021_500_000_000, 0),
+        (
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "option",
+            "2026-09-30",
+            "-1",
+            "40.25",
+            -805_000_000_000,
+            0,
+        ),
     ]
     # the close of a share is the price of its position; no row of `prices` is written, which
     # no statement file could take back
@@ -60,9 +81,9 @@ def test_holdings_values_and_rates_of_the_fixture_month_are_stored(
     assert values == [
         ("Bonds", "CHF", 7_896_800_000_000),
         ("Cash", "CHF", 5_986_200_000_000),
-        ("Options", "CHF", -644_000_000_000),
+        ("Options", "CHF", -777_000_000_000),
         ("Stock", "CHF", 2_626_800_000_000),
-        ("Total", "CHF", 15_865_800_000_000),
+        ("Total", "CHF", 15_732_800_000_000),
     ]
     printed = dict(rows(conn, "SELECT source, holdings FROM statement_files"))
     assert printed["ibkr"] == "printed"
@@ -76,7 +97,7 @@ def test_staging_the_same_statements_again_stores_the_same(
     counts = "SELECT (SELECT count(*) FROM positions), (SELECT count(*) FROM statement_values)"
     before = rows(conn, counts)
     staging.stage(conn, fixture_batch(folder), NOW)
-    assert rows(conn, counts) == before == [(3, 5)]
+    assert rows(conn, counts) == before == [(6, 5)]
 
 
 def test_a_maturity_its_statement_has_split_closes_its_lots_and_is_left_alone(
@@ -142,7 +163,7 @@ def test_a_second_account_at_the_broker_holds_under_its_own_name(folder: Path) -
     statements, _ = pipeline.load_statements(folder)
     renamed = pipeline.relabel(statements, {"U12345678": "IBKR 2"})
     [broker] = [s for s in renamed if s.source == "ibkr"]
-    assert {h.account for h in broker.extraction.holdings or ()} == {"IBKR 2 USD"}
+    assert {h.account for h in broker.extraction.holdings or ()} == {"IBKR 2 USD", "IBKR 2 EUR"}
     [migros] = [s for s in renamed if s.source == "migros"]
     assert migros.extraction.holdings is None
 
@@ -153,7 +174,14 @@ def test_instruments_yaml_names_and_types_what_is_held(folder: Path) -> None:
     resolved = pipeline.resolve_holdings(statements, instruments)
     [broker] = [s for s in resolved if s.source == "ibkr"]
     held = {h.ticker: h.asset_tab for h in broker.extraction.holdings or ()}
-    assert held == {"ACMX": "ETFs", "GOOG": "Stocks", "912797ZZ1": "Bonds"}
+    assert held == {
+        "ACMX": "ETFs",
+        "GOOG": "Stocks",
+        "912797ZZ1": "Bonds",
+        "NQ 16OCT26 21500 P": "Options",
+        "DAX 16OCT26 22500 P": "Options",
+        "DAX 16OCT26 22000 P": "Options",
+    }
     assert len(resolved) == len(statements)
 
 
@@ -194,4 +222,11 @@ def test_holdings_with_unvested_shares_are_marked() -> None:
         f"Open Positions,Data,Summary,{stocks},USD,GOOG,-,5,",
     )
     held = {h.ticker: h.unvested for h in ibkr.extract(csv, "activity.csv").holdings or ()}
-    assert held == {"ACME": True, "GOOG": False, "912797ZZ1": False}
+    assert held == {
+        "ACME": True,
+        "GOOG": False,
+        "912797ZZ1": False,
+        "NQ 16OCT26 21500 P": False,
+        "DAX 16OCT26 22500 P": False,
+        "DAX 16OCT26 22000 P": False,
+    }

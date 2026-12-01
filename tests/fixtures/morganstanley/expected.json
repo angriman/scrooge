@@ -32,7 +32,9 @@
     "cost": "631.5000000",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-07-25",
@@ -67,7 +69,9 @@
     "cost": "315.7500000",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-07-29",
@@ -88,7 +92,9 @@
     "cost": "0",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-08-25",
@@ -123,7 +129,9 @@
     "cost": "674.1000000",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-08-27",
@@ -144,7 +152,9 @@
     "cost": "0",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   },
   {
     "date": "2026-09-14",
@@ -249,6 +259,8 @@
     "cost": "481.2750000",
     "asset_tab": "Stocks",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": ""
   }
 ]

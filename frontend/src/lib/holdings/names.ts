@@ -1,13 +1,16 @@
-// Readable display names and maturity metadata for held instruments, especially Treasury bills
-// whose symbols are opaque CUSIPs.
+// Readable display names and maturity/option metadata for held instruments, especially Treasury
+// bills whose symbols are opaque CUSIPs and option contracts with strike/expiry/put-call metadata.
 
 import { day, dayOfYear } from '#lib/format/date.js';
+import { approximate, exact } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import type { HeldInstrument, PayingHolding } from '#lib/types.js';
+import type { HeldInstrument, OptionMetadata, PayingHolding, Position } from '#lib/types.js';
 
 type NamedHolding = Pick<HeldInstrument, 'symbol' | 'name' | 'asset'> & {
 	type?: string;
 	maturity?: string | null;
+	option?: OptionMetadata | null;
+	positions?: readonly Pick<Position, 'quantity'>[];
 };
 
 const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
@@ -15,6 +18,44 @@ const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 /** Whether `holding` is a bill or bond whose symbol is a CUSIP/bond id rather than a ticker. */
 export function isBill(holding: Pick<NamedHolding, 'asset' | 'type'>): boolean {
 	return holding.asset === 'Bills' || holding.type === 'bill' || holding.type === 'bond';
+}
+
+/** Whether `holding` is an option contract. */
+export function isOption(holding: Pick<NamedHolding, 'asset' | 'type' | 'option'>): boolean {
+	return holding.asset === 'Options' || holding.type === 'option' || Boolean(holding.option);
+}
+
+/** Localized Put/Call label for an option contract. */
+export function optionPutCall(option: OptionMetadata): string {
+	return option.put_call === 'call' ? t('holdings.optionCall') : t('holdings.optionPut');
+}
+
+/** Localized Long/Short label derived from the net contract quantity across positions; empty
+ * when positions are unavailable or flat. */
+export function optionDirection(holding: Pick<NamedHolding, 'positions' | 'option'>): string {
+	if (!holding.option || !holding.positions?.length) return '';
+	const net = holding.positions.reduce((total, pos) => total + approximate(pos.quantity), 0);
+	if (net < 0) return t('holdings.optionShort');
+	if (net > 0) return t('holdings.optionLong');
+	return '';
+}
+
+/** Readable name for an option contract: `<underlying> <strike> <Call|Put>`. */
+export function optionName(holding: Pick<NamedHolding, 'symbol' | 'name' | 'option'>): string {
+	if (!holding.option) return holding.name || holding.symbol;
+	return `${holding.option.underlying} ${exact(holding.option.strike)} ${optionPutCall(holding.option)}`;
+}
+
+/** Localized expiry metadata for an option (`exp 16 Oct 2026`), or empty for non-options. */
+export function optionExpiry(holding: Pick<NamedHolding, 'option'>): string {
+	if (!holding.option) return '';
+	return t('holdings.optionExpiry', { date: day(holding.option.expiry) });
+}
+
+/** Formatted contract multiplier (`×20`), or empty for non-options. */
+export function optionMultiplier(holding: Pick<NamedHolding, 'option'>): string {
+	if (!holding.option) return '';
+	return t('holdings.optionMultiplier', { multiplier: exact(holding.option.multiplier) });
 }
 
 /** Readable name for a Treasury bill or bond: its stored name when present, else localized label. */
@@ -26,11 +67,12 @@ export function billName(holding: Pick<NamedHolding, 'name' | 'type'>): string {
 /** Primary display name of a holding in lists, allocation text, and the side-panel header. */
 export function holdingName(holding: NamedHolding): string {
 	if (isBill(holding)) return billName(holding);
+	if (holding.option) return optionName(holding);
 	return holding.name || holding.symbol;
 }
 
 /** Localized maturity metadata for bills and bonds (`due 24 Dec 2026` / `no maturity`); empty for
- * equities and funds. */
+ * equities, funds, and options. */
 export function holdingDue(holding: NamedHolding): string {
 	if (!isBill(holding)) return '';
 	return holding.maturity
@@ -38,14 +80,18 @@ export function holdingDue(holding: NamedHolding): string {
 		: t('holdings.noMaturity');
 }
 
-/** Short label for treemap tiles: readable bill name (with short maturity when unnamed), fund name
- * when the symbol is an ISIN, or the ticker otherwise. */
+/** Short label for treemap tiles: readable bill name (with short maturity when unnamed), compact
+ * option descriptor (`DAX 22,000P`), fund name when the symbol is an ISIN, or the ticker. */
 export function mapLabel(holding: NamedHolding): string {
 	if (isBill(holding)) {
 		if (holding.name) return holding.name;
 		return holding.maturity
 			? `${billName(holding)} · ${dayOfYear(holding.maturity)}`
 			: billName(holding);
+	}
+	if (holding.option) {
+		const letter = holding.option.put_call === 'call' ? 'C' : 'P';
+		return `${holding.option.underlying} ${exact(holding.option.strike)}${letter}`;
 	}
 	return holding.name && ISIN.test(holding.symbol) ? holding.name : holding.symbol;
 }

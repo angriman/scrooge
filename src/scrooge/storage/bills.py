@@ -14,59 +14,179 @@ from __future__ import annotations
 
 import sqlite3
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from itertools import groupby
+from typing import TypeVar
 
 from scrooge.categories import INTEREST
 from scrooge.validation import MissingLotsError
 
+_T = TypeVar("_T")
+
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """A purchase (`quantity` > 0, `cost_nano` paid) or a disposal (`quantity` < 0)."""
+    """A purchase (`quantity` > 0, `cost_nano` paid) or a disposal (`quantity` < 0).
+
+    For options (`allow_short=True`), negative `quantity` with `effect != "close"` opens a short
+    lot (`cost_nano` <= 0, credit received) and positive `quantity` closes it; `effect == "close"`
+    never opens a phantom opposite lot when no matching open lot exists.
+    """
 
     txn_id: str
     quantity: Decimal
     cost_nano: int = 0
+    effect: str = ""
 
 
-def fifo_costs(events: Iterable[Event]) -> dict[str, int | None]:
+def fifo_costs(events: Iterable[Event], *, allow_short: bool = False) -> dict[str, int | None]:
     """What each disposal's lots cost, oldest lots first; None where lots are missing.
 
     A lot closed in part gives up its cost in proportion, rounded to the billionth; the rest
     stays with the lot, so the costs handed out never add up to more or less than was paid.
     """
-    return _fifo(events)[0]
+    return _fifo(events, allow_short=allow_short)[0]
 
 
-def open_lots(events: Iterable[Event]) -> list[tuple[str, Decimal, int]]:
+def open_lots(
+    events: Iterable[Event], *, allow_short: bool = False
+) -> list[tuple[str, Decimal, int]]:
     """The lots still held after `events`, oldest first: (purchase, quantity left, cost left)."""
-    return [(str(bought), Decimal(left), int(paid)) for bought, left, paid in _fifo(events)[1]]
+    return [
+        (str(bought), Decimal(left), int(paid))
+        for bought, left, paid in _fifo(events, allow_short=allow_short)[1]
+    ]
+
+
+def order_day(
+    trades: Sequence[_T],
+    carried: Decimal,
+    *,
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+    allow_short: bool,
+) -> tuple[list[_T], Decimal]:
+    """Order one day's trades of an instrument given `carried` inventory entering the day.
+
+    When `allow_short` is false, buys precede sells. Otherwise, same-side opens precede
+    opposite-side closes so carried inventory is closed before opening on the opposite side,
+    and flat days put opens before closes unless an explicit close exceeds same-day opens.
+    Returns `(ordered, next_carried)`.
+    """
+    if not allow_short:
+        return sorted(trades, key=lambda item: quantity(item) < 0), carried
+    open_pos: list[_T] = []
+    close_neg: list[_T] = []
+    open_neg: list[_T] = []
+    close_pos: list[_T] = []
+    for item in trades:
+        qty, eff = quantity(item), effect(item)
+        if qty > 0:
+            (close_pos if eff == "close" else open_pos).append(item)
+        else:
+            (close_neg if eff == "close" else open_neg).append(item)
+    short_first = carried < 0 or (
+        carried == 0
+        and sum((quantity(i) for i in close_pos), Decimal(0))
+        > -sum((quantity(i) for i in open_neg), Decimal(0))
+    )
+    ordered = (
+        [*open_neg, *close_pos, *open_pos, *close_neg]
+        if short_first
+        else [*open_pos, *close_neg, *open_neg, *close_pos]
+    )
+    return ordered, _advance_carried(ordered, carried, quantity=quantity, effect=effect)
+
+
+def _advance_carried(
+    ordered: Sequence[_T],
+    carried: Decimal,
+    *,
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+) -> Decimal:
+    for item in ordered:
+        qty, eff = quantity(item), effect(item)
+        if eff == "close" and ((qty > 0 and carried + qty > 0) or (qty < 0 and carried + qty < 0)):
+            carried = Decimal(0)
+        else:
+            carried += qty
+    return carried
+
+
+def order_trades(
+    trades: Sequence[_T],
+    *,
+    day: Callable[[_T], date],
+    quantity: Callable[[_T], Decimal],
+    effect: Callable[[_T], str],
+    allow_short: bool,
+) -> list[_T]:
+    """Order one instrument's trades across days with carried-inventory intraday ordering."""
+    carried = Decimal(0)
+    ordered: list[_T] = []
+    for _, group in groupby(sorted(trades, key=day), key=day):
+        day_ordered, carried = order_day(
+            list(group), carried, quantity=quantity, effect=effect, allow_short=allow_short
+        )
+        ordered.extend(day_ordered)
+    return ordered
+
+
+def _consume(lots: deque[list[Decimal | int | str]], needed: Decimal) -> tuple[Decimal, int]:
+    """Close up to `needed` (positive) from the oldest lots; returns `(remaining, cost_nano)`."""
+    cost = 0
+    while needed and lots:
+        _, left_raw, paid_raw = lots[0]
+        left, paid = Decimal(left_raw), int(paid_raw)
+        abs_left = abs(left)
+        taken = min(needed, abs_left)
+        share = int((Decimal(paid) * taken / abs_left).to_integral_value(ROUND_HALF_EVEN))
+        rem = abs_left - taken
+        if rem == 0:
+            lots.popleft()
+        else:
+            lots[0][1:] = [rem if left > 0 else -rem, paid - share]
+        needed -= taken
+        cost += share
+    return needed, cost
 
 
 def _fifo(
-    events: Iterable[Event],
+    events: Iterable[Event], *, allow_short: bool = False
 ) -> tuple[dict[str, int | None], deque[list[Decimal | int | str]]]:
-    lots: deque[list[Decimal | int | str]] = deque()  # [purchase, quantity left, cost left]
+    lots: deque[list[Decimal | int | str]] = deque()  # [txn_id, signed quantity left, cost left]
     costs: dict[str, int | None] = {}
     for event in events:
-        if event.quantity > 0:
-            lots.append([event.txn_id, event.quantity, event.cost_nano])
+        if not allow_short:
+            if event.quantity > 0:
+                lots.append([event.txn_id, event.quantity, event.cost_nano])
+                continue
+            needed, cost = _consume(lots, -event.quantity)
+            costs[event.txn_id] = None if needed else cost
             continue
-        needed, cost = -event.quantity, 0
-        while needed and lots:
-            _, left, paid = lots[0]
-            taken = min(needed, Decimal(left))
-            share = int((Decimal(paid) * taken / Decimal(left)).to_integral_value(ROUND_HALF_EVEN))
-            lots[0][1:] = [Decimal(left) - taken, int(paid) - share]
-            if taken == left:
-                lots.popleft()
-            needed -= taken
-            cost += share
-        costs[event.txn_id] = None if needed else cost
+        same_side = bool(lots) and (event.quantity > 0) == (Decimal(lots[0][1]) > 0)
+        if not lots or same_side:
+            if event.effect == "close":
+                costs[event.txn_id] = None
+            else:
+                lots.append([event.txn_id, event.quantity, event.cost_nano])
+            continue
+        needed, cost = _consume(lots, abs(event.quantity))
+        if needed and event.effect != "close":
+            sign = Decimal(1) if event.quantity > 0 else Decimal(-1)
+            rem_cost = int(
+                (Decimal(event.cost_nano) * needed / abs(event.quantity)).to_integral_value(
+                    ROUND_HALF_EVEN
+                )
+            )
+            lots.append([event.txn_id, sign * needed, rem_cost])
+            costs[event.txn_id] = None
+        else:
+            costs[event.txn_id] = None if needed else cost
     return costs, lots
 
 

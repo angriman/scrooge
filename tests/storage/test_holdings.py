@@ -8,7 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from scrooge import staging
-from scrooge.models import CashBalance, Holding, SecurityTrade
+from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade
 from scrooge.pipeline import Statement
 from scrooge.storage import holdings, store
 from scrooge.storage.holdings import Change, Mismatch, Step, timeline
@@ -288,3 +288,79 @@ def test_a_short_opening_is_not_booked_from_the_first_day(conn: sqlite3.Connecti
     [held] = holdings.held(conn)
     assert held.opening == -4
     assert held.steps[0] == Step(day(15), D(0))
+
+
+def test_short_option_opening_is_carried_from_statement_start(conn: sqlite3.Connection) -> None:
+    opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    printed = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=opt,
+        ),
+    )
+    balance = CashBalance("IBKR USD", "USD", D(0), D(0))
+    base = statement("ibkr", [], [balance], filename="ibkr 2026-09.csv", month=SEPTEMBER)
+    stmt = replace(base, extraction=replace(base.extraction, holdings=printed))
+    stage(conn, SEPTEMBER, stmt)
+    [held] = holdings.held(conn)
+    assert held.opening == D(-1)
+    assert held.steps == (Step(day(1), D(-1)), Step(day(30), D(-1)))
+
+
+def test_unprinted_account_closing_trades_infer_opening_without_phantom_positions() -> None:
+    # Pre-history short close (BUY_TO_CLOSE +1) implies opening = -1, ending flat at 0.
+    opening, steps, mismatches = timeline([Change(day(25), TRADE, D(1), effect="close")])
+    assert (opening, steps, mismatches) == (D(-1), [Step(day(25), D(0))], [])
+
+    # Pre-history long close (SELL_TO_CLOSE -2) implies opening = +2, ending flat at 0.
+    opening, steps, mismatches = timeline([Change(day(25), TRADE, D(-2), effect="close")])
+    assert (opening, steps, mismatches) == (D(2), [Step(day(25), D(0))], [])
+
+    # Split before a pre-history close adjusts the inferred opening accurately.
+    opening, steps, _ = timeline(
+        [Change(day(10), SPLIT, D(2), D(1)), Change(day(25), TRADE, D(-4), effect="close")]
+    )
+    assert (opening, steps) == (D(2), [Step(day(10), D(4)), Step(day(25), D(0))])
+
+    # Same-day short open and close orders open before close and leaves opening = 0.
+    opening, steps, _ = timeline(
+        [
+            Change(day(15), TRADE, D(1), effect="close"),
+            Change(day(15), TRADE, D(-1), effect="open"),
+        ]
+    )
+    assert (opening, steps) == (D(0), [Step(day(15), D(0))])
+
+    # Carrying LONG (+1), same-day SELL_TO_CLOSE (-1) + SELL_TO_OPEN (-1) flips to -1 cleanly.
+    opening, steps, mismatches = timeline(
+        [
+            Change(day(1), TRADE, D(1), effect="open"),
+            Change(day(10), TRADE, D(-1), effect="open"),
+            Change(day(10), TRADE, D(-1), effect="close"),
+        ]
+    )
+    assert (opening, steps, mismatches) == (
+        D(0),
+        [Step(day(1), D(1)), Step(day(10), D(-1))],
+        [],
+    )
+
+    # Carrying SHORT (-1), same-day BUY_TO_CLOSE (+1) + BUY_TO_OPEN (+1) flips to +1 cleanly.
+    opening, steps, mismatches = timeline(
+        [
+            Change(day(1), TRADE, D(-1), effect="open"),
+            Change(day(10), TRADE, D(1), effect="open"),
+            Change(day(10), TRADE, D(1), effect="close"),
+        ]
+    )
+    assert (opening, steps, mismatches) == (
+        D(0),
+        [Step(day(1), D(-1)), Step(day(10), D(1))],
+        [],
+    )

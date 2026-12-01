@@ -7,7 +7,7 @@ import pytest
 from scrooge import categories
 from scrooge.errors import ExtractionError, UnsupportedStatementError
 from scrooge.extractors import tastytrade
-from scrooge.models import ControlTotal, Extraction, Kind, SecurityTrade
+from scrooge.models import ControlTotal, Extraction, Kind, OptionContract, SecurityTrade
 from scrooge.validation import check_balances
 from tests.extractors.golden import FIXTURES, assert_matches_golden
 
@@ -42,12 +42,12 @@ def test_control_total_is_the_sum_of_the_total_column(result: Extraction) -> Non
 
 def test_category_totals_follow_d1(result: Extraction) -> None:
     assert _by_category(result) == {
-        # option premiums 234.38 - 125 + 150, futures mark-to-market -2000 and close 1550
-        categories.TRADING: Decimal("-190.62"),
+        # futures mark-to-market -2000 and close 1550
+        categories.TRADING: Decimal("-450.00"),
         # commissions + fees of every row, + 0.01 regulatory fee adjustment
         categories.FEES: Decimal("-11.26"),
-        # T-bill buy -9851 and maturity 10000, ETF buy -2010.88
-        categories.INVESTMENTS: Decimal("-1861.88"),
+        # T-bill buy -9851 and maturity 10000, ETF buy -2010.88, option premiums 234.38 - 125 + 150
+        categories.INVESTMENTS: Decimal("-1602.50"),
         categories.INTEREST: Decimal("0.04"),
         categories.DIVIDENDS: Decimal("39.33"),
         "": Decimal("3000.00"),  # wire deposit, left for review
@@ -86,6 +86,12 @@ def test_shares_and_bills_are_security_trades_for_the_asset_tabs(result: Extract
         if isinstance(t, SecurityTrade) and t.kind is Kind.SECURITY_TRADE
     ]
     assert [(t.ticker, t.quantity, t.price, t.cost, t.asset_tab) for t in trades] == [
+        ("./ZBZ6 OZBX6 261023C109", Decimal(-1), Decimal("234.38"), Decimal("-234.38"), "Options"),
+        ("./ESZ6 E3AV6 261002P6000", Decimal(1), Decimal(125), Decimal("125.00"), "Options"),
+        ("./ESZ6 E3AU6 260925C7000", Decimal(1), Decimal(0), Decimal("0.00"), "Options"),
+        ("./ZBZ6 OZBV6 260925P108", Decimal(-2), Decimal(0), Decimal("0.00"), "Options"),
+        ("./GCZ6 G4TU6 260923P4200", Decimal(1), Decimal(0), Decimal("0.00"), "Options"),
+        ("ACME  261016P00100000", Decimal(-1), Decimal("1.5"), Decimal("-150.00"), "Options"),
         # "Bought 10 912797ZZ1 @ 985.10": face 10,000 at 98.51% of face, as IBKR reports bills
         ("912797ZZ1", Decimal(10000), Decimal("98.51"), Decimal("9851.00"), "Bonds"),
         # the export does not say WIDG is an ETF: instruments.yaml decides
@@ -131,9 +137,14 @@ def test_bill_maturity_is_investment_income_that_ends_the_holding(result: Extrac
     )
 
 
-def test_rows_without_cash_produce_no_transaction(result: Extraction) -> None:
-    assert all(t.amount != 0 for t in result.transactions)
-    assert "3" not in {t.source_ref for t in result.transactions}  # worthless expiration
+def test_rows_without_cash_emit_option_closes_and_skip_futures_opens(result: Extraction) -> None:
+    zero_cash = [t for t in result.transactions if t.amount == 0]
+    assert [(t.source_ref, t.kind) for t in zero_cash] == [
+        ("3", Kind.SECURITY_TRADE),
+        ("4", Kind.SECURITY_TRADE),
+        ("5", Kind.SECURITY_TRADE),
+    ]
+    assert "6" not in {t.source_ref for t in result.transactions}  # futures open without cash
     assert {"4:fees", "5:fees", "6:fees"} <= {t.source_ref for t in result.transactions}
 
 
@@ -216,3 +227,28 @@ def test_malformed_exports_raise(content: str, error: type[Exception], message: 
     assert content != CSV
     with pytest.raises(error, match=message):
         tastytrade.extract(content, source_file="transactions.csv")
+
+
+def test_option_contract_metadata_and_validation(result: Extraction) -> None:
+    eq_put = next(
+        t
+        for t in result.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "ACME  261016P00100000"
+    )
+    assert eq_put.option == OptionContract(
+        "ACME", date(2026, 10, 16), Decimal(100), "put", Decimal(100)
+    )
+    assert (eq_put.price, eq_put.quantity, eq_put.cost, eq_put.position_effect) == (
+        Decimal("1.5"),
+        Decimal(-1),
+        Decimal("-150.00"),
+        "open",
+    )
+
+    for bad, message in (
+        (CSV.replace(",100,PUT,", ",100,STRADDLE,"), "invalid option type"),
+        (CSV.replace(",100,ACME,ACME,", ",0,ACME,ACME,"), "invalid option multiplier"),
+        (CSV.replace(",100,ACME,ACME,", ",100,, ,"), "no underlying symbol"),
+    ):
+        with pytest.raises(ExtractionError, match=message):
+            tastytrade.extract(bad, source_file="bad.csv")

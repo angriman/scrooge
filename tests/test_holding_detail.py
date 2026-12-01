@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from scrooge import categories, holding_detail, query, staging
-from scrooge.models import Kind, Transaction
-from scrooge.networth import BILLS, ETFS, STOCKS
+from scrooge.models import Holding, Kind, OptionContract, Transaction
+from scrooge.networth import BILLS, ETFS, OPTIONS, STOCKS
 from scrooge.storage import db, store
 from tests.storage.helpers import OWNER, PARTNER, batch, take_back
 from tests.test_networth import NOW, account, bill, bought, close, day, ibkr, price, rate
@@ -298,3 +299,45 @@ def test_unknown_holding_or_owner_handling(conn: sqlite3.Connection) -> None:
     take_back(conn, OWNER)
     staging.stage(conn, batch(ibkr(bought("WIDG", "10", "-500", day(15)))), NOW)
     assert holding_detail.run(conn, symbol="WIDG", asset=ETFS) is None
+
+
+def test_option_holding_detail_includes_contract_and_multiplier_scaled_series(
+    conn: sqlite3.Connection,
+) -> None:
+    contract = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    sto = bought(
+        "NQ 16OCT26 21500 P",
+        "-1",
+        "910",
+        day(10),
+        price=D("45.5"),
+        asset_tab="Options",
+        option=contract,
+        position_effect="open",
+    )
+    base = ibkr(sto)
+    held = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-1),
+            D("40.25"),
+            D(-805),
+            "Options",
+            option=contract,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=held)))
+    rate(conn, "USD", day(1), "0.80")
+
+    found = holding_detail.run(conn, symbol="NQ 16OCT26 21500 P", asset=OPTIONS, currency="CHF")
+    assert found is not None
+    assert found.option == contract
+    assert found.series_error is None
+    # On day 10 valued at trade price 45.5 * 20 * -1 * 0.80 = -728.00 CHF;
+    # on day 30 valued at statement close 40.25 * 20 * -1 * 0.80 = -644.00 CHF.
+    assert found.series[0] == holding_detail.Point(day(10), D("-728.00"))
+    assert found.series[-1] == holding_detail.Point(day(30), D("-644.00"))
+    assert found.total_transactions == 1
+    assert found.transactions[0].kind is Kind.SECURITY_TRADE

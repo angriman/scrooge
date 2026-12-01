@@ -21,7 +21,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import groupby
 
+from scrooge.storage.bills import order_day
 from scrooge.storage.store import committed_or_typed
 from scrooge.validation import HoldingsMismatchError
 
@@ -52,6 +54,7 @@ class Change:
     kind: int
     amount: Decimal
     per: Decimal = Decimal(1)
+    effect: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,13 +99,41 @@ class Holding:
         return quantity
 
 
+def _order_changes(changes: Iterable[Change]) -> list[Change]:
+    """Order changes by day and kind, ordering intraday trades using carried inventory."""
+    by_day = sorted(changes, key=lambda change: (change.day, change.kind))
+    ordered: list[Change] = []
+    carried = Decimal(0)
+    for _, group in groupby(by_day, key=lambda change: change.day):
+        day_changes = list(group)
+        splits = [c for c in day_changes if c.kind == _SPLIT]
+        trades = [c for c in day_changes if c.kind == _TRADE]
+        known = [c for c in day_changes if c.kind in _KNOWN]
+        for split in splits:
+            carried = carried * split.amount / split.per
+            ordered.append(split)
+        if trades:
+            day_trades, carried = order_day(
+                trades,
+                carried,
+                quantity=lambda c: c.amount,
+                effect=lambda c: c.effect,
+                allow_short=True,
+            )
+            ordered.extend(day_trades)
+        for point in known:
+            carried = point.amount
+            ordered.append(point)
+    return ordered
+
+
 def timeline(changes: Iterable[Change]) -> tuple[Decimal, list[Step], list[Mismatch]]:
     """The quantity held after each day of `changes`: (opening, steps, mismatches).
 
     Every statement after the first is checked against what the changes before it lead to,
     and the quantity goes on from what it prints.
     """
-    ordered = sorted(changes, key=lambda change: (change.day, change.kind))
+    ordered = _order_changes(changes)
     quantity = _opening(ordered)
     opening = quantity
     steps: list[Step] = []
@@ -128,11 +159,12 @@ def timeline(changes: Iterable[Change]) -> tuple[Decimal, list[Step], list[Misma
 def _opening(ordered: Sequence[Change]) -> Decimal:
     """What must have been held before the first change for the first statement to be right.
 
-    Zero when no statement prints the holdings: the trades are then all there is.
+    When no statement prints the holdings, infers opening inventory only when an explicit
+    closing trade closes more contracts/shares than were opened since history began.
     """
     first = next((n for n, change in enumerate(ordered) if change.kind in _KNOWN), None)
     if first is None:
-        return Decimal(0)
+        return _inferred_opening(ordered)
     quantity = ordered[first].amount
     for change in reversed(ordered[:first]):
         if change.kind == _SPLIT:
@@ -140,6 +172,29 @@ def _opening(ordered: Sequence[Change]) -> Decimal:
         else:
             quantity -= change.amount
     return quantity
+
+
+def _inferred_opening(ordered: Sequence[Change]) -> Decimal:
+    """Opening quantity implied by explicit closing trades in an unprinted-holdings account."""
+    opening = Decimal(0)
+    quantity = Decimal(0)
+    scale_num = Decimal(1)
+    scale_den = Decimal(1)
+    for change in ordered:
+        if change.kind == _SPLIT:
+            quantity = quantity * change.amount / change.per
+            scale_num *= change.amount
+            scale_den *= change.per
+            continue
+        if change.effect == "close" and (
+            (change.amount > 0 and quantity + change.amount > 0)
+            or (change.amount < 0 and quantity + change.amount < 0)
+        ):
+            opening -= (quantity + change.amount) * scale_den / scale_num
+            quantity = Decimal(0)
+            continue
+        quantity += change.amount
+    return opening
 
 
 def held(
@@ -150,8 +205,8 @@ def held(
     With `committed`, only what committed statements book or print is read.
     """
     changes: dict[tuple[int, int], list[Change]] = defaultdict(list)
-    for account, instrument, day, quantity in conn.execute(
-        "SELECT t.account_id, tr.instrument_id, t.booking_date, tr.quantity "
+    for account, instrument, day, quantity, effect in conn.execute(
+        "SELECT t.account_id, tr.instrument_id, t.booking_date, tr.quantity, tr.position_effect "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN accounts a ON a.id = t.account_id "
         "WHERE a.owner_id = coalesce(?, a.owner_id) "
@@ -159,7 +214,7 @@ def held(
         (owner_id,),
     ):
         changes[account, instrument].append(
-            Change(date.fromisoformat(day), _TRADE, Decimal(quantity))
+            Change(date.fromisoformat(day), _TRADE, Decimal(quantity), effect=str(effect))
         )
     for account, instrument, day, quantity, fed in conn.execute(
         "SELECT p.account_id, p.instrument_id, p.date, p.quantity, a.source IS NOT NULL "
@@ -188,12 +243,16 @@ def held(
         splits[instrument].append(
             Change(date.fromisoformat(day), _SPLIT, Decimal(numerator), Decimal(denominator))
         )
+    option_ids = {
+        int(row[0]) for row in conn.execute("SELECT id FROM instruments WHERE type = 'option'")
+    }
     starts = _first_days(conn, owner_id, committed=committed)
     holdings: list[Holding] = []
     for (account, instrument), moves in sorted(changes.items()):
         opening, steps, mismatches = timeline([*moves, *splits.get(instrument, [])])
         start = starts.get(account)
-        if opening > 0 and start is not None:
+        carried_opening = opening != 0 if instrument in option_ids else opening > 0
+        if carried_opening and start is not None:
             # Held when the account's statements begin: known from their first day, not only
             # from the first trade or the day a statement prints it.
             steps = _from(start, opening, steps)

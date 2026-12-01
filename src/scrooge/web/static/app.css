@@ -221,7 +221,8 @@ code {
   --series-4: #1baf7a;
   --series-5: #eda100;
   --series-6: #e87ba4;
-  --series-7: #008300;
+  --series-7: #bc4b29;
+  --series-8: #008300;
   margin: 0 0 1.5rem;
 }
 
@@ -238,7 +239,8 @@ code {
     --series-4: #199e70;
     --series-5: #c98500;
     --series-6: #d55181;
-    --series-7: #008300;
+    --series-7: #f28c6f;
+    --series-8: #008300;
   }
 }
 
@@ -313,8 +315,9 @@ code {
 .slot-4 { background: var(--series-4, #1baf7a); }
 .slot-5 { background: var(--series-5, #eda100); }
 .slot-6 { background: var(--series-6, #e87ba4); }
-.slot-7 { background: var(--series-7, #008300); }
-.slot-8 { background: var(--text-secondary, GrayText); }
+.slot-7 { background: var(--series-7, #bc4b29); }
+.slot-8 { background: var(--series-8, #008300); }
+.slot-9 { background: var(--text-secondary, GrayText); }
 
 .plot {
   min-height: 420px;
@@ -385,6 +388,7 @@ code {
 .donut .slot-5 { stroke: var(--series-5); }
 .donut .slot-6 { stroke: var(--series-6); }
 .donut .slot-7 { stroke: var(--series-7); }
+.donut .slot-8 { stroke: var(--series-8); }
 
 /* ---- the analysis page's headline figures: a tile each, what it was a year before under. */
 
@@ -575,7 +579,8 @@ code {
 .mark.letters.slot-4 { background: var(--series-4, #1baf7a); }
 .mark.letters.slot-5 { background: var(--series-5, #eda100); }
 .mark.letters.slot-6 { background: var(--series-6, #e87ba4); }
-.mark.letters.slot-7 { background: var(--series-7, #008300); }
+.mark.letters.slot-7 { background: var(--series-7, #bc4b29); }
+.mark.letters.slot-8 { background: var(--series-8, #008300); }
 
 .ranked .name {
   overflow: hidden;
@@ -638,7 +643,8 @@ code {
 .bar .slot-5, .split .slot-5 { fill: var(--series-5); }
 .bar .slot-6, .split .slot-6 { fill: var(--series-6); }
 .bar .slot-7, .split .slot-7 { fill: var(--series-7); }
-.split .slot-8 { fill: var(--text-secondary); }
+.bar .slot-8, .split .slot-8 { fill: var(--series-8); }
+.split .slot-9 { fill: var(--text-secondary); }
 
 .sum {
   border-top: 2px solid var(--line);
@@ -705,6 +711,7 @@ code {
 .map .slot-5 { fill: var(--series-5); }
 .map .slot-6 { fill: var(--series-6); }
 .map .slot-7 { fill: var(--series-7); }
+.map .slot-8 { fill: var(--series-8); }
 
 .map .tag {
   fill: #ffffff;
@@ -877,6 +884,7 @@ code {
 .stacked .slot-5 { fill: var(--series-5); }
 .stacked .slot-6 { fill: var(--series-6); }
 .stacked .slot-7 { fill: var(--series-7); }
+.stacked .slot-8 { fill: var(--series-8); }
 
 /* A category's leaves, under it. */
 tr.leaf .lead { padding-left: 1.5rem; }

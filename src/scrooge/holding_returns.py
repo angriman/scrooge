@@ -52,7 +52,7 @@ from scrooge.payouts import holding_of, named_instruments
 from scrooge.performance import instrument_ranges, on_day
 from scrooge.portfolio import Portfolio, Position, Split, lot_events, splits_through
 from scrooge.storage import store
-from scrooge.storage.bills import Event, fifo_costs
+from scrooge.storage.bills import Event, fifo_costs, order_trades
 from scrooge.storage.money import from_nano, to_nano
 from scrooge.storage.store import committed_or_typed
 
@@ -113,6 +113,8 @@ class _Trade:
     instrument: int
     lot: LotTrade
     in_kind: bool  # moved in or out in kind: no money changed hands
+    is_option: bool = False
+    multiplier: Decimal = Decimal(1)
 
 
 def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfolio) -> Found:
@@ -153,13 +155,12 @@ def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfoli
         for trade in its:
             on = closes.get(trade.instrument) if trade.in_kind else None
             worth = (
-                Decimal(trade.lot.event.quantity) * on[when.index(trade.lot.day)]
+                Decimal(trade.lot.event.quantity) * trade.multiplier * on[when.index(trade.lot.day)]
                 if on
                 else from_nano(trade.lot.event.cost_nano)
             )
             of.moved.append((trade.lot.day, native, worth, trade.in_kind))
-        of.sold = any(t.lot.event.quantity < 0 and not t.in_kind for t in its)
-        of.realised = _realised(
+        of.realised, of.sold = _realised(
             its, splits[its[0].instrument], days, native, currency=currency, rates=rates
         )
     _paid(conn, days, made_of, currency, rates)
@@ -222,27 +223,45 @@ def _cents(amount: Decimal) -> Decimal:
 
 
 def _trades(conn: sqlite3.Connection, days: Sequence[date]) -> list[_Trade]:
-    """Every committed trade booked within `days`, in the order lots close: on one day,
-    purchases before disposals."""
+    """Every committed trade booked within `days`, ordered per position as lots close."""
     rows = conn.execute(
         "SELECT t.account_id, tr.instrument_id, t.booking_date, t.id, tr.quantity, tr.cost_nano, "  # noqa: S608  # only "?" marks and the fixed condition of `store.committed_or_typed` are interpolated
-        "tr.price IS NOT NULL, t.kind = 'transfer' "
+        "tr.price IS NOT NULL, t.kind = 'transfer', tr.position_effect, i.type = 'option', "
+        "i.multiplier "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {committed_or_typed('t.statement_file_id')} AND t.booking_date BETWEEN ? AND ? "
-        "ORDER BY t.booking_date, tr.quantity LIKE '-%', t.id",
+        "ORDER BY t.booking_date, t.id",
         (days[0].isoformat(), days[-1].isoformat()),
     )
-    return [
-        _Trade(
-            int(account),
-            int(instrument),
-            LotTrade(
-                date.fromisoformat(day), Event(str(txn), Decimal(qty), int(cost)), bool(priced)
-            ),
-            bool(in_kind),
+    grouped: dict[tuple[int, int], list[_Trade]] = defaultdict(list)
+    for acct, inst, day, txn, qty, cost, priced, in_kind, effect, is_opt, mult in rows:
+        grouped[int(acct), int(inst)].append(
+            _Trade(
+                int(acct),
+                int(inst),
+                LotTrade(
+                    date.fromisoformat(day),
+                    Event(str(txn), Decimal(qty), int(cost), str(effect)),
+                    bool(priced),
+                ),
+                bool(in_kind),
+                bool(is_opt),
+                Decimal(mult) if mult is not None else Decimal(1),
+            )
         )
-        for account, instrument, day, txn, qty, cost, priced, in_kind in rows
-    ]
+    ordered: list[_Trade] = []
+    for items in grouped.values():
+        ordered.extend(
+            order_trades(
+                items,
+                day=lambda trade: trade.lot.day,
+                quantity=lambda trade: trade.lot.event.quantity,
+                effect=lambda trade: trade.lot.event.effect,
+                allow_short=items[0].is_option,
+            )
+        )
+    return ordered
 
 
 def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert them
@@ -253,37 +272,45 @@ def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert th
     *,
     currency: str,
     rates: Mapping[str, Sequence[Decimal]],
-) -> Decimal | None:
-    """What the sales of `trades` brought less what their lots cost, first in first out, in
-    `currency`: each lot at the rate of the day it was bought, each sale at that of its own."""
+) -> tuple[Decimal | None, bool]:
+    """What the closing trades of `trades` brought less what their lots cost, first in first out,
+    in `currency`, and whether anything was ever closed (sold/covered/expired)."""
     lots = [trade.lot for trade in trades]
     events, _ = lot_events(lots, splits, days[-1])
-    unpriced = False
+    allow_short = any(trade.is_option for trade in trades)
     converted: list[Event] = []
-    brought: dict[str, Decimal] = {}
+    at_cost: dict[str, Decimal] = {}
     for trade, event in zip(trades, events, strict=True):
         at = on_day(
             from_nano(event.cost_nano), native, currency, rates, (trade.lot.day - days[0]).days
         )
-        if event.quantity > 0:
-            unpriced = unpriced or not trade.lot.priced
-            converted.append(Event(event.txn_id, event.quantity, to_nano(at.quantize(_NANO))))
-        else:
-            converted.append(event)
-            if not trade.in_kind:
-                brought[event.txn_id] = -at
-    if not brought:
-        return Decimal(0)
-    if unpriced:
-        return None
-    costs = fifo_costs(converted)
+        at_cost[event.txn_id] = at
+        converted.append(
+            Event(event.txn_id, event.quantity, to_nano(at.quantize(_NANO)), event.effect)
+        )
+    costs = fifo_costs(converted, allow_short=allow_short)
+    closed = [
+        (trade, event)
+        for trade, event in zip(trades, events, strict=True)
+        if event.txn_id in costs and not trade.in_kind
+    ]
+    if not closed:
+        return Decimal(0), False
+    unpriced_open = any(
+        not trade.lot.priced
+        for trade, event in zip(trades, events, strict=True)
+        if event.txn_id not in costs
+    )
+    if unpriced_open:
+        return None, True
     realised = Decimal(0)
-    for sale, proceeds in brought.items():
-        cost = costs[sale]
+    for _, event in closed:
+        cost = costs[event.txn_id]
         if cost is None:
-            return None
+            return None, True
+        proceeds = -at_cost[event.txn_id]
         realised += proceeds - from_nano(cost)
-    return realised
+    return realised, True
 
 
 def _paid(

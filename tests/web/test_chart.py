@@ -34,7 +34,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
     his = account("migros", "Migros", "CHF", "1000", spent("-200", date(2026, 9, 10)))
     printed = (
         PrintedValue("Cash", "CHF", Decimal(790)),
-        PrintedValue("Options", "CHF", Decimal(-50)),
+        PrintedValue("Interest Accruals", "CHF", Decimal(-50)),
     )
     close(conn, replace(his, extraction=replace(his.extraction, values=printed)))
     close(conn, account("migros", "Migros", "CHF", "500", filename="hers.csv"), owner=PARTNER)
@@ -86,7 +86,7 @@ def test_net_worth_is_in_euros_and_by_asset_type_unless_asked(client: TestClient
     assert legend(response.text) == [("0", "Net worth"), ("1", "Cash")]
     assert source(response.text) == "http://127.0.0.1:8765/networth.json?currency=EUR&by=asset"
     assert 'by=asset" aria-current="true">By asset type</a>' in response.text
-    assert "Options and futures are not counted as assets" in text(response.text)
+    assert "Futures are not counted as assets" in text(response.text)
 
 
 def test_the_total_alone_is_one_line_without_a_legend(client: TestClient) -> None:
@@ -138,7 +138,7 @@ def test_a_person_keeps_their_colour_when_looked_at_alone(client: TestClient) ->
 def test_what_a_statement_says_it_was_worth_is_set_beside_it(client: TestClient) -> None:
     response = client.get("/", params={"currency": "CHF"})
     assert tables(response.text)[-1] == [
-        ["2026-09-30", OWNER, "Migros", "Options", "-50.00", "not counted", "", "CHF"],
+        ["2026-09-30", OWNER, "Migros", "Interest Accruals", "-50.00", "not counted", "", "CHF"],
         ["2026-09-30", OWNER, "Migros", "Cash", "790.00", "800.00", "10.00", "CHF"],
     ]
     hers = client.get("/", params={"owner": PARTNER})

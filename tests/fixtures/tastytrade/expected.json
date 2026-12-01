@@ -5,13 +5,28 @@
     "amount": "234.38",
     "currency": "USD",
     "description": "Sell to Open 1 /ZBZ6 OZBX6 10/23/26 Call 109'00 @ 0.234375",
-    "kind": "trading",
+    "kind": "security_trade",
     "source_file": "transactions.csv",
     "source_ref": "1",
     "counterparty": "/ZBZ6",
-    "category": "trading",
+    "category": "investments",
     "confidence": "1",
-    "booking_date": "2026-09-30"
+    "booking_date": "2026-09-30",
+    "ticker": "./ZBZ6 OZBX6 261023C109",
+    "quantity": "-1",
+    "price": "234.38",
+    "cost": "-234.38",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "/ZBZ6",
+      "expiry": "2026-10-23",
+      "strike": "109",
+      "put_call": "call",
+      "multiplier": "1"
+    },
+    "position_effect": "open"
   },
   {
     "date": "2026-09-30",
@@ -33,13 +48,28 @@
     "amount": "-125.00",
     "currency": "USD",
     "description": "Buy to Close 1 /ESZ6 E3AV6 10/02/26 Put 6000.00 @ 2.5",
-    "kind": "trading",
+    "kind": "security_trade",
     "source_file": "transactions.csv",
     "source_ref": "2",
     "counterparty": "/ESZ6",
-    "category": "trading",
+    "category": "investments",
     "confidence": "1",
-    "booking_date": "2026-09-28"
+    "booking_date": "2026-09-28",
+    "ticker": "./ESZ6 E3AV6 261002P6000",
+    "quantity": "1",
+    "price": "125",
+    "cost": "125.00",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "/ESZ6",
+      "expiry": "2026-10-02",
+      "strike": "6000",
+      "put_call": "put",
+      "multiplier": "1"
+    },
+    "position_effect": "close"
   },
   {
     "date": "2026-09-28",
@@ -58,6 +88,64 @@
   {
     "date": "2026-09-25",
     "account": "Tastytrade",
+    "amount": "0.00",
+    "currency": "USD",
+    "description": "Removal of option due to expiration",
+    "kind": "security_trade",
+    "source_file": "transactions.csv",
+    "source_ref": "3",
+    "counterparty": "/ESZ6",
+    "category": "investments",
+    "confidence": "1",
+    "booking_date": "2026-09-25",
+    "ticker": "./ESZ6 E3AU6 260925C7000",
+    "quantity": "1",
+    "price": "0",
+    "cost": "0.00",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "/ESZ6",
+      "expiry": "2026-09-25",
+      "strike": "7000",
+      "put_call": "call",
+      "multiplier": "1"
+    },
+    "position_effect": "close"
+  },
+  {
+    "date": "2026-09-25",
+    "account": "Tastytrade",
+    "amount": "0.00",
+    "currency": "USD",
+    "description": "Removal of option due to expiration",
+    "kind": "security_trade",
+    "source_file": "transactions.csv",
+    "source_ref": "4",
+    "counterparty": "/ZBZ6",
+    "category": "investments",
+    "confidence": "1",
+    "booking_date": "2026-09-25",
+    "ticker": "./ZBZ6 OZBV6 260925P108",
+    "quantity": "-2",
+    "price": "0",
+    "cost": "0.00",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "/ZBZ6",
+      "expiry": "2026-09-25",
+      "strike": "108",
+      "put_call": "put",
+      "multiplier": "1"
+    },
+    "position_effect": "close"
+  },
+  {
+    "date": "2026-09-25",
+    "account": "Tastytrade",
     "amount": "-0.20",
     "currency": "USD",
     "description": "Removal of option due to expiration",
@@ -68,6 +156,35 @@
     "category": "fees",
     "confidence": "1",
     "booking_date": "2026-09-25"
+  },
+  {
+    "date": "2026-09-23",
+    "account": "Tastytrade",
+    "amount": "0.00",
+    "currency": "USD",
+    "description": "Removal of option due to assignment",
+    "kind": "security_trade",
+    "source_file": "transactions.csv",
+    "source_ref": "5",
+    "counterparty": "/GCZ6",
+    "category": "investments",
+    "confidence": "1",
+    "booking_date": "2026-09-23",
+    "ticker": "./GCZ6 G4TU6 260923P4200",
+    "quantity": "1",
+    "price": "0",
+    "cost": "0.00",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "/GCZ6",
+      "expiry": "2026-09-23",
+      "strike": "4200",
+      "put_call": "put",
+      "multiplier": "1"
+    },
+    "position_effect": "close"
   },
   {
     "date": "2026-09-23",
@@ -145,13 +262,28 @@
     "amount": "150.00",
     "currency": "USD",
     "description": "Sell to Open 1 ACME 10/16/26 Put 100.00 @ 1.5",
-    "kind": "trading",
+    "kind": "security_trade",
     "source_file": "transactions.csv",
     "source_ref": "9",
     "counterparty": "ACME",
-    "category": "trading",
+    "category": "investments",
     "confidence": "1",
-    "booking_date": "2026-09-18"
+    "booking_date": "2026-09-18",
+    "ticker": "ACME  261016P00100000",
+    "quantity": "-1",
+    "price": "1.5",
+    "cost": "-150.00",
+    "asset_tab": "Options",
+    "maturity": null,
+    "name": "",
+    "option": {
+      "underlying": "ACME",
+      "expiry": "2026-10-16",
+      "strike": "100",
+      "put_call": "put",
+      "multiplier": "100"
+    },
+    "position_effect": "open"
   },
   {
     "date": "2026-09-18",
@@ -186,7 +318,9 @@
     "cost": "9851.00",
     "asset_tab": "Bonds",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": "open"
   },
   {
     "date": "2026-09-16",
@@ -207,7 +341,9 @@
     "cost": "-10000.00",
     "asset_tab": "Bonds",
     "maturity": "2026-09-16",
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": "close"
   },
   {
     "date": "2026-09-16",
@@ -312,7 +448,9 @@
     "cost": "2010.88",
     "asset_tab": "",
     "maturity": null,
-    "name": ""
+    "name": "",
+    "option": null,
+    "position_effect": "open"
   },
   {
     "date": "2026-09-04",

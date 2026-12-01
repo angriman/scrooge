@@ -13,6 +13,7 @@ from scrooge.models import (
     Extraction,
     Holding,
     Kind,
+    OptionContract,
     PrintedValue,
     Rate,
     SecurityTrade,
@@ -95,9 +96,12 @@ def test_withholding_tax_and_interest_match_cash_report(result: Extraction) -> N
 
 
 def test_trade_cash_flows_match_cash_report(result: Extraction) -> None:
-    # Cash Report: Trades (Sales) + Trades (Purchase), all segments, + Cash Settling MTM 50
-    assert _totals(result, Kind.TRADING) == {"USD": Decimal(955), "EUR": Decimal(156)}
-    assert _totals(result, Kind.SECURITY_TRADE) == {"USD": Decimal("-11555.5")}
+    # Cash Report: futures Cash Settling MTM 50 is Trading; stocks/bills/options are investments.
+    assert _totals(result, Kind.TRADING) == {"USD": Decimal(50)}
+    assert _totals(result, Kind.SECURITY_TRADE) == {
+        "USD": Decimal("-10650.5"),
+        "EUR": Decimal(156),
+    }
     assert _totals(result, Kind.FX) == {"CHF": Decimal(-2500), "USD": Decimal(3125)}
 
 
@@ -122,11 +126,55 @@ def test_security_trades_carry_asset_tab_fields(result: Extraction) -> None:
     assert [(t.ticker, t.date, t.quantity, t.price, t.cost, t.currency) for t in trades] == [
         ("ACME", date(2026, 9, 15), Decimal(20), Decimal("112.4"), Decimal(2248), "USD"),
         ("WIDG", date(2026, 9, 23), Decimal(-10), Decimal("54.25"), Decimal("-542.5"), "USD"),
+        ("NQ 11SEP26 21000 P", date(2026, 9, 11), Decimal(1), Decimal(0), Decimal(0), "USD"),
+        (
+            "NQ 16OCT26 22000 P",
+            date(2026, 9, 16),
+            Decimal(-1),
+            Decimal("85.5"),
+            Decimal(-1710),
+            "USD",
+        ),
+        (
+            "NQ 16OCT26 22000 P",
+            date(2026, 9, 29),
+            Decimal(1),
+            Decimal("40.25"),
+            Decimal(805),
+            "USD",
+        ),
+        ("DAX 18SEP26 23000 P", date(2026, 9, 18), Decimal(2), Decimal(0), Decimal(0), "EUR"),
+        (
+            "DAX 16OCT26 22500 P",
+            date(2026, 9, 8),
+            Decimal(-2),
+            Decimal("41.2"),
+            Decimal(-412),
+            "EUR",
+        ),
+        (
+            "DAX 16OCT26 22000 P",
+            date(2026, 9, 8),
+            Decimal(2),
+            Decimal("25.6"),
+            Decimal(256),
+            "EUR",
+        ),
         ("912797ZZ1", date(2026, 9, 9), Decimal(10000), Decimal("98.5"), Decimal(9850), "USD"),
     ]
-    assert {t.account for t in trades} == {"IBKR USD"}
+    assert {t.account for t in trades} == {"IBKR USD", "IBKR EUR"}
     # D12: the tab comes from the instrument's type, not from IBKR's "Stocks" asset class
-    assert [t.asset_tab for t in trades] == ["Stocks", "ETFs", "Bonds"]
+    assert [t.asset_tab for t in trades] == [
+        "Stocks",
+        "ETFs",
+        "Options",
+        "Options",
+        "Options",
+        "Options",
+        "Options",
+        "Options",
+        "Bonds",
+    ]
     assert {t.category for t in trades} == {categories.INVESTMENTS}
 
 
@@ -287,11 +335,41 @@ def test_a_transfer_of_nothing_or_of_something_else_than_shares_is_refused(
 
 
 def test_holdings_are_the_shares_and_bills_of_open_positions(result: Extraction) -> None:
-    # Options are not assets (D20), and a lot repeats its summary row.
+    # Summary rows of stocks, options, and bills are kept; lot rows are skipped.
     assert result.holdings == (
         Holding("IBKR USD", "ACME", "USD", Decimal(20), Decimal("113.1"), Decimal(2262), "Stocks"),
         Holding(
             "IBKR USD", "GOOG", "USD", Decimal(5), Decimal("204.3"), Decimal("1021.5"), "Stocks"
+        ),
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            Decimal(-1),
+            Decimal("40.25"),
+            Decimal(-805),
+            "Options",
+            option=OptionContract("NQ", date(2026, 10, 16), Decimal(21500), "put", Decimal(20)),
+        ),
+        Holding(
+            "IBKR EUR",
+            "DAX 16OCT26 22500 P",
+            "EUR",
+            Decimal(-2),
+            Decimal(36),
+            Decimal(-360),
+            "Options",
+            option=OptionContract("DAX", date(2026, 10, 16), Decimal(22500), "put", Decimal(5)),
+        ),
+        Holding(
+            "IBKR EUR",
+            "DAX 16OCT26 22000 P",
+            "EUR",
+            Decimal(2),
+            Decimal(22),
+            Decimal(220),
+            "Options",
+            option=OptionContract("DAX", date(2026, 10, 16), Decimal(22000), "put", Decimal(5)),
         ),
         Holding(
             "IBKR USD", "912797ZZ1", "USD", Decimal(10000), Decimal("98.71"), Decimal(9871), "Bonds"
@@ -346,9 +424,9 @@ def test_printed_values_are_the_lines_of_net_asset_value(result: Extraction) -> 
     assert result.values == (
         PrintedValue("Cash", "CHF", Decimal("5986.2")),
         PrintedValue("Stock", "CHF", Decimal("2626.8")),
-        PrintedValue("Options", "CHF", Decimal(-644)),
+        PrintedValue("Options", "CHF", Decimal(-777)),
         PrintedValue("Bonds", "CHF", Decimal("7896.8")),
-        PrintedValue("Total", "CHF", Decimal("15865.8")),
+        PrintedValue("Total", "CHF", Decimal("15732.8")),
     )
 
 
@@ -461,11 +539,16 @@ def test_late_commission_dated_before_the_period_is_booked_on_its_first_day() ->
     assert (commission.date, commission.booking_date) == (date(2026, 8, 31), date(2026, 9, 1))
 
 
-def test_expired_options_produce_no_zero_amount_rows(result: Extraction) -> None:
-    # only shares moved in kind are rows without cash
-    assert all(txn.amount != 0 for txn in result.transactions if txn.kind is not Kind.TRANSFER)
-    expired = ("NQ 11SEP26 21000 P", "DAX 18SEP26 23000 P")
-    assert not any(e in t.description for e in expired for t in result.transactions)
+def test_expired_options_emit_zero_amount_closing_security_trades(result: Extraction) -> None:
+    expired = [
+        t
+        for t in result.transactions
+        if isinstance(t, SecurityTrade) and t.option is not None and t.amount == 0
+    ]
+    assert [(t.ticker, t.quantity, t.price, t.position_effect) for t in expired] == [
+        ("NQ 11SEP26 21000 P", Decimal(1), Decimal(0), "close"),
+        ("DAX 18SEP26 23000 P", Decimal(2), Decimal(0), "close"),
+    ]
 
 
 def test_forex_trade_books_both_legs_and_its_commission_in_chf(result: Extraction) -> None:
@@ -701,6 +784,72 @@ def test_awarded_shares_come_in_when_they_vest_at_what_they_were_worth(result: E
         categories.INVESTMENTS,
         "Grant Activity:3",
     )
+
+
+def test_option_cash_settlement_folds_into_matching_zero_proceeds_closeout() -> None:
+    content = (
+        CSV.replace(
+            "Cash Report,Data,Ending Cash,USD,10261.84,10211.84,50",
+            "Cash Report,Data,Ending Cash,USD,10743.84,10693.84,50",
+        )
+        + "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,"
+        "Security ID,Underlying,Listing Exch,Multiplier,Type,Code\n"
+        "Financial Instrument Information,Data,Equity and Index Options,SPXW 14SEP26 6960 C,"
+        "SPXW 14SEP26 6960 C,2001,,SPX,CBOE,100,C,\n"
+        "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+        "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code\n"
+        "Trades,Data,Order,Equity and Index Options,USD,SPXW 14SEP26 6960 C,"
+        '"2026-09-14, 16:20:00",-1,0,0,0,0,0,0,0,0,C;Ex\n'
+        "Option Cash Settlements,Header,Currency,Date,Description,Amount\n"
+        'Option Cash Settlements,Data,USD,"2026-09-14, 16:20:00",'
+        "Exercise ( SPXW 14SEP26 6960 C ),482\n"
+        "Option Cash Settlements,Data,Total,,,482\n"
+    )
+    extracted = ibkr.extract(content, "cashsettle.csv")
+    check_balances(extracted)
+    [closed] = [
+        t
+        for t in extracted.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "SPXW 14SEP26 6960 C"
+    ]
+    assert (closed.amount, closed.cost, closed.price, closed.position_effect) == (
+        Decimal(482),
+        Decimal(-482),
+        Decimal("4.82"),
+        "close",
+    )
+    assert closed.option == OptionContract(
+        "SPXW", date(2026, 9, 14), Decimal(6960), "call", Decimal(100)
+    )
+    assert not any(
+        t.source_ref.startswith("Option Cash Settlements") for t in extracted.transactions
+    )
+
+
+def test_ibkr_occ_option_symbol_and_fallback_multipliers_and_refusals() -> None:
+    occ_trade = (
+        "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+        "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code\n"
+        "Trades,Data,Order,Equity and Index Options,USD,ACME  261016C00175500,"
+        '"2026-09-15, 16:00:00",1,0,0,0,0,0,0,0,0,C;Ep\n'
+    )
+    extracted = ibkr.extract(CSV + occ_trade, "occ.csv")
+    [opt_trade] = [
+        t
+        for t in extracted.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "ACME  261016C00175500"
+    ]
+    assert opt_trade.option == OptionContract(
+        "ACME", date(2026, 10, 16), Decimal("175.5"), "call", Decimal(100)
+    )
+
+    bad = CSV.replace("NQ 16OCT26 21500 P", "BAD_OPTION_SYM")
+    with pytest.raises(ExtractionError, match="cannot parse option symbol"):
+        ibkr.extract(bad, "bad.csv")
+
+    bad_mult = CSV.replace("NQ 16OCT26 21500 P,-1,20,", "NQ 16OCT26 21500 P,-1,0,")
+    with pytest.raises(ExtractionError, match="invalid option multiplier"):
+        ibkr.extract(bad_mult, "bad_mult.csv")
 
 
 def test_an_unknown_grant_activity_is_refused() -> None:
