@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from starlette.testclient import TestClient
 
 from scrooge import categories, networth, settings, staging
@@ -459,5 +460,141 @@ def test_settings_people_currencies_and_logos_endpoints(site: Site) -> None:
 
     # Unauthenticated requests to new endpoints return 401 when password is set.
     locked = _app(site, password=auth.digest("secret"))
-    for path in ("people", "currencies", "logos"):
+    for path in ("people", "currencies", "logos", "preferences"):
         assert locked.get(f"/api/settings/{path}").status_code == 401
+
+
+def test_settings_preferences_read_update_validation_and_guards(site: Site) -> None:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(
+        f"# user config\ndatabase: {site.database}\ncurrency: CHF\n",
+        encoding="utf-8",
+    )
+    client = _app(site, config_path=cfg)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/preferences").json()
+    assert initial == {
+        "ui": {
+            "currency_display": "symbol",
+            "top_bar_selectors": False,
+            "cashflow_salary_metrics": True,
+            "investments_compare": [],
+            "editable": True,
+        },
+        "errors": [],
+    }
+
+    # Partial updates persist to scrooge.yaml and update in-memory state immediately.
+    first = client.post(
+        "/api/settings/preferences",
+        json={"currency_display": "code", "top_bar_selectors": True},
+        headers={"x-token": token},
+    )
+    assert first.status_code == 200
+    assert first.json() == {
+        "ui": {
+            "currency_display": "code",
+            "top_bar_selectors": True,
+            "cashflow_salary_metrics": True,
+            "investments_compare": [],
+            "editable": True,
+        },
+        "errors": [],
+    }
+
+    second = client.post(
+        "/api/settings/preferences",
+        json={
+            "cashflow_salary_metrics": False,
+            "investments_compare": ["SP500", "vti", "sp500"],
+        },
+        headers={"x-token": token},
+    )
+    assert second.status_code == 200
+    expected_ui = {
+        "currency_display": "code",
+        "top_bar_selectors": True,
+        "cashflow_salary_metrics": False,
+        "investments_compare": ["sp500", "VTI"],
+        "editable": True,
+    }
+    assert second.json() == {"ui": expected_ui, "errors": []}
+    assert client.get("/api/settings/preferences").json()["ui"] == expected_ui
+    assert client.get("/api/session").json()["ui"] == expected_ui
+    raw = cfg.read_text(encoding="utf-8")
+    assert raw.startswith("# user config\n")
+    assert yaml.safe_load(raw)["ui"] == {
+        "currency_display": "code",
+        "top_bar_selectors": True,
+        "cashflow_salary_metrics": False,
+        "investments_compare": ["sp500", "VTI"],
+    }
+
+    # CSRF origin and X-Token checks return 403.
+    assert (
+        client.post(
+            "/api/settings/preferences",
+            json={"top_bar_selectors": False},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/settings/preferences",
+            json={"top_bar_selectors": False},
+            headers={"x-token": token, "origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+    # Validation errors return 400 without touching scrooge.yaml.
+    before_bytes = cfg.read_bytes()
+    for bad in (
+        {},
+        {"unknown": True},
+        {"currency_display": "full"},
+        {"currency_display": 1},
+        {"top_bar_selectors": "true"},
+        {"top_bar_selectors": 1},
+        {"cashflow_salary_metrics": 0},
+        {"investments_compare": "sp500"},
+        {"investments_compare": [""]},
+    ):
+        refused = client.post(
+            "/api/settings/preferences",
+            json=bad,
+            headers={"x-token": token},
+        )
+        assert refused.status_code == 400, bad
+        assert refused.json()["errors"]
+    not_json = client.post(
+        "/api/settings/preferences",
+        content="not json",
+        headers={"x-token": token, "content-type": "application/json"},
+    )
+    assert not_json.status_code == 400
+    assert cfg.read_bytes() == before_bytes
+
+    # Broken YAML on disk returns 409.
+    cfg.write_text("ui: [\n", encoding="utf-8")
+    broken = client.post(
+        "/api/settings/preferences",
+        json={"top_bar_selectors": False},
+        headers={"x-token": token},
+    )
+    assert broken.status_code == 409
+    assert broken.json()["errors"]
+
+    # Without a config_path, GET reports editable=False and POST returns 404.
+    no_cfg = _app(site, config_path=None)
+    no_cfg_token = no_cfg.get("/api/session").json()["token"]
+    assert no_cfg.get("/api/settings/preferences").json()["ui"]["editable"] is False
+    assert (
+        no_cfg.post(
+            "/api/settings/preferences",
+            json={"top_bar_selectors": True},
+            headers={"x-token": no_cfg_token},
+        ).status_code
+        == 404
+    )

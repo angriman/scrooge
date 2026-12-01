@@ -987,6 +987,29 @@ export const en = {
 	'settings.themeLight': 'Light',
 	'settings.themeHint':
 		'Saved in this browser. System follows your device’s light or dark appearance.',
+	'settings.preferencesTitle': 'Display preferences',
+	'settings.preferencesNote':
+		'Shared across browsers and devices via scrooge.yaml. Changes apply immediately.',
+	'settings.currencyDisplayLabel': 'Currency format',
+	'settings.currencyDisplayHint':
+		'Show currency symbols (€, $, Fr., £, ¥) or ISO codes (EUR, USD, CHF, GBP, JPY) next to amounts.',
+	'settings.currencyDisplaySymbol': 'Symbols (€, $, Fr.)',
+	'settings.currencyDisplayCode': 'ISO codes (EUR, USD, CHF)',
+	'settings.topBarSelectorsLabel': 'Header currency & language switchers',
+	'settings.topBarSelectorsHint':
+		'Show quick currency and language dropdowns in the top navigation bar.',
+	'settings.prefHidden': 'Hidden',
+	'settings.prefShown': 'Shown',
+	'settings.cashflowSalaryLabel': 'Cash Flow % of salary metrics',
+	'settings.cashflowSalaryHint':
+		'Show salary share and % of salary lines on Cash Flow overview when salary income is present.',
+	'settings.prefOn': 'On',
+	'settings.prefOff': 'Off',
+	'settings.preferencesHint': 'Saved in scrooge.yaml under the ui section.',
+	'settings.preferencesReadOnlyHint':
+		'Read-only mode: display preferences are read from scrooge.yaml and cannot be changed here.',
+	'settings.preferencesNoConfigHint':
+		'No scrooge.yaml file is in use, so display preferences cannot be saved from here.',
 	'settings.peopleTitle': 'People',
 	'settings.peopleNote':
 		'Names and counterparty patterns from scrooge.yaml, and who owns each account.',

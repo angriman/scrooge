@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import build, categories, networth, overview, settings, staging
+from scrooge import build, categories, configfile, networth, overview, settings, staging
 from scrooge.models import Holding, Kind, OptionContract
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
@@ -65,8 +65,61 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     assert sent["token"]
     assert set(sent["build"]) == {"version", "sha", "date"}
     assert sent["build"]["version"] is not None
+    assert sent["ui"] == {
+        "currency_display": "symbol",
+        "top_bar_selectors": False,
+        "cashflow_salary_metrics": True,
+        "investments_compare": [],
+        "editable": False,
+    }
 
     assert {person["covered"] for person in sent["people"]} == {"2026-09-30"}
+
+
+def test_the_session_exposes_ui_preferences_and_reflects_updates(
+    database: Path, tmp_path: Path
+) -> None:
+    cfg = tmp_path / "scrooge.yaml"
+    cfg.write_text(f"database: {database}\n", encoding="utf-8")
+    initial = configfile.UIPreferences(
+        currency_display="code",
+        top_bar_selectors=True,
+        cashflow_salary_metrics=False,
+        investments_compare=("sp500", "VTI"),
+    )
+    app_client = TestClient(
+        webapp.create_app(database, currency="CHF", config_path=cfg, ui=initial),
+        base_url=SITE,
+    )
+    session = app_client.get("/api/session").json()
+    assert session["ui"] == {
+        "currency_display": "code",
+        "top_bar_selectors": True,
+        "cashflow_salary_metrics": False,
+        "investments_compare": ["sp500", "VTI"],
+        "editable": True,
+    }
+
+    updated = app_client.post(
+        "/api/settings/preferences",
+        json={"currency_display": "symbol", "top_bar_selectors": False},
+        headers={"x-token": session["token"]},
+    )
+    assert updated.status_code == 200
+    after = app_client.get("/api/session").json()
+    assert after["ui"] == {
+        "currency_display": "symbol",
+        "top_bar_selectors": False,
+        "cashflow_salary_metrics": True,
+        "investments_compare": [],
+        "editable": True,
+    }
+
+    ro = TestClient(
+        webapp.create_app(database, currency="CHF", config_path=cfg, ui=initial, read_only=True),
+        base_url=SITE,
+    )
+    assert ro.get("/api/session").json()["ui"]["editable"] is False
 
 
 def test_the_session_exposes_build_info_across_read_only_and_auth_boundaries(

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { getCurrencyDisplay, setCurrencyDisplay } from './currency.svelte.js';
 import {
 	approximate,
 	currencySymbol,
@@ -181,28 +182,52 @@ describe('approximate', () => {
 });
 
 describe('currencySymbol', () => {
-	it('maps unambiguous ISO codes to their standard symbols', () => {
-		expect(currencySymbol('USD')).toBe('$');
+	afterEach(() => {
+		setCurrencyDisplay('symbol');
+	});
+
+	it('maps standard ISO codes to their symbols in symbol mode', () => {
+		expect(getCurrencyDisplay()).toBe('symbol');
 		expect(currencySymbol('EUR')).toBe('€');
+		expect(currencySymbol('USD')).toBe('$');
+		expect(currencySymbol('CHF')).toBe('Fr.');
 		expect(currencySymbol('GBP')).toBe('£');
+		expect(currencySymbol('JPY')).toBe('¥');
 	});
 
 	it('normalizes case and surrounding whitespace', () => {
 		expect(currencySymbol(' usd ')).toBe('$');
 		expect(currencySymbol('eur')).toBe('€');
+		expect(currencySymbol(' chf ')).toBe('Fr.');
 		expect(currencySymbol(' gbp')).toBe('£');
-		expect(currencySymbol(' chf ')).toBe('CHF');
+		expect(currencySymbol('jpy ')).toBe('¥');
 	});
 
-	it('keeps CHF and ambiguous or unknown codes readable as uppercase ISO codes', () => {
-		expect(currencySymbol('CHF')).toBe('CHF');
+	it('keeps unmapped codes readable as uppercase ISO codes in symbol mode', () => {
 		expect(currencySymbol('CAD')).toBe('CAD');
 		expect(currencySymbol('AUD')).toBe('AUD');
 		expect(currencySymbol('HKD')).toBe('HKD');
 		expect(currencySymbol('SGD')).toBe('SGD');
-		expect(currencySymbol('JPY')).toBe('JPY');
 		expect(currencySymbol('XYZ')).toBe('XYZ');
 		expect(currencySymbol('')).toBe('');
 		expect(currencySymbol('   ')).toBe('');
+	});
+
+	it('returns uppercase ISO codes in code mode via explicit argument or shared display state', () => {
+		expect(currencySymbol('EUR', 'code')).toBe('EUR');
+		expect(currencySymbol('USD', 'code')).toBe('USD');
+		expect(currencySymbol('CHF', 'code')).toBe('CHF');
+		expect(currencySymbol('GBP', 'code')).toBe('GBP');
+		expect(currencySymbol('JPY', 'code')).toBe('JPY');
+		expect(currencySymbol(' chf ', 'code')).toBe('CHF');
+
+		setCurrencyDisplay('code');
+		expect(getCurrencyDisplay()).toBe('code');
+		expect(currencySymbol('EUR')).toBe('EUR');
+		expect(currencySymbol('USD')).toBe('USD');
+		expect(currencySymbol('CHF')).toBe('CHF');
+		expect(currencySymbol('GBP')).toBe('GBP');
+		expect(currencySymbol('JPY')).toBe('JPY');
+		expect(currencySymbol('EUR', 'symbol')).toBe('€');
 	});
 });

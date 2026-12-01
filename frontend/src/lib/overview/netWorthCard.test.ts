@@ -163,7 +163,14 @@ function sampleSession(): Session {
 		prices: true,
 		typing: [],
 		token: 'tok',
-		build: { version: '0.1.0', sha: 'abc1234', date: '2026-08-31' }
+		build: { version: '0.1.0', sha: 'abc1234', date: '2026-08-31' },
+		ui: {
+			currency_display: 'symbol',
+			top_bar_selectors: false,
+			cashflow_salary_metrics: true,
+			investments_compare: [],
+			editable: true
+		}
 	};
 }
 

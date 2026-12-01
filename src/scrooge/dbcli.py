@@ -164,6 +164,7 @@ from scrooge import (
     categories,
     classification,
     closing,
+    configfile,
     doctor,
     dryrun,
     importing,
@@ -807,6 +808,8 @@ def _run(args: argparse.Namespace, console: _Console, now: datetime) -> int:
             _currencies(config, args.config),
             _frozen(config, args.config),
             _benchmarks(config, args.config),
+            config_path=args.config if args.config.is_file() else None,
+            ui=configfile.parse_ui(config, args.config),
         )
         return _serve(path, args.port, pages, reach, out)
     conn = _open(path, origin, now, out)
@@ -1132,6 +1135,8 @@ class _Pages:
     currencies: tuple[str, ...]  # the columns of the month-end table
     frozen: tuple[networth.FrozenAccount, ...]  # the accounts whose money cannot be reached
     benchmarks: tuple[str, ...]  # the symbols of what the investments are compared with
+    config_path: Path | None  # `scrooge.yaml` on disk when one is in use
+    ui: configfile.UIPreferences  # UI display preferences from `scrooge.yaml`
 
 
 def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO) -> int:
@@ -1156,6 +1161,8 @@ def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO)
         currencies=pages.currencies,
         frozen=pages.frozen,
         benchmarks=pages.benchmarks,
+        config_path=pages.config_path,
+        ui=pages.ui,
         spa=webapp.SPA,
     )
     uvicorn.run(app, host=reach.host, port=port, log_level="warning")
