@@ -1,13 +1,17 @@
 """A broker's accounts in each currency as one account of the accounts page (`together.rows`)."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-from scrooge import months, together
+from scrooge import holds, months, networth, query, together
 from scrooge.holds import Cash, Holds, MonthEnd
+from scrooge.models import CashBalance
 from scrooge.months import Coverage, Span
 from scrooge.networth import CASH
-from tests.storage.helpers import OWNER, PARTNER
+from scrooge.storage import db, store
+from tests.storage.helpers import AUGUST, OCTOBER, OWNER, PARTNER, SEPTEMBER, statement
+from tests.test_networth import NOW, account, close, rate
 
 D = Decimal
 AUG, SEP, OCT = date(2026, 8, 31), date(2026, 9, 30), date(2026, 10, 31)
@@ -207,3 +211,136 @@ def test_combined_and_total_round_once_from_exact_balances() -> None:
     assert together.total(rows) == D("8.51")
     assert together.total(rows[2:]) is None
     assert together.total(()) is None
+
+
+def test_service_rows_aggregates_separate_file_revolut_and_merges_savings() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    # Revolut CHF (Oct), Revolut EUR (Oct, plus revolut_savings in Sep), Revolut USD (Oct)
+    close(
+        conn,
+        account("revolut", "Revolut CHF", "CHF", "100", month=OCTOBER),
+        account("revolut", "Revolut EUR", "EUR", "200", month=OCTOBER),
+        account("revolut", "Revolut USD", "USD", "300", month=OCTOBER),
+        month=OCTOBER,
+    )
+    close(
+        conn,
+        account("revolut_savings", "Revolut EUR", "EUR", "200", month=SEPTEMBER),
+        month=SEPTEMBER,
+    )
+    # Anna has only one currency at Revolut: must stay standalone.
+    close(conn, account("revolut", "Revolut GBP", "GBP", "50", month=OCTOBER), owner=PARTNER)
+    # Migros + Migros EUR: bare stem collision must stay separate.
+    close(
+        conn,
+        account("migros", "Migros", "CHF", "500", month=OCTOBER),
+        account("migros", "Migros EUR", "EUR", "100", month=OCTOBER),
+        month=OCTOBER,
+    )
+    rate(conn, "EUR", date(2026, 9, 1), "0.90")
+    rate(conn, "USD", date(2026, 9, 1), "0.80")
+    rate(conn, "GBP", date(2026, 9, 1), "1.10")
+
+    found_held = holds.of(conn, networth.value(conn, None), "CHF")
+    rows = together.service_rows(conn, held=found_held)
+    by_key = {(r.line.owner, r.line.account): r for r in rows}
+
+    assert (PARTNER, "Revolut GBP") in by_key
+    assert by_key[PARTNER, "Revolut GBP"].sub_rows == ()
+    assert (OWNER, "Migros") in by_key
+    assert (OWNER, "Migros EUR") in by_key
+    assert (OWNER, "Revolut") in by_key
+
+    rev = by_key[OWNER, "Revolut"]
+    assert rev.parts == ("Revolut CHF", "Revolut EUR", "Revolut USD")
+    assert [sub.line.account for sub in rev.sub_rows] == [
+        "Revolut CHF",
+        "Revolut EUR",
+        "Revolut USD",
+    ]
+    # Revolut EUR is counted ONCE despite both `revolut` and `revolut_savings` touching it:
+    # 100 CHF + 200*0.90 + 300*0.80 = 100 + 180 + 240 = 520.00 CHF.
+    assert rev.held is not None
+    assert rev.held.balance == D("520.00")
+    eur_sub = rev.sub_rows[1]
+    assert len(eur_sub.statements) == 2
+    assert eur_sub.held is not None
+    assert eur_sub.held.balance == D("180.00")
+    # Total across all rows matches net worth with no double counting:
+    # Lukas: Revolut 520 + Migros 500 + Migros EUR 90 = 1110; Anna: Revolut GBP 55 -> 1165.00
+    assert together.total(rows) == D("1165.00")
+    conn.close()
+
+
+def test_service_rows_keeps_distinct_ibans_separate() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    eur = statement(
+        "migros",
+        (),
+        [CashBalance("Migros EUR", "EUR", D("100"), D("100"))],
+        filename="eur.csv",
+        month=OCTOBER,
+    )
+    eur = replace(eur, extraction=replace(eur.extraction, account_id="CH1100000000000000001"))
+    usd = statement(
+        "migros",
+        (),
+        [CashBalance("Migros USD", "USD", D("100"), D("100"))],
+        filename="usd.csv",
+        month=OCTOBER,
+    )
+    usd = replace(usd, extraction=replace(usd.extraction, account_id="CH2200000000000000002"))
+    close(conn, eur, usd, month=OCTOBER)
+    assert query.service_groups(conn) == {}
+    rows = together.service_rows(conn)
+    assert [(r.line.account, r.sub_rows) for r in rows] == [("Migros EUR", ()), ("Migros USD", ())]
+    conn.close()
+
+
+def test_service_rows_propagates_unshared_behind_and_partial_closing() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    # Separate-file Revolut: CHF up to Oct, EUR lagging at Aug.
+    close(conn, account("revolut", "Revolut EUR", "EUR", "0", month=AUGUST), month=AUGUST)
+    close(conn, account("revolut", "Revolut CHF", "CHF", "100", month=OCTOBER), month=OCTOBER)
+
+    # `together.lines` and `months.behind` still detect lagging unshared Revolut EUR.
+    lines = together.lines(conn, OWNER)
+    assert dict(zip((line.account for line in lines), months.behind(lines), strict=True)) == {
+        "Revolut CHF": False,
+        "Revolut EUR": True,
+    }
+    [rev] = together.service_rows(conn, OWNER)
+    assert (rev.line.account, rev.behind, rev.line.committed) == (
+        "Revolut",
+        True,
+        date(2026, 8, 31),
+    )
+    assert [(s.line.account, s.behind, s.line.committed) for s in rev.sub_rows] == [
+        ("Revolut CHF", False, date(2026, 10, 31)),
+        ("Revolut EUR", True, date(2026, 8, 31)),
+    ]
+
+    # Closing only Revolut EUR leaves parent open and no longer behind.
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    eur_acct = store.account_of(conn, owner_id, "Revolut EUR")
+    chf_acct = store.account_of(conn, owner_id, "Revolut CHF")
+    assert eur_acct is not None
+    assert chf_acct is not None
+    store.set_closed(conn, eur_acct.id, date(2026, 8, 31))
+    [rev_open] = together.service_rows(conn, OWNER)
+    assert (rev_open.line.closed, rev_open.behind, rev_open.line.committed) == (
+        None,
+        False,
+        date(2026, 10, 31),
+    )
+    assert rev_open.sub_rows[1].line.closed == date(2026, 8, 31)
+
+    # Closing both closes the parent on the later closing date.
+    store.set_closed(conn, chf_acct.id, date(2026, 10, 31))
+    [rev_closed] = together.service_rows(conn, OWNER)
+    assert rev_closed.line.closed == date(2026, 10, 31)
+    conn.close()

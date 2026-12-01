@@ -174,9 +174,14 @@ def balance(
     currency: str = DEFAULT_CURRENCY,
 ) -> Decimal | None:
     """What `account` holds on the last day, in `currency`: of `owner`, or of everyone who has
-    an account of that name, together. None when nothing is valued for it."""
+    an account of that name (or multi-currency parent group), together. None when nothing is
+    valued for it."""
+    try:
+        names = set(query.resolve_accounts(conn, account, owner))
+    except query.QueryError:
+        return None
     held = networth.balances(conn, networth.value(conn, owner), currency)
-    found = [value for (_, name), value in held.items() if name == account]
+    found = [value for (_, name), value in held.items() if name in names]
     return sum(found, Decimal(0)) if found else None
 
 

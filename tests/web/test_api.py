@@ -1250,6 +1250,17 @@ def test_portfolio_performance_returns_breakdowns_and_filters_accounts(
         "/api/portfolio-performance", params={"range": "all", "accounts": "*"}
     ).json()["performance"]
     assert all(acct["included"] for acct in all_accts["accounts"])
+    assert all(isinstance(acct["sub_accounts"], list) for acct in all_accts["accounts"])
+
+    ibkr = next((acct for acct in all_accts["accounts"] if acct["name"] == "IBKR"), None)
+    if ibkr and len(ibkr["sub_accounts"]) > 1:
+        first_sub = ibkr["sub_accounts"][0]
+        sub_only = client.get(
+            "/api/portfolio-performance", params={"range": "all", "accounts": first_sub["key"]}
+        )
+        assert sub_only.status_code == 200
+        sub_perf = sub_only.json()["performance"]
+        assert [s["name"] for s in sub_perf["by_account"]] == [first_sub["name"]]
 
     none_accts = client.get(
         "/api/portfolio-performance", params={"range": "all", "accounts": "none"}

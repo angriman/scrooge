@@ -311,3 +311,99 @@ def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
 def test_a_span_must_be_a_day_a_month_or_a_year(text: str) -> None:
     with pytest.raises(ValueError, match=r"month|isoformat|invalid literal|day is out"):
         query.span(text)
+
+
+def test_multi_currency_service_account_groups_and_parent_filtering() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    close(
+        conn,
+        OWNER,
+        span,
+        span[1],
+        ("migros", [txn("-10", date=date(2026, 8, 2), source_ref="m1")]),
+        (
+            "migros",
+            [
+                txn(
+                    "-20",
+                    date=date(2026, 8, 3),
+                    account="Migros EUR",
+                    currency="EUR",
+                    source_file="migros_eur.csv",
+                    source_ref="m2",
+                )
+            ],
+        ),
+        (
+            "revolut",
+            [
+                txn(
+                    "-30",
+                    date=date(2026, 8, 4),
+                    account="Revolut CHF",
+                    currency="CHF",
+                    source_file="rev_chf.tsv",
+                    source_ref="r1",
+                )
+            ],
+        ),
+        (
+            "revolut",
+            [
+                txn(
+                    "-40",
+                    date=date(2026, 8, 5),
+                    account="Revolut EUR",
+                    currency="EUR",
+                    source_file="rev_eur.tsv",
+                    source_ref="r2",
+                )
+            ],
+        ),
+    )
+    # Anna has only one currency at Revolut (GBP): must stay standalone and not vanish in household.
+    close(
+        conn,
+        PARTNER,
+        span,
+        span[1],
+        (
+            "revolut",
+            [
+                txn(
+                    "-50",
+                    date=date(2026, 8, 6),
+                    account="Revolut GBP",
+                    currency="GBP",
+                    source_file="rev_gbp.tsv",
+                    source_ref="r3",
+                )
+            ],
+        ),
+    )
+
+    lukas_choices = query.choices(conn, OWNER)
+    assert lukas_choices.account_groups == (
+        query.AccountGroup("Migros", ("Migros",)),
+        query.AccountGroup("Migros EUR", ("Migros EUR",)),
+        query.AccountGroup("Revolut", ("Revolut CHF", "Revolut EUR")),
+    )
+    household_choices = query.choices(conn)
+    assert household_choices.account_groups == (
+        query.AccountGroup("Migros", ("Migros",)),
+        query.AccountGroup("Migros EUR", ("Migros EUR",)),
+        query.AccountGroup("Revolut", ("Revolut CHF", "Revolut EUR")),
+        query.AccountGroup("Revolut GBP", ("Revolut GBP",)),
+    )
+
+    # Parent name filters across all sub-accounts; sub-account name filters only itself.
+    assert amounts(query.run(conn, Filter(owner=OWNER, account="Revolut"))) == ["-30", "-40"]
+    assert amounts(query.run(conn, Filter(owner=OWNER, account="Revolut EUR"))) == ["-40"]
+    # Bare-stem Migros matches ONLY Migros, excluding Migros EUR.
+    assert amounts(query.run(conn, Filter(owner=OWNER, account="Migros"))) == ["-10"]
+    # Anna has only Revolut GBP (not grouped), so filtering Anna by "Revolut" is refused.
+    with pytest.raises(query.QueryError, match="no account named 'Revolut' of Anna"):
+        query.run(conn, Filter(owner=PARTNER, account="Revolut"))
+    conn.close()

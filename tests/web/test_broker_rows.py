@@ -107,3 +107,50 @@ def test_a_broker_behind_is_named_once_and_a_missing_month_is_a_gap(tmp_path: Pa
     # The broker ends in October: Lukas's statements are all in up to then.
     people = client.get("/api/session").json()["people"]
     assert {p["name"]: p["covered"] for p in people}[OWNER] == "2026-10-31"
+
+
+def test_statements_api_returns_sub_accounts_for_brokers_and_separate_file_revolut(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        broker(AUGUST, "CHF", "USD"),
+        account("revolut", "Revolut EUR", "EUR", "500", month=AUGUST),
+        month=AUGUST,
+    )
+    close(
+        conn,
+        broker(OCTOBER, "CHF", "USD"),
+        account("revolut", "Revolut CHF", "CHF", "200", month=OCTOBER),
+        month=OCTOBER,
+    )
+    rate(conn, "EUR", date(2026, 8, 1), "0.90")
+    rate(conn, "USD", date(2026, 8, 1), "0.80")
+    conn.close()
+
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    sent = client.get("/api/statements").json()
+    assert sent["errors"] == []
+    by_name = {a["account"]: a for a in sent["accounts"]}
+    assert sorted(by_name) == ["ACME", "Revolut"]
+
+    acme = by_name["ACME"]
+    assert [sub["account"] for sub in acme["sub_accounts"]] == ["ACME CHF", "ACME USD"]
+    assert acme["sub_accounts"][1]["holds"]["cash"] == [
+        {"asset": "Cash", "currency": "USD", "amount": "1000.00", "converted": "800.00"}
+    ]
+
+    rev = by_name["Revolut"]
+    assert (rev["balance"], rev["behind"], rev["committed"]) == ("650.00", True, "2026-08-31")
+    assert [(sub["account"], sub["behind"], sub["balance"]) for sub in rev["sub_accounts"]] == [
+        ("Revolut CHF", False, "200.00"),
+        ("Revolut EUR", True, "450.00"),
+    ]
+    assert rev["sub_accounts"][1]["holds"]["cash"] == [
+        {"asset": "Cash", "currency": "EUR", "amount": "500.00", "converted": "450.00"}
+    ]
+    # Unshared lagging Revolut EUR still constrains overall covered date.
+    assert sent["covered"] == "2026-08-31"

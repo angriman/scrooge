@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from scrooge import holds, months
+from scrooge import holds, months, query
 
 _CODE = re.compile(r"(.+) [A-Z]{3}")  # an account named by its stem and a currency's code
 _CENT = Decimal("0.01")
@@ -36,13 +36,15 @@ _CENT = Decimal("0.01")
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One account of the accounts page: one the books keep, or a broker's currencies together."""
+    """One account of the accounts page: one the books keep, or a service's currencies together."""
 
     line: months.Coverage  # how far it is committed and staged, named as the page shows it
     parts: tuple[str, ...]  # the accounts the books keep it as, by name; itself alone when one
     spans: tuple[months.Span, ...]  # the runs of days its statements cover, staged ones first
     statements: tuple[months.Statement, ...]  # newest first, each once
     held: holds.Holds | None  # what it holds now; None when its balance is not known
+    sub_rows: tuple[Row, ...] = ()  # per-currency sub-accounts when aggregated (> 1 part)
+    behind: bool = False  # whether this row (or an open unshared sub-account) is behind
 
 
 def lines(conn: sqlite3.Connection, owner: str | None = None) -> tuple[months.Coverage, ...]:
@@ -204,3 +206,154 @@ def total(rows: Sequence[Row]) -> Decimal | None:
     return sum(
         (held.balance if held.exact is None else held.exact for held in known), Decimal(0)
     ).quantize(_CENT)
+
+
+def service_rows(
+    conn: sqlite3.Connection,
+    owner: str | None = None,
+    held: Mapping[tuple[str, str], holds.Holds] | None = None,
+) -> tuple[Row, ...]:
+    """The accounts of `owner` (or everyone) for the Accounts page, aggregating multi-currency
+    services (both shared-statement brokers and separate-file services like Revolut) into
+    parent rows with expandable `sub_rows`."""
+    tracks = {(t.owner, t.account, t.source): t.spans for t in months.timeline(conn, owner)}
+    return service_arranged(
+        months.coverage(conn, owner),
+        tracks,
+        months.by_account(conn, owner),
+        held or {},
+        query.service_groups(conn, owner),
+    )
+
+
+def service_arranged(
+    lines: Sequence[months.Coverage],
+    tracks: Mapping[tuple[str, str, str], Sequence[months.Span]],
+    files: Mapping[tuple[str, str], Sequence[months.Statement]],
+    held: Mapping[tuple[str, str], holds.Holds],
+    groups: Mapping[tuple[str, str], Sequence[str]],
+) -> tuple[Row, ...]:
+    """Pure form of `service_rows`: preserves statement-sharing `behind` semantics via `grouped`,
+    deduplicates same-account sources (e.g. `revolut` + `revolut_savings`), and aggregates
+    multi-currency `groups` into parent rows carrying `sub_rows`."""
+    part_behind = _cluster_behind(lines, files)
+    indiv = _account_rows(lines, tracks, files, held, part_behind)
+    member_to_stem = {
+        (acct_owner, part): stem for (acct_owner, stem), parts in groups.items() for part in parts
+    }
+    buckets: dict[tuple[str, str], list[Row]] = {}
+    result: list[Row] = []
+    for each in indiv:
+        stem = member_to_stem.get((each.line.owner, each.line.account))
+        if stem is not None:
+            buckets.setdefault((each.line.owner, stem), []).append(each)
+        else:
+            result.append(each)
+    for (acct_owner, stem), bucket in buckets.items():
+        if len(bucket) > 1:
+            result.append(_parent_row(acct_owner, stem, bucket))
+        else:
+            result.extend(bucket)
+    return tuple(sorted(result, key=lambda r: (r.line.owner, r.line.account, r.line.source)))
+
+
+def _spans_of(spans: Sequence[months.Span]) -> tuple[months.Span, ...]:
+    return tuple(
+        span
+        for committed in (False, True)
+        for span in months.joined(
+            [(s.first, s.last) for s in spans if s.committed == committed], committed
+        )
+    )
+
+
+def _dedup_statements(items: Sequence[months.Statement]) -> tuple[months.Statement, ...]:
+    unique = {s.id: s for s in items}
+    return tuple(sorted(unique.values(), key=lambda s: (s.last, s.first, s.id), reverse=True))
+
+
+def _cluster_behind(
+    lines: Sequence[months.Coverage],
+    files: Mapping[tuple[str, str], Sequence[months.Statement]],
+) -> dict[tuple[str, str, str], bool]:
+    """Map each `(owner, account, source)` to whether its statement-sharing cluster is behind."""
+    ids = {
+        (line.owner, line.account, line.source): {
+            s.id for s in files.get((line.owner, line.account), ()) if s.source == line.source
+        }
+        for line in lines
+    }
+    clusters = grouped(lines, ids)
+    lates = months.behind([line for line, _ in clusters])
+    return {
+        (part.owner, part.account, part.source): (late and part.closed is None)
+        for (_, parts), late in zip(clusters, lates, strict=True)
+        for part in parts
+    }
+
+
+def _account_rows(
+    lines: Sequence[months.Coverage],
+    tracks: Mapping[tuple[str, str, str], Sequence[months.Span]],
+    files: Mapping[tuple[str, str], Sequence[months.Statement]],
+    held: Mapping[tuple[str, str], holds.Holds],
+    part_behind: Mapping[tuple[str, str, str], bool],
+) -> list[Row]:
+    """Merge coverage lines of the same `(owner, account, canonical_source)` so an account fed
+    by both `revolut` and `revolut_savings` appears once without double-counting its balance."""
+    by_acct: dict[tuple[str, str, str], list[months.Coverage]] = {}
+    for line in lines:
+        canon = query.canonical_source(line.source) or line.source
+        by_acct.setdefault((line.owner, line.account, canon), []).append(line)
+    rows_out: list[Row] = []
+    for (acct_owner, acct_name, canon), entries in by_acct.items():
+        sources = {e.source for e in entries}
+        source = canon if canon in sources else entries[0].source
+        behinds = [part_behind[e.owner, e.account, e.source] for e in entries]
+        is_behind = any(b for e, b in zip(entries, behinds, strict=True) if e.closed is None)
+        if is_behind:
+            committed = min(
+                (e.committed for e, b in zip(entries, behinds, strict=True) if b and e.committed),
+                default=None,
+            )
+        else:
+            committed = max((e.committed for e in entries if e.committed), default=None)
+        staged = max((e.staged for e in entries if e.staged), default=None)
+        ahead = staged if staged and (not committed or staged > committed) else None
+        spans = _spans_of(
+            [s for e in entries for s in tracks.get((acct_owner, acct_name, e.source), ())]
+        )
+        stmts = _dedup_statements(
+            [s for s in files.get((acct_owner, acct_name), ()) if s.source in sources]
+        )
+        line = months.Coverage(acct_owner, acct_name, source, committed, ahead, entries[0].closed)
+        rows_out.append(
+            Row(line, (acct_name,), spans, stmts, held.get((acct_owner, acct_name)), (), is_behind)
+        )
+    return rows_out
+
+
+def _parent_row(acct_owner: str, stem: str, members: Sequence[Row]) -> Row:
+    """Aggregate multi-currency sub-account rows into one service parent row."""
+    ordered = tuple(sorted(members, key=lambda r: r.line.account))
+    canon = query.canonical_source(ordered[0].line.source) or ordered[0].line.source
+    days = [r.line.closed for r in ordered if r.line.closed is not None]
+    closed = max(days) if len(days) == len(ordered) else None
+    open_behind = [r for r in ordered if r.behind and r.line.closed is None]
+    is_behind = bool(open_behind)
+    if is_behind:
+        committed = min((r.line.committed for r in open_behind if r.line.committed), default=None)
+    else:
+        committed = max((r.line.committed for r in ordered if r.line.committed), default=None)
+    staged = max((r.line.staged for r in ordered if r.line.staged), default=None)
+    ahead = staged if staged and (not committed or staged > committed) else None
+    line = months.Coverage(acct_owner, stem, canon, committed, ahead, closed)
+    return Row(
+        line,
+        tuple(r.line.account for r in ordered),
+        _spans_of([s for r in ordered for s in r.spans]),
+        _dedup_statements([s for r in ordered for s in r.statements]),
+        combined([r.held for r in ordered]),
+        ordered,
+        is_behind,
+    )

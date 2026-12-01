@@ -377,8 +377,11 @@ def _statements(request: Request) -> Response:
         except networth.MissingRateError as exc:
             errors.append(wire.sentence(exc))
             held, checks = {}, ()
-        # A broker's currencies are one account here, and judged as one (`together`).
-        rows = together.rows(conn, asked.owner, held)
+        # Multi-currency services (brokers and banks like Revolut) aggregate into one row with
+        # expandable per-currency `sub_accounts`, while `together.lines` keeps statement-sharing
+        # coverage for `covered` consistent with `/api/session` and `/api/attention`.
+        rows = together.service_rows(conn, asked.owner, held)
+        coverage_lines = together.lines(conn, asked.owner)
         typed_by_account = typed.figures(conn, asked.owner)
         manuals = typed.manual_accounts(conn, asked.owner)
 
@@ -387,10 +390,10 @@ def _statements(request: Request) -> Response:
         address = str(request.url_for("original", number=statement.id)) if kept else None
         return wire.statement(statement, address)
 
-    def row(one: together.Row, late: bool) -> wire.JSON:
+    def row(one: together.Row) -> wire.JSON:
         shown = wire.statements_account(
             one.line,
-            late,
+            one.behind,
             None if one.held is None else one.held.balance,
             one.spans,
             [listed(s) for s in one.statements],
@@ -403,12 +406,12 @@ def _statements(request: Request) -> Response:
             **shown,
             "holds": wire.account_holds(one.held),
             "parts": list(one.parts),
+            "sub_accounts": [row(sub) for sub in one.sub_rows],
             "typed": [wire.typed_figure(f) for f in figs],
             "typable": typed.typable(one.line.source),
         }
 
-    lines = tuple(one.line for one in rows)
-    accounts = [row(one, late) for one, late in zip(rows, months.behind(lines), strict=True)]
+    accounts = [row(one) for one in rows]
     accounts.extend(
         wire.manual_account(
             manual,
@@ -421,7 +424,7 @@ def _statements(request: Request) -> Response:
     return JSONResponse(
         {
             "currency": asked.currency,
-            "covered": wire.day(months.covered(lines)),
+            "covered": wire.day(months.covered(coverage_lines)),
             "total": wire.number(together.total(rows)),
             "accounts": accounts,
             "checks": [wire.check(check) for check in checks],
