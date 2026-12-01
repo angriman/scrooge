@@ -431,6 +431,11 @@ export const it: Messages = {
 	'cashflow.flowIn': 'Entrate',
 	'cashflow.saved': 'Risparmiato',
 	'cashflow.flowAria': 'Origine e destinazione dei flussi',
+	'cashflow.flowOfMoneyIn': '{pct} delle entrate',
+	'cashflow.flowOfSpending': '{pct} delle spese',
+	'cashflow.flowOfTotalFlow': '{pct} del flusso totale',
+	'cashflow.flowNodeAria': '{label}: {amount}, {detail}',
+	'cashflow.downloadFlowPngAria': 'Scarica il diagramma del flusso in PNG',
 	'cashflow.overTimeAria':
 		'Entrate sopra la linea e spese sotto, periodo per periodo, con il tasso di risparmio',
 	'cashflow.overTimeEmptyPeriod': 'Nessuna entrata o spesa in questo periodo.',
