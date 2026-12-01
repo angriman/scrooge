@@ -1,7 +1,7 @@
 export const en = {
 	'nav.pages': 'Pages',
 	'nav.skipToContent': 'Skip to content',
-	'nav.overview': 'Overview',
+	'nav.overview': 'Home',
 	'nav.cashflow': 'Cash flow',
 	'nav.investments': 'Investments',
 	'nav.accounts': 'Accounts',
@@ -143,7 +143,7 @@ export const en = {
 	'monthEnds.empty': 'No month to show yet.',
 	'monthEnds.failed': 'The month-ends could not be loaded: reload the page to try again.',
 
-	'overview.pageTitle': 'Overview · scrooge',
+	'overview.pageTitle': 'Home · scrooge',
 	'overview.title': 'Net worth',
 	'overview.ownerTitle': '{owner}’s net worth',
 	'overview.householdTitle': 'Household net worth',

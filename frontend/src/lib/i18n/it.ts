@@ -3,7 +3,7 @@ import type { Messages } from './en.js';
 export const it: Messages = {
 	'nav.pages': 'Pagine',
 	'nav.skipToContent': 'Salta al contenuto',
-	'nav.overview': 'Panoramica',
+	'nav.overview': 'Home',
 	'nav.cashflow': 'Flussi di cassa',
 	'nav.investments': 'Investimenti',
 	'nav.accounts': 'Conti',
@@ -149,7 +149,7 @@ export const it: Messages = {
 	'monthEnds.empty': 'Nessun mese da mostrare.',
 	'monthEnds.failed': 'Impossibile caricare i fine mese: ricarica la pagina per riprovare.',
 
-	'overview.pageTitle': 'Panoramica · scrooge',
+	'overview.pageTitle': 'Home · scrooge',
 	'overview.title': 'Patrimonio netto',
 	'overview.ownerTitle': 'Patrimonio netto di {owner}',
 	'overview.householdTitle': 'Patrimonio netto familiare',
