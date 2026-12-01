@@ -5,9 +5,10 @@ for each other field. Every change goes in the address, so a filter can be kept 
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Search from '@lucide/svelte/icons/search';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { Headed, KnownMerchants } from '#lib/types.js';
+	import type { AccountGroup, Headed, KnownMerchants } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import FilterChip from './FilterChip.svelte';
 	import MerchantPicker from './MerchantPicker.svelte';
@@ -19,6 +20,8 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		/** The fields as the address has them; an empty one is not set. */
 		values: Record<string, string>;
 		accounts: string[];
+		/** Grouped account choices (multi-currency parent -> parts); falls back to flat `accounts`. */
+		accountGroups?: AccountGroup[];
 		categories: Headed[];
 		kinds: string[];
 		today: string;
@@ -28,7 +31,25 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		onchange: (changes: Changes, typing?: boolean) => void;
 	}
 
-	let { values, accounts, categories, kinds, today, merchants, onchange }: Props = $props();
+	let { values, accounts, accountGroups, categories, kinds, today, merchants, onchange }: Props =
+		$props();
+
+	const resolvedAccountGroups = $derived<AccountGroup[]>(
+		accountGroups && accountGroups.length
+			? accountGroups
+			: accounts.map((name) => ({ name, parts: [name] }))
+	);
+	let accountOpen = $state(false);
+	let expandedAccountGroups = $state<Record<string, boolean>>({});
+	$effect(() => {
+		const active = values.account;
+		if (!active) return;
+		for (const group of resolvedAccountGroups) {
+			if (group.parts.length > 1 && group.name !== active && group.parts.includes(active)) {
+				if (!expandedAccountGroups[group.name]) expandedAccountGroups[group.name] = true;
+			}
+		}
+	});
 
 	// The search as it is typed: the address follows once typing stops for a moment.
 	let text = $state('');
@@ -204,14 +225,80 @@ for each other field. Every change goes in the address, so a filter can be kept 
 				label={t('transactions.chipAccount')}
 				value={values.account || null}
 				onclear={() => onchange({ account: null })}
+				bind:open={accountOpen}
 			>
 				{#snippet children(close)}
-					{@render list(
-						accounts.map((name) => ({ value: name, label: name })),
-						values.account,
-						'account',
-						close
-					)}
+					{#each resolvedAccountGroups as group (group.name)}
+						{#if group.parts.length > 1}
+							{@const isExpanded = Boolean(expandedAccountGroups[group.name])}
+							<div class="flex items-center gap-0.5">
+								<button
+									type="button"
+									aria-expanded={isExpanded}
+									aria-label={t(
+										isExpanded ? 'accounts.collapseSubAccounts' : 'accounts.expandSubAccounts',
+										{ account: group.name }
+									)}
+									onclick={() => (expandedAccountGroups[group.name] = !isExpanded)}
+									class="grid min-h-11 min-w-9 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-brand-soft hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
+								>
+									<ChevronDown
+										class={cn('size-3.5 transition-transform', !isExpanded && '-rotate-90')}
+										aria-hidden="true"
+									/>
+								</button>
+								<button
+									type="button"
+									class={cn(option, 'min-w-0 flex-1')}
+									aria-pressed={values.account === group.name}
+									onclick={() => {
+										onchange({ account: group.name });
+										close();
+									}}
+								>
+									<span class="truncate">{group.name}</span>
+									{#if values.account === group.name}
+										<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+									{/if}
+								</button>
+							</div>
+							{#if isExpanded}
+								<div class="ml-3.5 border-l border-line pl-2">
+									{#each group.parts as part (part)}
+										<button
+											type="button"
+											class={option}
+											aria-pressed={values.account === part}
+											onclick={() => {
+												onchange({ account: part });
+												close();
+											}}
+										>
+											<span class="truncate">{part}</span>
+											{#if values.account === part}
+												<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+											{/if}
+										</button>
+									{/each}
+								</div>
+							{/if}
+						{:else}
+							<button
+								type="button"
+								class={option}
+								aria-pressed={values.account === group.name}
+								onclick={() => {
+									onchange({ account: group.name });
+									close();
+								}}
+							>
+								<span class="truncate">{group.name}</span>
+								{#if values.account === group.name}
+									<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+								{/if}
+							</button>
+						{/if}
+					{/each}
 				{/snippet}
 			</FilterChip>
 		{/if}

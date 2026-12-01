@@ -7,8 +7,12 @@ import type {
 import {
 	accountsButtonLabel,
 	accountsParamFor,
+	choiceState,
+	isAllSelection,
+	isDefaultSelection,
 	parseTop,
 	sanitizeAccountsParam,
+	selectedLeafKeys,
 	shownTwr,
 	sliceColors,
 	sliceLabel,
@@ -95,6 +99,108 @@ describe('portfolioPerformance helpers', () => {
 		expect(accountsButtonLabel(solo, false)).toBe('IBKR');
 		const customTwo = CHOICES.map((c) => ({ ...c, included: c.key !== 'Anna:Pillar 3a' }));
 		expect(accountsButtonLabel(customTwo, true)).toBe('2 of 3 accounts');
+	});
+
+	it('handles multi-currency sub-accounts for tri-state, URL encoding, labels, and owner sanitization', () => {
+		const multi: PortfolioAccountChoice[] = [
+			{
+				key: 'Lukas:IBKR',
+				owner: 'Lukas',
+				name: 'IBKR',
+				accounts: ['IBKR CHF', 'IBKR USD'],
+				kind: 'investment',
+				default_included: true,
+				included: true,
+				sub_accounts: [
+					{ key: 'Lukas:IBKR CHF', name: 'IBKR CHF', currency: 'CHF', included: true },
+					{ key: 'Lukas:IBKR USD', name: 'IBKR USD', currency: 'USD', included: true }
+				]
+			},
+			{
+				key: 'Lukas:Revolut',
+				owner: 'Lukas',
+				name: 'Revolut',
+				accounts: ['Revolut CHF', 'Revolut EUR', 'Revolut USD'],
+				kind: 'bank',
+				default_included: false,
+				included: false,
+				sub_accounts: [
+					{ key: 'Lukas:Revolut CHF', name: 'Revolut CHF', currency: 'CHF', included: false },
+					{ key: 'Lukas:Revolut EUR', name: 'Revolut EUR', currency: 'EUR', included: false },
+					{ key: 'Lukas:Revolut USD', name: 'Revolut USD', currency: 'USD', included: false }
+				]
+			}
+		];
+
+		expect(choiceState(multi[0])).toBe('checked');
+		expect(choiceState(multi[1])).toBe('unchecked');
+		expect(isDefaultSelection(multi)).toBe(true);
+		expect(isAllSelection(multi)).toBe(false);
+		expect([...selectedLeafKeys(multi)]).toEqual(['Lukas:IBKR CHF', 'Lukas:IBKR USD']);
+
+		// All sub-accounts of Revolut selected emits parent key; default returns null; all returns *.
+		expect(accountsParamFor(multi, new Set(['Lukas:IBKR CHF', 'Lukas:IBKR USD']))).toBeNull();
+		expect(
+			accountsParamFor(
+				multi,
+				new Set(['Lukas:Revolut CHF', 'Lukas:Revolut EUR', 'Lukas:Revolut USD'])
+			)
+		).toBe('Lukas:Revolut');
+		expect(accountsParamFor(multi, new Set(['Lukas:Revolut CHF', 'Lukas:Revolut EUR']))).toBe(
+			'Lukas:Revolut CHF|Lukas:Revolut EUR'
+		);
+		expect(
+			accountsParamFor(
+				multi,
+				new Set([
+					'Lukas:IBKR CHF',
+					'Lukas:IBKR USD',
+					'Lukas:Revolut CHF',
+					'Lukas:Revolut EUR',
+					'Lukas:Revolut USD'
+				])
+			)
+		).toBe('*');
+
+		// Partial sub-account state reports mixed and formats button labels accurately.
+		const singleSub: PortfolioAccountChoice[] = [
+			{
+				...multi[0],
+				included: false,
+				sub_accounts: multi[0].sub_accounts!.map((s) => ({ ...s, included: false }))
+			},
+			{
+				...multi[1],
+				included: true,
+				sub_accounts: multi[1].sub_accounts!.map((s) => ({
+					...s,
+					included: s.key === 'Lukas:Revolut EUR'
+				}))
+			}
+		];
+		expect(choiceState(singleSub[1])).toBe('mixed');
+		expect(isDefaultSelection(singleSub)).toBe(false);
+		expect(accountsButtonLabel(singleSub, false)).toBe('Revolut EUR');
+		expect(accountsButtonLabel(singleSub, true)).toBe('Revolut EUR (Lukas)');
+
+		const twoOfThree: PortfolioAccountChoice[] = [
+			singleSub[0],
+			{
+				...multi[1],
+				included: true,
+				sub_accounts: multi[1].sub_accounts!.map((s) => ({
+					...s,
+					included: s.key !== 'Lukas:Revolut USD'
+				}))
+			}
+		];
+		expect(accountsButtonLabel(twoOfThree, false)).toBe('Revolut (2/3)');
+		expect(accountsButtonLabel(twoOfThree, true)).toBe('Revolut (Lukas) (2/3)');
+
+		// Owner sanitization preserves sub-account keys belonging to the selected owner.
+		expect(sanitizeAccountsParam('Lukas:Revolut EUR|Anna:Revolut CHF', 'Lukas')).toBe(
+			'Lukas:Revolut EUR'
+		);
 	});
 
 	it('aggregates slices beyond top-X into Others with exact cent sums', () => {
