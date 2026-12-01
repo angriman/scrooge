@@ -127,12 +127,14 @@ class Measured:
 
 @dataclass(frozen=True, slots=True)
 class Point:
-    """One day of the chart: what the accounts were worth, and what had been put in."""
+    """One day of the chart: worth, money put in, and cumulative time-weighted returns."""
 
     day: date
     value: Decimal
     invested: Decimal  # the value at the start of the range and the net flows since
     benchmarks: tuple[Decimal, ...] = ()  # the line of each of `Performance.benchmarks`
+    twr: Decimal | None = None  # cumulative TWR in percent; None before start
+    benchmark_returns: tuple[Decimal | None, ...] = ()  # cumulative TWR % of each benchmark
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +170,33 @@ class Performance:
 # ---------------------------------------------------------------------------- rates of return
 
 
+def _link_returns(
+    values: Sequence[Decimal],
+    flows: Sequence[Decimal],
+    *,
+    late: Sequence[Decimal] = (),
+    floor: Sequence[Decimal] = (),
+) -> tuple[Decimal, int, tuple[Decimal | None, ...]]:
+    put_in, started = values[0], values[0] > 0
+    grown, since = Decimal(1), 0
+    series: list[Decimal | None] = [None] * len(values)
+    for day in range(1, len(values)):
+        flow = flows[day]
+        at_close = late[day] if late else Decimal(0)
+        put_in += flow
+        started = started or put_in > 0
+        cash = flow - at_close
+        invested = values[day - 1] + max(cash, Decimal(0))
+        if started and invested >= (floor[day] if floor else FLOOR) and values[day] >= 0:
+            grown *= (values[day] - min(cash, Decimal(0)) - at_close) / invested
+            if not since:
+                since = day
+                series[day - 1] = Decimal("0.00")
+        if since:
+            series[day] = _percent(grown - 1)
+    return grown - 1, since, tuple(series)
+
+
 def time_weighted(
     values: Sequence[Decimal],
     flows: Sequence[Decimal],
@@ -193,20 +222,22 @@ def time_weighted(
     invested says that money put in is missing, not what was returned. None when every day is
     left out.
     """
-    put_in, started = values[0], values[0] > 0
-    grown, since = Decimal(1), 0
-    for day in range(1, len(values)):
-        flow = flows[day]
-        at_close = late[day] if late else Decimal(0)
-        put_in += flow
-        started = started or put_in > 0
-        cash = flow - at_close
-        invested = values[day - 1] + max(cash, Decimal(0))
-        if not started or invested < (floor[day] if floor else FLOOR) or values[day] < 0:
-            continue
-        grown *= (values[day] - min(cash, Decimal(0)) - at_close) / invested
-        since = since or day
-    return (grown - 1, since) if since else None
+    returned, since, _ = _link_returns(values, flows, late=late, floor=floor)
+    return (returned, since) if since else None
+
+
+def time_weighted_series(
+    values: Sequence[Decimal],
+    flows: Sequence[Decimal],
+    *,
+    late: Sequence[Decimal] = (),
+    floor: Sequence[Decimal] = (),
+) -> tuple[Decimal | None, ...]:
+    """Cumulative time-weighted return in percent on each day of `values`, linked identically to
+    `time_weighted`: None before `since - 1`, `0.00` at `since - 1`, and carried forward across
+    any later skipped day."""
+    _, _, series = _link_returns(values, flows, late=late, floor=floor)
+    return series
 
 
 def money_weighted(dated: Sequence[tuple[int, Decimal]], period: int = _YEAR) -> Decimal | None:
@@ -520,12 +551,23 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
     followed, unbenchmarked, missing_benchmarks = _followed(
         conn, benchmarks, range_days, every, totals=totals, currency=currency
     )
+    twr_series = time_weighted_series(every.values, every.flows, late=every.late, floor=floor)
     invested, points = total[0], []
     for at, day in enumerate(range_days):
         if at:
             invested += put[at]
         lines = tuple(each.values[at] for each in followed)
-        points.append(Point(day, total[at].quantize(_CENT), invested.quantize(_CENT), lines))
+        bench_returns = tuple(each.returns[at] for each in followed)
+        points.append(
+            Point(
+                day,
+                total[at].quantize(_CENT),
+                invested.quantize(_CENT),
+                lines,
+                twr_series[at],
+                bench_returns,
+            )
+        )
     rows = [
         Holder(
             owner_,

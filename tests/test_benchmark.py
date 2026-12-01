@@ -60,6 +60,7 @@ def test_the_money_put_in_is_followed_into_the_benchmark_through_a_split(
     # split 22 at 60, of which 500 are sold.
     assert followed.values == (D("1000.00"), D("1000.00"), D("1210.00"), D("1210.00"), D("820.00"))
     assert followed.benchmark == Benchmark("VT", D("20.00"))  # 120 / 100
+    assert followed.returns == (D("0.00"), D("0.00"), D("10.00"), D("10.00"), D("20.00"))
 
 
 def test_its_return_counts_from_the_day_asked_and_in_the_currency_asked(
@@ -75,6 +76,7 @@ def test_its_return_counts_from_the_day_asked_and_in_the_currency_asked(
     assert followed.values == (D(0), D(0), D(0))  # nothing was put in
     # 80 francs on the 2nd, 99 on the 3rd: the dollar's rise is part of it.
     assert followed.benchmark.returned == D("23.75")
+    assert followed.returns == (None, D("0.00"), D("23.75"))
 
 
 def test_shares_moved_in_kind_are_followed_at_the_close_of_their_day(
@@ -166,6 +168,8 @@ def test_the_investments_are_set_beside_each_benchmark_and_one_without_closes_is
     # at that of the 9th; 150 at 120 at the end.
     assert [point.benchmarks for point in shown.points[:2]] == [(D(0),), (D("10000.00"),)]
     assert shown.points[-1].benchmarks == (D("18000.00"),)
+    assert shown.points[0].benchmark_returns == (D("0.00"),)
+    assert shown.points[-1].benchmark_returns == (D("20.00"),)
 
 
 def test_a_benchmark_s_return_counts_from_where_the_time_weighted_return_does(
@@ -233,6 +237,7 @@ def test_multi_asset_portfolio_splits_flows_withdraws_pro_rata_and_rebalances_an
     assert followed.values == (D("1000.00"), D("1600.00"), D("1796.00"), D("1596.00"))
     assert followed.gains == (D("0.00"), D("600.00"), D("696.00"), D("696.00"))
     assert followed.benchmark == Benchmark("60_40", D("69.60"))
+    assert followed.returns == (D("0.00"), D("60.00"), D("69.60"), D("69.60"))
 
     wiped = benchmark.follow(conn, "60_40", [d0, d1], [D(100), D(-500)], currency="USD")
     assert wiped.values == (D("100.00"), D("0.00"))

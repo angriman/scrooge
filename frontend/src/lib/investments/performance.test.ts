@@ -2,16 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount } from '#lib/types.js';
 import {
+	benchmarkDelta,
 	compared,
+	cumulativeGain,
 	described,
 	direction,
+	dualPlot,
+	formatCurrencyTick,
+	formatReturnTick,
 	instead,
 	missingBenchmarksNote,
 	mwrPer,
 	nearest,
+	netFlowsToDate,
+	niceTicks,
 	over,
 	plot,
 	rangeOf,
+	resolvePointIndex,
+	resolveView,
 	twrSinceNote
 } from './performance.js';
 
@@ -82,9 +91,30 @@ describe('the chart', () => {
 		left: 10
 	};
 	const series: InvestedDay[] = [
-		{ day: '2026-09-01', value: '0.00', invested: '0.00', benchmarks: [] },
-		{ day: '2026-09-02', value: '1000.00', invested: '1000.00', benchmarks: [] },
-		{ day: '2026-09-11', value: '1100.00', invested: '1000.00', benchmarks: [] }
+		{
+			day: '2026-09-01',
+			value: '0.00',
+			invested: '0.00',
+			benchmarks: [],
+			twr: '0.00',
+			benchmark_returns: []
+		},
+		{
+			day: '2026-09-02',
+			value: '1000.00',
+			invested: '1000.00',
+			benchmarks: [],
+			twr: '0.00',
+			benchmark_returns: []
+		},
+		{
+			day: '2026-09-11',
+			value: '1100.00',
+			invested: '1000.00',
+			benchmarks: [],
+			twr: '10.00',
+			benchmark_returns: []
+		}
 	];
 
 	it('runs across by day and up by amount, both lines on one scale', () => {
@@ -225,5 +255,217 @@ describe('the benchmarks', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('view resolution', () => {
+	it('resolves missing, holdings, legacy performance, and unknown views to holdings', () => {
+		expect(resolveView(null)).toBe('holdings');
+		expect(resolveView('holdings')).toBe('holdings');
+		expect(resolveView('performance')).toBe('holdings');
+		expect(resolveView('unknown')).toBe('holdings');
+	});
+
+	it('resolves payouts and legacy income to payouts', () => {
+		expect(resolveView('payouts')).toBe('payouts');
+		expect(resolveView('income')).toBe('payouts');
+	});
+});
+
+describe('dual-axis plot and hero metrics', () => {
+	const frame = {
+		width: 600,
+		height: 264,
+		top: 12,
+		right: 54,
+		bottom: 26,
+		left: 56
+	};
+
+	it('scales currency left axis independently from percentage right axis', () => {
+		const series: InvestedDay[] = [
+			{
+				day: '2026-01-01',
+				value: '10000.00',
+				invested: '10000.00',
+				benchmarks: ['10000.00'],
+				twr: '0.00',
+				benchmark_returns: ['0.00']
+			},
+			{
+				day: '2026-06-01',
+				value: '12500.00',
+				invested: '11000.00',
+				benchmarks: ['11500.00'],
+				twr: '14.50',
+				benchmark_returns: ['5.00']
+			},
+			{
+				day: '2026-09-30',
+				value: '15000.00',
+				invested: '12000.00',
+				benchmarks: ['13200.00'],
+				twr: '25.00',
+				benchmark_returns: ['10.00']
+			}
+		];
+		const drawn = dualPlot(series, frame)!;
+		expect(drawn).not.toBeNull();
+		expect(drawn.hasReturns).toBe(true);
+		expect(drawn.valueLow).toBeLessThanOrEqual(10000);
+		expect(drawn.valueHigh).toBeGreaterThanOrEqual(15000);
+		expect(drawn.returnLow).toBe(0);
+		expect(drawn.returnHigh).toBeGreaterThanOrEqual(25);
+		expect(drawn.zeroReturnY).toBeNull();
+		expect(drawn.value).toMatch(/^M.*L.*L/);
+		expect(drawn.invested).toMatch(/^M.*L.*L/);
+		expect(drawn.twr).toMatch(/^M.*L.*L/);
+		expect(drawn.benchmarkReturns).toHaveLength(1);
+		expect(drawn.benchmarkReturns[0]).toMatch(/^M.*L.*L/);
+		expect(drawn.xTicks.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('skips leading null return points when TWR starts after the range start', () => {
+		const series: InvestedDay[] = [
+			{
+				day: '2026-08-30',
+				value: '0.00',
+				invested: '0.00',
+				benchmarks: ['0.00'],
+				twr: null,
+				benchmark_returns: [null]
+			},
+			{
+				day: '2026-09-09',
+				value: '0.00',
+				invested: '0.00',
+				benchmarks: ['0.00'],
+				twr: '0.00',
+				benchmark_returns: ['0.00']
+			},
+			{
+				day: '2026-09-30',
+				value: '1050.00',
+				invested: '1000.00',
+				benchmarks: ['1120.00'],
+				twr: '5.00',
+				benchmark_returns: ['12.00']
+			}
+		];
+		const drawn = dualPlot(series, frame)!;
+		expect(drawn.twrYs[0]).toBeNull();
+		expect(drawn.twrYs[1]).not.toBeNull();
+		expect(drawn.benchmarkReturnYs[0][0]).toBeNull();
+		expect(drawn.benchmarkReturnYs[0][1]).not.toBeNull();
+		// Path starts at the second point (index 1), not index 0.
+		expect(drawn.twr.startsWith(`M${Math.round(drawn.xs[1] * 10) / 10},`)).toBe(true);
+		expect(drawn.benchmarkReturns[0].startsWith(`M${Math.round(drawn.xs[1] * 10) / 10},`)).toBe(
+			true
+		);
+	});
+
+	it('computes zeroReturnY when returns cross from negative to positive', () => {
+		const series: InvestedDay[] = [
+			{
+				day: '2026-09-01',
+				value: '1000.00',
+				invested: '1000.00',
+				benchmarks: [],
+				twr: '0.00',
+				benchmark_returns: []
+			},
+			{
+				day: '2026-09-10',
+				value: '950.00',
+				invested: '1000.00',
+				benchmarks: [],
+				twr: '-5.00',
+				benchmark_returns: []
+			},
+			{
+				day: '2026-09-20',
+				value: '1080.00',
+				invested: '1000.00',
+				benchmarks: [],
+				twr: '8.00',
+				benchmark_returns: []
+			}
+		];
+		const drawn = dualPlot(series, frame)!;
+		expect(drawn.returnLow).toBeLessThan(0);
+		expect(drawn.returnHigh).toBeGreaterThan(0);
+		expect(drawn.zeroReturnY).toBe(drawn.yReturn(0));
+		expect(drawn.returnTicks).toContain(0);
+	});
+
+	it('handles flat cash-only series, all-null returns, and short/degenerate inputs safely', () => {
+		const flat: InvestedDay[] = [
+			{
+				day: '2026-09-01',
+				value: '5000.00',
+				invested: '5000.00',
+				benchmarks: [],
+				twr: '0.00',
+				benchmark_returns: []
+			},
+			{
+				day: '2026-09-30',
+				value: '5000.00',
+				invested: '5000.00',
+				benchmarks: [],
+				twr: '0.00',
+				benchmark_returns: []
+			}
+		];
+		const drawnFlat = dualPlot(flat, frame)!;
+		expect(Number.isFinite(drawnFlat.yValue(5000))).toBe(true);
+		expect(drawnFlat.returnTicks).toEqual([-1, 0, 1]);
+		expect(drawnFlat.zeroReturnY).toBe(drawnFlat.yReturn(0));
+
+		const noTwr = flat.map((pt) => ({ ...pt, twr: null }));
+		const drawnNoTwr = dualPlot(noTwr, frame)!;
+		expect(drawnNoTwr.hasReturns).toBe(false);
+		expect(drawnNoTwr.twr).toBe('');
+		expect(drawnNoTwr.zeroReturnY).toBeNull();
+
+		expect(dualPlot(flat.slice(0, 1), frame)).toBeNull();
+		expect(dualPlot(flat, { ...frame, width: 80 })).toBeNull();
+	});
+
+	it('formats ticks with currency symbols and exact percentage signs', () => {
+		expect(niceTicks(0, 17550, 4)).toEqual([0, 5000, 10000, 15000, 20000]);
+		expect(niceTicks(-4.2, 12.8, 4)).toEqual([-5, 0, 5, 10, 15]);
+		expect(formatCurrencyTick(15000, 'USD')).toBe('$15k');
+		expect(formatCurrencyTick(20000, 'EUR')).toBe('€20k');
+		expect(formatCurrencyTick(-5000, 'GBP')).toBe('−£5k');
+		expect(formatCurrencyTick(15000, 'CHF')).toBe('15k');
+		expect(formatReturnTick(0)).toBe('0%');
+		expect(formatReturnTick(5)).toBe('+5%');
+		expect(formatReturnTick(-2.5)).toBe('−2.5%');
+	});
+
+	it('computes exact cumulative gain, net flows to date, and benchmark deltas', () => {
+		expect(cumulativeGain({ value: '15070.00', invested: '15000.00' })).toBe('70.00');
+		expect(cumulativeGain({ value: '9500.25', invested: '10000.00' })).toBe('-499.75');
+		expect(netFlowsToDate({ invested: '17500.00' }, '12500.00')).toBe('5000.00');
+		expect(netFlowsToDate({ invested: '8000.00' }, '10000.00')).toBe('-2000.00');
+		expect(benchmarkDelta('12.50', '10.00')).toBe('2.50');
+		expect(benchmarkDelta('8.00', '10.25')).toBe('-2.25');
+		expect(benchmarkDelta(null, '10.00')).toBeNull();
+		expect(benchmarkDelta('10.00', null)).toBeNull();
+	});
+
+	it('handles keyboard scrubbing navigation cleanly', () => {
+		expect(resolvePointIndex('ArrowLeft', null, 5)).toBe(4);
+		expect(resolvePointIndex('ArrowLeft', 2, 5)).toBe(1);
+		expect(resolvePointIndex('ArrowLeft', 0, 5)).toBe(0);
+		expect(resolvePointIndex('ArrowRight', null, 5)).toBe(0);
+		expect(resolvePointIndex('ArrowRight', 2, 5)).toBe(3);
+		expect(resolvePointIndex('ArrowRight', 4, 5)).toBe(4);
+		expect(resolvePointIndex('Home', 3, 5)).toBe(0);
+		expect(resolvePointIndex('End', 1, 5)).toBe(4);
+		expect(resolvePointIndex('Escape', 2, 5)).toBeNull();
+		expect(resolvePointIndex('Enter', 2, 5)).toBeUndefined();
+		expect(resolvePointIndex('ArrowLeft', null, 0)).toBeUndefined();
 	});
 });

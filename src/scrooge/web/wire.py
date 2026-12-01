@@ -1134,12 +1134,12 @@ def _baseline_spec(spec: benchmark.BaselineSpec) -> JSON:
 def performance_report(shown: performance.Performance) -> JSON:
     """What the investment accounts returned over a range, in one currency: in all and account
     by account, and day by day (week by week over a long range) what they were worth against
-    the money put in. `twr` is in percent over the range, from `twr_since` when that is later
-    than `first`; `mwr` in percent a year when `mwr_a_year`, over the range otherwise.
-    `benchmarks` are what holding each returned in percent over the days `twr` counts; each
-    day's `benchmarks` are their lines, in the same order: what the money put in would be
-    worth in each (`scrooge.benchmark`). `missing_benchmarks` names those left out for want of
-    stored closes or rates."""
+    the money put in, alongside cumulative time-weighted returns in percent. `twr` is in percent
+    over the range, from `twr_since` when that is later than `first`; `mwr` in percent a year
+    when `mwr_a_year`, over the range otherwise. `benchmarks` are what holding each returned in
+    percent over the days `twr` counts; each day's `benchmarks` are their simulated worth lines
+    and `benchmark_returns` their cumulative TWR % lines, in the same order (`scrooge.benchmark`).
+    `missing_benchmarks` names those left out for want of stored closes or rates."""
     return {
         "currency": shown.currency,
         "range": shown.range,
@@ -1154,6 +1154,8 @@ def performance_report(shown: performance.Performance) -> JSON:
                 "value": number(point.value),
                 "invested": number(point.invested),
                 "benchmarks": [number(value) for value in point.benchmarks],
+                "twr": number(point.twr),
+                "benchmark_returns": [number(value) for value in point.benchmark_returns],
             }
             for point in shown.points
         ],

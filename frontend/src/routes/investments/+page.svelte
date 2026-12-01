@@ -3,6 +3,7 @@
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { percent, percentOf, sum } from '#lib/format/number.js';
@@ -13,18 +14,17 @@
 	import Spread from '#lib/holdings/Spread.svelte';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { findHolding, holdingKey, holdingParam } from '#lib/holdings/returns.js';
-	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import BaselinePicker from '#lib/investments/BaselinePicker.svelte';
+	import AccountsBreakdown from '#lib/investments/AccountsBreakdown.svelte';
 	import { parseCompareParam } from '#lib/investments/baselines.js';
 	import Costs from '#lib/investments/Costs.svelte';
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
-	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
-	import * as returns from '#lib/investments/performance.js';
 	import Pensions from '#lib/investments/Pensions.svelte';
 	import { DEFAULT_PERIOD, periodOf } from '#lib/investments/pensions.js';
-	import Returns from '#lib/investments/Returns.svelte';
+	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
+	import * as returns from '#lib/investments/performance.js';
+	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
 	import type { HeldInstrument } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -38,18 +38,19 @@
 
 	let { data }: PageProps = $props();
 
-	const held = $derived(data.held?.holdings);
+	const held = $derived(data.held?.holdings ?? null);
+	const pensions = $derived(data.pensions?.pensions ?? null);
+	const perfReport = $derived(data.performance?.performance ?? null);
 	const errors = $derived([
-		...new Set(
-			data.held
-				? [...data.held.errors, ...(data.pensions?.errors ?? [])]
-				: [
-						...(data.income?.errors ?? data.performance?.errors ?? []),
-						...(data.costs?.sent?.errors ?? [])
-					]
-		)
+		...new Set([
+			...(data.held?.errors ?? []),
+			...(data.pensions?.errors ?? []),
+			...(data.performance?.errors ?? []),
+			...(data.income?.errors ?? []),
+			...(data.costs?.sent?.errors ?? [])
+		])
 	]);
-	const pensions = $derived(data.pensions?.pensions);
+
 	// The period the pensions' change is over: only the address changes, the figures of both
 	// are there.
 	const period = $derived(periodOf(here().searchParams.get('pension')));
@@ -76,40 +77,31 @@
 		return share === null ? null : { count, share };
 	});
 
-	// What the investments returned, what is held, or what they paid: each view loads its own
-	// figures. An address without a view, as every link to the page had before, shows the
-	// returns; legacy `view=income` links open Payouts.
+	// Two views: Holdings (default, folding in the Performance hero & accounts breakdown; legacy
+	// `view=performance` resolves here too) and Payouts (`view=payouts` or legacy `view=income`).
 	const views = $derived([
-		{ value: 'performance' as const, label: t('investments.viewPerformance') },
 		{ value: 'holdings' as const, label: t('investments.viewHoldings') },
 		{ value: 'payouts' as const, label: t('investments.viewIncome') }
 	]);
-	const perfReport = $derived(data.performance?.performance ?? null);
+	const view = $derived(returns.resolveView(page.url.searchParams.get('view')));
+	const pageTitle = $derived(
+		view === 'payouts' ? t('investments.pageTitlePayouts') : t('investments.pageTitleHoldings')
+	);
+
 	const perfRanges = $derived(
 		returns.rangeOptions(perfReport?.history_first ?? null, perfReport?.history_last ?? null)
-	);
-	const rawView = $derived(page.url.searchParams.get('view'));
-	const view = $derived(
-		rawView === 'holdings'
-			? ('holdings' as const)
-			: rawView === 'payouts' || rawView === 'income'
-				? ('payouts' as const)
-				: ('performance' as const)
-	);
-	const pageTitle = $derived(
-		view === 'holdings'
-			? t('investments.pageTitleHoldings')
-			: view === 'payouts'
-				? t('investments.pageTitlePayouts')
-				: t('investments.pageTitlePerformance')
 	);
 	const range = $derived(returns.rangeOf(page.url.searchParams.get('range')));
 	const perfSelectedRange = $derived(
 		perfRanges.some((option) => option.value === range) ? range : ''
 	);
 	const compareSelected = $derived(parseCompareParam(page.url.searchParams.get('compare')));
+
 	const ranges = $derived(data.income?.ranges ?? []);
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
+	const showHero = $derived(Boolean(perfReport && (perfReport.totals || perfReport.history_first)));
+	const hasSecurities = $derived(Boolean(held && held.day && held.holdings.length > 0));
+	const hasPensions = $derived(Boolean(pensions?.day && pensions.pensions.length > 0));
 	const showBills = $derived(Boolean(held && held.ladder.length >= 2 && held.ladder_day));
 
 	const holdingQuery = $derived(detailOf(here(), 'holding'));
@@ -167,36 +159,16 @@
 		onchange={(value) =>
 			show(
 				here(),
-				value === 'performance'
-					? { view: null, from: null, to: null, holding: null }
-					: {
-							view: value,
-							...(value === 'holdings'
-								? { from: null, to: null }
-								: { pension: null, holding: null })
-						}
+				value === 'holdings'
+					? { view: null, from: null, to: null }
+					: { view: 'payouts', pension: null, holding: null }
 			)}
 	/>
-	{#if view === 'performance' && perfReport?.history_first}
-		<div class="flex flex-wrap items-center gap-2">
-			<BaselinePicker
-				options={perfReport.available_baselines}
-				selected={compareSelected}
-				onchange={(next) => show(here(), { compare: next })}
-			/>
-			<Segmented
-				label={t('overview.rangeAria')}
-				value={perfSelectedRange}
-				options={perfRanges}
-				onchange={(value) => show(here(), { range: value })}
-			/>
-		</div>
-	{/if}
 	{#if view === 'payouts' && ranges.length}
 		<Segmented
 			label={t('overview.rangeAria')}
 			value={chosen}
-			options={ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
+			options={ranges.map((item) => ({ value: item.key, label: rangePillLabel(item) }))}
 			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
 		/>
 	{/if}
@@ -212,33 +184,7 @@
 	</p>
 {/each}
 
-{#if data.performance}
-	{#if !data.performance.performance.totals}
-		{#if !errors.length}
-			{#if perfReport?.history_first}
-				<EmptyState
-					heading={t('investments.noRangeDataHeading')}
-					body={t('investments.noRangeDataBody')}
-				/>
-			{:else}
-				<EmptyState
-					heading={t('investments.noAccountsHeading')}
-					body={t('investments.noAccountsBody')}
-				/>
-			{/if}
-		{:else}
-			<h1 class="sr-only">{t('nav.investments')}</h1>
-		{/if}
-	{:else}
-		<Returns
-			performance={data.performance.performance}
-			{range}
-			{people}
-			token={data.session.prices ? data.session.token : null}
-			onfetched={() => invalidateAll()}
-		/>
-	{/if}
-{:else if data.income}
+{#if data.income}
 	{#if !data.income.income?.through}
 		{#if !errors.length}
 			<EmptyState heading={t('overview.emptyHeading')} body={t('investments.incomeEmptyBody')} />
@@ -262,135 +208,195 @@
 			<Costs costs={data.costs.sent?.costs ?? null} unavailable={data.costs.unavailable} {owner} />
 		{/if}
 	{/if}
-{:else if !held || !held.day}
+{:else if !showHero && !hasSecurities && !hasPensions}
 	{#if !errors.length}
-		<EmptyState heading={t('overview.emptyHeading')} body={t('investments.holdingsEmptyBody')} />
+		{#if held && held.day}
+			<EmptyState
+				heading={t('investments.noSecuritiesHeading')}
+				body={t('investments.noSecuritiesBody')}
+			/>
+		{:else}
+			<EmptyState heading={t('overview.emptyHeading')} body={t('investments.holdingsEmptyBody')} />
+		{/if}
 	{:else}
 		<h1 class="sr-only">{t('nav.investments')}</h1>
 	{/if}
-{:else if !held.holdings.length}
-	<EmptyState
-		heading={t('investments.noSecuritiesHeading')}
-		body={t('investments.noSecuritiesBody')}
-	/>
-	{@render pensionGroup()}
 {:else}
-	<!-- The lead: what securities are worth, what they gained since bought, and their map. -->
-	<section
-		class="rounded-lead border border-line bg-panel px-5 pt-5 pb-4"
-		aria-labelledby="securities"
-	>
-		<div
-			class="grid grid-cols-1 gap-x-10 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_note']"
+	<!-- 1. IBKR-style dual-axis Performance & Value hero card -->
+	{#if showHero && perfReport}
+		<PerformanceHero
+			performance={perfReport}
+			{range}
+			ranges={perfRanges}
+			selectedRange={perfSelectedRange}
+			{compareSelected}
+			{owner}
+			peopleCount={data.session.people.length}
+			token={data.session.prices ? data.session.token : null}
+			onrange={(value) => show(here(), { range: value })}
+			oncompare={(next) => show(here(), { compare: next })}
+			onfetched={() => invalidateAll()}
+		/>
+	{/if}
+
+	<!-- 2. Holdings Map (treemap) & 3. Holdings List + SidePanel -->
+	{#if hasSecurities && held}
+		<section
+			class={cn(
+				showHero ? 'mt-6 rounded-panel' : 'rounded-lead',
+				'border border-line bg-panel px-5 pt-5 pb-4'
+			)}
+			aria-labelledby="securities"
 		>
-			<h1 id="securities" class="text-small text-ink-secondary [grid-area:title]">{title}</h1>
-			<p class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]">
-				<Amount value={held.total} currency={held.currency} />
-			</p>
-			<p class="mt-1 text-small text-ink-muted [grid-area:when]">
-				{t(
-					held.accounts === 1
-						? 'investments.holdingsSummaryOneAccount'
-						: 'investments.holdingsSummaryManyAccounts',
-					{
-						holdings: held.holdings.length,
-						accounts: held.accounts,
-						date: day(held.day)
-					}
-				)}
-			</p>
-			<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
-				{t('investments.sinceBought')}
-			</p>
-			<Performance
-				amount={held.cost === '0' && held.unknown_cost ? null : held.gain}
-				percent={held.return_percent}
-				class="mt-1 [grid-area:moved] sm:justify-end"
-			/>
-			{#if held.unknown_cost && costed}
-				<p class="mt-1 text-small text-ink-muted [grid-area:note] sm:text-right">
-					{t(costed.count === 1 ? 'investments.unknownCostOne' : 'investments.unknownCostMany', {
-						count: costed.count,
-						share: percent(costed.share, 0)
-					})}
+			<div
+				class="grid grid-cols-1 gap-x-10 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_note']"
+			>
+				<svelte:element
+					this={showHero ? 'h2' : 'h1'}
+					id="securities"
+					class="text-small text-ink-secondary [grid-area:title]"
+				>
+					{title}
+				</svelte:element>
+				<p
+					class={cn(
+						'mt-1 font-medium tracking-tight text-ink [grid-area:figure]',
+						showHero ? 'text-figure' : 'text-hero'
+					)}
+				>
+					<Amount value={held.total} currency={held.currency} />
 				</p>
-			{/if}
-		</div>
-		<div class="mt-5">
-			<HoldingsMap holdings={held.holdings} currency={held.currency} onchoose={chooseFromMap} />
-		</div>
-	</section>
+				<p class="mt-1 text-small text-ink-muted [grid-area:when]">
+					{t(
+						held.accounts === 1
+							? 'investments.holdingsSummaryOneAccount'
+							: 'investments.holdingsSummaryManyAccounts',
+						{
+							holdings: held.holdings.length,
+							accounts: held.accounts,
+							date: day(held.day!)
+						}
+					)}
+				</p>
+				<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
+					{t('investments.sinceBought')}
+				</p>
+				<Performance
+					amount={held.cost === '0' && held.unknown_cost ? null : held.gain}
+					percent={held.return_percent}
+					class="mt-1 [grid-area:moved] sm:justify-end"
+				/>
+				{#if held.unknown_cost && costed}
+					<p class="mt-1 text-small text-ink-muted [grid-area:note] sm:text-right">
+						{t(costed.count === 1 ? 'investments.unknownCostOne' : 'investments.unknownCostMany', {
+							count: costed.count,
+							share: percent(costed.share, 0)
+						})}
+					</p>
+				{/if}
+			</div>
+			<div class="mt-5">
+				<HoldingsMap holdings={held.holdings} currency={held.currency} onchoose={chooseFromMap} />
+			</div>
+		</section>
 
-	<HoldingsList
-		holdings={held.holdings}
-		logos={data.held?.logos ?? {}}
-		currency={held.currency}
-		selected={chosenKey}
-		onchoose={chooseFromList}
-	/>
+		<HoldingsList
+			holdings={held.holdings}
+			logos={data.held?.logos ?? {}}
+			currency={held.currency}
+			selected={chosenKey}
+			onchoose={chooseFromList}
+		/>
 
-	<SidePanel
-		open={Boolean(chosenHolding)}
-		title={panelHolding ? holdingName(panelHolding) : ''}
-		subject={chosenKey}
-		onclose={closeHolding}
-		returnFocus={returnHoldingFocus}
-	>
-		{#snippet leading()}
-			{#if panelHolding && data.held?.logos?.[panelHolding.symbol]}
-				<img
-					src={data.held.logos[panelHolding.symbol]}
-					alt=""
-					class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+		<SidePanel
+			open={Boolean(chosenHolding)}
+			title={panelHolding ? holdingName(panelHolding) : ''}
+			subject={chosenKey}
+			onclose={closeHolding}
+			returnFocus={returnHoldingFocus}
+		>
+			{#snippet leading()}
+				{#if panelHolding && data.held?.logos?.[panelHolding.symbol]}
+					<img
+						src={data.held.logos[panelHolding.symbol]}
+						alt=""
+						class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+					/>
+				{/if}
+			{/snippet}
+			{#snippet meta()}
+				{#if panelHolding}
+					{@const display = holdingName(panelHolding)}
+					{@const due = holdingDue(panelHolding)}
+					<span class="flex flex-wrap items-center gap-1.5">
+						<Swatch color={assetColor(panelHolding.asset)} class="size-2 rounded-full" />
+						<span class="text-ink-secondary">{assetName(panelHolding.asset)}</span>
+						{#if due}<span class="text-ink-secondary">{due}</span>{/if}
+						{#if display !== panelHolding.symbol}<span>{panelHolding.symbol}</span>{/if}
+						{#if panelHolding.positions.length > 1}
+							<span>{t('holdings.inAccounts', { count: panelHolding.positions.length })}</span>
+						{/if}
+					</span>
+				{/if}
+			{/snippet}
+			{#if panelHolding}
+				<HoldingDetails
+					holding={panelHolding}
+					hasLogo={Boolean(data.held?.logos?.[panelHolding.symbol])}
+					currency={held.currency}
+					lastDay={held.day!}
+					{people}
+					{owner}
+					token={data.session.read_only ? null : data.session.token}
+					onlogo={() => invalidateAll()}
 				/>
 			{/if}
-		{/snippet}
-		{#snippet meta()}
-			{#if panelHolding}
-				{@const display = holdingName(panelHolding)}
-				{@const due = holdingDue(panelHolding)}
-				<span class="flex flex-wrap items-center gap-1.5">
-					<Swatch color={assetColor(panelHolding.asset)} class="size-2 rounded-full" />
-					<span class="text-ink-secondary">{assetName(panelHolding.asset)}</span>
-					{#if due}<span class="text-ink-secondary">{due}</span>{/if}
-					{#if display !== panelHolding.symbol}<span>{panelHolding.symbol}</span>{/if}
-					{#if panelHolding.positions.length > 1}
-						<span>{t('holdings.inAccounts', { count: panelHolding.positions.length })}</span>
-					{/if}
-				</span>
-			{/if}
-		{/snippet}
-		{#if panelHolding}
-			<HoldingDetails
-				holding={panelHolding}
-				hasLogo={Boolean(data.held?.logos?.[panelHolding.symbol])}
-				currency={held.currency}
-				lastDay={held.day}
-				{people}
-				{owner}
-				token={data.session.read_only ? null : data.session.token}
-				onlogo={() => invalidateAll()}
+		</SidePanel>
+	{:else if held && held.day}
+		{#if showHero}
+			<section class="mt-6 rounded-panel border border-line bg-panel px-5 py-6 text-center">
+				<h2 class="text-title font-medium text-ink">{t('investments.noSecuritiesHeading')}</h2>
+				<p class="mt-1 text-body text-ink-secondary">{t('investments.noSecuritiesBody')}</p>
+			</section>
+		{:else}
+			<EmptyState
+				heading={t('investments.noSecuritiesHeading')}
+				body={t('investments.noSecuritiesBody')}
 			/>
 		{/if}
-	</SidePanel>
+	{/if}
+
+	<!-- 4. Accounts performance breakdown table -->
+	{#if perfReport?.totals && perfReport.accounts.length > 0}
+		<AccountsBreakdown
+			accounts={perfReport.accounts}
+			currency={perfReport.currency}
+			{people}
+			since={perfReport.totals.twr_since ?? perfReport.first}
+		/>
+	{/if}
+
+	<!-- 5. Pensions, Spread & T-bills ladder -->
 	{@render pensionGroup()}
 
-	<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
-		<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
-		{#if showBills && held.ladder_day}
-			<Bills ladder={held.ladder} from={held.ladder_day} {people} />
-		{/if}
-	</div>
-
-	{#if held.notes.length}
-		<div class="mt-8 grid gap-1 text-small text-ink-muted">
-			{#each held.notes as note (note)}<p>{note}</p>{/each}
+	{#if hasSecurities && held}
+		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
+			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
+			{#if showBills && held.ladder_day}
+				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
+			{/if}
 		</div>
+
+		{#if held.notes.length}
+			<div class="mt-8 grid gap-1 text-small text-ink-muted">
+				{#each held.notes as note (note)}<p>{note}</p>{/each}
+			</div>
+		{/if}
 	{/if}
 {/if}
 
 {#snippet pensionGroup()}
-	{#if pensions?.day && pensions.pensions.length}
+	{#if hasPensions && pensions}
 		<Pensions
 			report={pensions}
 			{period}

@@ -19,6 +19,7 @@ from scrooge.performance import (
     range_bounds,
     sampled,
     time_weighted,
+    time_weighted_series,
 )
 from scrooge.storage import db
 from tests.storage.helpers import AUGUST, OWNER, PARTNER
@@ -257,9 +258,9 @@ def test_money_put_in_is_set_apart_from_what_the_investments_made(
     assert [(row.owner, row.name, row.accounts) for row in shown.holders] == [
         (OWNER, "IBKR", ("IBKR USD",))
     ]
-    assert shown.points[0] == Point(day(30, 8), D(0), D(0))
-    assert shown.points[1] == Point(day(31, 8), D("10000.00"), D("10000.00"))
-    assert shown.points[-1] == Point(day(30), D("15070.00"), D("15000.00"))
+    assert shown.points[0] == Point(day(30, 8), D(0), D(0), twr=D("0.00"))
+    assert shown.points[1] == Point(day(31, 8), D("10000.00"), D("10000.00"), twr=D("0.00"))
+    assert shown.points[-1] == Point(day(30), D("15070.00"), D("15000.00"), twr=D("0.47"))
     assert (shown.missing, shown.left_out) == ((), ())
 
 
@@ -476,3 +477,56 @@ def test_calendar_year_range_slices_both_ends_and_handles_out_of_history(
     y2024 = performance.run(conn, currency="USD", range_="2024")
     assert (y2024.first, y2024.last, y2024.totals, y2024.points) == (None, None, None, ())
     assert (y2024.history_first, y2024.history_last) == (date(2025, 6, 30), date(2026, 9, 30))
+
+
+def test_time_weighted_series_links_daily_returns_handles_late_start_and_skips() -> None:
+    # Constant value and simple multi-day returns match time_weighted().
+    assert time_weighted_series(values(1000, 1000, 1000), values(0, 0, 0)) == (
+        D("0.00"),
+        D("0.00"),
+        D("0.00"),
+    )
+    worth = values(1000, 1100, 2200, 2310)
+    flows = values(0, 0, 1000, 0)
+    assert time_weighted_series(worth, flows) == (D("0.00"), D("10.00"), D("15.24"), D("21.00"))
+    # Shares arriving at the close earn nothing on arrival day.
+    assert time_weighted_series(values(1000, 51050), values(0, 50000), late=values(0, 50000)) == (
+        D("0.00"),
+        D("5.00"),
+    )
+    # Delayed TWR start: None before `since - 1`, 0.00 at `since - 1`, then linked returns.
+    assert time_weighted_series(values(0, 0, 1000, 1100), values(0, 0, 1000, 0)) == (
+        None,
+        D("0.00"),
+        D("0.00"),
+        D("10.00"),
+    )
+    # Skipped day after start carries forward the cumulative return.
+    assert time_weighted_series(values(1000, 1100, 5, 55), values(0, 0, -1095, 0)) == (
+        D("0.00"),
+        D("10.00"),
+        D("10.00"),
+        D("10.00"),
+    )
+    # Below floor throughout: all None.
+    assert time_weighted_series(values(0, 50, 50), values(0, 50, 0)) == (None, None, None)
+
+
+def test_sampled_preserves_cumulative_twr_and_benchmark_returns_over_long_range() -> None:
+    first = date(2025, 1, 1)
+    points = [
+        Point(
+            first + timedelta(days=n),
+            D(1000 + n),
+            D(1000),
+            (D(1000 + 2 * n),),
+            D(n) / D(10),
+            (D(n) / D(5),),
+        )
+        for n in range(450)
+    ]
+    weekly = sampled(points)
+    assert weekly[0] == points[0]
+    assert weekly[-1] == points[-1]
+    assert weekly[-1].twr == D("44.9")
+    assert weekly[-1].benchmark_returns == (D("89.8"),)

@@ -2,6 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { get } from '#lib/api.js';
 import { sanitizeCompareParam } from '#lib/investments/baselines.js';
 import { whyNot } from '#lib/investments/costs.js';
+import { resolveView } from '#lib/investments/performance.js';
 import type {
 	Holdings,
 	InvestmentCosts,
@@ -12,19 +13,10 @@ import type {
 import { pick } from '#lib/view.js';
 import type { PageLoad } from './$types';
 
-// What the investments returned; with `view=holdings` what is held and the pensions, with
-// `view=payouts` (or legacy `view=income`) what they paid: only what is shown is asked.
+// Default view (`holdings`, plus legacy `view=performance`) loads holdings, pensions, and
+// performance concurrently; `view=payouts` (or legacy `view=income`) loads payouts and costs.
 export const load: PageLoad = async ({ fetch, url }) => {
-	const view = url.searchParams.get('view');
-	if (view === 'holdings') {
-		const asked = pick(url, ['owner', 'currency']);
-		const [held, pensions] = await Promise.all([
-			get<Holdings>(fetch, '/api/holdings', asked),
-			get<InvestmentPensions>(fetch, '/api/pensions', asked)
-		]);
-		return { held, pensions, income: null, costs: null, performance: null };
-	}
-	if (view === 'payouts' || view === 'income') {
+	if (resolveView(url.searchParams.get('view')) === 'payouts') {
 		// What investing cost each year is under what was paid, whatever the range. Costs that
 		// cannot be loaded leave what was paid shown, and their panel says why.
 		const [income, costs] = await Promise.all([
@@ -41,16 +33,18 @@ export const load: PageLoad = async ({ fetch, url }) => {
 				}
 			)
 		]);
-		return { held: null, pensions: null, income, costs, performance: null };
+		return { held: null, pensions: null, performance: null, income, costs };
 	}
+
+	const asked = pick(url, ['owner', 'currency']);
 	const perfQuery = pick(url, ['owner', 'currency', 'range']);
 	const compare = sanitizeCompareParam(url.searchParams.get('compare'));
 	if (compare) perfQuery.set('compare', compare);
-	return {
-		held: null,
-		pensions: null,
-		income: null,
-		costs: null,
-		performance: await get<InvestmentPerformance>(fetch, '/api/performance', perfQuery)
-	};
+
+	const [held, pensions, performance] = await Promise.all([
+		get<Holdings>(fetch, '/api/holdings', asked),
+		get<InvestmentPensions>(fetch, '/api/pensions', asked),
+		get<InvestmentPerformance>(fetch, '/api/performance', perfQuery)
+	]);
+	return { held, pensions, performance, income: null, costs: null };
 };

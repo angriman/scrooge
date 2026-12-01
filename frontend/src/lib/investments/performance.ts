@@ -1,10 +1,26 @@
-// What the investments returned, as the performance view of the investments page shows it:
-// the range asked for, what it is called, the lines of the chart (what the accounts were
-// worth, what had been put in, and what that would be worth in each benchmark), and how the
-// return compares with the benchmarks'.
+// What the investments returned, as the investments page hero chart and accounts table show it:
+// view resolution, range naming, dual-axis chart geometry (portfolio value & invested on the left
+// currency axis, cumulative TWR & benchmark % returns on the right axis), keyboard scrubbing, and
+// exact decimal metric helpers.
 
-import { addDays, day, daysBetween } from '#lib/format/date.js';
-import { approximate, money, signedPercent } from '#lib/format/number.js';
+import {
+	addDays,
+	day,
+	dayOf,
+	daysBetween,
+	monthOf,
+	monthTickOf,
+	toDate
+} from '#lib/format/date.js';
+import {
+	MINUS,
+	approximate,
+	currencySymbol,
+	difference,
+	money,
+	shortTick,
+	signedPercent
+} from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
 import { daysBack, rangeOptions } from '#lib/overview/range.js';
 import { isYearRange, parseRange, type Range } from '#lib/period.js';
@@ -19,6 +35,15 @@ import type {
 import { baselineLabel } from './baselines.js';
 
 export { rangeOptions, type Range };
+
+export type InvestmentsView = 'holdings' | 'payouts';
+
+/** Resolve `/investments?view=...` to one of the two tabs. Missing, `holdings`, legacy
+ * `performance`, or unknown values resolve to `holdings`; `payouts` and legacy `income` resolve
+ * to `payouts`. */
+export function resolveView(raw: string | null): InvestmentsView {
+	return raw === 'payouts' || raw === 'income' ? 'payouts' : 'holdings';
+}
 
 /** `performance.DEFAULT_RANGE`: the year to date, unless another range is asked. */
 export const DEFAULT_RANGE: Range = 'ytd';
@@ -184,6 +209,276 @@ export function missingBenchmarksNote(missing: readonly string[]): string | null
 		missing.length === 1 ? 'investments.benchmarksMissingOne' : 'investments.benchmarksMissingMany',
 		{ benchmarks: joinList(missing.map(baselineLabel)) }
 	);
+}
+
+export interface XTick {
+	x: number;
+	day: Day;
+	label: string;
+	anchor: 'start' | 'middle' | 'end';
+}
+
+export interface DualPlot {
+	/** Left Y-axis paths (display currency). */
+	value: string;
+	invested: string;
+	area: string;
+	valueLow: number;
+	valueHigh: number;
+	valueTicks: number[];
+	yValue: (amount: number) => number;
+	valueYs: number[];
+	investedYs: number[];
+	/** Right Y-axis paths (cumulative % return). */
+	hasReturns: boolean;
+	twr: string;
+	benchmarkReturns: string[];
+	returnLow: number;
+	returnHigh: number;
+	returnTicks: number[];
+	zeroReturnY: number | null;
+	yReturn: (pct: number) => number;
+	twrYs: (number | null)[];
+	benchmarkReturnYs: (number | null)[][];
+	/** Shared horizontal positions and date ticks. */
+	xs: number[];
+	xTicks: XTick[];
+}
+
+/** Cleanly spaced axis ticks spanning `[low, high]`, snapping bounds to nice round steps. */
+export function niceTicks(low: number, high: number, count = 4): number[] {
+	if (!Number.isFinite(low) || !Number.isFinite(high)) return [];
+	if (Math.abs(high - low) < 1e-9) return [low];
+	const intervals = Math.max(2, count - 1);
+	const rawStep = (high - low) / intervals;
+	const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+	const normalized = rawStep / magnitude;
+	const factor =
+		normalized <= 1.2
+			? 1
+			: normalized <= 2.2
+				? 2
+				: normalized <= 3.2
+					? 2.5
+					: normalized <= 6.5
+						? 5
+						: 10;
+	const step = factor * magnitude;
+	const niceLow = Math.floor(low / step + 1e-9) * step;
+	const niceHigh = Math.ceil(high / step - 1e-9) * step;
+	const ticks: number[] = [];
+	for (let value = niceLow; value <= niceHigh + step * 1e-6; value += step) {
+		const clean = Math.abs(value) < step * 1e-6 ? 0 : Number(value.toPrecision(12));
+		ticks.push(clean);
+		if (ticks.length > 8) break;
+	}
+	return ticks.length >= 2 ? ticks : [niceLow, niceHigh];
+}
+
+function nullableLine(
+	xs: readonly number[],
+	ys: readonly (number | null)[],
+	yScale: (value: number) => number
+): string {
+	const segments: string[] = [];
+	let open = false;
+	for (let index = 0; index < ys.length; index++) {
+		const value = ys[index];
+		if (value === null) {
+			open = false;
+			continue;
+		}
+		segments.push(`${open ? 'L' : 'M'}${round(xs[index])},${round(yScale(value))}`);
+		open = true;
+	}
+	return segments.join('');
+}
+
+function buildXTicks(
+	series: readonly InvestedDay[],
+	xs: readonly number[],
+	width: number
+): XTick[] {
+	const lastIndex = series.length - 1;
+	const span = daysBetween(series[0].day, series[lastIndex].day);
+	const desired = width < 420 ? 3 : width < 640 ? 4 : 5;
+	const indices: number[] = [];
+	if (series.length <= desired) {
+		for (let i = 0; i < series.length; i++) indices.push(i);
+	} else {
+		for (let i = 0; i < desired; i++) {
+			const idx = Math.round((i / (desired - 1)) * lastIndex);
+			if (indices[indices.length - 1] !== idx) indices.push(idx);
+		}
+	}
+	return indices.map((index, position) => {
+		const iso = series[index].day;
+		const parsed = toDate(iso);
+		const isFirst = position === 0;
+		const isLast = position === indices.length - 1;
+		let label: string;
+		if (span <= 95) {
+			label = dayOf(parsed);
+		} else if (isFirst) {
+			label = monthOf(parsed);
+		} else {
+			label = monthTickOf(parsed);
+		}
+		return {
+			x: xs[index],
+			day: iso,
+			label,
+			anchor: isFirst ? 'start' : isLast ? 'end' : 'middle'
+		};
+	});
+}
+
+/** Dual-axis plot geometry: currency (`value`, `invested`) on the left axis, cumulative % returns
+ * (`twr`, `benchmark_returns`) on the right axis. Null without at least two days or positive area. */
+export function dualPlot(series: readonly InvestedDay[], frame: Frame): DualPlot | null {
+	const across = frame.width - frame.left - frame.right;
+	const down = frame.height - frame.top - frame.bottom;
+	if (series.length < 2 || across <= 0 || down <= 0) return null;
+
+	const values = series.map((point) => approximate(point.value));
+	const invested = series.map((point) => approximate(point.invested));
+	const everyCurrency = [...values, ...invested];
+	let rawValLow = Math.min(...everyCurrency);
+	let rawValHigh = Math.max(...everyCurrency);
+	if (Math.abs(rawValHigh - rawValLow) < 1e-6) {
+		const pad = Math.abs(rawValHigh) * 0.1 || 100;
+		rawValLow = rawValLow >= 0 ? Math.max(0, rawValLow - pad) : rawValLow - pad;
+		rawValHigh += pad;
+	}
+	const valueTicks = niceTicks(rawValLow, rawValHigh, 4);
+	const valueLow = valueTicks[0];
+	const valueHigh = valueTicks[valueTicks.length - 1];
+	const valueSpan = valueHigh - valueLow || 1;
+	const yValue = (amount: number) => frame.top + ((valueHigh - amount) / valueSpan) * down;
+
+	const twrValues = series.map((point) => (point.twr === null ? null : approximate(point.twr)));
+	const benchCount = Math.max(0, ...series.map((point) => point.benchmark_returns.length));
+	const benchReturnValues = Array.from({ length: benchCount }, (_, index) =>
+		series.map((point) => {
+			const raw = point.benchmark_returns[index] ?? null;
+			return raw === null ? null : approximate(raw);
+		})
+	);
+	const allReturns = [...twrValues, ...benchReturnValues.flat()].filter(
+		(value): value is number => value !== null
+	);
+	const hasReturns = allReturns.length > 0;
+	let returnTicks: number[] = [];
+	let returnLow = -1;
+	let returnHigh = 1;
+	if (hasReturns) {
+		const rawRetLow = Math.min(0, ...allReturns);
+		const rawRetHigh = Math.max(0, ...allReturns);
+		if (Math.abs(rawRetHigh - rawRetLow) < 1e-6) {
+			returnTicks = [-1, 0, 1];
+		} else {
+			returnTicks = niceTicks(rawRetLow, rawRetHigh, 4);
+		}
+		returnLow = returnTicks[0];
+		returnHigh = returnTicks[returnTicks.length - 1];
+	}
+	const returnSpan = returnHigh - returnLow || 1;
+	const yReturn = (pct: number) => frame.top + ((returnHigh - pct) / returnSpan) * down;
+	const zeroReturnY = hasReturns && returnLow < 0 && returnHigh > 0 ? yReturn(0) : null;
+
+	const daySpan = daysBetween(series[0].day, series.at(-1)!.day) || 1;
+	const xs = series.map(
+		(point) => frame.left + (daysBetween(series[0].day, point.day) / daySpan) * across
+	);
+	const lineValue = (amounts: readonly number[]) =>
+		amounts
+			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(yValue(amount))}`)
+			.join('');
+	const bottom = round(frame.top + down);
+	const valuePath = lineValue(values);
+
+	return {
+		value: valuePath,
+		invested: lineValue(invested),
+		area: `${valuePath}L${round(xs.at(-1)!)},${bottom}L${round(xs[0])},${bottom}Z`,
+		valueLow,
+		valueHigh,
+		valueTicks,
+		yValue,
+		valueYs: values.map(yValue),
+		investedYs: invested.map(yValue),
+		hasReturns,
+		twr: nullableLine(xs, twrValues, yReturn),
+		benchmarkReturns: benchReturnValues.map((line) => nullableLine(xs, line, yReturn)),
+		returnLow,
+		returnHigh,
+		returnTicks,
+		zeroReturnY,
+		yReturn,
+		twrYs: twrValues.map((value) => (value === null ? null : yReturn(value))),
+		benchmarkReturnYs: benchReturnValues.map((line) =>
+			line.map((value) => (value === null ? null : yReturn(value)))
+		),
+		xs,
+		xTicks: buildXTicks(series, xs, frame.width)
+	};
+}
+
+/** Compact currency axis tick: prefixes single-character symbols (`$15k`, `€20k`), keeps
+ * multi-character codes (`CHF`) compact with the currency unit displayed in the axis header. */
+export function formatCurrencyTick(value: number, currency: string): string {
+	const unit = currencySymbol(currency);
+	const abs = Math.abs(value);
+	const text = shortTick(String(abs >= 10 ? Math.round(abs) : Number(abs.toFixed(2))));
+	const sign = value < 0 && text !== '0' ? MINUS : '';
+	return unit.length === 1 ? `${sign}${unit}${text}` : `${sign}${text}`;
+}
+
+/** Right-axis cumulative % return tick: `0%`, `+5%`, `−2.5%`. */
+export function formatReturnTick(value: number): string {
+	if (Math.abs(value) < 1e-9) return '0%';
+	const places = Number.isInteger(value) ? 0 : 1;
+	return signedPercent(String(value), places);
+}
+
+/** Exact cumulative gain on a point: worth minus invested (`start + net_flows`). */
+export function cumulativeGain(point: Pick<InvestedDay, 'value' | 'invested'>): Amount {
+	return difference(point.value, point.invested);
+}
+
+/** Exact net flows from range start through a point: invested minus `start`. */
+export function netFlowsToDate(point: Pick<InvestedDay, 'invested'>, start: Amount): Amount {
+	return difference(point.invested, start);
+}
+
+/** Exact portfolio TWR minus benchmark return in percentage points; null if either is missing. */
+export function benchmarkDelta(twr: Amount | null, benchmarkReturn: Amount | null): Amount | null {
+	if (twr === null || benchmarkReturn === null) return null;
+	return difference(twr, benchmarkReturn);
+}
+
+/** Next focused point index for keyboard scrubbing on the dual-axis chart. Returns `undefined`
+ * for keys the chart does not handle. */
+export function resolvePointIndex(
+	key: string,
+	current: number | null,
+	length: number
+): number | null | undefined {
+	if (length === 0) return undefined;
+	switch (key) {
+		case 'ArrowLeft':
+			return current === null ? length - 1 : Math.max(0, current - 1);
+		case 'ArrowRight':
+			return current === null ? 0 : Math.min(length - 1, current + 1);
+		case 'Home':
+			return 0;
+		case 'End':
+			return length - 1;
+		case 'Escape':
+			return null;
+		default:
+			return undefined;
+	}
 }
 
 /** The day of `xs` nearest `x`: what the pointer is over. */
