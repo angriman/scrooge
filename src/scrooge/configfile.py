@@ -679,3 +679,216 @@ def update_unmatched(
 
 def _validate_unmatched_section(config: dict[str, object], path: Path) -> None:
     parse_unmatched(config, path)
+
+
+def _has_control(text: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+def parse_account_labels(config: Mapping[str, object], path: Path) -> dict[str, str]:
+    """Parse `account_labels: {<account number>: <name>}` from `scrooge.yaml`."""
+    labels = config.get("account_labels", {})
+    if labels is None:
+        return {}
+    if not isinstance(labels, dict):
+        msg = f"{path}: 'account_labels' must map account numbers to names"
+        raise ConfigError(msg)
+    return {str(number): str(label) for number, label in labels.items()}
+
+
+def normalize_account_labels(raw: object, *, where: str) -> dict[str, str]:
+    """Validate and trim `account_labels` mappings, rejecting blanks, control chars, and dupes."""
+    if isinstance(raw, Mapping):
+        pairs: Sequence[object] = list(raw.items())
+    elif isinstance(raw, list | tuple):
+        pairs = raw
+    else:
+        msg = f"{where}: 'account_labels' must map account numbers to names"
+        raise ConfigError(msg)
+    normalized: dict[str, str] = {}
+    for pair in pairs:
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            msg = f"{where}: 'account_labels' must map account numbers to names"
+            raise ConfigError(msg)
+        raw_id, raw_label = pair
+        if not isinstance(raw_id, str) or not isinstance(raw_label, str):
+            msg = f"{where}: each account identifier and label must be text"
+            raise ConfigError(msg)
+        account_id = raw_id.strip()
+        label = raw_label.strip()
+        if not account_id or _has_control(raw_id):
+            msg = f"{where}: account identifier must be non-empty single-line text"
+            raise ConfigError(msg)
+        if not label or _has_control(raw_label):
+            msg = f"{where}: label for {account_id!r} must be non-empty single-line text"
+            raise ConfigError(msg)
+        if account_id in normalized:
+            msg = f"{where}: duplicate account identifier {account_id!r}"
+            raise ConfigError(msg)
+        normalized[account_id] = label
+    return normalized
+
+
+def read_account_labels(path: Path) -> dict[str, str]:
+    """Read and parse `account_labels` from `path` under `yamlfiles.LOCK`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        return parse_account_labels(_load_yaml(text, path), path)
+
+
+def update_account_labels(
+    path: Path,
+    labels: Mapping[str, str] | Sequence[tuple[str, str]],
+) -> dict[str, str]:
+    """Atomically replace `account_labels` in `path` (or remove the key when empty)."""
+    normalized = normalize_account_labels(labels, where=str(path))
+    with yamlfiles.LOCK:
+        if not normalized:
+            remove_section(
+                path,
+                "account_labels",
+                validate=lambda cfg: _validate_account_labels_section(cfg, path),
+            )
+            return {}
+        update_section(
+            path,
+            "account_labels",
+            normalized,
+            validate=lambda cfg: _validate_account_labels_section(cfg, path),
+        )
+        return normalized
+
+
+def _validate_account_labels_section(config: dict[str, object], path: Path) -> None:
+    parse_account_labels(config, path)
+
+
+def _frozen_entry(entry: object, msg: str) -> networth.FrozenAccount:
+    if isinstance(entry, networth.FrozenAccount):
+        owner: object = entry.owner
+        account: object = entry.account
+    elif isinstance(entry, Mapping) and len(entry) == 1:
+        [(owner, account)] = entry.items()
+    else:
+        owner, account = None, entry
+    if not isinstance(account, str) or not account.strip() or _has_control(account):
+        raise ConfigError(msg)
+    if owner is not None and (
+        not isinstance(owner, str) or not owner.strip() or _has_control(owner)
+    ):
+        raise ConfigError(msg)
+    return networth.FrozenAccount(account.strip(), owner.strip() if owner is not None else None)
+
+
+def normalize_frozen(raw: object, *, where: str) -> tuple[networth.FrozenAccount, ...]:
+    """Validate, trim, and deduplicate `frozen` entries preserving order."""
+    msg = f"{where}: 'frozen' must list accounts as the pages name them, or as {{owner: account}}"
+    if not isinstance(raw, list | tuple):
+        raise ConfigError(msg)
+    return tuple(dict.fromkeys(_frozen_entry(entry, msg) for entry in raw))
+
+
+def parse_frozen(config: Mapping[str, object], path: Path) -> tuple[networth.FrozenAccount, ...]:
+    """Parse `frozen: [<account>, {<owner>: <account>}, ...]` from `scrooge.yaml`."""
+    named = config.get("frozen", [])
+    if named is None:
+        return ()
+    return normalize_frozen(named, where=str(path))
+
+
+def read_frozen(path: Path) -> tuple[networth.FrozenAccount, ...]:
+    """Read and parse `frozen` from `path` under `yamlfiles.LOCK`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        return parse_frozen(_load_yaml(text, path), path)
+
+
+def _frozen_yaml(entries: Sequence[networth.FrozenAccount]) -> list[str | dict[str, str]]:
+    return [
+        entry.account if entry.owner is None else {entry.owner: entry.account} for entry in entries
+    ]
+
+
+def update_frozen(
+    path: Path,
+    entries: Sequence[networth.FrozenAccount | str | Mapping[str, str]],
+) -> tuple[networth.FrozenAccount, ...]:
+    """Atomically replace `frozen` in `path` (or remove the key when empty)."""
+    normalized = normalize_frozen(list(entries), where=str(path))
+    with yamlfiles.LOCK:
+        if not normalized:
+            remove_section(
+                path,
+                "frozen",
+                validate=lambda cfg: _validate_frozen_section(cfg, path),
+            )
+            return ()
+        update_section(
+            path,
+            "frozen",
+            _frozen_yaml(normalized),
+            validate=lambda cfg: _validate_frozen_section(cfg, path),
+        )
+        return normalized
+
+
+def _validate_frozen_section(config: dict[str, object], path: Path) -> None:
+    parse_frozen(config, path)
+
+
+def normalize_benchmarks(raw: object, *, where: str) -> tuple[str, ...]:
+    """Validate, uppercase, and deduplicate Yahoo Finance benchmark ticker symbols."""
+    msg = f"{where}: 'benchmarks' must list symbols as Yahoo knows them, like [VT, VOO]"
+    if not isinstance(raw, list | tuple):
+        raise ConfigError(msg)
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or _has_control(item):
+            raise ConfigError(msg)
+        symbol = item.strip()
+        if not symbol or any(ch.isspace() for ch in symbol):
+            raise ConfigError(msg)
+        cleaned.append(symbol.upper())
+    return tuple(dict.fromkeys(cleaned))
+
+
+def parse_benchmarks(config: Mapping[str, object], path: Path) -> tuple[str, ...]:
+    """Parse `benchmarks` from `scrooge.yaml`; defaults to `benchmark.DEFAULT` when omitted."""
+    named = config.get("benchmarks", list(benchmark.DEFAULT))
+    return normalize_benchmarks(named, where=str(path))
+
+
+def read_benchmarks(path: Path) -> tuple[tuple[str, ...], bool]:
+    """Read `benchmarks` from `path` under `yamlfiles.LOCK`; returns `(symbols, configured)`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        data = _load_yaml(text, path)
+        return parse_benchmarks(data, path), "benchmarks" in data
+
+
+def update_benchmarks(path: Path, symbols: Sequence[str] | None) -> tuple[str, ...]:
+    """Atomically update `benchmarks` in `path`.
+
+    Passing `None` removes the key so `benchmark.DEFAULT` applies; passing an empty sequence
+    writes `benchmarks: []` explicitly so zero benchmarks are fetched.
+    """
+    with yamlfiles.LOCK:
+        if symbols is None:
+            remove_section(
+                path,
+                "benchmarks",
+                validate=lambda cfg: _validate_benchmarks_section(cfg, path),
+            )
+            return benchmark.DEFAULT
+        normalized = normalize_benchmarks(list(symbols), where=str(path))
+        update_section(
+            path,
+            "benchmarks",
+            list(normalized),
+            validate=lambda cfg: _validate_benchmarks_section(cfg, path),
+        )
+        return normalized
+
+
+def _validate_benchmarks_section(config: dict[str, object], path: Path) -> None:
+    parse_benchmarks(config, path)

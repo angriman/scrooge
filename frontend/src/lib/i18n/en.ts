@@ -968,14 +968,18 @@ export const en = {
 	'settings.pageTitle': 'Settings · scrooge',
 	'settings.subpageTitle': '{section} · Settings · scrooge',
 	'settings.title': 'Settings',
-	'settings.subtitle': 'Categories, rules, people, currencies, language, logos and appearance.',
+	'settings.subtitle':
+		'Categories, rules, people, accounts, currencies, benchmarks, instruments, logos and appearance.',
 	'settings.readOnlySuffix': ' Changes are disabled in read-only mode.',
 	'settings.sectionsAria': 'Settings sections',
 	'settings.sectionLabel': 'Section',
 	'settings.sectionCategories': 'Categories',
 	'settings.sectionRules': 'Rules',
 	'settings.sectionPeople': 'People',
+	'settings.sectionAccounts': 'Accounts',
 	'settings.sectionCurrencies': 'Currencies and language',
+	'settings.sectionBenchmarks': 'Benchmarks',
+	'settings.sectionInstruments': 'Instruments',
 	'settings.sectionLogos': 'Logos',
 	'settings.sectionAppearance': 'Appearance',
 	'settings.appearanceTitle': 'Theme',
@@ -1055,6 +1059,106 @@ export const en = {
 		'Read-only mode: people and patterns are read from scrooge.yaml and cannot be changed here.',
 	'settings.peopleNoConfigHint':
 		'No scrooge.yaml file is in use, so people cannot be saved from here.',
+	'settings.frozenTitle': 'Frozen accounts',
+	'settings.frozenNote':
+		'Accounts set apart as frozen liquidity (such as a rent deposit). Pillar 2 and Pillar 3a pensions are always frozen automatically.',
+	'settings.frozenEmpty':
+		'No extra frozen accounts configured. Pensions remain frozen automatically.',
+	'settings.frozenAllOwners': 'All owners',
+	'settings.frozenAccountLabel': 'Account name',
+	'settings.frozenAccountPlaceholder': 'e.g. Rent deposit or IBKR CHF',
+	'settings.frozenOwnerLabel': 'Owner scope',
+	'settings.frozenAllOwnersOption': 'All owners (bare name)',
+	'settings.frozenAddButton': 'Freeze',
+	'settings.frozenRemoveAria': 'Unfreeze {name}',
+	'settings.frozenQuickPickLabel': 'Toggle from known accounts',
+	'settings.frozenQuickPickHint':
+		'Click an account to freeze or unfreeze it for that person. Changes apply immediately to Liquidity on Home.',
+	'settings.frozenSavedHint':
+		'Saved in scrooge.yaml. Liquidity breakdowns on Home and Net Worth update immediately.',
+	'settings.frozenReadOnlyHint':
+		'Read-only mode: frozen accounts are read from scrooge.yaml and cannot be changed here.',
+	'settings.frozenNoConfigHint':
+		'No scrooge.yaml file is in use, so frozen accounts cannot be saved from here.',
+	'settings.labelsTitle': 'Account labels',
+	'settings.labelsNote':
+		'Map a bank IBAN or broker account number to a friendly label so a second account at the same institution gets its own name on import.',
+	'settings.labelsEmpty': 'No account labels configured yet.',
+	'settings.labelsIdLabel': 'Account ID or IBAN',
+	'settings.labelsIdPlaceholder': 'e.g. U7654321 or CH93…',
+	'settings.labelsNameLabel': 'Friendly label',
+	'settings.labelsNamePlaceholder': 'e.g. IBKR 2 or Savings',
+	'settings.labelsAddButton': 'Add label',
+	'settings.labelsEditAria': 'Edit label for {id}',
+	'settings.labelsRemoveAria': 'Remove label for {id}',
+	'settings.labelsDuplicateError': 'An entry for {id} already exists.',
+	'settings.labelsSavedHint': 'Saved in scrooge.yaml. New imports use updated labels immediately.',
+	'settings.labelsReadOnlyHint':
+		'Read-only mode: account labels are read from scrooge.yaml and cannot be changed here.',
+	'settings.labelsNoConfigHint':
+		'No scrooge.yaml file is in use, so account labels cannot be saved from here.',
+	'settings.benchmarksTitle': 'Benchmarks',
+	'settings.benchmarksNote':
+		'Yahoo Finance ticker symbols fetched by scrooge prices and offered as performance comparison baselines.',
+	'settings.benchmarksStatusDefault': 'Using built-in defaults ({count} tickers).',
+	'settings.benchmarksStatusCustom': 'Custom list ({count} tickers).',
+	'settings.benchmarksStatusEmpty':
+		'Empty list (benchmarks: []) — no benchmark tickers are fetched.',
+	'settings.benchmarksEmpty':
+		'No benchmark tickers configured. Restore defaults or add Yahoo Finance symbols below.',
+	'settings.benchmarksInputLabel': 'Yahoo Finance ticker',
+	'settings.benchmarksInputPlaceholder': 'e.g. VWRL.L, ^GSPC, BRK-B',
+	'settings.benchmarksAddButton': 'Add ticker',
+	'settings.benchmarksMoveUpAria': 'Move {symbol} up',
+	'settings.benchmarksMoveDownAria': 'Move {symbol} down',
+	'settings.benchmarksRemoveAria': 'Remove {symbol}',
+	'settings.benchmarksClearButton': 'Clear all',
+	'settings.benchmarksResetButton': 'Reset to defaults',
+	'settings.benchmarksQuickAddLabel': 'Built-in defaults not in your list',
+	'settings.benchmarksQuickAddAria': 'Add default benchmark {symbol}',
+	'settings.benchmarksInvalidTicker': 'Enter a valid Yahoo Finance ticker without spaces.',
+	'settings.benchmarksDuplicateTicker': '{symbol} is already in your benchmarks list.',
+	'settings.benchmarksSavedHint':
+		'Saved in scrooge.yaml. Performance comparison baselines and price fetches update immediately.',
+	'settings.benchmarksReadOnlyHint':
+		'Read-only mode: benchmarks are read from scrooge.yaml and cannot be changed here.',
+	'settings.benchmarksNoConfigHint':
+		'No scrooge.yaml file is in use, so benchmarks cannot be saved from here.',
+	'settings.instrumentsTitle': 'Instruments',
+	'settings.instrumentsNote':
+		'Custom overrides in instruments.yaml for asset tabs, display tickers, Yahoo price symbols and T-bill maturities.',
+	'settings.instrumentsEmpty': 'No custom instrument entries in instruments.yaml yet.',
+	'settings.instrumentsCount': '{count} configured',
+	'settings.instrumentsAddSummary': 'Add an instrument entry',
+	'settings.instrumentsSymbolLabel': 'Symbol / ISIN / CUSIP',
+	'settings.instrumentsSymbolPlaceholder': 'e.g. WIDG or 912797ZZ1',
+	'settings.instrumentsTabLabel': 'Asset tab',
+	'settings.instrumentsTabFromStatement': 'From statement',
+	'settings.instrumentsTickerLabel': 'Display ticker',
+	'settings.instrumentsTickerPlaceholder': 'e.g. WIDG (optional)',
+	'settings.instrumentsPriceSymbolLabel': 'Yahoo price symbol',
+	'settings.instrumentsPriceSymbolPlaceholder': 'e.g. WIDG.DE (optional)',
+	'settings.instrumentsMaturityLabel': 'Maturity date',
+	'settings.instrumentsMaturityHint': 'YYYY-MM-DD (T-bills / bonds)',
+	'settings.instrumentsAddButton': 'Add entry',
+	'settings.instrumentsEditAria': 'Edit {symbol}',
+	'settings.instrumentsRemoveAria': 'Remove {symbol}',
+	'settings.instrumentsConfirmRemove': 'Remove {symbol} from instruments.yaml?',
+	'settings.instrumentsNeedFieldError':
+		'Set at least one of asset tab, display ticker, Yahoo price symbol or maturity date.',
+	'settings.instrumentsBadgeTicker': 'Ticker: {ticker}',
+	'settings.instrumentsBadgePrice': 'Yahoo: {symbol}',
+	'settings.instrumentsBadgeMaturity': 'Matures {date}',
+	'settings.instrumentsKnownTitle': 'Instruments in database',
+	'settings.instrumentsKnownNote':
+		'Securities seen in your statements without an entry in instruments.yaml yet.',
+	'settings.instrumentsKnownConfigure': 'Configure',
+	'settings.instrumentsSavedHint':
+		'Saved in instruments.yaml. Imports and price refreshes use updates immediately.',
+	'settings.instrumentsReadOnlyHint':
+		'Read-only mode: instruments.yaml entries cannot be changed here.',
+	'settings.instrumentsNoFileHint':
+		'No instruments.yaml file is configured, so instrument entries cannot be saved from here.',
 	'settings.languageTitle': 'Language',
 	'settings.languageNote': 'Used for headings, controls and category labels in this browser.',
 	'settings.languageLabel': 'Interface language',

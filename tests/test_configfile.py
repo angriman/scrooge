@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scrooge import categories, classification, configfile, yamlfiles
+from scrooge import benchmark, categories, classification, configfile, networth, yamlfiles
 from scrooge.errors import ConfigError
 
 
@@ -500,3 +500,153 @@ class TestCurrenciesOwnerPeopleUnmatched:
         assert loaded["currencies"] == ["CHF", "EUR"]
         assert set(loaded["owners"]) == {"Lukas", "Anna"}
         assert loaded["unmatched"] == "Uncategorized"
+
+
+class TestAccountLabelsFrozenBenchmarks:
+    def test_account_labels_parse_normalize_update_and_remove(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("# header\ndatabase: scrooge.db\n# footer\n", encoding="utf-8")
+        assert configfile.parse_account_labels({}, cfg) == {}
+        assert configfile.parse_account_labels({"account_labels": None}, cfg) == {}
+        assert configfile.read_account_labels(cfg) == {}
+
+        updated = configfile.update_account_labels(
+            cfg,
+            {" U7654321 ": " IBKR 2 ", "CH930076": "Savings"},
+        )
+        assert updated == {"U7654321": "IBKR 2", "CH930076": "Savings"}
+        assert configfile.read_account_labels(cfg) == updated
+        text = cfg.read_text(encoding="utf-8")
+        assert "# header\n" in text
+        assert "# footer\n" in text
+
+        # Whitespace-padded duplicates, empty keys/labels, and control chars are rejected.
+        for bad in (
+            "not-a-dict",
+            [("only-one",)],
+            {123: "IBKR 2"},
+            {"U7654321": 123},
+            {"   ": "IBKR 2"},
+            {"U7654321": "   "},
+            {"U765\n4321": "IBKR 2"},
+            {"U7654321": "IBKR\x002"},
+            {" U7654321 ": "A", "U7654321": "B"},
+            [("U7654321", "A"), (" U7654321 ", "B")],
+        ):
+            with pytest.raises(ConfigError):
+                configfile.normalize_account_labels(bad, where="test")
+        with pytest.raises(ConfigError, match="'account_labels'"):
+            configfile.parse_account_labels({"account_labels": ["x"]}, cfg)
+
+        # Emptying removes the key cleanly.
+        assert configfile.update_account_labels(cfg, {}) == {}
+        assert "account_labels" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert "# header\n" in cfg.read_text(encoding="utf-8")
+
+    def test_frozen_parse_normalize_update_and_remove(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("# header\ndatabase: scrooge.db\n# footer\n", encoding="utf-8")
+        assert configfile.parse_frozen({}, cfg) == ()
+        assert configfile.parse_frozen({"frozen": None}, cfg) == ()
+        assert configfile.read_frozen(cfg) == ()
+
+        entries = [
+            networth.FrozenAccount(" Rent deposit "),
+            networth.FrozenAccount("Migros", " Anna "),
+            networth.FrozenAccount("Rent deposit"),
+        ]
+        updated = configfile.update_frozen(cfg, entries)
+        assert updated == (
+            networth.FrozenAccount("Rent deposit"),
+            networth.FrozenAccount("Migros", "Anna"),
+        )
+        assert configfile.read_frozen(cfg) == updated
+        loaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert loaded["frozen"] == ["Rent deposit", {"Anna": "Migros"}]
+        assert "# header\n" in cfg.read_text(encoding="utf-8")
+        assert "# footer\n" in cfg.read_text(encoding="utf-8")
+
+        for bad in (
+            "Rent deposit",
+            [""],
+            ["bad\nname"],
+            [{"Anna": ""}],
+            [{"Anna\t": "Migros"}],
+            [{"Anna": "A", "Lukas": "B"}],
+            [123],
+        ):
+            with pytest.raises(ConfigError, match="'frozen'"):
+                configfile.normalize_frozen(bad, where="test")
+
+        # Emptying removes the key cleanly.
+        assert configfile.update_frozen(cfg, []) == ()
+        assert "frozen" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+
+    def test_benchmarks_default_empty_custom_and_reset(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("# header\ndatabase: scrooge.db\n# footer\n", encoding="utf-8")
+
+        # Omitted key resolves to benchmark.DEFAULT with configured=False.
+        assert configfile.parse_benchmarks({}, cfg) == benchmark.DEFAULT
+        assert configfile.read_benchmarks(cfg) == (benchmark.DEFAULT, False)
+
+        # Custom list uppercases, deduplicates, and accepts Yahoo punctuation.
+        updated = configfile.update_benchmarks(
+            cfg, [" ^gspc ", "vwrl.l", "BRK-B", "eurchf=x", "VWRL.L"]
+        )
+        assert updated == ("^GSPC", "VWRL.L", "BRK-B", "EURCHF=X")
+        assert configfile.read_benchmarks(cfg) == (updated, True)
+
+        # Explicit empty list writes `benchmarks: []` and stays distinct from omitted defaults.
+        assert configfile.update_benchmarks(cfg, []) == ()
+        text = cfg.read_text(encoding="utf-8")
+        assert "benchmarks: []" in text
+        assert configfile.read_benchmarks(cfg) == ((), True)
+
+        # Reset (None) removes the key so benchmark.DEFAULT applies again.
+        assert configfile.update_benchmarks(cfg, None) == benchmark.DEFAULT
+        assert "benchmarks" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert configfile.read_benchmarks(cfg) == (benchmark.DEFAULT, False)
+        assert "# header\n" in cfg.read_text(encoding="utf-8")
+        assert "# footer\n" in cfg.read_text(encoding="utf-8")
+
+        for bad in ("VT", [1], [""], ["   "], ["VT VOO"], ["VT\n"], None):
+            with pytest.raises(ConfigError, match="'benchmarks'"):
+                configfile.normalize_benchmarks(bad, where="test")
+
+    def test_concurrent_account_and_benchmark_updates_under_lock(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("database: scrooge.db\n", encoding="utf-8")
+        errors: list[BaseException] = []
+        barrier = threading.Barrier(3)
+
+        def run(fn: object) -> None:
+            try:
+                barrier.wait()
+                assert callable(fn)
+                fn()
+            except BaseException as exc:  # noqa: BLE001  # test thread error capture
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(
+                target=run, args=(lambda: configfile.update_account_labels(cfg, {"U1": "IBKR 2"}),)
+            ),
+            threading.Thread(
+                target=run,
+                args=(lambda: configfile.update_frozen(cfg, [networth.FrozenAccount("Deposit")]),),
+            ),
+            threading.Thread(
+                target=run, args=(lambda: configfile.update_benchmarks(cfg, ["VT", "^GSPC"]),)
+            ),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert errors == []
+        loaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert loaded["account_labels"] == {"U1": "IBKR 2"}
+        assert loaded["frozen"] == ["Deposit"]
+        assert loaded["benchmarks"] == ["VT", "^GSPC"]

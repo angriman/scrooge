@@ -3,13 +3,24 @@
 import type { MessageKey } from '#lib/i18n/index.svelte.js';
 
 export type SettingsSectionKey =
-	'categories' | 'rules' | 'people' | 'currencies' | 'logos' | 'appearance';
+	| 'categories'
+	| 'rules'
+	| 'people'
+	| 'accounts'
+	| 'currencies'
+	| 'benchmarks'
+	| 'instruments'
+	| 'logos'
+	| 'appearance';
 
 export type SettingsPath =
 	| '/settings/categories'
 	| '/settings/rules'
 	| '/settings/people'
+	| '/settings/accounts'
 	| '/settings/currencies'
+	| '/settings/benchmarks'
+	| '/settings/instruments'
 	| '/settings/logos'
 	| '/settings/appearance';
 
@@ -23,7 +34,10 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ key: 'categories', path: '/settings/categories', labelKey: 'settings.sectionCategories' },
 	{ key: 'rules', path: '/settings/rules', labelKey: 'settings.sectionRules' },
 	{ key: 'people', path: '/settings/people', labelKey: 'settings.sectionPeople' },
+	{ key: 'accounts', path: '/settings/accounts', labelKey: 'settings.sectionAccounts' },
 	{ key: 'currencies', path: '/settings/currencies', labelKey: 'settings.sectionCurrencies' },
+	{ key: 'benchmarks', path: '/settings/benchmarks', labelKey: 'settings.sectionBenchmarks' },
+	{ key: 'instruments', path: '/settings/instruments', labelKey: 'settings.sectionInstruments' },
 	{ key: 'logos', path: '/settings/logos', labelKey: 'settings.sectionLogos' },
 	{ key: 'appearance', path: '/settings/appearance', labelKey: 'settings.sectionAppearance' }
 ];

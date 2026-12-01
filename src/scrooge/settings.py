@@ -40,12 +40,14 @@ from scrooge import (
     classification,
     patterns,
     query,
+    router,
     rulesfile,
     staging,
     together,
     yamlfiles,
 )
 from scrooge.errors import ConfigError
+from scrooge.models import CERTIFICATE_SOURCES
 from scrooge.storage import db, store, taxonomy
 
 SHOWN = 50  # rows a test of a pattern lists; how many match is counted all the same
@@ -118,6 +120,43 @@ class ListedPerson:
 
 
 _ASSET_BY_TYPE = {"etf": "ETFs", "stock": "Stocks", "fund": "Funds"}
+_ALWAYS_FROZEN_SOURCES = frozenset((*CERTIFICATE_SOURCES, "finpension"))
+
+
+@dataclass(frozen=True, slots=True)
+class BookedAccount:
+    """One exact booked account row `(owner, accounts.name)`, as `frozen` matches it."""
+
+    owner: str
+    name: str
+    kind: str
+    currency: str | None
+    source: str | None
+    label: str
+    closed: date | None
+    always_frozen: bool
+
+
+@dataclass(frozen=True, slots=True)
+class KnownAccountId:
+    """One statement account number or IBAN seen in imported statements."""
+
+    account_id: str
+    owner: str
+    source: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class KnownInstrument:
+    """One non-option instrument stored in the database, deduplicated by symbol."""
+
+    symbol: str
+    name: str
+    kind: str
+    currencies: tuple[str, ...]
+    price_symbol: str | None
+    maturity: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -771,3 +810,76 @@ def listed_logos(conn: sqlite3.Connection) -> list[ListedLogo]:
         for symbol, (name, asset, currencies) in grouped.items()
     ]
     return sorted(items, key=lambda item: ((item.name or item.symbol).casefold(), item.symbol))
+
+
+def listed_booked_accounts(conn: sqlite3.Connection) -> list[BookedAccount]:
+    """Every account row in the database by exact `(owner, name)` for `frozen` selection."""
+    rows = conn.execute(
+        "SELECT o.name, a.name, a.kind, a.currency, a.source, a.closed_on "
+        "FROM accounts a JOIN owners o ON o.id = a.owner_id "
+        "ORDER BY a.closed_on IS NOT NULL, o.name, a.name"
+    ).fetchall()
+    return [
+        BookedAccount(
+            owner=str(owner),
+            name=str(name),
+            kind=str(kind),
+            currency=None if currency is None else str(currency),
+            source=None if source is None else str(source),
+            label=router.LABELS.get(str(source), str(source)) if source else "",
+            closed=date.fromisoformat(str(closed_on)) if closed_on else None,
+            always_frozen=source in _ALWAYS_FROZEN_SOURCES,
+        )
+        for owner, name, kind, currency, source, closed_on in rows
+    ]
+
+
+def listed_account_ids(conn: sqlite3.Connection) -> list[KnownAccountId]:
+    """Every distinct non-empty statement `account_number` seen in the database."""
+    rows = conn.execute(
+        "SELECT DISTINCT f.account_number, o.name, f.source "
+        "FROM statement_files f JOIN owners o ON o.id = f.owner_id "
+        "WHERE f.account_number <> '' "
+        "ORDER BY f.account_number, o.name, f.source"
+    ).fetchall()
+    return [
+        KnownAccountId(
+            account_id=str(account_number),
+            owner=str(owner),
+            source=str(source),
+            label=router.LABELS.get(str(source), str(source)),
+        )
+        for account_number, owner, source in rows
+    ]
+
+
+def listed_instruments(conn: sqlite3.Connection) -> list[KnownInstrument]:
+    """Every non-option instrument stored in the database, deduplicated by symbol."""
+    rows = conn.execute(
+        "SELECT symbol, name, type, currency, price_symbol, maturity "
+        "FROM instruments "
+        "WHERE type <> 'option' "
+        "ORDER BY symbol, currency"
+    ).fetchall()
+    grouped: dict[str, tuple[str, str, list[str], str | None, date | None]] = {}
+    for symbol, name, kind, currency, price_symbol, maturity in rows:
+        sym = str(symbol)
+        mat = date.fromisoformat(str(maturity)) if maturity else None
+        ps = str(price_symbol) if price_symbol else None
+        if sym not in grouped:
+            grouped[sym] = (str(name), str(kind), [str(currency)], ps, mat)
+        else:
+            prev_name, prev_kind, currencies, prev_ps, prev_mat = grouped[sym]
+            currencies.append(str(currency))
+            grouped[sym] = (
+                prev_name or str(name),
+                prev_kind,
+                currencies,
+                prev_ps or ps,
+                prev_mat or mat,
+            )
+    items = [
+        KnownInstrument(symbol, name, kind, tuple(currencies), price_symbol, maturity)
+        for symbol, (name, kind, currencies, price_symbol, maturity) in grouped.items()
+    ]
+    return sorted(items, key=lambda item: (item.symbol.casefold(), item.symbol))

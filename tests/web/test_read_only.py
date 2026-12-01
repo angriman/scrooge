@@ -259,3 +259,74 @@ def test_a_copy_refuses_settings_config_updates_and_allows_pattern_test(
     )
     assert tested.status_code == 200
     assert tested.json()["sample_matched"] is True
+
+
+def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
+    database: Path, tmp_path: Path
+) -> None:
+    posts: list[tuple[str, dict[str, object]]] = [
+        ("/api/settings/accounts/labels", {"labels": [{"account_id": "U1", "label": "IBKR 2"}]}),
+        ("/api/settings/accounts/frozen", {"frozen": [{"account": "Migros", "owner": None}]}),
+        ("/api/settings/benchmarks", {"benchmarks": ["VT"]}),
+        ("/api/settings/instruments/save", {"symbol": "WIDG", "tab": "ETFs"}),
+        ("/api/settings/instruments/remove", {"symbol": "WIDG"}),
+    ]
+
+    # Without config_path or instruments_path, read_only still enforces 403 before 404.
+    no_paths = TestClient(webapp.create_app(database, read_only=True), base_url=SITE)
+    no_paths_token = no_paths.get("/api/session").json()["token"]
+    for path, body in posts:
+        assert (
+            no_paths.post(path, json=body, headers={"x-token": no_paths_token}).status_code == 403
+        )
+
+    # With config_path & instruments_path, GET routes still read YAML with editable=False,
+    # state.imports stays None, and all POSTs return 403 without writing disk.
+    cfg = tmp_path / "scrooge.yaml"
+    cfg_text = (
+        f"database: {database}\n"
+        "account_labels:\n"
+        "  U7654321: IBKR 2\n"
+        "frozen: [Migros]\n"
+        "benchmarks: [VT, ^GSPC]\n"
+    )
+    cfg.write_text(cfg_text, encoding="utf-8")
+    inst = tmp_path / "instruments.yaml"
+    inst_text = "instruments:\n  WIDG: {tab: ETFs, price_symbol: WIDG.DE}\n"
+    inst.write_text(inst_text, encoding="utf-8")
+
+    app = webapp.create_app(
+        database,
+        config_path=cfg,
+        instruments_path=inst,
+        benchmarks=("VT", "^GSPC"),
+        read_only=True,
+    )
+    assert app.state.imports is None
+    client = TestClient(app, base_url=SITE)
+    token = client.get("/api/session").json()["token"]
+
+    acct_body = client.get("/api/settings/accounts").json()
+    assert acct_body["editable"] is False
+    assert acct_body["labels"] == [{"account_id": "U7654321", "label": "IBKR 2"}]
+
+    bench_body = client.get("/api/settings/benchmarks").json()
+    assert bench_body["editable"] is False
+    assert bench_body["benchmarks"] == ["VT", "^GSPC"]
+
+    inst_body = client.get("/api/settings/instruments").json()
+    assert inst_body["editable"] is False
+    assert inst_body["entries"] == [
+        {
+            "symbol": "WIDG",
+            "tab": "ETFs",
+            "ticker": None,
+            "maturity": None,
+            "price_symbol": "WIDG.DE",
+        }
+    ]
+
+    for path, body in posts:
+        assert client.post(path, json=body, headers={"x-token": token}).status_code == 403
+    assert cfg.read_text(encoding="utf-8") == cfg_text
+    assert inst.read_text(encoding="utf-8") == inst_text

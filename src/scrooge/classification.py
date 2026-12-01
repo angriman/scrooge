@@ -21,16 +21,18 @@ import json
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from scrooge import categories, yamlfiles
 from scrooge.errors import ConfigError, not_yaml
 from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
 
 ASSET_TABS = frozenset({"ETFs", "Stocks", "Bonds"})
+ASSET_TAB_ORDER: tuple[str, ...] = ("ETFs", "Stocks", "Bonds")
 _FLOWS = frozenset({Kind.EXPENSE, Kind.INCOME})
 
 Patterns = Sequence[re.Pattern[str]]  # what recognises a person: names, IBANs
@@ -229,42 +231,298 @@ def load_instruments(path: Path) -> dict[str, Instrument]:
         raise ConfigError(msg)
     instruments: dict[str, Instrument] = {}
     for symbol, entry in entries.items():
-        tab = str((entry or {}).get("tab", ""))
+        if entry is not None and not isinstance(entry, dict):
+            msg = f"{path}: {symbol}: expected a mapping of instrument fields"
+            raise ConfigError(msg)
+        fields = entry or {}
+        tab = str(fields.get("tab", ""))
         if tab and tab not in ASSET_TABS:
             msg = f"{path}: {symbol}: unknown tab {tab!r}"
             raise ConfigError(msg)
-        maturity = (entry or {}).get("maturity")
-        if maturity is not None and not isinstance(maturity, date):
+        maturity = fields.get("maturity")
+        if maturity is not None and (
+            isinstance(maturity, datetime) or not isinstance(maturity, date)
+        ):
             msg = f"{path}: {symbol}: maturity must be a date like 2026-12-24"
             raise ConfigError(msg)
         instruments[str(symbol)] = Instrument(
             tab,
-            str((entry or {}).get("ticker", "")),
+            str(fields.get("ticker", "")),
             maturity,
-            str((entry or {}).get("price_symbol", "")),
+            str(fields.get("price_symbol", "")),
         )
     return instruments
+
+
+def _has_control(text: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+def normalize_instrument_symbol(raw: object, *, where: str = "symbol") -> str:
+    """Validate and trim an instrument symbol/ISIN/CUSIP key for `instruments.yaml`."""
+    if not isinstance(raw, str) or not raw.strip() or _has_control(raw):
+        msg = f"{where}: symbol must be non-empty single-line text"
+        raise ConfigError(msg)
+    return raw.strip()
+
+
+def _parse_maturity(raw: object, symbol: str) -> date | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, datetime):
+        msg = f"{symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg)
+    if isinstance(raw, date):
+        return raw
+    if not isinstance(raw, str):
+        msg = f"{symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg)
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) != 10 or cleaned[4] != "-" or cleaned[7] != "-":
+        msg = f"{symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg)
+    try:
+        return date.fromisoformat(cleaned)
+    except ValueError:
+        msg = f"{symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg) from None
+
+
+def normalize_instrument(
+    symbol: str,
+    *,
+    tab: object = "",
+    ticker: object = "",
+    maturity: object = None,
+    price_symbol: object = "",
+) -> Instrument:
+    """Validate and normalize one `instruments.yaml` entry."""
+    tab_text = "" if tab is None else tab
+    if not isinstance(tab_text, str):
+        msg = f"{symbol}: tab must be one of ETFs, Stocks or Bonds"
+        raise ConfigError(msg)
+    cleaned_tab = tab_text.strip()
+    if cleaned_tab and cleaned_tab not in ASSET_TABS:
+        msg = f"{symbol}: unknown tab {cleaned_tab!r}"
+        raise ConfigError(msg)
+
+    ticker_text = "" if ticker is None else ticker
+    if not isinstance(ticker_text, str) or _has_control(ticker_text):
+        msg = f"{symbol}: ticker must be single-line text"
+        raise ConfigError(msg)
+    cleaned_ticker = ticker_text.strip()
+
+    price_text = "" if price_symbol is None else price_symbol
+    if not isinstance(price_text, str) or _has_control(price_text):
+        msg = f"{symbol}: price_symbol must be a single Yahoo Finance symbol"
+        raise ConfigError(msg)
+    cleaned_price = price_text.strip()
+    if any(ch.isspace() for ch in cleaned_price):
+        msg = f"{symbol}: price_symbol cannot contain spaces"
+        raise ConfigError(msg)
+
+    parsed_maturity = _parse_maturity(maturity, symbol)
+    if not (cleaned_tab or cleaned_ticker or cleaned_price or parsed_maturity):
+        msg = f"{symbol}: set at least one of tab, ticker, maturity or price_symbol"
+        raise ConfigError(msg)
+    return Instrument(cleaned_tab, cleaned_ticker, parsed_maturity, cleaned_price)
+
+
+def read_instruments(path: Path) -> dict[str, Instrument]:
+    """Read and parse `instruments.yaml` under `yamlfiles.LOCK`."""
+    with yamlfiles.LOCK:
+        try:
+            return load_instruments(path)
+        except yaml.YAMLError as exc:
+            raise ConfigError(not_yaml(path, exc)) from None
+
+
+def _instrument_fields(item: Instrument) -> dict[str, object]:
+    fields: dict[str, object] = {}
+    if item.tab:
+        fields["tab"] = item.tab
+    if item.ticker:
+        fields["ticker"] = item.ticker
+    if item.maturity is not None:
+        fields["maturity"] = item.maturity
+    if item.price_symbol:
+        fields["price_symbol"] = item.price_symbol
+    return fields
+
+
+def _node_content_end(node: Node) -> int:
+    if isinstance(node, MappingNode) and not node.flow_style and node.value:
+        return _node_content_end(node.value[-1][1])
+    if isinstance(node, SequenceNode) and not node.flow_style and node.value:
+        return _node_content_end(node.value[-1])
+    return int(node.end_mark.index)
+
+
+def _line_end(text: str, index: int) -> int:
+    if index > 0 and text[index - 1] == "\n":
+        return index
+    newline = text.find("\n", index)
+    return len(text) if newline == -1 else newline + 1
+
+
+def _splice_instruments(text: str, rendered: str, path: Path) -> str:
+    try:
+        root: Node | None = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as exc:
+        raise ConfigError(not_yaml(path, exc)) from None
+    if root is None:
+        if not text:
+            return rendered
+        return text + ("" if text.endswith("\n") else "\n") + rendered
+    if not isinstance(root, MappingNode):
+        msg = f"{path}: expected a mapping with a top-level 'instruments' entry"
+        raise ConfigError(msg)
+    if root.flow_style:
+        msg = f"{path}: flow-style top-level mapping cannot be edited automatically"
+        raise ConfigError(msg)
+    matches = [
+        (key_node, val_node)
+        for key_node, val_node in root.value
+        if isinstance(key_node, ScalarNode) and key_node.value == "instruments"
+    ]
+    if not matches:
+        sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+        return f"{text}{sep}{rendered}"
+    if len(matches) > 1:
+        msg = f"{path}: duplicate top-level key 'instruments'"
+        raise ConfigError(msg)
+    key_node, val_node = matches[0]
+    line_start = text.rfind("\n", 0, int(key_node.start_mark.index)) + 1
+    prefix = text[line_start : int(key_node.start_mark.index)]
+    if prefix and prefix.strip():
+        msg = f"{path}: cannot replace inline key 'instruments'"
+        raise ConfigError(msg)
+    end = _line_end(text, max(int(key_node.end_mark.index), _node_content_end(val_node)))
+    if prefix:
+        rendered = "".join(f"{prefix}{line}" for line in rendered.splitlines(keepends=True))
+    return text[:line_start] + rendered + text[end:]
+
+
+def _verify_instruments_roundtrip(path: Path, expected: Mapping[str, Instrument]) -> None:
+    if load_instruments(path) != expected:
+        msg = f"{path}: refusing to update instruments: round-trip check failed"
+        raise ConfigError(msg)
+
+
+def _write_instruments(path: Path, entries: Mapping[str, Instrument]) -> dict[str, Instrument]:
+    """Atomically write `entries` into `path` while preserving header comments and validating
+    round-trip loading. Caller holds `yamlfiles.LOCK`."""
+    before = yamlfiles.snapshot(path)
+    serialized = {symbol: _instrument_fields(item) for symbol, item in entries.items()}
+    rendered = yaml.safe_dump({"instruments": serialized}, sort_keys=False, allow_unicode=True)
+    if before is None:
+        if not path.parent.is_dir():
+            msg = f"{path}: parent folder does not exist"
+            raise ConfigError(msg)
+        new_text = rendered
+    else:
+        try:
+            text = before.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            msg = f"{path}: {exc}"
+            raise ConfigError(msg) from None
+        new_text = _splice_instruments(text, rendered, path)
+
+    expected = dict(entries)
+    try:
+        yamlfiles.write(path, new_text)
+        _verify_instruments_roundtrip(path, expected)
+    except BaseException:
+        yamlfiles.put_back({path: before})
+        raise
+    return expected
+
+
+def upsert_instrument(
+    path: Path,
+    symbol: str,
+    instrument: Instrument,
+    *,
+    previous_symbol: str | None = None,
+) -> dict[str, Instrument]:
+    """Atomically add or update one entry in `instruments.yaml` under `yamlfiles.LOCK`."""
+    cleaned = normalize_instrument_symbol(symbol, where="symbol")
+    validated = normalize_instrument(
+        cleaned,
+        tab=instrument.tab,
+        ticker=instrument.ticker,
+        maturity=instrument.maturity,
+        price_symbol=instrument.price_symbol,
+    )
+    prev = (
+        None
+        if previous_symbol is None
+        else normalize_instrument_symbol(previous_symbol, where="previous_symbol")
+    )
+    with yamlfiles.LOCK:
+        current = read_instruments(path)
+        if prev is None:
+            if cleaned in current:
+                msg = f"{cleaned} is already listed in {path.name}"
+                raise ConfigError(msg)
+            updated = {**current, cleaned: validated}
+        else:
+            if prev not in current:
+                msg = f"{prev} is not listed in {path.name}"
+                raise ConfigError(msg)
+            if cleaned != prev and cleaned in current:
+                msg = f"{cleaned} is already listed in {path.name}"
+                raise ConfigError(msg)
+            updated = {
+                (cleaned if key == prev else key): (validated if key == prev else value)
+                for key, value in current.items()
+            }
+        return _write_instruments(path, updated)
+
+
+def remove_instrument(path: Path, symbol: str) -> dict[str, Instrument]:
+    """Atomically remove one entry from `instruments.yaml` under `yamlfiles.LOCK`."""
+    cleaned = normalize_instrument_symbol(symbol, where="symbol")
+    with yamlfiles.LOCK:
+        current = read_instruments(path)
+        if cleaned not in current:
+            msg = f"{cleaned} is not listed in {path.name}"
+            raise ConfigError(msg)
+        remaining = {key: value for key, value in current.items() if key != cleaned}
+        return _write_instruments(path, remaining)
 
 
 def add_maturities(path: Path, found: Mapping[str, date]) -> None:
     """Write when each bill of `found` matures into `path` (`instruments.yaml`, created if
     missing): one line each, first under `instruments:`, the rest of the file as it was."""
-    text = path.read_text(encoding="utf-8") if path.exists() else "instruments:\n"
-    lines = text.splitlines(keepends=True)
-    heads = [n for n, line in enumerate(lines) if line.rstrip() == "instruments:"]
-    if not heads:
-        msg = f"{path}: no line 'instruments:' to write the maturities under"
-        raise ConfigError(msg)
-    listed = sorted(set(found) & set(load_instruments(path))) if path.exists() else []
-    if listed:
-        msg = f"{path}: {', '.join(listed)} listed without a maturity; add it there"
-        raise ConfigError(msg)
-    entries = (line for line in lines[heads[0] + 1 :] if line.strip() and line[0] in " \t")
-    first = next((line for line in entries if not line.lstrip().startswith("#")), "  ")
-    indent = first[: len(first) - len(first.lstrip())]
-    added = [f"{indent}{bill}: {{maturity: {day.isoformat()}}}\n" for bill, day in found.items()]
-    at = heads[0] + 1
-    path.write_text("".join([*lines[:at], *added, *lines[at:]]), encoding="utf-8")
+    with yamlfiles.LOCK:
+        text = path.read_text(encoding="utf-8") if path.exists() else "instruments:\n"
+        lines = text.splitlines(keepends=True)
+        heads = [
+            n
+            for n, line in enumerate(lines)
+            if line.rstrip() in ("instruments:", "instruments: {}")
+        ]
+        if not heads:
+            msg = f"{path}: no line 'instruments:' to write the maturities under"
+            raise ConfigError(msg)
+        listed = sorted(set(found) & set(load_instruments(path))) if path.exists() else []
+        if listed:
+            msg = f"{path}: {', '.join(listed)} listed without a maturity; add it there"
+            raise ConfigError(msg)
+        head = heads[0]
+        if lines[head].rstrip() == "instruments: {}":
+            lines[head] = "instruments:\n"
+        entries = (line for line in lines[head + 1 :] if line.strip() and line[0] in " \t")
+        first = next((line for line in entries if not line.lstrip().startswith("#")), "  ")
+        indent = first[: len(first) - len(first.lstrip())]
+        added = [
+            f"{indent}{bill}: {{maturity: {day.isoformat()}}}\n" for bill, day in found.items()
+        ]
+        at = head + 1
+        yamlfiles.write(path, "".join([*lines[:at], *added, *lines[at:]]))
 
 
 PERSONAL = "rules.{owner}.yaml"  # one person's own rules, next to the first rules file

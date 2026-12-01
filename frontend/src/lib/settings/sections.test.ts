@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SECTION, SETTINGS_SECTIONS, activeSection, sectionByKey } from './sections.js';
 
 describe('settings sections', () => {
-	it('lists all six subpages in order', () => {
+	it('lists all nine subpages in order', () => {
 		expect(SETTINGS_SECTIONS.map((section) => section.key)).toEqual([
 			'categories',
 			'rules',
 			'people',
+			'accounts',
 			'currencies',
+			'benchmarks',
+			'instruments',
 			'logos',
 			'appearance'
 		]);
@@ -15,7 +18,10 @@ describe('settings sections', () => {
 			'/settings/categories',
 			'/settings/rules',
 			'/settings/people',
+			'/settings/accounts',
 			'/settings/currencies',
+			'/settings/benchmarks',
+			'/settings/instruments',
 			'/settings/logos',
 			'/settings/appearance'
 		]);
@@ -25,7 +31,10 @@ describe('settings sections', () => {
 		expect(activeSection('/app/settings/categories', '/app')).toBe('categories');
 		expect(activeSection('/app/settings/rules/', '/app')).toBe('rules');
 		expect(activeSection('/app/settings/people', '/app/')).toBe('people');
+		expect(activeSection('/app/settings/accounts', '/app')).toBe('accounts');
 		expect(activeSection('/settings/currencies')).toBe('currencies');
+		expect(activeSection('/app/settings/benchmarks/', '/app')).toBe('benchmarks');
+		expect(activeSection('/settings/instruments')).toBe('instruments');
 		expect(activeSection('/app/settings/logos')).toBe('logos');
 		expect(activeSection('/app/settings/appearance', '/app')).toBe('appearance');
 		expect(activeSection('/settings/appearance')).toBe('appearance');
@@ -35,6 +44,9 @@ describe('settings sections', () => {
 
 	it('finds a section by key', () => {
 		expect(sectionByKey('people')?.path).toBe('/settings/people');
+		expect(sectionByKey('accounts')?.path).toBe('/settings/accounts');
+		expect(sectionByKey('benchmarks')?.path).toBe('/settings/benchmarks');
+		expect(sectionByKey('instruments')?.path).toBe('/settings/instruments');
 		expect(sectionByKey('appearance')?.path).toBe('/settings/appearance');
 		expect(sectionByKey('missing')).toBeUndefined();
 	});

@@ -910,3 +910,74 @@ def test_listed_logos_deduplicates_excludes_bills_and_benchmarks_and_keeps_logo_
         ]
     finally:
         conn.close()
+
+
+def test_listed_booked_accounts_account_ids_and_instruments(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    db.create(path, NOW)
+    conn = db.connect(path)
+    try:
+        for code in ("CHF", "USD", "EUR"):
+            store.ensure_currency(conn, code)
+        lukas = store.ensure_owner(conn, OWNER)
+        anna = store.ensure_owner(conn, PARTNER)
+
+        store.ensure_account(
+            conn, lukas, name="Migros", kind="bank", currency="CHF", source="migros"
+        )
+        store.ensure_account(conn, lukas, name="AXA", kind="manual", currency="CHF", source="axa")
+        store.ensure_account(
+            conn, anna, name="Pillar 3a", kind="manual", currency="CHF", source="finpension"
+        )
+        closed_id = store.ensure_account(
+            conn, anna, name="Old Bank", kind="bank", currency="CHF", source=None
+        )
+        conn.execute("UPDATE accounts SET closed_on = '2026-07-31' WHERE id = ?", (closed_id,))
+
+        conn.execute(
+            "INSERT INTO statement_files "
+            "(owner_id, source, filename, sha256, period_start, period_end, reconciled, "
+            "imported_at, account_number) VALUES "
+            "(?, 'migros', 'a.csv', 'sha1', '2026-08-01', '2026-08-31', 'yes', ?, 'CH930076'),"
+            "(?, 'ibkr', 'b.csv', 'sha2', '2026-08-01', '2026-08-31', 'yes', ?, 'U7654321'),"
+            "(?, 'revolut', 'c.tsv', 'sha3', '2026-08-01', '2026-08-31', 'yes', ?, '')",
+            (lukas, NOW.isoformat(), anna, NOW.isoformat(), lukas, NOW.isoformat()),
+        )
+
+        vwrl_chf = store.instrument_id(conn, "VWRL", "ETFs", "CHF", name="")
+        conn.execute("UPDATE instruments SET price_symbol = 'VWRL.SW' WHERE id = ?", (vwrl_chf,))
+        store.instrument_id(conn, "VWRL", "ETFs", "EUR", name="Vanguard All-World")
+        store.instrument_id(
+            conn, "912797ZZ1", "Bonds", "USD", name="US T-Bill", maturity=date(2026, 12, 24)
+        )
+        conn.execute(
+            "INSERT INTO instruments "
+            "(symbol, name, type, currency, underlying, expiry, strike, put_call, multiplier) "
+            "VALUES ('NQ OPT', 'NQ Put', 'option', 'USD', 'NQ', '2026-10-16', '21500', 'put', '20')"
+        )
+        conn.commit()
+
+        booked = settings.listed_booked_accounts(conn)
+        assert [(a.owner, a.name, a.always_frozen, a.closed) for a in booked] == [
+            (PARTNER, "Pillar 3a", True, None),
+            (OWNER, "AXA", True, None),
+            (OWNER, "Migros", False, None),
+            (PARTNER, "Old Bank", False, date(2026, 7, 31)),
+        ]
+
+        ids = settings.listed_account_ids(conn)
+        assert [(item.account_id, item.owner, item.source) for item in ids] == [
+            ("CH930076", OWNER, "migros"),
+            ("U7654321", PARTNER, "ibkr"),
+        ]
+
+        instruments = settings.listed_instruments(conn)
+        assert [
+            (i.symbol, i.name, i.kind, i.currencies, i.price_symbol, i.maturity)
+            for i in instruments
+        ] == [
+            ("912797ZZ1", "US T-Bill", "bill", ("USD",), None, date(2026, 12, 24)),
+            ("VWRL", "Vanguard All-World", "etf", ("CHF", "EUR"), "VWRL.SW", None),
+        ]
+    finally:
+        conn.close()
