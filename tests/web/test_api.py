@@ -367,6 +367,7 @@ def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestC
         True,
     )
     assert (shown["earlier"], shown["later"]) == ("2026-08", None)
+    assert shown["before_day"] == "2026-08-31"
     assert [shown[k] for k in ("before", "after", "moved", "income", "spent", "saved")] == [
         "30975.00",
         "30847.50",
@@ -384,7 +385,12 @@ def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestC
     assert shown["missing"] == []
     # August: the history starts on its last day, so how it moved is not known.
     august = client.get("/api/month", params={"month": "2026-08"}).json()["month"]
-    assert (august["month"], august["before"], august["moved"]) == ("2026-08", None, None)
+    assert (august["month"], august["before_day"], august["before"], august["moved"]) == (
+        "2026-08",
+        None,
+        None,
+        None,
+    )
 
 
 def test_a_month_sends_what_was_saved_of_income_and_of_salary(tmp_path: Path) -> None:
@@ -473,8 +479,16 @@ def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
         ytd["over"],
         ytd["earlier"],
         ytd["later"],
-    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None)
-    assert ytd["spent"] == "150.00"
+        ytd["before_day"],
+    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None, "2026-08-31")
+    assert [ytd[k] for k in ("before", "after", "moved", "arrived", "other", "spent")] == [
+        "30975.00",
+        "30847.50",
+        "-127.50",
+        "0",
+        "22.50",
+        "150.00",
+    ]
 
 
 def test_what_waits_is_what_is_staged_and_the_accounts_left_behind(tmp_path: Path) -> None:

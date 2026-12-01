@@ -7,6 +7,8 @@ import {
 	createLazyCache,
 	createMonthLoader,
 	createWorthLoader,
+	recapQueryParam,
+	resolveRecapMode,
 	totalWorth,
 	YTD_KEY,
 	type Breakdown,
@@ -64,7 +66,7 @@ const makeRecap = (
 	month: string,
 	earlier: string | null,
 	later: string | null,
-	extra: Partial<Pick<MonthRecap, 'ytd' | 'months' | 'last'>> = {}
+	extra: Partial<Pick<MonthRecap, 'ytd' | 'months' | 'last' | 'before_day'>> = {}
 ): MonthRecap => ({
 	currency: 'CHF',
 	month,
@@ -73,6 +75,7 @@ const makeRecap = (
 	over: true,
 	ytd: extra.ytd ?? false,
 	months: extra.months ?? 1,
+	before_day: extra.before_day ?? null,
 	before: '1000',
 	after: '1100',
 	moved: '100',
@@ -522,10 +525,50 @@ describe('createLatestRunner', () => {
 	});
 });
 
-describe('overview page override identity', () => {
+describe('resolveRecapMode and recapQueryParam', () => {
+	const urlOf = (search: string) => new URL(`http://127.0.0.1/app${search}`);
+
+	it('defaults to ytd when neither recap nor month is specified', () => {
+		expect(resolveRecapMode(urlOf(''))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?owner=Anna&currency=USD'))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?month='))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?month=%20%20'))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?recap=quarter'))).toBe('ytd');
+	});
+
+	it('honors explicit recap param and falls back to month when ?month= is non-empty', () => {
+		expect(resolveRecapMode(urlOf('?recap=month'))).toBe('month');
+		expect(resolveRecapMode(urlOf('?recap=ytd'))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?month=2026-08'))).toBe('month');
+		expect(resolveRecapMode(urlOf('?month=2026-08&recap=ytd'))).toBe('ytd');
+		expect(resolveRecapMode(urlOf('?month=2026-08&recap=invalid'))).toBe('month');
+	});
+
+	it('keeps default /app and stepped ?month= URLs clean across mode switches', () => {
+		expect(recapQueryParam('ytd', '')).toBeNull();
+		expect(recapQueryParam('ytd', '   ')).toBeNull();
+		expect(recapQueryParam('month', '')).toBe('month');
+		expect(recapQueryParam('month', '   ')).toBe('month');
+		expect(recapQueryParam('ytd', '2026-08')).toBe('ytd');
+		expect(recapQueryParam('month', '2026-08')).toBeNull();
+	});
+});
+
+describe('overview page override identity and bridge start date', () => {
 	it('stores worthOverride and monthOverride with $state.raw so loader identity checks match', () => {
 		const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
 		expect(pageSource).toMatch(/let worthOverride = \$state\.raw</);
 		expect(pageSource).toMatch(/let monthOverride = \$state\.raw</);
+	});
+
+	it('labels MonthBridge start from recap.before_day with eve fallback', () => {
+		const monthSectionSource = readFileSync(
+			new URL('./MonthSection.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(monthSectionSource).toContain(
+			'const startDay = $derived(recap.before_day ?? addDays(recap.first, -1));'
+		);
+		expect(monthSectionSource).toContain('from={dayOfYear(startDay)}');
 	});
 });
