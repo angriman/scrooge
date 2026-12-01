@@ -1083,7 +1083,7 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
 
     A difference is expected and small: another close, a bill valued in a straight line,
     shares awarded and not yet vested. What the statement counts and these pages do not
-    (options, accruals) has nothing derived next to it, and shows in the total.
+    (futures, accruals) has nothing derived next to it, and shows in the total.
     """
     valued = value(conn, owner)
     if valued is None:
