@@ -13,6 +13,7 @@ parts add up to 101, so they are sent shared out at the precision the app shows 
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
@@ -43,6 +44,7 @@ from scrooge import (
     report,
     savings,
     settings,
+    staging,
     suggestions,
     typed,
 )
@@ -699,13 +701,40 @@ def suggestion(offered: suggestions.Suggestion, label: categories.Labels) -> JSO
     }
 
 
+def _file_ready(
+    file_id: int,
+    by_id: Mapping[int, staging.FileReadiness],
+    uncat: Mapping[int, int],
+) -> bool:
+    seen: set[int] = set()
+    stack = [file_id]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        if uncat.get(current, 0):
+            return False
+        info = by_id.get(current)
+        if info is None:
+            continue
+        if info.reasons:
+            return False
+        stack.extend(info.requires)
+    return True
+
+
 def draft(staged: months.Draft, label: categories.Labels, kept: Mapping[int, str]) -> JSON:
     """What is staged for one person: its statements, every row with the category it has,
     the waiting rows by counterparty (`groups`), what they add up to, and what stands in the
     way of committing them (`gaps`, `waiting`). `kept` is statement id -> the address its file
     is downloaded from, for the files kept."""
-    return {
-        "files": [
+    by_id = {item.file_id: item for item in staged.readiness}
+    uncat = Counter(row.statement for row in staged.uncategorized if row.statement is not None)
+    files: list[JSON] = []
+    for file in staged.files:
+        info = by_id.get(file.id)
+        files.append(
             {
                 "id": file.id,
                 "label": file.label,
@@ -715,9 +744,14 @@ def draft(staged: months.Draft, label: categories.Labels, kept: Mapping[int, str
                 "checked": file.checked,
                 "transactions": file.transactions,
                 "original": kept.get(file.id),
+                "ready": _file_ready(file.id, by_id, uncat),
+                "reasons": list(info.reasons) if info is not None else [],
+                "requires": list(info.requires) if info is not None else [],
+                "uncategorized": uncat.get(file.id, 0),
             }
-            for file in staged.files
-        ],
+        )
+    return {
+        "files": files,
         "rows": [_pending(row, label, kept) for row in staged.rows],
         "groups": [
             {"name": group.name, "incoming": group.incoming, "ids": [r.id for r in group.rows]}

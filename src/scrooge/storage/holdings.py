@@ -17,23 +17,23 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
 
 from scrooge.storage.bills import order_day
-from scrooge.storage.store import committed_or_typed
+from scrooge.storage.store import file_scope
 from scrooge.validation import HoldingsMismatchError
 
 
-def _committed(file: str, wanted: bool) -> str:
-    """The condition that keeps the rows of committed statements only (and those typed by
-    hand), as the dashboards read them. `file` is the column naming the row's statement."""
-    if not wanted:
-        return ""
-    return f"AND {committed_or_typed(file)} "
+def _scope(
+    file: str, *, committed: bool, file_ids: Collection[int] | None
+) -> tuple[str, tuple[int, ...]]:
+    """The condition and parameters keeping committed statements (plus `file_ids` when given),
+    and those typed by hand. `file` is the column naming the row's statement."""
+    return file_scope(file, () if committed else file_ids, include_null=True)
 
 
 # On one day: a split comes first (it applies to what was held overnight), then what was
@@ -198,20 +198,25 @@ def _inferred_opening(ordered: Sequence[Change]) -> Decimal:
 
 
 def held(
-    conn: sqlite3.Connection, *, owner_id: int | None = None, committed: bool = False
+    conn: sqlite3.Connection,
+    *,
+    owner_id: int | None = None,
+    committed: bool = False,
+    file_ids: Collection[int] | None = None,
 ) -> list[Holding]:
     """Every instrument of every account of `owner_id` (or of everyone) over time.
 
-    With `committed`, only what committed statements book or print is read.
+    With `committed`, only what committed statements book or print is read; with `file_ids`,
+    only committed statements and `file_ids` are read.
     """
     changes: dict[tuple[int, int], list[Change]] = defaultdict(list)
+    trade_scope, trade_args = _scope("t.statement_file_id", committed=committed, file_ids=file_ids)
     for account, instrument, day, quantity, effect in conn.execute(
         "SELECT t.account_id, tr.instrument_id, t.booking_date, tr.quantity, tr.position_effect "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN accounts a ON a.id = t.account_id "
-        "WHERE a.owner_id = coalesce(?, a.owner_id) "
-        + _committed("t.statement_file_id", committed),
-        (owner_id,),
+        "WHERE a.owner_id = coalesce(?, a.owner_id) " + trade_scope,
+        (owner_id, *trade_args),
     ):
         changes[account, instrument].append(
             Change(date.fromisoformat(day), _TRADE, Decimal(quantity), effect=str(effect))
@@ -228,7 +233,7 @@ def held(
         changes[account, instrument].append(
             Change(date.fromisoformat(day), kind, Decimal(quantity))
         )
-    printed = _printed(conn, owner_id, committed=committed)
+    printed = _printed(conn, owner_id, committed=committed, file_ids=file_ids)
     for (account, day), quantities in printed.items():
         # A statement that prints its holdings says of everything else that none was held.
         instruments = {i for a, i in changes if a == account} | quantities.keys()
@@ -246,7 +251,7 @@ def held(
     option_ids = {
         int(row[0]) for row in conn.execute("SELECT id FROM instruments WHERE type = 'option'")
     }
-    starts = _first_days(conn, owner_id, committed=committed)
+    starts = _first_days(conn, owner_id, committed=committed, file_ids=file_ids)
     holdings: list[Holding] = []
     for (account, instrument), moves in sorted(changes.items()):
         opening, steps, mismatches = timeline([*moves, *splits.get(instrument, [])])
@@ -271,22 +276,29 @@ def _from(start: date, opening: Decimal, steps: list[Step]) -> list[Step]:
 
 
 def _first_days(
-    conn: sqlite3.Connection, owner_id: int | None, *, committed: bool
+    conn: sqlite3.Connection,
+    owner_id: int | None,
+    *,
+    committed: bool,
+    file_ids: Collection[int] | None = None,
 ) -> dict[int, date]:
     """account -> the first day its statements cover; none for an account only ever typed."""
+    scope, args = _scope("f.id", committed=committed, file_ids=file_ids)
     rows = conn.execute(
-        "SELECT s.account_id, min(f.period_start) FROM statement_accounts s "  # noqa: S608  # only fixed text is joined
+        "SELECT s.account_id, min(f.period_start) FROM statement_accounts s "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "JOIN statement_files f ON f.id = s.statement_file_id "
-        "WHERE f.owner_id = coalesce(?, f.owner_id) "
-        + _committed("f.id", committed)
-        + "GROUP BY s.account_id",
-        (owner_id,),
+        "WHERE f.owner_id = coalesce(?, f.owner_id) " + scope + "GROUP BY s.account_id",
+        (owner_id, *args),
     )
     return {int(account): date.fromisoformat(day) for account, day in rows}
 
 
 def _printed(
-    conn: sqlite3.Connection, owner_id: int | None, *, committed: bool
+    conn: sqlite3.Connection,
+    owner_id: int | None,
+    *,
+    committed: bool,
+    file_ids: Collection[int] | None = None,
 ) -> dict[tuple[int, date], dict[int, Decimal | None]]:
     """(account, day) -> what each statement that prints its holdings says was held.
 
@@ -295,28 +307,30 @@ def _printed(
     vested.
     """
     printed: dict[tuple[int, date], dict[int, Decimal | None]] = {}
+    file_cond, file_args = _scope("f.id", committed=committed, file_ids=file_ids)
     for account, day in conn.execute(
-        "SELECT DISTINCT b.account_id, f.period_end FROM statement_files f "  # noqa: S608  # only fixed text is joined
+        "SELECT DISTINCT b.account_id, f.period_end FROM statement_files f "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "JOIN balances b ON b.statement_file_id = f.id "
         "JOIN accounts a ON a.id = b.account_id "
-        "WHERE f.holdings = 'printed' AND a.owner_id = coalesce(?, a.owner_id) "
-        + _committed("f.id", committed),
-        (owner_id,),
+        "WHERE f.holdings = 'printed' AND a.owner_id = coalesce(?, a.owner_id) " + file_cond,
+        (owner_id, *file_args),
     ):
         printed[account, date.fromisoformat(day)] = {}
+    pos_cond, pos_args = _scope("p.statement_file_id", committed=committed, file_ids=file_ids)
     for account, day, instrument, quantity, unvested in conn.execute(
-        "SELECT p.account_id, p.date, p.instrument_id, p.quantity, p.unvested FROM positions p "  # noqa: S608  # only fixed text is joined
+        "SELECT p.account_id, p.date, p.instrument_id, p.quantity, p.unvested FROM positions p "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "JOIN accounts a ON a.id = p.account_id "
-        "WHERE p.source = 'statement' AND a.owner_id = coalesce(?, a.owner_id) "
-        + _committed("p.statement_file_id", committed),
-        (owner_id,),
+        "WHERE p.source = 'statement' AND a.owner_id = coalesce(?, a.owner_id) " + pos_cond,
+        (owner_id, *pos_args),
     ):
         known = None if unvested else Decimal(quantity)
         printed.setdefault((account, date.fromisoformat(day)), {})[instrument] = known
     return printed
 
 
-def check(conn: sqlite3.Connection, owner_id: int) -> list[HoldingsMismatchError]:
+def check(
+    conn: sqlite3.Connection, owner_id: int, *, file_ids: Collection[int] | None = None
+) -> list[HoldingsMismatchError]:
     """Where a statement of the owner prints other holdings than the rows before it lead to."""
     accounts = dict(conn.execute("SELECT id, name FROM accounts").fetchall())
     symbols = dict(conn.execute("SELECT id, symbol FROM instruments").fetchall())
@@ -328,6 +342,6 @@ def check(conn: sqlite3.Connection, owner_id: int) -> list[HoldingsMismatchError
             mismatch.printed,
             mismatch.derived,
         )
-        for holding in held(conn, owner_id=owner_id)
+        for holding in held(conn, owner_id=owner_id, file_ids=file_ids)
         for mismatch in holding.mismatches
     ]

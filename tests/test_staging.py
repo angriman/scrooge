@@ -22,6 +22,7 @@ from scrooge.storage.money import PrecisionError, from_nano
 from scrooge.validation import (
     CertificatesDisagreeError,
     ChainMismatchError,
+    HoldingsMismatchError,
     MissingLotsError,
     MissingStatementError,
 )
@@ -2712,3 +2713,512 @@ def test_a_statement_that_says_what_typed_figures_said_is_refused(
     )
     with pytest.raises(staging.StagingError, match="figures were typed for it: remove them"):
         staging.stage(conn, batch(stating, month=OCTOBER), NOW)
+
+
+# ------------------------------------------------------------------ selective commit & readiness
+
+
+NOVEMBER = date(2026, 11, 1)
+DECEMBER = date(2026, 12, 1)
+
+
+def _file_id(conn: sqlite3.Connection, filename: str) -> int:
+    found = rows(conn, "SELECT id FROM statement_files WHERE filename = ?", filename)
+    assert len(found) == 1
+    return int(found[0][0])
+
+
+def _revolut(
+    opening: str, *amounts: str, month: date = SEPTEMBER, filename: str = "revolut.tsv"
+) -> Any:
+    day = month.replace(day=10)
+    txns = [
+        txn(
+            amount,
+            account="Revolut EUR",
+            currency="EUR",
+            date=day,
+            source_file=filename,
+            source_ref=str(n),
+        )
+        for n, amount in enumerate(amounts, 1)
+    ]
+    closing = Decimal(opening) + sum((row.amount for row in txns), Decimal(0))
+    balance = CashBalance("Revolut EUR", "EUR", Decimal(opening), closing)
+    return statement("revolut", txns, [balance], filename=filename, month=month)
+
+
+def test_selective_commit_commits_clean_bank_while_blocked_other_accounts_stay_staged(
+    conn: sqlite3.Connection,
+) -> None:
+    # Migros has a clean September statement; Revolut has a gap (missing October);
+    # IBKR has a holdings mismatch; Tastytrade has a bill maturity missing its purchase lot;
+    # another Migros-like account has an uncategorized row.
+    staging.stage(conn, batch(_revolut("100", "-10", month=SEPTEMBER, filename="rev_sep.tsv")), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Clean Migros Sep
+    clean = replace(migros("500", "-20", month=SEPTEMBER), filename="migros_sep.csv")
+    clean_rows = tuple(
+        replace(r, source_file="migros_sep.csv") for r in clean.extraction.transactions
+    )
+    clean = replace(clean, extraction=replace(clean.extraction, transactions=clean_rows))
+    staging.stage(conn, batch(clean, month=SEPTEMBER), NOW)
+
+    # Blocked Revolut Nov (missing Oct: balance jumped from 90 to 200)
+    staging.stage(
+        conn,
+        batch(_revolut("200", "-5", month=NOVEMBER, filename="rev_nov.tsv"), month=NOVEMBER),
+        NOW,
+    )
+
+    # Blocked Tastytrade: matured bill with no purchase lot
+    matured = bill("10000", "-10000", date(2026, 9, 16), price=Decimal(100))
+    staging.stage(conn, tastytrade(matured, month=SEPTEMBER), NOW)
+
+    # Blocked IBKR: holdings mismatch between Aug (committed) and Sep (staged)
+    ibkr_aug = statement(
+        "ibkr",
+        [trade("-100", "WIDG", "1", date=date(2026, 8, 10), source_file="ibkr_aug.csv")],
+        [CashBalance("IBKR USD", "USD", Decimal(100), Decimal(0))],
+        filename="ibkr_aug.csv",
+        month=AUGUST,
+    )
+    ibkr_aug = replace(
+        ibkr_aug,
+        extraction=replace(
+            ibkr_aug.extraction,
+            holdings=(
+                Holding("IBKR USD", "WIDG", "USD", Decimal(1), Decimal(100), Decimal(100), "ETFs"),
+            ),
+        ),
+    )
+    staging.stage(conn, batch(ibkr_aug, month=AUGUST), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW, file_ids=[_file_id(conn, "ibkr_aug.csv")])
+
+    ibkr_sep = statement(
+        "ibkr",
+        [],
+        [CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))],
+        filename="ibkr_sep.csv",
+        month=SEPTEMBER,
+    )
+    ibkr_sep = replace(
+        ibkr_sep,
+        extraction=replace(
+            ibkr_sep.extraction,
+            holdings=(
+                Holding("IBKR USD", "WIDG", "USD", Decimal(5), Decimal(100), Decimal(500), "ETFs"),
+            ),
+        ),
+    )
+    staging.stage(conn, batch(ibkr_sep, month=SEPTEMBER), NOW)
+
+    # Uncategorized statement on Swisscard
+    card_row = txn(
+        "-30", account="Swisscard", date=date(2026, 9, 5), source_file="card.csv", category=""
+    )
+    card = statement(
+        "swisscard",
+        [card_row],
+        [CashBalance("Swisscard", "CHF", Decimal(0), Decimal(-30))],
+        filename="card.csv",
+        month=SEPTEMBER,
+    )
+    staging.stage(conn, batch(card, month=SEPTEMBER), NOW)
+
+    migros_id = _file_id(conn, "migros_sep.csv")
+    rev_nov_id = _file_id(conn, "rev_nov.tsv")
+    tasty_id = _file_id(conn, "tastytrade 2026-09.csv")
+    ibkr_sep_id = _file_id(conn, "ibkr_sep.csv")
+    card_id = _file_id(conn, "card.csv")
+
+    # Committing each blocked file individually raises its specific error
+    with pytest.raises(MissingStatementError):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[rev_nov_id])
+    with pytest.raises(MissingLotsError):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[tasty_id])
+    with pytest.raises(HoldingsMismatchError):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[ibkr_sep_id])
+    with pytest.raises(staging.UncategorizedRowsError):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[card_id])
+
+    # Committing the clean Migros file succeeds while all 4 blocked files stay staged
+    done = staging.commit(conn, owner=OWNER, now=LATER, file_ids=[migros_id, migros_id])
+    assert [f.filename for f in done] == ["migros_sep.csv"]
+    committed_files = rows(
+        conn,
+        "SELECT filename FROM statement_files WHERE committed_at IS NOT NULL ORDER BY filename",
+    )
+    assert committed_files == [("ibkr_aug.csv",), ("migros_sep.csv",), ("rev_sep.tsv",)]
+    staged_files = rows(
+        conn, "SELECT filename FROM statement_files WHERE committed_at IS NULL ORDER BY filename"
+    )
+    assert staged_files == [
+        ("card.csv",),
+        ("ibkr_sep.csv",),
+        ("rev_nov.tsv",),
+        ("tastytrade 2026-09.csv",),
+    ]
+    assert rows(conn, "SELECT count(*) FROM committed_transactions WHERE account = 'Migros'") == [
+        (1,)
+    ]
+
+
+def test_selective_commit_preserves_unselected_staged_bill_interest_split(
+    conn: sqlite3.Connection,
+) -> None:
+    bought = bill("-9920", "10000", date(2026, 8, 20), price=Decimal("99.2"))
+    matured = bill("10000", "-10000", date(2026, 9, 16), price=Decimal(100))
+    staging.stage(conn, tastytrade(bought, month=AUGUST), NOW)
+    staging.stage(conn, tastytrade(matured, month=SEPTEMBER), NOW)
+    aug_id = _file_id(conn, "tastytrade 2026-08.csv")
+    sep_id = _file_id(conn, "tastytrade 2026-09.csv")
+
+    # Before commit, Sep's maturity is already split into cost + :interest
+    assert rows(conn, "SELECT count(*) FROM transactions WHERE split_of IS NOT NULL") == [(1,)]
+
+    # Trying to commit Sep without Aug fails cleanly (ordering) and leaves DB untouched
+    with pytest.raises(staging.StagingError, match=r"needs tastytrade 2026-08\.csv"):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[sep_id])
+
+    # Committing Aug alone succeeds and preserves Sep's staged :interest split row
+    done = staging.commit(conn, owner=OWNER, now=NOW, file_ids=[aug_id])
+    assert [f.id for f in done] == [aug_id]
+    assert rows(
+        conn,
+        "SELECT statement_file_id, amount_nano FROM transactions WHERE split_of IS NOT NULL",
+    ) == [(sep_id, 80_000_000_000)]
+
+    # Now Sep can be committed cleanly too
+    done_sep = staging.commit(conn, owner=OWNER, now=LATER, file_ids=[sep_id])
+    assert [f.id for f in done_sep] == [sep_id]
+    assert rows(
+        conn,
+        "SELECT count(*) FROM committed_transactions WHERE kind = 'interest'",
+    ) == [(1,)]
+
+
+def test_selective_commit_contiguous_prefix_and_chronological_hole_refusal(
+    conn: sqlite3.Connection,
+) -> None:
+    # Commit August (0 -> -10)
+    aug = replace(migros("0", "-10", month=AUGUST), filename="aug.csv")
+    aug = replace(
+        aug,
+        extraction=replace(
+            aug.extraction,
+            transactions=tuple(
+                replace(r, source_file="aug.csv") for r in aug.extraction.transactions
+            ),
+        ),
+    )
+    staging.stage(conn, batch(aug, month=AUGUST), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Stage Sep (-10 -> -30), Oct (-30 -> -50), Dec (-100 -> -120, gap for Nov)
+    for name, month, opening, amount in (
+        ("sep.csv", SEPTEMBER, "-10", "-20"),
+        ("oct.csv", OCTOBER, "-30", "-20"),
+        ("dec.csv", DECEMBER, "-100", "-20"),
+    ):
+        stmt = replace(migros(opening, amount, month=month), filename=name)
+        stmt = replace(
+            stmt,
+            extraction=replace(
+                stmt.extraction,
+                transactions=tuple(
+                    replace(r, source_file=name) for r in stmt.extraction.transactions
+                ),
+            ),
+        )
+        staging.stage(conn, batch(stmt, month=month), NOW)
+
+    sep_id = _file_id(conn, "sep.csv")
+    oct_id = _file_id(conn, "oct.csv")
+    dec_id = _file_id(conn, "dec.csv")
+
+    # Skipping Sep is refused
+    with pytest.raises(staging.StagingError, match=r"oct\.csv needs sep\.csv"):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[oct_id])
+    # Skipping Oct for Dec is refused
+    with pytest.raises(staging.StagingError, match=r"dec\.csv needs oct\.csv"):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[sep_id, dec_id])
+
+    # Committing contiguous prefix [sep, oct] succeeds while dec stays staged
+    done = staging.commit(conn, owner=OWNER, now=LATER, file_ids=[oct_id, sep_id])
+    assert [f.filename for f in done] == ["sep.csv", "oct.csv"]
+    assert rows(conn, "SELECT filename FROM statement_files WHERE committed_at IS NULL") == [
+        ("dec.csv",)
+    ]
+
+    # Readiness now shows dec blocked by MissingStatementError
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    (dec_status,) = staging.readiness(conn, owner_id)
+    assert dec_status.file_id == dec_id
+    assert dec_status.requires == ()
+    assert len(dec_status.reasons) == 1
+    assert "Migros" in dec_status.reasons[0]
+
+
+def test_selective_commit_backfill_ordering_and_independent_forward_commit(
+    conn: sqlite3.Connection,
+) -> None:
+    # Commit September (100 -> 80)
+    sep = replace(migros("100", "-20", month=SEPTEMBER), filename="sep.csv")
+    sep = replace(
+        sep,
+        extraction=replace(
+            sep.extraction,
+            transactions=tuple(
+                replace(r, source_file="sep.csv") for r in sep.extraction.transactions
+            ),
+        ),
+    )
+    staging.stage(conn, batch(sep, month=SEPTEMBER), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Stage backfill Jul (150 -> 130) & Aug (130 -> 100) before Sep, and clean Oct after Sep
+    for name, month, opening, amount in (
+        ("jul.csv", JULY, "150", "-20"),
+        ("aug.csv", AUGUST, "130", "-30"),
+        ("oct.csv", OCTOBER, "80", "-20"),
+    ):
+        stmt = replace(migros(opening, amount, month=month), filename=name)
+        stmt = replace(
+            stmt,
+            extraction=replace(
+                stmt.extraction,
+                transactions=tuple(
+                    replace(r, source_file=name) for r in stmt.extraction.transactions
+                ),
+            ),
+        )
+        staging.stage(conn, batch(stmt, month=month), NOW)
+
+    jul_id = _file_id(conn, "jul.csv")
+    aug_id = _file_id(conn, "aug.csv")
+    oct_id = _file_id(conn, "oct.csv")
+
+    # Trying to commit Jul without Aug (which sits between Jul and committed Sep) is refused
+    with pytest.raises(staging.StagingError, match=r"jul\.csv needs aug\.csv"):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[jul_id])
+
+    # Committing Oct (after committed Sep) succeeds even with staged backfills before Sep
+    done_oct = staging.commit(conn, owner=OWNER, now=NOW, file_ids=[oct_id])
+    assert [f.filename for f in done_oct] == ["oct.csv"]
+
+    # Committing Aug (adjacent before Sep) succeeds; then Jul can commit
+    assert [f.filename for f in staging.commit(conn, owner=OWNER, now=NOW, file_ids=[aug_id])] == [
+        "aug.csv"
+    ]
+    assert [f.filename for f in staging.commit(conn, owner=OWNER, now=NOW, file_ids=[jul_id])] == [
+        "jul.csv"
+    ]
+
+
+def test_selective_commit_refuses_overlapping_staged_files_and_flags_readiness(
+    conn: sqlite3.Connection,
+) -> None:
+    staging.stage(conn, october(), OCTOBER_FIRST)
+    staging.stage(conn, october(content="whole"), NOW)
+    shorter = rows(conn, "SELECT id FROM statement_files WHERE period_end = '2026-10-07'")[0][0]
+    longer = rows(conn, "SELECT id FROM statement_files WHERE period_end = '2026-10-31'")[0][0]
+
+    # Also stage November after October so it requires the overlapping file
+    nov = replace(migros("65", "-10", month=NOVEMBER), filename="nov.csv")
+    nov = replace(
+        nov,
+        extraction=replace(
+            nov.extraction,
+            transactions=tuple(
+                replace(r, source_file="nov.csv") for r in nov.extraction.transactions
+            ),
+        ),
+    )
+    staging.stage(conn, batch(nov, month=NOVEMBER), NOW)
+    nov_id = _file_id(conn, "nov.csv")
+
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    by_id = {item.file_id: item for item in staging.readiness(conn, owner_id)}
+    assert any("overlaps staged statement" in r for r in by_id[shorter].reasons)
+    assert any("overlaps staged statement" in r for r in by_id[longer].reasons)
+    assert by_id[nov_id].requires == (longer,)
+    assert by_id[nov_id].reasons == ()
+
+    for bad in ([shorter], [longer], [shorter, longer]):
+        with pytest.raises(staging.DuplicateStatementError, match="overlaps staged statement"):
+            staging.commit(conn, owner=OWNER, now=NOW, file_ids=bad)
+
+
+def test_selective_commit_validates_ids_chain_mismatch_and_backup_copies(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "scrooge.db"
+    conn = db.connect(database)
+    try:
+        db.migrate(conn, NOW)
+        # Empty file_ids is a no-op and unlinks the backup copy
+        assert staging.commit(conn, owner=OWNER, now=NOW, file_ids=[]) == []
+        assert staging.commit_with_copy(conn, database, owner=OWNER, now=NOW, file_ids=[]) == (
+            [],
+            None,
+        )
+        assert staging.copies(database) == []
+
+        # Unknown owner with non-empty file_ids raises NothingStagedError
+        with pytest.raises(staging.NothingStagedError, match="has no statement 99"):
+            staging.commit(conn, owner=OWNER, now=NOW, file_ids=[99])
+
+        # Stage and commit August for Lukas, stage September for Anna and Lukas (chain mismatch)
+        staging.stage(conn, batch(migros("100", "-10", month=AUGUST), month=AUGUST), NOW)
+        aug_id = _file_id(conn, "migros.csv")
+        staging.commit(conn, owner=OWNER, now=NOW)
+
+        staging.stage(
+            conn,
+            batch(_revolut("50", "-5", month=SEPTEMBER, filename="anna.tsv"), owner=PARTNER),
+            NOW,
+        )
+        anna_id = _file_id(conn, "anna.tsv")
+
+        # Already committed ID -> CommittedError
+        with pytest.raises(staging.CommittedError, match="already committed"):
+            staging.commit(conn, owner=OWNER, now=NOW, file_ids=[aug_id])
+        # Another owner's ID -> NothingStagedError
+        with pytest.raises(staging.NothingStagedError, match=f"has no statement {anna_id}"):
+            staging.commit(conn, owner=OWNER, now=NOW, file_ids=[anna_id])
+
+        # Stage Sep (90 -> 80) and clean Revolut, then alter Sep's closing balance
+        bad_sep = statement(
+            "migros",
+            [txn("-10", date=date(2026, 9, 10), source_file="bad_sep.csv")],
+            [CashBalance("Migros", "CHF", Decimal(90), Decimal(80))],
+            filename="bad_sep.csv",
+            month=SEPTEMBER,
+        )
+        staging.stage(conn, batch(bad_sep, month=SEPTEMBER), NOW)
+        bad_sep_id = _file_id(conn, "bad_sep.csv")
+        staging.stage(
+            conn,
+            batch(_revolut("20", "-5", month=SEPTEMBER, filename="rev_ok.tsv"), month=SEPTEMBER),
+            NOW,
+        )
+        rev_ok_id = _file_id(conn, "rev_ok.tsv")
+        conn.execute(
+            "UPDATE balances SET amount_nano = 90000000000 WHERE statement_file_id = ?",
+            (bad_sep_id,),
+        )
+        conn.commit()
+
+        owner_id = store.owner_id(conn, OWNER)
+        assert owner_id is not None
+        status = {item.file_id: item for item in staging.readiness(conn, owner_id)}
+        assert status[rev_ok_id].reasons == ()
+        assert len(status[bad_sep_id].reasons) == 1
+        assert "Migros" in status[bad_sep_id].reasons[0]
+
+        # commit_with_copy refuses bad_sep and unlinks the backup copy
+        with pytest.raises(ChainMismatchError):
+            staging.commit_with_copy(conn, database, owner=OWNER, now=NOW, file_ids=[bad_sep_id])
+        assert staging.copies(database) == []
+
+        # commit_with_copy succeeds on rev_ok, keeps backup, and prunes older copies
+        for minute in range(staging.COPIES_KEPT + 2):
+            staging.copy_before(conn, database, NOW.replace(minute=minute))
+        done, copy = staging.commit_with_copy(
+            conn, database, owner=OWNER, now=LATER, file_ids=[rev_ok_id]
+        )
+        assert [f.id for f in done] == [rev_ok_id]
+        assert copy is not None
+        assert copy.is_file()
+        assert len(staging.copies(database)) == staging.COPIES_KEPT
+    finally:
+        conn.close()
+
+
+def test_readiness_handles_empty_state_and_multi_account_diamond_dependencies(
+    conn: sqlite3.Connection,
+) -> None:
+    # Empty staged list -> ()
+    owner_id = store.ensure_owner(conn, OWNER)
+    assert staging.readiness(conn, owner_id) == ()
+
+    # Multi-account diamond:
+    # f1 (IBKR Sep: CHF + USD) -> f2 (IBKR Oct: CHF only, requires f1)
+    # -> f3 (IBKR Nov: CHF + USD, requires f2 on CHF and f1 on USD)
+    chf_sep = CashBalance("IBKR CHF", "CHF", Decimal(100), Decimal(90))
+    usd_sep = CashBalance("IBKR USD", "USD", Decimal(50), Decimal(40))
+    f1 = statement(
+        "ibkr",
+        [
+            txn(
+                "-10",
+                account="IBKR CHF",
+                currency="CHF",
+                date=date(2026, 9, 5),
+                source_file="ib1.csv",
+            ),
+            txn(
+                "-10",
+                account="IBKR USD",
+                currency="USD",
+                date=date(2026, 9, 6),
+                source_file="ib1.csv",
+            ),
+        ],
+        [chf_sep, usd_sep],
+        filename="ib1.csv",
+        month=SEPTEMBER,
+    )
+    f2 = statement(
+        "ibkr",
+        [
+            txn(
+                "-5",
+                account="IBKR CHF",
+                currency="CHF",
+                date=date(2026, 10, 5),
+                source_file="ib2.csv",
+            )
+        ],
+        [CashBalance("IBKR CHF", "CHF", Decimal(90), Decimal(85))],
+        filename="ib2.csv",
+        month=OCTOBER,
+    )
+    f3 = statement(
+        "ibkr",
+        [
+            txn(
+                "-5",
+                account="IBKR CHF",
+                currency="CHF",
+                date=date(2026, 11, 5),
+                source_file="ib3.csv",
+            ),
+            txn(
+                "-5",
+                account="IBKR USD",
+                currency="USD",
+                date=date(2026, 11, 6),
+                source_file="ib3.csv",
+            ),
+        ],
+        [
+            CashBalance("IBKR CHF", "CHF", Decimal(85), Decimal(80)),
+            CashBalance("IBKR USD", "USD", Decimal(40), Decimal(35)),
+        ],
+        filename="ib3.csv",
+        month=NOVEMBER,
+    )
+    staging.stage(conn, batch(f1, month=SEPTEMBER), NOW)
+    staging.stage(conn, batch(f2, month=OCTOBER), NOW)
+    staging.stage(conn, batch(f3, month=NOVEMBER), NOW)
+
+    id1, id2, id3 = _file_id(conn, "ib1.csv"), _file_id(conn, "ib2.csv"), _file_id(conn, "ib3.csv")
+    by_id = {item.file_id: item for item in staging.readiness(conn, owner_id)}
+    assert by_id[id1] == staging.FileReadiness(id1, (), ())
+    assert by_id[id2] == staging.FileReadiness(id2, (), (id1,))
+    assert by_id[id3] == staging.FileReadiness(id3, (), (id1, id2))

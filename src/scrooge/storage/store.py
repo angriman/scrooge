@@ -450,6 +450,45 @@ def statement_files(
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class AccountFile:
+    """One statement file paired with one of the accounts it covers."""
+
+    file_id: int
+    source: str
+    filename: str
+    period: tuple[date, date]
+    committed: bool
+    account_id: int
+    account: str
+
+
+def account_files(conn: sqlite3.Connection, owner: int) -> list[AccountFile]:
+    """Every statement file of `owner`, paired with each account it covers."""
+    rows = conn.execute(
+        "SELECT f.id, f.source, f.filename, f.period_start, f.period_end, "
+        "f.committed_at IS NOT NULL, a.id, a.name "
+        "FROM statement_files f "
+        "JOIN statement_accounts s ON s.statement_file_id = f.id "
+        "JOIN accounts a ON a.id = s.account_id "
+        "WHERE f.owner_id = ? "
+        "ORDER BY a.id, f.source, f.period_start, f.period_end, f.id",
+        (owner,),
+    ).fetchall()
+    return [
+        AccountFile(
+            int(r[0]),
+            str(r[1]),
+            str(r[2]),
+            (date.fromisoformat(r[3]), date.fromisoformat(r[4])),
+            bool(r[5]),
+            int(r[6]),
+            str(r[7]),
+        )
+        for r in rows
+    ]
+
+
 def commit_files(conn: sqlite3.Connection, files: Collection[int], committed_at: str) -> None:
     conn.executemany(
         "UPDATE statement_files SET committed_at = ? WHERE id = ? AND committed_at IS NULL",
@@ -1122,19 +1161,44 @@ def set_statement_rates(
         )
 
 
-def anchors(conn: sqlite3.Connection, owner: int) -> list[Anchor]:
+def file_scope(
+    file_column: str, file_ids: Collection[int] | None, *, include_null: bool = False
+) -> tuple[str, tuple[int, ...]]:
+    """SQL `AND ...` condition and parameters keeping rows of committed statements and `file_ids`
+    (plus rows without a statement when `include_null` is True). Empty when `file_ids` is None.
+    """
+    if file_ids is None:
+        return "", ()
+    ids = tuple(file_ids)
+    parts: list[str] = []
+    if include_null:
+        parts.append(f"{file_column} IS NULL")
+    parts.append(
+        f"EXISTS (SELECT 1 FROM statement_files cf "  # noqa: S608  # `file_column` is a column name given by the callers
+        f"WHERE cf.id = {file_column} AND cf.committed_at IS NOT NULL)"
+    )
+    if ids:
+        parts.append(f"{file_column} IN ({marks(len(ids))})")
+    return f"AND ({' OR '.join(parts)}) ", ids
+
+
+def anchors(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> list[Anchor]:
     """Every statement balance of the owner's accounts, by account and then by day.
 
     Not those of an account that is carried flat (kind `manual`): what a pension certificate
-    states does not follow from the one before it, and nothing is booked in between.
+    states does not follow from the one before it, and nothing is booked in between. With
+    `file_ids`, only committed statements and `file_ids` are read.
     """
+    scope, args = file_scope("b.statement_file_id", file_ids)
     rows = conn.execute(
-        "SELECT b.account_id, a.name, a.currency, b.date, b.amount_nano, f.period_start > b.date "
+        "SELECT b.account_id, a.name, a.currency, b.date, b.amount_nano, f.period_start > b.date "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "FROM balances b JOIN accounts a ON a.id = b.account_id "
         "JOIN statement_files f ON f.id = b.statement_file_id "
-        "WHERE a.owner_id = ? AND b.source = 'statement' AND a.kind <> 'manual' "
+        f"WHERE a.owner_id = ? AND b.source = 'statement' AND a.kind <> 'manual' {scope}"
         "ORDER BY b.account_id, b.date",
-        (owner,),
+        (owner, *args),
     ).fetchall()
     return [
         Anchor(int(r[0]), str(r[1]), str(r[2]), date.fromisoformat(r[3]), int(r[4]), bool(r[5]))
@@ -1142,18 +1206,27 @@ def anchors(conn: sqlite3.Connection, owner: int) -> list[Anchor]:
     ]
 
 
-def own_flow(conn: sqlite3.Connection, account: int, after: date, until: date) -> int:
+def own_flow(
+    conn: sqlite3.Connection,
+    account: int,
+    after: date,
+    until: date,
+    *,
+    file_ids: Collection[int] | None = None,
+) -> int:
     """What the account's own statements moved after `after`, up to and including `until`.
 
     Rows another source books on the account are left out: they stand for rows the account's
-    own statement already has (D3: the card purchases behind the card debit on the bank).
+    own statement already has (D3: the card purchases behind the card debit on the bank). With
+    `file_ids`, only committed statements and `file_ids` are counted.
     """
+    scope, args = file_scope("t.statement_file_id", file_ids)
     row = conn.execute(
-        "SELECT coalesce(sum(t.amount_nano), 0) FROM transactions t "
+        "SELECT coalesce(sum(t.amount_nano), 0) FROM transactions t "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "JOIN accounts a ON a.id = t.account_id "
         "JOIN statement_files f ON f.id = t.statement_file_id AND f.source = a.source "
-        "WHERE t.account_id = ? AND t.booking_date > ? AND t.booking_date <= ?",
-        (account, after.isoformat(), until.isoformat()),
+        f"WHERE t.account_id = ? AND t.booking_date > ? AND t.booking_date <= ? {scope}",
+        (account, after.isoformat(), until.isoformat(), *args),
     ).fetchone()
     return int(row[0])
 
@@ -1163,12 +1236,16 @@ def own_flow(conn: sqlite3.Connection, account: int, after: date, until: date) -
 WAITING = "t.category_id IS NULL AND t.kind <> 'internal'"
 
 
-def uncategorized(conn: sqlite3.Connection, owner: int) -> int:
-    """How many of the owner's rows still need a category."""
+def uncategorized(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> int:
+    """How many of the owner's rows still need a category; with `file_ids`, only those in
+    committed statements and `file_ids`."""
+    scope, args = file_scope("t.statement_file_id", file_ids, include_null=True)
     row = conn.execute(
-        "SELECT count(*) FROM transactions t JOIN accounts a ON a.id = t.account_id "  # noqa: S608  # only the fixed text above is interpolated
-        f"WHERE a.owner_id = ? AND {WAITING}",
-        (owner,),
+        "SELECT count(*) FROM transactions t JOIN accounts a ON a.id = t.account_id "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
+        f"WHERE a.owner_id = ? AND {WAITING} {scope}",
+        (owner, *args),
     ).fetchone()
     return int(row[0])
 

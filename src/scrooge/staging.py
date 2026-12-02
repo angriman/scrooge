@@ -533,22 +533,76 @@ def _store_valuation(conn: sqlite3.Connection, part: _Part, file_id: int) -> Non
             store.set_holding(conn, part.accounts[holding.account], last, holding, file_id)
 
 
-def commit(conn: sqlite3.Connection, *, owner: str, now: datetime) -> list[store.StatementFile]:
-    """Make every statement staged for `owner` visible to the dashboards; returns them.
+@dataclass(frozen=True, slots=True)
+class FileReadiness:
+    """Structural readiness of one staged file: reconciliation or overlap issues on this file,
+    and the staged files that must be committed with or before it."""
 
-    Refused while a staged row has no category, or while a statement balance does not follow
-    from the one before it (a missing statement), or holdings do not.
+    file_id: int
+    reasons: tuple[str, ...] = ()
+    requires: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _TrackRules:
+    """Overlap errors and direct prerequisites across all `(account_id, source)` tracks."""
+
+    overlaps: dict[int, list[str]]
+    requires: dict[int, dict[int, str]]
+
+
+def _selected_files(
+    conn: sqlite3.Connection, owner: str, owner_id: int | None, file_ids: Sequence[int]
+) -> list[store.StatementFile]:
+    wanted = list(dict.fromkeys(file_ids))
+    if not wanted:
+        return []
+    owned = {} if owner_id is None else {f.id: f for f in store.statement_files(conn, owner_id)}
+    chosen: list[store.StatementFile] = []
+    for file_id in wanted:
+        found = owned.get(file_id)
+        if found is None:
+            msg = f"{owner} has no statement {file_id}"
+            raise NothingStagedError(msg)
+        if found.committed_at is not None:
+            msg = f"{found.filename} is already committed"
+            raise CommittedError(msg)
+        chosen.append(found)
+    chosen.sort(key=lambda f: (*f.period, f.source, f.id))
+    return chosen
+
+
+def commit(
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    now: datetime,
+    file_ids: Sequence[int] | None = None,
+) -> list[store.StatementFile]:
+    """Make every statement staged for `owner` (or only `file_ids` when given) visible to the
+    dashboards; returns them.
+
+    Refused while a selected staged row has no category, while a selected subset introduces a
+    chronological hole or touches overlapping staged files, or while a statement balance does
+    not follow from the one before it (a missing statement), or holdings do not.
     """
     with db.transaction(conn):
         owner_id = store.owner_id(conn, owner)
-        files = [] if owner_id is None else store.statement_files(conn, owner_id, staged=True)
+        if file_ids is None:
+            files = [] if owner_id is None else store.statement_files(conn, owner_id, staged=True)
+            selected_ids: list[int] | None = None
+        else:
+            files = _selected_files(conn, owner, owner_id, file_ids)
+            selected_ids = [f.id for f in files]
         if owner_id is None or not files:
             return []
-        pending = store.uncategorized(conn, owner_id)
+        pending = store.uncategorized(conn, owner_id, file_ids=selected_ids)
         if pending:
             msg = f"{pending} staged transactions still need a category"
             raise UncategorizedRowsError(msg)
-        for gap in _unsettled(conn, owner_id):
+        if selected_ids is not None:
+            _check_order(conn, owner_id, set(selected_ids))
+        for gap in _unsettled(conn, owner_id, file_ids=selected_ids):
             raise gap
         store.commit_files(conn, [f.id for f in files], db.timestamp(now))
         return files
@@ -695,17 +749,23 @@ def prune_copies(database: Path, *, keep: Path) -> list[Path]:
 
 
 def commit_with_copy(
-    conn: sqlite3.Connection, database: Path, *, owner: str, now: datetime
+    conn: sqlite3.Connection,
+    database: Path,
+    *,
+    owner: str,
+    now: datetime,
+    file_ids: Sequence[int] | None = None,
 ) -> tuple[list[store.StatementFile], Path | None]:
-    """Commit what is staged for `owner` after saving a copy of the database next to it.
+    """Commit what is staged for `owner` (or only `file_ids` when given) after saving a copy of
+    the database next to it.
 
-    Returns the statements committed and the copy, None when nothing was staged. The copy is
-    dropped when nothing changed, including when the commit is refused; when it is kept, the
-    older copies beyond the newest `COPIES_KEPT` are removed.
+    Returns the statements committed and the copy, None when nothing was staged or selected. The
+    copy is dropped when nothing changed, including when the commit is refused; when it is kept,
+    the older copies beyond the newest `COPIES_KEPT` are removed.
     """
     copy = copy_before(conn, database, now)
     try:
-        done = commit(conn, owner=owner, now=now)
+        done = commit(conn, owner=owner, now=now, file_ids=file_ids)
     except BaseException:
         copy.unlink()
         raise
@@ -1090,25 +1150,160 @@ def refuse_after_closing(
             raise ClosedAccountError(msg)
 
 
-def would_refuse(conn: sqlite3.Connection, owner_id: int) -> list[ReconciliationError]:
-    """What a commit of the owner's months would refuse, without changing anything."""
+def _periods_overlap(first: store.AccountFile, second: store.AccountFile) -> bool:
+    return first.period[0] <= second.period[1] and second.period[0] <= first.period[1]
+
+
+def _record_overlaps(staged: Sequence[store.AccountFile], overlaps: dict[int, list[str]]) -> None:
+    for idx, first in enumerate(staged):
+        for second in staged[idx + 1 :]:
+            if _periods_overlap(first, second):
+                overlaps[first.file_id].append(
+                    f"{first.filename} overlaps staged statement {second.filename} "
+                    f"for {first.account}: discard one first"
+                )
+                overlaps[second.file_id].append(
+                    f"{second.filename} overlaps staged statement {first.filename} "
+                    f"for {second.account}: discard one first"
+                )
+
+
+def _chain_prerequisites(
+    ordered: Sequence[store.AccountFile], requires: dict[int, dict[int, str]]
+) -> None:
+    for prev, curr in pairwise(ordered):
+        if _periods_overlap(prev, curr):
+            continue
+        requires[curr.file_id].setdefault(
+            prev.file_id,
+            f"{curr.filename} needs {prev.filename} to be committed first ({curr.account})",
+        )
+
+
+def _track_rules(conn: sqlite3.Connection, owner_id: int) -> _TrackRules:
+    tracks: dict[tuple[int, str], list[store.AccountFile]] = defaultdict(list)
+    for item in store.account_files(conn, owner_id):
+        tracks[item.account_id, item.source].append(item)
+    overlaps: dict[int, list[str]] = defaultdict(list)
+    requires: dict[int, dict[int, str]] = defaultdict(dict)
+    for items in tracks.values():
+        staged = [item for item in items if not item.committed]
+        if not staged:
+            continue
+        _record_overlaps(staged, overlaps)
+        committed = [item for item in items if item.committed]
+        if not committed:
+            _chain_prerequisites(staged, requires)
+            continue
+        c_min = min(item.period[0] for item in committed)
+        c_max = max(item.period[1] for item in committed)
+        after = [item for item in staged if item.period[0] > c_max]
+        before = sorted(
+            (item for item in staged if item.period[1] < c_min),
+            key=lambda item: (
+                -item.period[1].toordinal(),
+                -item.period[0].toordinal(),
+                item.file_id,
+            ),
+        )
+        _chain_prerequisites(after, requires)
+        _chain_prerequisites(before, requires)
+    return _TrackRules(overlaps, requires)
+
+
+def _check_order(conn: sqlite3.Connection, owner_id: int, selected: set[int]) -> None:
+    """Refuse a selective commit that touches overlapping staged files or skips an earlier
+    staged statement on any `(account_id, source)` track."""
+    rules = _track_rules(conn, owner_id)
+    for file_id in sorted(selected):
+        if file_id in rules.overlaps:
+            raise DuplicateStatementError(rules.overlaps[file_id][0])
+    for file_id in sorted(selected):
+        for req_id, msg in rules.requires.get(file_id, {}).items():
+            if req_id not in selected:
+                raise StagingError(msg)
+
+
+def _closure(file_id: int, requires: Mapping[int, Mapping[int, str]]) -> frozenset[int]:
+    """`file_id` together with every staged prerequisite it transitively requires."""
+    seen = {file_id}
+    stack = [file_id]
+    while stack:
+        for req in requires.get(stack.pop(), ()):
+            if req not in seen:
+                seen.add(req)
+                stack.append(req)
+    return frozenset(seen)
+
+
+def _refusals(
+    conn: sqlite3.Connection, owner_id: int, file_ids: Collection[int]
+) -> list[tuple[type[ReconciliationError], str]]:
+    """Reconciliation errors for `committed + file_ids`, keyed by `(type, message)`."""
+    try:
+        return [(type(err), str(err)) for err in would_refuse(conn, owner_id, file_ids=file_ids)]
+    except ReconciliationError as exc:
+        return [(type(exc), str(exc))]
+
+
+def readiness(conn: sqlite3.Connection, owner_id: int) -> tuple[FileReadiness, ...]:
+    """Structural readiness of each staged file of `owner_id`, in staged file order.
+
+    Evaluates each file over `committed + closure(file_id)` so reconciliation errors on one
+    account or later period do not taint unrelated accounts or earlier clean prefixes.
+    """
+    staged = store.statement_files(conn, owner_id, staged=True)
+    if not staged:
+        return ()
+    rules = _track_rules(conn, owner_id)
+    cache: dict[frozenset[int], list[tuple[type[ReconciliationError], str]]] = {}
+
+    def errors_for(subset: frozenset[int]) -> list[tuple[type[ReconciliationError], str]]:
+        if subset not in cache:
+            cache[subset] = _refusals(conn, owner_id, subset)
+        return cache[subset]
+
+    results: list[FileReadiness] = []
+    for file in staged:
+        file_id = file.id
+        direct_reqs = tuple(sorted(rules.requires.get(file_id, ())))
+        closure = _closure(file_id, rules.requires)
+        if any(fid in rules.overlaps for fid in closure):
+            reasons = tuple(rules.overlaps.get(file_id, ()))
+        else:
+            prev = closure - {file_id}
+            prior = set(errors_for(prev)) if prev else set()
+            reasons = tuple(msg for key, msg in errors_for(closure) if (key, msg) not in prior)
+        results.append(FileReadiness(file_id, reasons, direct_reqs))
+    return tuple(results)
+
+
+def would_refuse(
+    conn: sqlite3.Connection, owner_id: int, *, file_ids: Collection[int] | None = None
+) -> list[ReconciliationError]:
+    """What a commit of the owner's months (or `committed + file_ids`) would refuse, without
+    changing anything."""
     return [
-        *check_chain(conn, owner_id),
-        *bills.missing(conn, owner_id),
-        *holdings.check(conn, owner_id),
+        *check_chain(conn, owner_id, file_ids=file_ids),
+        *bills.missing(conn, owner_id, file_ids=file_ids),
+        *holdings.check(conn, owner_id, file_ids=file_ids),
     ]
 
 
-def _unsettled(conn: sqlite3.Connection, owner_id: int) -> list[ReconciliationError]:
+def _unsettled(
+    conn: sqlite3.Connection, owner_id: int, *, file_ids: Collection[int] | None = None
+) -> list[ReconciliationError]:
     """Bring the derived rows up to date; returns what only an earlier statement can settle."""
     return [
-        *check_chain(conn, owner_id),
-        *bills.split(conn, owner_id),
-        *holdings.check(conn, owner_id),
+        *check_chain(conn, owner_id, file_ids=file_ids),
+        *bills.split(conn, owner_id, file_ids=file_ids),
+        *holdings.check(conn, owner_id, file_ids=file_ids),
     ]
 
 
-def check_chain(conn: sqlite3.Connection, owner_id: int) -> list[MissingStatementError]:
+def check_chain(
+    conn: sqlite3.Connection, owner_id: int, *, file_ids: Collection[int] | None = None
+) -> list[MissingStatementError]:
     """Every statement balance must follow from the one before it plus what was booked between.
 
     This is what ties statements together. Two statements that disagree raise at once. A balance
@@ -1116,11 +1311,13 @@ def check_chain(conn: sqlite3.Connection, owner_id: int) -> list[MissingStatemen
     since the statement may simply not be imported yet, and it is the commit that refuses them.
     """
     gaps: list[MissingStatementError] = []
-    for earlier, later in pairwise(store.anchors(conn, owner_id)):
+    for earlier, later in pairwise(store.anchors(conn, owner_id, file_ids=file_ids)):
         if earlier.account_id != later.account_id:
             continue
         span = (earlier.day, later.day)
-        reached = earlier.amount_nano + store.own_flow(conn, later.account_id, *span)
+        reached = earlier.amount_nano + store.own_flow(
+            conn, later.account_id, *span, file_ids=file_ids
+        )
         if reached == later.amount_nano:
             continue
         expected, actual = from_nano(later.amount_nano), from_nano(reached)

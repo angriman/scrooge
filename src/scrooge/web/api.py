@@ -723,6 +723,22 @@ class _RefusedError(Exception):
     """What was sent cannot be done; its message says why."""
 
 
+class _CommitRefusedError(Exception):
+    """The commit itself was refused after any category changes were applied."""
+
+
+def _file_ids(sent: dict[str, object]) -> list[int] | None:
+    """Optional `file_ids` list for a selective commit; None when omitted or null."""
+    raw = sent.get("file_ids")
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or any(
+        isinstance(item, bool) or not isinstance(item, int) for item in raw
+    ):
+        raise _RefusedError("Send file_ids as a list of statement ids.")
+    return list(raw)
+
+
 def _choices(
     sent: dict[str, object], staged: months.Draft, conn: sqlite3.Connection
 ) -> list[staging.Choice]:
@@ -777,11 +793,11 @@ def _offered(
 
 async def _categorize_staged(request: Request) -> Response:
     """Give the categories chosen to staged rows of one person, all of them or none, and with
-    `"commit": true` then commit everything staged for that person:
-    `{"owner", "choices": [{"ids", "category", "rule"}], "commit"}`. Rows that had a category
-    and were given another without a rule are answered with the rules to offer for them
-    (`suggestions`, plan decision 56; `unoffered` says why there are none when the rules files
-    cannot be read)."""
+    `"commit": true` then commit everything staged (or only `"file_ids"` when given) for that
+    person: `{"owner", "choices": [{"ids", "category", "rule"}], "commit", "file_ids"}`. Rows
+    that had a category and were given another without a rule are answered with the rules to
+    offer for them (`suggestions`, plan decision 56; `unoffered` says why there are none when
+    the rules files cannot be read)."""
     sent = await _sent(request)
     owners = _importable(request)
     state = request.app.state
@@ -792,6 +808,7 @@ async def _categorize_staged(request: Request) -> Response:
     def apply() -> tuple[int, int | None, list[str]]:
         conn = db.connect(state.database)
         try:
+            selected = _file_ids(sent)
             made = _choices(sent, months.draft(conn, owner), conn)
             remember = None if state.rules is None else state.rules.of(owner)
             changed = (
@@ -804,9 +821,12 @@ async def _categorize_staged(request: Request) -> Response:
             by_hand = [row for c in made if c.change and not c.rule for row in c.ids]
             if sent.get("commit") is not True:
                 return changed, None, by_hand
-            files, _ = staging.commit_with_copy(
-                conn, state.database, owner=owner, now=state.clock()
-            )
+            try:
+                files, _ = staging.commit_with_copy(
+                    conn, state.database, owner=owner, now=state.clock(), file_ids=selected
+                )
+            except (staging.StagingError, ReconciliationError) as exc:
+                raise _CommitRefusedError(f"Not committed: {wire.sentence(exc)}") from exc
             return changed, len(files), by_hand
         finally:
             conn.close()
@@ -819,10 +839,8 @@ async def _categorize_staged(request: Request) -> Response:
 
     try:
         changed, committed, by_hand = await run_in_threadpool(apply)
-    except _RefusedError as exc:
+    except (_RefusedError, _CommitRefusedError) as exc:
         return JSONResponse({"errors": [str(exc)]}, 409)
-    except (staging.UncategorizedRowsError, ReconciliationError) as exc:
-        return JSONResponse({"errors": [f"Not committed: {wire.sentence(exc)}"]}, 409)
     except (staging.StagingError, store.UnknownCategoryError) as exc:
         return JSONResponse({"errors": [f"No category was set: {wire.sentence(exc)}"]}, 409)
     offered, unoffered = await run_in_threadpool(offer, by_hand)

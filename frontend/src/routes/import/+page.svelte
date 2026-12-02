@@ -14,7 +14,8 @@
 	import UploadResult from '#lib/import/UploadResult.svelte';
 	import Waiting from '#lib/import/Waiting.svelte';
 	import { fresh, toSend, type GroupChoice } from '#lib/import/choices.js';
-	import type { CategorizeResult, RuleSuggestion, Staged, Upload } from '#lib/types.js';
+	import { evaluateReadiness, sameSelection, syncSelection } from '#lib/import/readiness.js';
+	import type { CategorizeResult, RuleSuggestion, StagedFile, Upload } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -39,22 +40,32 @@
 		});
 	});
 	const pending = $derived(toSend(staged.groups, chosen, own, rows));
-	// What stands in the way of committing, counting the categories chosen, which the commit
-	// saves first.
-	const blocked = $derived.by(() => {
-		const given = new Set(pending.flatMap((choice) => choice.ids));
-		const left = staged.rows.filter((row) => row.category === null && !given.has(row.id)).length;
-		const waiting = t(left === 1 ? 'import.oneUncategorized' : 'import.manyUncategorized', {
-			count: left
+	// Live per-file readiness, counting unsaved categories chosen here, which the commit saves first.
+	const readiness = $derived(evaluateReadiness(staged.files, staged.rows, pending));
+	const readyIds = $derived(readiness.filter((item) => item.ready).map((item) => item.id));
+
+	let selectedOwner = '';
+	let prevReady = new Set<number>();
+	let selected = $state<number[]>([]);
+	$effect.pre(() => {
+		const [who, files, ready] = [staged.owner, staged.files, readyIds];
+		untrack(() => {
+			const reset = who !== selectedOwner;
+			selected = syncSelection(selected, files, ready, prevReady, reset);
+			selectedOwner = who;
+			prevReady = new Set(ready);
 		});
-		return [...staged.gaps, ...(left ? [waiting] : [])];
 	});
+
+	function toggleFile(id: number) {
+		selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
+	}
 
 	let answer = $state<Upload | null>(null);
 	let uploading = $state(false);
 	let looking = $state(false);
 	let removing = $state<number | null>(null);
-	let saving = $state<'save' | 'commit' | null>(null);
+	let saving = $state<'save' | 'commit-selected' | 'commit-ready' | null>(null);
 	let problems = $state<string[]>([]);
 	let committed = $state<number | null>(null);
 	let offers = $state<RuleSuggestion[]>([]);
@@ -103,7 +114,7 @@
 		await invalidate('api:import');
 	}
 
-	async function remove(file: Staged['files'][number]) {
+	async function remove(file: StagedFile) {
 		const asked = t(
 			file.transactions === 1 ? 'accounts.confirmDiscardOne' : 'accounts.confirmDiscardMany',
 			{ filename: file.filename, count: file.transactions }
@@ -116,15 +127,16 @@
 		await invalidate('api:import');
 	}
 
-	async function save(commit: boolean) {
-		saving = commit ? 'commit' : 'save';
+	async function save(mode: 'save' | 'commit-selected' | 'commit-ready') {
+		const commit = mode !== 'save';
+		const fileIds =
+			mode === 'commit-selected' ? selected : mode === 'commit-ready' ? readyIds : undefined;
+		saving = mode;
 		problems = [];
 		clearOffers();
-		const done = await send<CategorizeResult>(
-			'/api/import/categories',
-			{ owner: staged.owner, choices: pending, commit },
-			token
-		);
+		const payload: Record<string, unknown> = { owner: staged.owner, choices: pending, commit };
+		if (fileIds !== undefined) payload.file_ids = fileIds;
+		const done = await send<CategorizeResult>('/api/import/categories', payload, token);
 		saving = null;
 		if (done.ok) {
 			own = {};
@@ -165,8 +177,6 @@
 		return null;
 	}
 
-	const statements = (count: number) =>
-		count === 1 ? t('import.oneStatement') : t('import.manyStatements', { count });
 	const transactions = $derived(
 		resolve('/transactions') +
 			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
@@ -266,7 +276,14 @@
 			{/if}
 		</div>
 		<div class="space-y-6 lg:sticky lg:top-20">
-			<StagedFiles files={staged.files} {blocked} {removing} onremove={remove} />
+			<StagedFiles
+				files={staged.files}
+				{readiness}
+				{selected}
+				{removing}
+				ontoggle={toggleFile}
+				onremove={remove}
+			/>
 
 			<div class="space-y-2">
 				{#each problems as problem (problem)}
@@ -274,18 +291,30 @@
 				{/each}
 				<button
 					type="button"
-					onclick={() => save(true)}
-					disabled={saving !== null}
+					onclick={() => save('commit-selected')}
+					disabled={saving !== null || selected.length === 0}
 					class="h-11 w-full rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-10"
 				>
-					{saving === 'commit'
+					{saving === 'commit-selected'
 						? t('import.committing')
-						: t('import.commitCta', { statements: statements(staged.files.length) })}
+						: t('import.commitSelectedCta', { count: selected.length })}
 				</button>
+				{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
+					<button
+						type="button"
+						onclick={() => save('commit-ready')}
+						disabled={saving !== null}
+						class="h-11 w-full rounded-control border border-line px-4 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:h-10"
+					>
+						{saving === 'commit-ready'
+							? t('import.committing')
+							: t('import.commitAllReadyCta', { count: readyIds.length })}
+					</button>
+				{/if}
 				{#if pending.length}
 					<button
 						type="button"
-						onclick={() => save(false)}
+						onclick={() => save('save')}
 						disabled={saving !== null}
 						class="h-11 w-full rounded-control border border-line px-4 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:h-9"
 					>
