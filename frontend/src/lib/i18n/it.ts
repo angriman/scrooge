@@ -405,14 +405,13 @@ export const it: Messages = {
 	'cashflow.moneyIn': 'Entrate',
 	'cashflow.spent': 'Spese',
 	'cashflow.deficit': 'Disavanzo',
-	'cashflow.salaryToggle': '% sullo stipendio',
-	'cashflow.salaryToggleTitle':
-		'Mostra o nascondi le percentuali sullo stipendio (reddito da lavoro)',
 	'cashflow.ofSalarySpent': 'dello stipendio speso',
 	'cashflow.ofSalaryAfter': 'dello stipendio',
 	'cashflow.ofTotalIncome': 'delle entrate totali',
-	'cashflow.pointsVsYearBefore': '{points} pt rispetto all’anno prec.',
-	'cashflow.pctVsYearBefore': '{pct} rispetto all’anno prec.',
+	'cashflow.pointsVsYearBefore': '{points} pt vs anno prec.',
+	'cashflow.pctVsYearBefore': '{pct} vs anno prec.',
+	'cashflow.incomeBelowSalaryNote':
+		'Inferiore allo stipendio per investimenti o altre entrate in negativo.',
 	'cashflow.barAria': 'Spese {spent} e risparmio {saved} su {income}',
 	'cashflow.barDeficitAria': 'Spese {spent}, superiori a {income} di {deficit}',
 	'cashflow.shortfallNote': 'I risparmi o disponibilità precedenti hanno coperto la differenza.',

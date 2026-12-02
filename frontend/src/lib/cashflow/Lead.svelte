@@ -1,8 +1,8 @@
 <!--
 @component
 Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Deficit) across a
-3-column KPI grid, with % of salary spent (when work income is present, with a subtle toggle),
-% of total income, year-over-year comparisons, and a horizontal split bar.
+3-column KPI grid, with unified `% of total income` / `% of salary` breakdowns (controlled via
+Appearance settings), structured year-over-year comparisons, and a horizontal split bar.
 -->
 <script lang="ts">
 	import { approximate, currencySymbol, money, percent } from '#lib/format/number.js';
@@ -10,7 +10,7 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 	import type { Saved } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { summarizeLead } from './lead.js';
+	import { summarizeLead, type DeltaTone, type PointsDelta } from './lead.js';
 
 	interface Props {
 		totals: Saved;
@@ -19,20 +19,23 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 		/** What the range is called, for the heading: `this year so far`, `2025`. */
 		range: string;
 		paidBack: string;
-		/** Whether `% of salary` lines and the salary toggle are enabled (from `scrooge.yaml`). */
+		/** Whether `% of salary` metrics are enabled (from `scrooge.yaml`). */
 		salaryMetrics?: boolean;
 	}
 
 	let { totals, yearBefore, currency, range, paidBack, salaryMetrics = true }: Props = $props();
 
-	let showSalary = $state(true);
-
 	const summary = $derived(summarizeLead(totals, yearBefore));
-	const salaryEnabled = $derived(salaryMetrics && summary.hasSalary);
-	const showSalaryLines = $derived(salaryEnabled && showSalary);
+	const showSalary = $derived(salaryMetrics && summary.hasSalary);
 	const hasPaidBack = $derived(approximate(paidBack) > 0);
 	const unit = $derived(currencySymbol(currency));
 	const formatMoney = (value: string) => `${money(value, 0)} ${unit}`;
+	const headlinePillTone = (tone: DeltaTone) =>
+		tone === 'text-gain'
+			? 'bg-gain-soft text-gain'
+			: tone === 'text-loss'
+				? 'bg-loss-soft text-loss'
+				: 'bg-sunken text-ink-secondary dark:bg-raised';
 	const barLabel = $derived(
 		summary.deficit
 			? t('cashflow.barDeficitAria', {
@@ -48,58 +51,69 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 	);
 </script>
 
+{#snippet shareRow(value: string, label: string, valueClass: string, yoy: PointsDelta | null)}
+	<div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+		<span class="inline-flex items-baseline gap-1.5">
+			<span class={cn('font-medium tabular-nums', valueClass)}>{percent(value)}</span>
+			<span>{label}</span>
+		</span>
+		{#if yoy !== null}
+			<span
+				class={cn(
+					'inline-flex items-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums dark:bg-raised',
+					yoy.tone
+				)}
+			>
+				{t('cashflow.pointsVsYearBefore', { points: yoy.formatted })}
+			</span>
+		{/if}
+	</div>
+{/snippet}
+
 <section
 	class="rounded-lead border border-line bg-panel px-5 py-5"
 	aria-labelledby="cashflow-overview"
 >
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h2 id="cashflow-overview" class="text-small font-medium text-ink-secondary">
-			{t('cashflow.overviewTitle', { range })}
-		</h2>
-		{#if salaryEnabled}
-			<button
-				type="button"
-				aria-pressed={showSalary}
-				title={t('cashflow.salaryToggleTitle')}
-				onclick={() => (showSalary = !showSalary)}
-				class={cn(
-					'inline-flex min-h-11 items-center gap-1.5 rounded-control border px-2.5 py-1 text-caption font-medium transition-colors sm:min-h-0',
-					showSalary
-						? 'border-brand/30 bg-brand-soft text-brand'
-						: 'border-line bg-sunken text-ink-secondary hover:text-ink'
-				)}
-			>
-				<span
-					class={cn('size-1.5 rounded-full', showSalary ? 'bg-brand' : 'bg-ink-muted')}
-					aria-hidden="true"
-				></span>
-				{t('cashflow.salaryToggle')}
-			</button>
-		{/if}
-	</div>
+	<h2 id="cashflow-overview" class="text-small font-medium text-ink-secondary">
+		{t('cashflow.overviewTitle', { range })}
+	</h2>
 
 	<div class="mt-4 grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
 		<div class="pb-4 md:pr-5 md:pb-0">
 			<p class="text-small text-ink-secondary">{t('cashflow.moneyIn')}</p>
-			<p class="mt-1 text-figure font-medium tracking-tight text-ink tabular-nums">
-				<Amount value={totals.income} {currency} places={0} />
-			</p>
-			<div class="mt-2 space-y-1 text-small text-ink-secondary">
-				{#if showSalaryLines}
-					<p class="flex flex-wrap items-baseline gap-x-1.5">
-						<span title={t('cashflow.salaryTitle')}>{t('cashflow.salary')}</span>
-						<Amount value={totals.work} {currency} places={0} class="font-medium text-ink" />
+			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+				<p class="text-figure font-medium tracking-tight text-ink tabular-nums">
+					<Amount value={totals.income} {currency} places={0} />
+				</p>
+				{#if summary.incomeChange !== null}
+					<span
+						class={cn(
+							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+							headlinePillTone(summary.incomeChange.tone)
+						)}
+					>
+						{t('cashflow.pctVsYearBefore', { pct: summary.incomeChange.formatted })}
+					</span>
+				{/if}
+			</div>
+			<div class="mt-2.5 space-y-1.5 text-small text-ink-secondary">
+				{#if showSalary}
+					<div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+						<span class="inline-flex items-baseline gap-1.5">
+							<span title={t('cashflow.salaryTitle')}>{t('cashflow.salary')}</span>
+							<Amount value={totals.work} {currency} places={0} class="font-medium text-ink" />
+						</span>
 						{#if summary.fromWork !== null}
-							<span class="text-caption text-ink-muted tabular-nums">
-								({percent(summary.fromWork, 0)})
+							<span
+								class="rounded-control bg-sunken px-1.5 py-0.5 text-caption text-ink-muted tabular-nums dark:bg-raised"
+							>
+								{percent(summary.fromWork, 0)}
 							</span>
 						{/if}
-					</p>
-				{/if}
-				{#if summary.incomeChange !== null}
-					<p class={cn('text-caption tabular-nums', summary.incomeChange.tone)}>
-						{t('cashflow.pctVsYearBefore', { pct: summary.incomeChange.formatted })}
-					</p>
+					</div>
+					{#if summary.incomeBelowSalary}
+						<p class="text-caption text-ink-muted">{t('cashflow.incomeBelowSalaryNote')}</p>
+					{/if}
 				{/if}
 				{#if !summary.hasIncomeRate}
 					<p class="text-caption text-ink-muted">
@@ -111,44 +125,37 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 
 		<div class="py-4 md:px-5 md:py-0">
 			<p class="text-small text-ink-secondary">{t('cashflow.spent')}</p>
-			<p class="mt-1 text-figure font-medium tracking-tight text-ink tabular-nums">
-				<Amount value={totals.spent} {currency} places={0} />
-			</p>
-			<div class="mt-2 space-y-1 text-small text-ink-secondary">
-				{#if showSalaryLines && summary.spentOfSalary !== null}
-					<p class="flex flex-wrap items-baseline gap-x-1.5">
-						<span class="font-medium text-brand tabular-nums">
-							{percent(summary.spentOfSalary)}
-						</span>
-						<span>{t('cashflow.ofSalarySpent')}</span>
-						{#if summary.spentOfSalaryYoY !== null}
-							<span class={cn('text-caption tabular-nums', summary.spentOfSalaryYoY.tone)}>
-								({t('cashflow.pointsVsYearBefore', {
-									points: summary.spentOfSalaryYoY.formatted
-								})})
-							</span>
-						{/if}
-					</p>
-				{/if}
-				{#if summary.hasIncomeRate && summary.spentOfIncome !== null}
-					<p class="flex flex-wrap items-baseline gap-x-1.5">
-						<span class="font-medium text-ink tabular-nums">
-							{percent(summary.spentOfIncome)}
-						</span>
-						<span>{t('cashflow.ofTotalIncome')}</span>
-						{#if summary.spentOfIncomeYoY !== null}
-							<span class={cn('text-caption tabular-nums', summary.spentOfIncomeYoY.tone)}>
-								({t('cashflow.pointsVsYearBefore', {
-									points: summary.spentOfIncomeYoY.formatted
-								})})
-							</span>
-						{/if}
-					</p>
-				{/if}
+			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+				<p class="text-figure font-medium tracking-tight text-ink tabular-nums">
+					<Amount value={totals.spent} {currency} places={0} />
+				</p>
 				{#if summary.spentChange !== null}
-					<p class={cn('text-caption tabular-nums', summary.spentChange.tone)}>
+					<span
+						class={cn(
+							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+							headlinePillTone(summary.spentChange.tone)
+						)}
+					>
 						{t('cashflow.pctVsYearBefore', { pct: summary.spentChange.formatted })}
-					</p>
+					</span>
+				{/if}
+			</div>
+			<div class="mt-2.5 space-y-1.5 text-small text-ink-secondary">
+				{#if summary.hasIncomeRate && summary.spentOfIncome !== null}
+					{@render shareRow(
+						summary.spentOfIncome,
+						t('cashflow.ofTotalIncome'),
+						'text-ink',
+						summary.spentOfIncomeYoY
+					)}
+				{/if}
+				{#if showSalary && summary.spentOfSalary !== null}
+					{@render shareRow(
+						summary.spentOfSalary,
+						t('cashflow.ofSalarySpent'),
+						'text-ink',
+						summary.spentOfSalaryYoY
+					)}
 				{/if}
 				{#if hasPaidBack}
 					<p class="text-caption text-ink-muted">
@@ -164,48 +171,32 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 			<p class="text-small text-ink-secondary">
 				{t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')}
 			</p>
-			<p
-				class={cn(
-					'mt-1 text-figure font-medium tracking-tight tabular-nums',
-					summary.deficit ? 'text-loss' : 'text-ink'
-				)}
-			>
-				<Amount value={summary.savedMagnitude} {currency} places={0} />
-			</p>
-			<div class="mt-2 space-y-1 text-small text-ink-secondary">
+			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+				<p
+					class={cn(
+						'text-figure font-medium tracking-tight tabular-nums',
+						summary.deficit ? 'text-loss' : 'text-ink'
+					)}
+				>
+					<Amount value={summary.savedMagnitude} {currency} places={0} />
+				</p>
+			</div>
+			<div class="mt-2.5 space-y-1.5 text-small text-ink-secondary">
 				{#if summary.hasIncomeRate && summary.savedOfIncome !== null}
-					<p class="flex flex-wrap items-baseline gap-x-1.5">
-						<span
-							class={cn('font-medium tabular-nums', summary.deficit ? 'text-loss' : 'text-brand')}
-						>
-							{percent(summary.savedOfIncome)}
-						</span>
-						<span>{t('cashflow.ofTotalIncome')}</span>
-						{#if summary.savedOfIncomeYoY !== null}
-							<span class={cn('text-caption tabular-nums', summary.savedOfIncomeYoY.tone)}>
-								({t('cashflow.pointsVsYearBefore', {
-									points: summary.savedOfIncomeYoY.formatted
-								})})
-							</span>
-						{/if}
-					</p>
+					{@render shareRow(
+						summary.savedOfIncome,
+						t('cashflow.ofTotalIncome'),
+						summary.deficit ? 'text-loss' : 'text-brand',
+						summary.savedOfIncomeYoY
+					)}
 				{/if}
-				{#if showSalaryLines && summary.savedOfSalary !== null}
-					<p class="flex flex-wrap items-baseline gap-x-1.5">
-						<span
-							class={cn('font-medium tabular-nums', summary.deficit ? 'text-loss' : 'text-ink')}
-						>
-							{percent(summary.savedOfSalary)}
-						</span>
-						<span>{t('cashflow.ofSalaryAfter')}</span>
-						{#if summary.savedOfSalaryYoY !== null}
-							<span class={cn('text-caption tabular-nums', summary.savedOfSalaryYoY.tone)}>
-								({t('cashflow.pointsVsYearBefore', {
-									points: summary.savedOfSalaryYoY.formatted
-								})})
-							</span>
-						{/if}
-					</p>
+				{#if showSalary && summary.savedOfSalary !== null}
+					{@render shareRow(
+						summary.savedOfSalary,
+						t('cashflow.ofSalaryAfter'),
+						summary.deficit ? 'text-loss' : 'text-ink',
+						summary.savedOfSalaryYoY
+					)}
 				{/if}
 				{#if summary.deficit}
 					<p class="text-caption text-ink-muted">{t('cashflow.shortfallNote')}</p>

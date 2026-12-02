@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Saved } from '#lib/types.js';
+import Lead from './Lead.svelte';
 import { summarizeLead } from './lead.js';
 
 const source = readFileSync(new URL('./Lead.svelte', import.meta.url), 'utf8');
@@ -36,6 +39,7 @@ describe('summarizeLead', () => {
 		expect(summary.hasIncome).toBe(true);
 		expect(summary.hasIncomeRate).toBe(true);
 		expect(summary.hasSalary).toBe(true);
+		expect(summary.incomeBelowSalary).toBe(false);
 		expect(summary.fromWork).toBe('80.0');
 		expect(summary.spentOfIncome).toBe('40.0000');
 		expect(summary.savedOfIncome).toBe('60.0');
@@ -61,11 +65,66 @@ describe('summarizeLead', () => {
 		const summary = summarizeLead(totals, null);
 
 		expect(summary.hasSalary).toBe(true);
+		expect(summary.incomeBelowSalary).toBe(false);
 		expect(summary.spentOfIncome).toBe('65.0000');
 		expect(summary.spentOfSalary).toBe('65.0000');
 		expect(summary.savedOfIncome).toBe('35.0');
 		expect(summary.savedOfSalary).toBe('35.0');
 		expect(summary.fromWork).toBe('100.0');
+	});
+
+	it('flags incomeBelowSalary and suppresses fromWork when net income is lower than salary', () => {
+		const slightLoss = summarizeLead(
+			makeSaved({
+				income: '9196.79',
+				spent: '3094.00',
+				saved: '6102.79',
+				rate: '66.4',
+				work: '9220.49',
+				from_work: '100.3',
+				rate_salary: '66.2'
+			}),
+			null
+		);
+		expect(slightLoss.hasSalary).toBe(true);
+		expect(slightLoss.incomeBelowSalary).toBe(true);
+		expect(slightLoss.fromWork).toBeNull();
+		expect(slightLoss.spentOfSalary).toBe('33.5557');
+		expect(slightLoss.savedOfSalary).toBe('66.2');
+
+		const negativeIncomeWithSalary = summarizeLead(
+			makeSaved({
+				income: '-500.00',
+				spent: '2000.00',
+				saved: '-2500.00',
+				rate: null,
+				work: '8000.00',
+				from_work: null,
+				rate_salary: '-31.3'
+			}),
+			null
+		);
+		expect(negativeIncomeWithSalary.hasIncome).toBe(false);
+		expect(negativeIncomeWithSalary.hasIncomeRate).toBe(false);
+		expect(negativeIncomeWithSalary.hasSalary).toBe(true);
+		expect(negativeIncomeWithSalary.incomeBelowSalary).toBe(true);
+		expect(negativeIncomeWithSalary.fromWork).toBeNull();
+
+		const negativeIncomeWithoutSalary = summarizeLead(
+			makeSaved({
+				income: '-500.00',
+				spent: '2000.00',
+				saved: '-2500.00',
+				rate: null,
+				work: '0.00',
+				from_work: null,
+				rate_salary: null
+			}),
+			null
+		);
+		expect(negativeIncomeWithoutSalary.hasSalary).toBe(false);
+		expect(negativeIncomeWithoutSalary.incomeBelowSalary).toBe(false);
+		expect(negativeIncomeWithoutSalary.fromWork).toBeNull();
 	});
 
 	it('hides salary metrics when work income is zero or below the savings floor', () => {
@@ -360,17 +419,278 @@ describe('Lead.svelte contract', () => {
 		);
 	});
 
-	it('uses a responsive 3-column KPI grid and a salary-gated aria-pressed toggle', () => {
+	it('removes the inline salary toggle and gates salary rows strictly on salaryMetrics and hasSalary', () => {
 		expect(source).toContain('grid-cols-1');
 		expect(source).toContain('md:grid-cols-3');
 		expect(source).toContain('salaryMetrics = true');
-		expect(source).toContain('const salaryEnabled = $derived(salaryMetrics && summary.hasSalary)');
-		expect(source).toContain('const showSalaryLines = $derived(salaryEnabled && showSalary)');
-		expect(source).toMatch(/\{#if salaryEnabled\}[\s\S]*?aria-pressed=\{showSalary\}/);
-		expect(source).toContain('{#if showSalaryLines}');
-		expect(source).toContain('{#if showSalaryLines && summary.spentOfSalary !== null}');
-		expect(source).toContain('{#if showSalaryLines && summary.savedOfSalary !== null}');
-		expect(source).toContain('min-h-11');
-		expect(source).toContain('sm:min-h-0');
+		expect(source).toContain('const showSalary = $derived(salaryMetrics && summary.hasSalary)');
+		expect(source).not.toContain('aria-pressed');
+		expect(source).not.toContain('salaryToggle');
+	});
+
+	it('orders % of total income before % of salary in both Spent and Saved', () => {
+		const spentStart = source.indexOf("t('cashflow.spent')");
+		const savedStart = source.indexOf("t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')");
+		expect(spentStart).toBeGreaterThan(-1);
+		expect(savedStart).toBeGreaterThan(spentStart);
+
+		const spentSection = source.slice(spentStart, savedStart);
+		expect(spentSection.indexOf("t('cashflow.ofTotalIncome')")).toBeLessThan(
+			spentSection.indexOf("t('cashflow.ofSalarySpent')")
+		);
+
+		const savedSection = source.slice(savedStart);
+		expect(savedSection.indexOf("t('cashflow.ofTotalIncome')")).toBeLessThan(
+			savedSection.indexOf("t('cashflow.ofSalaryAfter')")
+		);
+	});
+});
+
+describe('Lead.svelte rendering', () => {
+	it('renders unified Spent/Saved share order, headline YoY pills, and no inline toggle', () => {
+		setLanguage('en');
+		const totals = makeSaved({
+			income: '12000.00',
+			spent: '6000.00',
+			saved: '6000.00',
+			rate: '50.0',
+			work: '10000.00',
+			from_work: '83.3',
+			rate_salary: '60.0'
+		});
+		const yearBefore = makeSaved({
+			income: '10000.00',
+			spent: '6500.00',
+			saved: '3500.00',
+			rate: '35.0',
+			work: '8000.00',
+			from_work: '80.0',
+			rate_salary: '43.75'
+		});
+		const { body } = render(Lead, {
+			props: {
+				totals,
+				yearBefore,
+				currency: 'EUR',
+				range: 'this year so far',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+
+		expect(body).not.toContain('aria-pressed');
+		expect(body).not.toContain('<button');
+		expect(body).toContain('Salary');
+		expect(body).toContain('83%');
+		expect(body).not.toContain('Lower than salary');
+		expect(body).toContain('+20% vs year before');
+		expect(body).toContain('−8% vs year before');
+		expect(body).toContain('−15.0 pts vs year before');
+		expect(body).toContain('−21.2 pts vs year before');
+
+		// Unified order: % of total income before % of salary in both Spent and Saved
+		const spentIdx = body.indexOf('>Spent<');
+		const savedIdx = body.indexOf('>Saved<');
+		const spentChunk = body.slice(spentIdx, savedIdx);
+		const savedChunk = body.slice(savedIdx);
+		expect(spentChunk.indexOf('of total income')).toBeLessThan(
+			spentChunk.indexOf('of salary spent')
+		);
+		expect(savedChunk.indexOf('of total income')).toBeLessThan(savedChunk.indexOf('of salary'));
+	});
+
+	it('suppresses the salary share pill and explains when Money in < Salary', () => {
+		setLanguage('en');
+		const totals = makeSaved({
+			income: '9196.79',
+			spent: '3094.00',
+			saved: '6102.79',
+			rate: '66.4',
+			work: '9220.49',
+			from_work: '100.3',
+			rate_salary: '66.2'
+		});
+		const { body } = render(Lead, {
+			props: {
+				totals,
+				yearBefore: null,
+				currency: 'EUR',
+				range: 'since 1 Jul 2026',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+
+		expect(body).toContain('Salary');
+		expect(body).not.toContain('100%');
+		expect(body).toContain('Lower than salary after net negative investment or other income.');
+
+		// When salaryMetrics is disabled in Settings, salary row and mismatch note both stay hidden.
+		const hidden = render(Lead, {
+			props: {
+				totals,
+				yearBefore: null,
+				currency: 'EUR',
+				range: 'since 1 Jul 2026',
+				paidBack: '0.00',
+				salaryMetrics: false
+			}
+		});
+		expect(hidden.body).not.toContain('Salary');
+		expect(hidden.body).not.toContain('of salary');
+		expect(hidden.body).not.toContain('Lower than salary');
+		expect(hidden.body).toContain('of total income');
+	});
+
+	it('localizes the Money in < Salary note and YoY labels in Italian', () => {
+		setLanguage('it');
+		const totals = makeSaved({
+			income: '9196.79',
+			spent: '3094.00',
+			saved: '6102.79',
+			rate: '66.4',
+			work: '9220.49',
+			from_work: '100.3',
+			rate_salary: '66.2'
+		});
+		const yearBefore = makeSaved({
+			income: '10000.00',
+			spent: '4000.00',
+			saved: '6000.00',
+			rate: '60.0',
+			work: '9000.00',
+			from_work: '90.0',
+			rate_salary: '66.7'
+		});
+		const { body } = render(Lead, {
+			props: {
+				totals,
+				yearBefore,
+				currency: 'EUR',
+				range: 'dal 1 Lug 2026',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+
+		expect(body).toContain(
+			'Inferiore allo stipendio per investimenti o altre entrate in negativo.'
+		);
+		expect(body).toContain('vs anno prec.');
+		setLanguage('en');
+	});
+
+	it('hides salary lines when work income is zero and keeps 100% share when income equals salary', () => {
+		setLanguage('en');
+		const noSalary = render(Lead, {
+			props: {
+				totals: makeSaved({
+					income: '3000.00',
+					spent: '1800.00',
+					saved: '1200.00',
+					rate: '40.0',
+					work: '0.00',
+					from_work: '0.0',
+					rate_salary: null
+				}),
+				yearBefore: null,
+				currency: 'EUR',
+				range: 'this year so far',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+		expect(noSalary.body).not.toContain('Salary');
+		expect(noSalary.body).not.toContain('of salary');
+		expect(noSalary.body).not.toContain('Lower than salary');
+		expect(noSalary.body).toContain('of total income');
+
+		const exactSalary = render(Lead, {
+			props: {
+				totals: makeSaved({
+					income: '8000.00',
+					spent: '5200.00',
+					saved: '2800.00',
+					rate: '35.0',
+					work: '8000.00',
+					from_work: '100.0',
+					rate_salary: '35.0'
+				}),
+				yearBefore: null,
+				currency: 'EUR',
+				range: 'this year so far',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+		expect(exactSalary.body).toContain('Salary');
+		expect(exactSalary.body).toContain('100%');
+		expect(exactSalary.body).not.toContain('Lower than salary');
+	});
+
+	it('renders deficit, paid-back note, extreme YoY deltas, and neutral 0% / 0.0 pts tones cleanly', () => {
+		setLanguage('en');
+		const extreme = render(Lead, {
+			props: {
+				totals: makeSaved({
+					income: '4000.00',
+					spent: '5000.00',
+					saved: '-1000.00',
+					rate: '-25.0',
+					work: '4000.00',
+					from_work: '100.0',
+					rate_salary: '-25.0'
+				}),
+				yearBefore: makeSaved({
+					income: '3000.00',
+					spent: '187.50',
+					saved: '2812.50',
+					rate: '93.8',
+					work: '3000.00',
+					from_work: '100.0',
+					rate_salary: '93.8'
+				}),
+				currency: 'EUR',
+				range: '2026',
+				paidBack: '250.00',
+				salaryMetrics: true
+			}
+		});
+		expect(extreme.body).toContain('Deficit');
+		expect(extreme.body).toContain('Savings, or money from earlier, made up the difference.');
+		expect(extreme.body).toContain('paid back.');
+		expect(extreme.body).toContain('+2’567% vs year before');
+		expect(extreme.body).toContain('+118.8 pts vs year before');
+		expect(extreme.body).toContain('bg-loss-soft text-loss');
+
+		const flat = render(Lead, {
+			props: {
+				totals: makeSaved({
+					income: '10000.00',
+					spent: '4000.00',
+					saved: '6000.00',
+					rate: '60.00',
+					work: '10000.00',
+					from_work: '100.0',
+					rate_salary: '60.00'
+				}),
+				yearBefore: makeSaved({
+					income: '10000.00',
+					spent: '4002.00',
+					saved: '5998.00',
+					rate: '59.98',
+					work: '10000.00',
+					from_work: '100.0',
+					rate_salary: '59.98'
+				}),
+				currency: 'EUR',
+				range: '2026',
+				paidBack: '0.00',
+				salaryMetrics: true
+			}
+		});
+		expect(flat.body).toContain('0% vs year before');
+		expect(flat.body).toContain('0.0 pts vs year before');
+		expect(flat.body).toContain('bg-sunken text-ink-secondary dark:bg-raised');
 	});
 });
