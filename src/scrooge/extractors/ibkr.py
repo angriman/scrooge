@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from typing import Literal
 
 from scrooge.categories import (
@@ -65,6 +66,21 @@ _Sections = dict[str, list[_Row]]
 _PERIOD = re.compile(r"(\w+) (\d{1,2}), (\d{4}) - (\w+) (\d{1,2}), (\d{4})")
 _MONTHS = {name: number for number, name in enumerate(calendar.month_name) if name}
 _MONTH_ABBR = {name.upper(): number for number, name in enumerate(calendar.month_abbr) if name}
+_MONTH_NAMES = (
+    "",
+    "JAN",
+    "FEB",
+    "MAR",
+    "APR",
+    "MAY",
+    "JUN",
+    "JUL",
+    "AUG",
+    "SEP",
+    "OCT",
+    "NOV",
+    "DEC",
+)
 _OPTION_CATEGORIES = {"Options On Futures", "Equity and Index Options"}
 _IBKR_OPTION = re.compile(r"^(.+?)\s+(?:(\d{1,2}))?([A-Z]{3})(\d{2})\s+(\d+(?:\.\d+)?)\s+([CP])$")
 _OCC_OPTION = re.compile(r"^([A-Z0-9./]+?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$")
@@ -82,6 +98,8 @@ _HELD_CATEGORIES = {"Stocks", "Treasury Bills", *_OPTION_CATEGORIES}  # what cou
 _PRICE_STEP = Decimal("0.000001")  # a transfer prints its value, not its price
 _T_BILL_MATURITY = re.compile(r"Treasury Bill Maturity \((\w+), B (\d\d)/(\d\d)/(\d\d),")
 _STOCK_CORP_ACTION = re.compile(r"(Subscribable Rights Issue|Delisted)\b.*\(([^,()]+),[^()]*\)\s*$")
+_OPTION_SPLIT_WORD = re.compile(r"\bSplit\b")
+_OPTION_SPLIT = re.compile(r"\bSplit\s+(\d+)\s+for\s+(\d+)\b.*?\(([^()]+)\)\s*$")
 
 
 def extract(content: str, source_file: str) -> Extraction:
@@ -294,6 +312,84 @@ def _parse_option_symbol(
             return occ[1].strip(), expiry, strike, side
     msg = f"cannot parse option symbol {symbol!r}"
     raise ExtractionError(msg)
+
+
+def _exact_decimal(value: Fraction) -> Decimal | None:
+    """Exact normalized Decimal for a terminating Fraction, or None if non-terminating."""
+    rem = value.denominator
+    twos = fives = 0
+    while rem % 2 == 0:
+        rem //= 2
+        twos += 1
+    while rem % 5 == 0:
+        rem //= 5
+        fives += 1
+    if rem != 1:
+        return None
+    scale = max(twos, fives)
+    scaled = value.numerator * (2 ** (scale - twos)) * (5 ** (scale - fives))
+    return Decimal(scaled).scaleb(-scale).normalize() + Decimal(0)
+
+
+def _ibkr_option_date_part(symbol: str) -> str | None:
+    """Return IBKR's normalized date token (`16OCT26` / `DEC26`) if `symbol` is an IBKR option."""
+    found = _IBKR_OPTION.fullmatch(symbol)
+    if found is None:
+        return None
+    month = _MONTH_ABBR.get(found[3])
+    if month is None:
+        return None
+    try:
+        date(2000 + int(found[4]), month, int(found[2]) if found[2] else 1)
+    except ValueError:
+        return None
+    return f"{int(found[2]):02d}{found[3]}{found[4]}" if found[2] else f"{found[3]}{found[4]}"
+
+
+def _split_option_symbol(parens: str) -> tuple[str, str | None]:
+    """Pick the post-split option symbol from `(...)`, preferring IBKR format over OCC."""
+    candidates = [part.strip() for part in parens.split(",") if part.strip()]
+    for item in candidates:
+        if (date_part := _ibkr_option_date_part(item)) is not None:
+            return item, date_part
+    for item in candidates:
+        try:
+            _parse_option_symbol(item)
+        except ExtractionError:
+            continue
+        return item, None
+    msg = f"Corporate Actions: cannot parse option symbol from {parens!r}"
+    raise ExtractionError(msg)
+
+
+def _parse_option_split(description: str, row_num: int) -> tuple[int, int, str] | None:
+    """Return `(num, den, parens)` for an option split description, or None for other actions."""
+    if not _OPTION_SPLIT_WORD.search(description):
+        return None
+    found = _OPTION_SPLIT.search(description)
+    if found is None:
+        msg = f"Corporate Actions row {row_num}: unsupported option split {description!r}"
+        raise UnsupportedStatementError(msg)
+    num, den = int(found[1]), int(found[2])
+    if num <= 0 or den <= 0 or num == den:
+        msg = f"Corporate Actions row {row_num}: unsupported option split {description!r}"
+        raise UnsupportedStatementError(msg)
+    return num, den, found[3]
+
+
+def _split_quantities(num: int, den: int, delta: Decimal, row_num: int) -> tuple[Decimal, Decimal]:
+    """Derive exact integer `(old_qty, new_qty)` from IBKR's split ratio and printed delta."""
+    ratio = Fraction(num, den)
+    delta_f = Fraction(delta)
+    old_f = delta_f / (ratio - 1)
+    new_f = old_f + delta_f
+    if old_f.denominator != 1 or new_f.denominator != 1:
+        msg = (
+            f"Corporate Actions row {row_num}: option split {num} for {den} with quantity "
+            f"{delta} does not yield whole contracts"
+        )
+        raise UnsupportedStatementError(msg)
+    return Decimal(old_f.numerator), Decimal(new_f.numerator)
 
 
 def _option_expiries(info_rows: list[_Row]) -> dict[str, date]:
@@ -668,8 +764,7 @@ class _Parser:
             proceeds = parse_decimal(row["Proceeds"], "Corporate Actions proceeds")
             ref = f"Corporate Actions:{n}"
             if proceeds == 0:
-                if action := self._stock_corporate_action(row, description, ref):
-                    out.append(action)
+                out += self._zero_proceeds_action(row, description, ref, n)
                 continue
             match = _T_BILL_MATURITY.search(description)
             if _asset_category(row) != "Treasury Bills" or not match:
@@ -678,13 +773,22 @@ class _Parser:
             out += self._t_bill_maturity(row, match, proceeds, ref)
         return out
 
+    def _zero_proceeds_action(
+        self, row: _Row, description: str, ref: str, row_num: int
+    ) -> list[Transaction]:
+        category = _asset_category(row)
+        if category == "Stocks":
+            action = self._stock_corporate_action(row, description, ref)
+            return [action] if action is not None else []
+        if category in _OPTION_CATEGORIES:
+            return self._option_corporate_action(row, category, description, ref, row_num)
+        return []
+
     def _stock_corporate_action(
         self, row: _Row, description: str, ref: str
     ) -> SecurityTrade | None:
         # Splits are handled via market-data split factors; rights issues and delistings
         # create or extinguish shares directly and must change the holding quantity.
-        if _asset_category(row) != "Stocks":
-            return None
         found = _STOCK_CORP_ACTION.search(description)
         if not found:
             return None
@@ -708,6 +812,94 @@ class _Parser:
             price=Decimal(0),
             cost=Decimal(0),
             asset_tab=self._asset_tabs.get(symbol, ""),
+        )
+
+    def _option_corporate_action(
+        self, row: _Row, category: str, description: str, ref: str, row_num: int
+    ) -> list[Transaction]:
+        # Unlike stock splits (handled by market-data split factors on the same ticker), option
+        # splits replace the contract symbol and strike, so close the old strike and open the new.
+        parsed = _parse_option_split(description, row_num)
+        if parsed is None:
+            return []
+        num, den, parens = parsed
+        delta = parse_decimal(row["Quantity"], "Corporate Actions quantity")
+        if delta == 0:
+            return []
+        old_qty, new_qty = _split_quantities(num, den, delta, row_num)
+        new_symbol, date_part = _split_option_symbol(parens)
+        new_option = _option_contract(new_symbol, category, None, self._instruments)
+        old_strike = _exact_decimal(Fraction(new_option.strike) * Fraction(num, den))
+        if old_strike is None:
+            msg = (
+                f"Corporate Actions row {row_num}: option split {num} for {den} on strike "
+                f"{new_option.strike} is not an exact decimal"
+            )
+            raise UnsupportedStatementError(msg)
+        if date_part is None:
+            exp = new_option.expiry
+            date_part = f"{exp.day:02d}{_MONTH_NAMES[exp.month]}{exp.year % 100:02d}"
+        side = "C" if new_option.put_call == "call" else "P"
+        old_symbol = f"{new_option.underlying} {date_part} {format(old_strike, 'f')} {side}"
+        old_mult = self._instruments.opt_by_symbol.get(old_symbol) or new_option.multiplier
+        old_option = OptionContract(
+            new_option.underlying, new_option.expiry, old_strike, new_option.put_call, old_mult
+        )
+        day = self._in_period(parse_iso_date(row["Report Date"], "Corporate Actions"), ref)
+        currency = row["Currency"]
+        return [
+            self._option_split_leg(
+                day=day,
+                currency=currency,
+                description=f"Split {num} for {den} close: {format(abs(old_qty), 'f')} "
+                f"{old_symbol}",
+                ref=f"{ref}:close",
+                symbol=old_symbol,
+                quantity=-old_qty,
+                option=old_option,
+                effect="close",
+            ),
+            self._option_split_leg(
+                day=day,
+                currency=currency,
+                description=f"Split {num} for {den} open: {format(abs(new_qty), 'f')} {new_symbol}",
+                ref=f"{ref}:open",
+                symbol=new_symbol,
+                quantity=new_qty,
+                option=new_option,
+                effect="open",
+            ),
+        ]
+
+    def _option_split_leg(  # noqa: PLR0913  # builder mirroring the SecurityTrade fields it fills
+        self,
+        *,
+        day: date,
+        currency: str,
+        description: str,
+        ref: str,
+        symbol: str,
+        quantity: Decimal,
+        option: OptionContract,
+        effect: Literal["open", "close"],
+    ) -> SecurityTrade:
+        return SecurityTrade(
+            date=day,
+            account=_account(currency),
+            amount=Decimal(0),
+            currency=currency,
+            description=description,
+            kind=Kind.SECURITY_TRADE,
+            source_file=self._source_file,
+            source_ref=ref,
+            category=INVESTMENTS,
+            ticker=symbol,
+            quantity=quantity,
+            price=Decimal(0),
+            cost=Decimal(0),
+            asset_tab="Options",
+            option=option,
+            position_effect=effect,
         )
 
     def grants(self, rows: list[_Row]) -> list[Transaction]:

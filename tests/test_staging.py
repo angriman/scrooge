@@ -12,12 +12,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scrooge import categories, classification, months, pipeline, staging
+from scrooge import categories, classification, months, pipeline, portfolio_performance, staging
 from scrooge.categories import Extra
 from scrooge.extractors.migros import extract as extract_migros
 from scrooge.models import CashBalance, Holding, Kind, TypedHolding
 from scrooge.staging import Batch
-from scrooge.storage import db, store
+from scrooge.storage import db, holdings, store
 from scrooge.storage.money import PrecisionError, from_nano
 from scrooge.validation import (
     CertificatesDisagreeError,
@@ -2718,3 +2718,182 @@ def test_a_statement_that_says_what_typed_figures_said_is_refused(
     )
     with pytest.raises(staging.StagingError, match="figures were typed for it: remove them"):
         staging.stage(conn, batch(stating, month=OCTOBER), NOW)
+
+
+def _ibkr_statement_csv(
+    period: str,
+    starting_cash: str,
+    ending_cash: str,
+    *,
+    open_positions: str = "",
+    trades: str = "",
+    corporate_actions: str = "",
+    instrument_info: str = "",
+) -> str:
+    parts = [
+        "Statement,Header,Field Name,Field Value",
+        "Statement,Data,BrokerName,Interactive Brokers (U.K.) Limited",
+        "Statement,Data,Title,Activity Statement",
+        f'Statement,Data,Period,"{period}"',
+        "Account Information,Header,Field Name,Field Value",
+        "Account Information,Data,Name,Lukas Meier",
+        "Account Information,Data,Account,U12345678",
+        "Account Information,Data,Base Currency,USD",
+        "Cash Report,Header,Currency Summary,Currency,Total,Securities,Futures",
+        f"Cash Report,Data,Starting Cash,USD,{starting_cash},{starting_cash},0",
+        f"Cash Report,Data,Ending Cash,USD,{ending_cash},{ending_cash},0",
+    ]
+    if open_positions:
+        parts.append(
+            "Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,"
+            "Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Unrealized P/L %,Code"
+        )
+        parts.append(open_positions)
+    if trades:
+        parts.append(
+            "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+            "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code"
+        )
+        parts.append(trades)
+    if corporate_actions:
+        parts.append(
+            "Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,"
+            "Quantity,Proceeds,Value,Realized P/L,Code"
+        )
+        parts.append(corporate_actions)
+    if instrument_info:
+        parts.append(
+            "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,"
+            "Security ID,Underlying,Listing Exch,Multiplier,Expiry,Type,Strike,Code"
+        )
+        parts.append(instrument_info)
+    return "\n".join(parts) + "\n"
+
+
+def _stage_ibkr_csv(
+    conn: sqlite3.Connection, tmp_path: Path, name: str, content: str, now: datetime
+) -> staging.Staged:
+    folder = tmp_path / name.removesuffix(".csv")
+    folder.mkdir()
+    (folder / name).write_text(content, encoding="utf-8")
+    return staging.stage(conn, fixture_batch(folder), now)
+
+
+def test_ibkr_option_split_reconciles_holdings_and_preserves_pnl(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # Month 1 (Aug): sell to open -1 ACME 20NOV26 800 P @ 12.00 (+$1200 cash), held at Aug 31.
+    aug_csv = _ibkr_statement_csv(
+        "August 1, 2026 - August 31, 2026",
+        "10000",
+        "11200",
+        open_positions=(
+            "Open Positions,Data,Summary,Equity and Index Options,USD,ACME 20NOV26 800 P,"
+            "-1,100,12,-1200,10,-1000,200,16.67,"
+        ),
+        trades=(
+            "Trades,Data,Order,Equity and Index Options,USD,ACME 20NOV26 800 P,"
+            '"2026-08-15, 10:00:00",-1,12,12,1200,0,-1200,0,0,0,O'
+        ),
+    )
+    # Month 2 (Sep): 8-for-1 split (-7 qty) -> ACME 20NOV26 100 P, then close +8 @ 0.50 (-$400).
+    sep_csv = _ibkr_statement_csv(
+        "September 1, 2026 - September 30, 2026",
+        "11200",
+        "10800",
+        trades=(
+            "Trades,Data,Order,Equity and Index Options,USD,ACME 20NOV26 100 P,"
+            '"2026-09-25, 11:00:00",8,0.5,0.5,-400,0,400,0,0,0,C'
+        ),
+        corporate_actions=(
+            'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+            '"ACME(US0000000001) Split 8 for 1 (ACME  261120P00100000, ACME 20NOV26 100 P, )",'
+            "-7,0,0,0,"
+        ),
+    )
+    _stage_ibkr_csv(conn, tmp_path, "aug.csv", aug_csv, NOW)
+    _stage_ibkr_csv(conn, tmp_path, "sep.csv", sep_csv, LATER)
+    owner = store.ensure_owner(conn, OWNER)
+    assert holdings.check(conn, owner) == []
+    staging.commit(conn, owner=OWNER, now=LATER)
+
+    perf = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert perf.totals is not None
+    # Net option P&L: +$1200 credit opened - $400 debit closed = +$800.00 (initial cash $10000).
+    assert perf.totals.gain == Decimal("800.00")
+    assert perf.totals.net_flows == Decimal("10000.00")
+
+
+def test_ibkr_option_split_still_held_at_month_end_reconciles(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # Month 1 (Aug): sell to open -1 ACME 20NOV26 800 P @ 12.00, held at Aug 31.
+    aug_csv = _ibkr_statement_csv(
+        "August 1, 2026 - August 31, 2026",
+        "10000",
+        "11200",
+        open_positions=(
+            "Open Positions,Data,Summary,Equity and Index Options,USD,ACME 20NOV26 800 P,"
+            "-1,100,12,-1200,10,-1000,200,16.67,"
+        ),
+        trades=(
+            "Trades,Data,Order,Equity and Index Options,USD,ACME 20NOV26 800 P,"
+            '"2026-08-15, 10:00:00",-1,12,12,1200,0,-1200,0,0,0,O'
+        ),
+    )
+    # Month 2 (Sep): 8-for-1 split (-7 qty), new -8 ACME 20NOV26 100 P still held at Sep 30.
+    sep_csv = _ibkr_statement_csv(
+        "September 1, 2026 - September 30, 2026",
+        "11200",
+        "11200",
+        open_positions=(
+            "Open Positions,Data,Summary,Equity and Index Options,USD,ACME 20NOV26 100 P,"
+            "-8,100,1.5,-1200,0.75,-600,600,50,"
+        ),
+        corporate_actions=(
+            'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+            '"ACME(US0000000001) Split 8 for 1 (ACME  261120P00100000, ACME 20NOV26 100 P, )",'
+            "-7,0,0,0,"
+        ),
+    )
+    _stage_ibkr_csv(conn, tmp_path, "aug.csv", aug_csv, NOW)
+    _stage_ibkr_csv(conn, tmp_path, "sep.csv", sep_csv, LATER)
+    owner = store.ensure_owner(conn, OWNER)
+    assert holdings.check(conn, owner) == []
+    staging.commit(conn, owner=OWNER, now=LATER)
+
+    perf = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert perf.totals is not None
+    # Cash $11200 - open short value $600 = $10600 vs $10000 initial cash -> +$600.00 gain.
+    assert perf.totals.gain == Decimal("600.00")
+
+
+def test_ibkr_pre_history_option_position_split_and_expired_reconciles(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # Pre-history short -1 ACME 18SEP26 800 P splits 8-for-1 on Sep 14 and expires worthless Sep 18.
+    sep_csv = _ibkr_statement_csv(
+        "September 1, 2026 - September 30, 2026",
+        "5000",
+        "5000",
+        trades=(
+            "Trades,Data,Order,Equity and Index Options,USD,ACME 18SEP26 100 P,"
+            '"2026-09-18, 16:00:00",8,0,0,0,0,0,0,0,0,C;Ep'
+        ),
+        corporate_actions=(
+            'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+            '"ACME(US0000000001) Split 8 for 1 (ACME  260918P00100000, ACME 18SEP26 100 P, )",'
+            "-7,0,0,0,"
+        ),
+    )
+    _stage_ibkr_csv(conn, tmp_path, "sep.csv", sep_csv, NOW)
+    owner = store.ensure_owner(conn, OWNER)
+    assert holdings.check(conn, owner) == []
+    staging.commit(conn, owner=OWNER, now=NOW)
+    # Inferred opening on old strike is -1 (closed by +1 split close to match printed 0 on Sep 30).
+    old_holding = next(
+        h
+        for h in holdings.held(conn, owner_id=owner, committed=True)
+        if store.symbols(conn)[h.instrument_id] == "ACME 18SEP26 800 P"
+    )
+    assert old_holding.opening == Decimal(-1)
