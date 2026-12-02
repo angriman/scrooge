@@ -444,6 +444,24 @@ describe('Lead.svelte contract', () => {
 			savedSection.indexOf("t('cashflow.ofSalaryAfter')")
 		);
 	});
+
+	it('right-aligns headline YoY chips on Money in and Spent and adds full YoY hover tooltips', () => {
+		const moneyInStart = source.indexOf("t('cashflow.moneyIn')");
+		const spentStart = source.indexOf("t('cashflow.spent')");
+		const savedStart = source.indexOf("t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')");
+		expect(moneyInStart).toBeGreaterThan(-1);
+		expect(spentStart).toBeGreaterThan(moneyInStart);
+		expect(savedStart).toBeGreaterThan(spentStart);
+
+		const moneyInSection = source.slice(moneyInStart, spentStart);
+		const spentSection = source.slice(spentStart, savedStart);
+		const headlineClass = 'mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1';
+		expect(moneyInSection).toContain(headlineClass);
+		expect(spentSection).toContain(headlineClass);
+
+		const titleMatches = source.match(/title=\{t\('cashflow\.colVsYearBeforeTitle'\)\}/g) ?? [];
+		expect(titleMatches).toHaveLength(3);
+	});
 });
 
 describe('Lead.svelte rendering', () => {
@@ -483,10 +501,13 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain('Salary');
 		expect(body).toContain('83%');
 		expect(body).not.toContain('Lower than salary');
-		expect(body).toContain('+20% vs year before');
-		expect(body).toContain('−8% vs year before');
-		expect(body).toContain('−15.0 pts vs year before');
-		expect(body).toContain('−21.2 pts vs year before');
+		expect(body).toContain('+20% YoY');
+		expect(body).toContain('−8% YoY');
+		expect(body).toContain('−15.0 pts YoY');
+		expect(body).toContain('−21.2 pts YoY');
+		expect(body).toContain('+15.0 pts YoY');
+		expect(body).toContain('+16.2 pts YoY');
+		expect(body.match(/title="Compared with the same dates a year earlier"/g)).toHaveLength(6);
 
 		// Unified order: % of total income before % of salary in both Spent and Saved
 		const spentIdx = body.indexOf('>Spent<');
@@ -524,6 +545,8 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain('Salary');
 		expect(body).not.toContain('100%');
 		expect(body).toContain('Lower than salary after net negative investment or other income.');
+		expect(body).not.toContain('YoY');
+		expect(body).not.toContain('Compared with the same dates a year earlier');
 
 		// When salaryMetrics is disabled in Settings, salary row and mismatch note both stay hidden.
 		const hidden = render(Lead, {
@@ -576,7 +599,13 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain(
 			'Inferiore allo stipendio per investimenti o altre entrate in negativo.'
 		);
-		expect(body).toContain('vs anno prec.');
+		expect(body).toContain('−8% a/a');
+		expect(body).toContain('−23% a/a');
+		expect(body).toContain('−6.4 pt a/a');
+		expect(body).toContain('+6.4 pt a/a');
+		expect(body).toContain('−10.9 pt a/a');
+		expect(body).toContain('−0.5 pt a/a');
+		expect(body.match(/title="Rispetto alle stesse date un anno prima"/g)).toHaveLength(6);
 		setLanguage('en');
 	});
 
@@ -659,8 +688,8 @@ describe('Lead.svelte rendering', () => {
 		expect(extreme.body).toContain('Deficit');
 		expect(extreme.body).toContain('Savings, or money from earlier, made up the difference.');
 		expect(extreme.body).toContain('paid back.');
-		expect(extreme.body).toContain('+2’567% vs year before');
-		expect(extreme.body).toContain('+118.8 pts vs year before');
+		expect(extreme.body).toContain('+2’567% YoY');
+		expect(extreme.body).toContain('+118.8 pts YoY');
 		expect(extreme.body).toContain('bg-loss-soft text-loss');
 
 		const flat = render(Lead, {
@@ -689,8 +718,8 @@ describe('Lead.svelte rendering', () => {
 				salaryMetrics: true
 			}
 		});
-		expect(flat.body).toContain('0% vs year before');
-		expect(flat.body).toContain('0.0 pts vs year before');
+		expect(flat.body).toContain('0% YoY');
+		expect(flat.body).toContain('0.0 pts YoY');
 		expect(flat.body).toContain('bg-sunken text-ink-secondary dark:bg-raised');
 	});
 });
