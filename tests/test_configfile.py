@@ -424,7 +424,7 @@ class TestCurrenciesOwnerPeopleUnmatched:
             "# top\ndatabase: scrooge.db\nunmatched: Uncategorized\n# bottom\n",
             encoding="utf-8",
         )
-        extras = (categories.Extra("Side Hustle", "income"),)
+        extras = (*categories.seed(), categories.Extra("Side Hustle", "income"))
 
         # Italian label resolves and writes canonical English label.
         key = configfile.update_unmatched(cfg, "Non classificato", extras=extras)

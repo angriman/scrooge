@@ -92,7 +92,7 @@ def _rules(setup: importing.Setup) -> Check:
         extras = categories.load(setup.categories_file)
     except (ConfigError, yaml.YAMLError) as exc:
         problems.append(_said(exc, setup.categories_file))
-        extras = ()
+        extras = categories.seed()
     known = categories.names(extras)
     files = [*(setup.own(owner) for owner in setup.people), *setup.rules]
     problems += classification.problems(files, known)
@@ -106,8 +106,17 @@ def _rules(setup: importing.Setup) -> Check:
         return Check("rules", "an import would be refused", tuple(problems))
     present = [path for path in dict.fromkeys(files) if path.is_file()]
     count = len(classification.load_rules(present, known))
-    added = f", {_many(len(extras), 'category')} added" if extras else ""
-    return Check("rules", f"{_many(count, 'rule')} in {_many(len(present), 'file')}{added}")
+    default = set(categories.seed())
+    current = set(extras)
+    added_only = len(current - default)
+    removed = len(default - current)
+    if removed:
+        note = f", {_many(len(known), 'category')}"
+    elif added_only:
+        note = f", {_many(added_only, 'category')} added"
+    else:
+        note = ""
+    return Check("rules", f"{_many(count, 'rule')} in {_many(len(present), 'file')}{note}")
 
 
 def _originals(conn: sqlite3.Connection, database: Path) -> Check:

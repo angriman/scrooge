@@ -569,22 +569,33 @@ export interface StagedRow {
 	original: string | null;
 }
 
+/** One staged statement file with its server-computed commit readiness. */
+export interface StagedFile {
+	id: number;
+	label: string;
+	filename: string;
+	first: string;
+	last: string;
+	checked: boolean;
+	transactions: number;
+	/** Where its file can be downloaded, when it is kept. */
+	original: string | null;
+	/** Whether this file (and its prerequisites) can be committed right now on the server. */
+	ready: boolean;
+	/** Structural blocking reasons (reconciliation or overlap) on this file itself. */
+	reasons: string[];
+	/** Staged file ids that must be committed with or before this file. */
+	requires: number[];
+	/** Number of uncategorized rows belonging to this file on the server. */
+	uncategorized: number;
+}
+
 /** What is staged for one person. */
 export interface Staged {
 	/** Who statements can be imported for, and whose these are. */
 	owners: string[];
 	owner: string;
-	files: {
-		id: number;
-		label: string;
-		filename: string;
-		first: string;
-		last: string;
-		checked: boolean;
-		transactions: number;
-		/** Where its file can be downloaded, when it is kept. */
-		original: string | null;
-	}[];
+	files: StagedFile[];
 	rows: StagedRow[];
 	/** The rows waiting for a category, by counterparty and direction. */
 	groups: { name: string; incoming: boolean; ids: string[] }[];
@@ -664,6 +675,11 @@ export interface CategorizeResult {
 	committed: number | null;
 	suggestions: RuleSuggestion[];
 	unoffered: string | null;
+}
+
+export interface DiscardResult {
+	owner: string;
+	discarded: number;
 }
 
 /** Income, spending and what was saved over a span (src/scrooge/savings.py `Totals`). */

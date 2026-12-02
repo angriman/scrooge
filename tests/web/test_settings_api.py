@@ -297,21 +297,28 @@ def test_the_categories_are_listed_with_their_rows(site: Site) -> None:
 def test_categories_are_added_renamed_merged_and_removed(site: Site) -> None:
     added = _post(site, "categories/add", {"name": "Mance", "side": "income", "group": ""})
     assert added.json() == {"name": "Mance", "errors": []}
+    transfer = _post(
+        site, "categories/add", {"name": "Wise top-up", "side": "transfer", "group": ""}
+    )
+    assert transfer.json() == {"name": "Wise top-up", "errors": []}
     conn = sqlite3.connect(site.database)
-    stored = conn.execute("SELECT side FROM categories WHERE name = 'Mance'").fetchall()
+    stored = conn.execute(
+        "SELECT name, side FROM categories WHERE name IN ('Mance', 'Wise top-up') ORDER BY name"
+    ).fetchall()
     conn.close()
-    assert stored == [("income",)]  # the side as the server names it
+    assert stored == [("Mance", "income"), ("Wise top-up", "transfer")]
     assert _post(site, "categories/add", {"name": "Mance", "side": "income"}).status_code == 409
     renamed = _post(site, "categories/rename", {"name": "Prestiti", "to": "Mutuo"})
     assert renamed.json() == {"rows": 1, "errors": []}
     merged = _post(site, "categories/merge", {"name": "Mutuo", "into": "Gifts"})
     assert merged.json() == {"rows": 1, "errors": []}
     assert _post(site, "categories/remove", {"name": "Mance"}).json() == {"errors": []}
+    assert _post(site, "categories/remove", {"name": "Wise top-up"}).json() == {"errors": []}
     names = [c["name"] for c in site.client.get("/api/settings/categories").json()["categories"]]
-    assert {"Prestiti", "Mutuo", "Mance"}.isdisjoint(names)
-    refused = _post(site, "categories/remove", {"name": "Groceries"})
+    assert {"Prestiti", "Mutuo", "Mance", "Wise top-up"}.isdisjoint(names)
+    refused = _post(site, "categories/remove", {"name": "Fees"})
     assert refused.status_code == 409
-    assert refused.json()["errors"][0].startswith("Groceries is built in")
+    assert refused.json()["errors"][0].startswith("Fees is built in")
 
 
 def test_a_rename_the_database_cannot_take_is_refused(site: Site) -> None:
@@ -335,11 +342,14 @@ def test_a_category_is_moved_under_another(site: Site) -> None:
     found = [c for c in listed["categories"] if c["name"] == "Prestiti"]
     assert [(c["parent"], c["rows"]) for c in found] == [("Home", 1)]
     assert listed["unmatched"] is None
-    refused = _post(site, "categories/merge", {"name": "Salary", "into": "Groceries"})
+    refused = _post(site, "categories/merge", {"name": "Refunds", "into": "Groceries"})
     assert refused.status_code == 409
     assert refused.json()["errors"] == [
-        "Salary is income and Groceries is not: they cannot be merged."
+        "Refunds is income and Groceries is not: they cannot be merged."
     ]
+    system_refused = _post(site, "categories/merge", {"name": "Salary", "into": "Refunds"})
+    assert system_refused.status_code == 409
+    assert system_refused.json()["errors"][0].startswith("Salary is built in")
 
 
 def test_settings_api_uses_the_chosen_language(site: Site) -> None:

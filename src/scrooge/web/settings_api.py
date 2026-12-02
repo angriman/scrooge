@@ -231,10 +231,10 @@ async def _move_rule_file(request: Request) -> Response:
 
 
 def _listed_categories(request: Request) -> Response:
-    """The taxonomy and what `categories.yaml` adds, with the committed rows of each, and the
-    top-level expense categories a new one can go under."""
+    """The taxonomy of `categories.yaml` (plus built-in system categories), with the committed
+    rows of each, and the top-level expense categories a new one can go under."""
     file = _categories_file(request)
-    extras = categories.load(file) if file else ()
+    extras = categories.load(file) if file else categories.seed()
     language = language_of(request)
     label = categories.Labels.of(extras, language=language)
     with db.reading(request.app.state.database) as conn:
@@ -273,7 +273,7 @@ def _writing(request: Request, act: Callable[[sqlite3.Connection], object]) -> o
 
 async def _add_category(request: Request) -> Response:
     """One more category: `{"name", "side", "group"}`, an expense (`expenses`) under `group`
-    or a group of its own, or income (`income`)."""
+    or a group of its own, income (`income`), or between accounts (`transfer`)."""
 
     def act(sent: dict[str, object]) -> object:
         def add(conn: sqlite3.Connection) -> object:
@@ -541,7 +541,7 @@ async def _update_unmatched(request: Request) -> Response:
         cat_file = _categories_file(request)
         if cat_file is None and state.imports is not None:
             cat_file = state.imports.categories_file
-        extras = categories.load(cat_file) if cat_file else ()
+        extras = categories.load(cat_file) if cat_file else categories.seed()
         if isinstance(raw, str) and raw.strip():
             key = categories.key(raw)
             if key not in categories.names(extras):

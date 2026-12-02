@@ -380,6 +380,32 @@ def test_a_transfer_category_makes_the_row_a_transfer(tmp_path: Path) -> None:
     ]
 
 
+def test_custom_transfer_categories_and_removed_extractor_categories(tmp_path: Path) -> None:
+    path = tmp_path / "rules.yaml"
+    path.write_text(
+        "rules:\n  - {match: 'wise', category: Wise top-up}\n",
+        encoding="utf-8",
+    )
+    known = (*categories.SYSTEM, "wise_top_up")
+    transfers = ("wise_top_up",)
+    rules = between_people(load_rules([path], known), ANNA, transfers=transfers)
+    rows = [
+        _txn("Transfer to Wise", "-300", kind=Kind.EXPENSE),
+        _txn("Transfer to Wise", "-300", counterparty="Anna Meier", kind=Kind.EXPENSE),
+        # Extractor gave revolut_top_up, which the user removed: cleared and sent to review.
+        _txn("Revolut top-up", "-100", kind=Kind.TRANSFER, category=categories.REVOLUT_TOP_UP),
+        # Extractor gave wise, which matched a user rule after clearing its removed category.
+        _txn("Wise funding", "-50", kind=Kind.TRANSFER, category=categories.REVOLUT_TOP_UP),
+    ]
+    classified = classify(rows, rules, transfers=transfers, known=known)
+    assert [(t.category, t.kind) for t in classified] == [
+        ("wise_top_up", Kind.TRANSFER),
+        ("", Kind.EXPENSE),
+        ("", Kind.TRANSFER),
+        ("wise_top_up", Kind.TRANSFER),
+    ]
+
+
 def test_an_appended_rule_loads_whatever_characters_the_name_holds(tmp_path: Path) -> None:
     path = tmp_path / "rules.local.yaml"
     # A name encoded twice in the statement holds characters YAML refuses raw.

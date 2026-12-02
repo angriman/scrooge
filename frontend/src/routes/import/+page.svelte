@@ -15,7 +15,19 @@
 	import Waiting from '#lib/import/Waiting.svelte';
 	import { fresh, toSend, type GroupChoice } from '#lib/import/choices.js';
 	import type { ResolvePayload } from '#lib/import/resolve.js';
-	import type { CategorizeResult, RuleSuggestion, Staged, Upload } from '#lib/types.js';
+	import {
+		evaluateReadiness,
+		sameSelection,
+		syncSelection,
+		toggleAllSelection
+	} from '#lib/import/readiness.js';
+	import type {
+		CategorizeResult,
+		DiscardResult,
+		RuleSuggestion,
+		StagedFile,
+		Upload
+	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -40,16 +52,30 @@
 		});
 	});
 	const pending = $derived(toSend(staged.groups, chosen, own, rows));
-	// What stands in the way of committing, counting the categories chosen, which the commit
-	// saves first.
-	const blocked = $derived.by(() => {
-		const given = new Set(pending.flatMap((choice) => choice.ids));
-		const left = staged.rows.filter((row) => row.category === null && !given.has(row.id)).length;
-		const waiting = t(left === 1 ? 'import.oneUncategorized' : 'import.manyUncategorized', {
-			count: left
+	// Live per-file readiness, counting unsaved categories chosen here, which the commit saves first.
+	const readiness = $derived(evaluateReadiness(staged.files, staged.rows, pending));
+	const readyIds = $derived(readiness.filter((item) => item.ready).map((item) => item.id));
+
+	let selectedOwner = '';
+	let prevReady = new Set<number>();
+	let selected = $state<number[]>([]);
+	$effect.pre(() => {
+		const [who, files, ready] = [staged.owner, staged.files, readyIds];
+		untrack(() => {
+			const reset = who !== selectedOwner;
+			selected = syncSelection(selected, files, ready, prevReady, reset);
+			selectedOwner = who;
+			prevReady = new Set(ready);
 		});
-		return [...staged.gaps, ...(left ? [waiting] : [])];
 	});
+
+	function toggleFile(id: number) {
+		selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
+	}
+
+	function toggleAll() {
+		selected = toggleAllSelection(selected, staged.files);
+	}
 
 	let answer = $state<Upload | null>(null);
 	let uploading = $state(false);
@@ -57,8 +83,8 @@
 	let resolving = $state(false);
 	let lookupFailed = $state(false);
 	let resolveError = $state<string | null>(null);
-	let removing = $state<number | null>(null);
-	let saving = $state<'save' | 'commit' | null>(null);
+	let removing = $state<number | 'selected' | 'all' | null>(null);
+	let saving = $state<'save' | 'commit-selected' | 'commit-ready' | null>(null);
 	let problems = $state<string[]>([]);
 	let committed = $state<number | null>(null);
 	let offers = $state<RuleSuggestion[]>([]);
@@ -66,6 +92,7 @@
 	let adding = $state<string | null>(null);
 	let added = $state<Record<string, boolean>>({});
 	let offerErrors = $state<Record<string, string>>({});
+	const busy = $derived(removing !== null || saving !== null || uploading || looking || resolving);
 
 	function clearOffers() {
 		offers = [];
@@ -99,86 +126,139 @@
 		resolveError = null;
 		committed = null;
 		clearOffers();
-		answer = (await send<Upload>('/api/import', form, token)).sent;
-		uploading = false;
-		await invalidate('api:import');
+		try {
+			answer = (await send<Upload>('/api/import', form, token)).sent;
+			await invalidate('api:import');
+		} finally {
+			uploading = false;
+		}
 	}
 
 	async function lookUp(held: string) {
 		looking = true;
 		resolveError = null;
-		const done = await send<Upload>('/api/import/maturities', { held }, token);
-		looking = false;
-		if (!done.ok && done.sent.held === undefined && !done.sent.undated && answer?.held) {
-			lookupFailed = true;
-			resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
-			return;
+		try {
+			const done = await send<Upload>('/api/import/maturities', { held }, token);
+			if (!done.ok && done.sent.held === undefined && !done.sent.undated && answer?.held) {
+				lookupFailed = true;
+				resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+				return;
+			}
+			answer = done.sent;
+			lookupFailed = Boolean(done.sent.lookup_failed);
+			await invalidate('api:import');
+		} finally {
+			looking = false;
 		}
-		answer = done.sent;
-		lookupFailed = Boolean(done.sent.lookup_failed);
-		await invalidate('api:import');
 	}
 
 	async function resolveMetadata(payload: ResolvePayload) {
 		resolving = true;
 		resolveError = null;
-		const done = await send<Upload>('/api/import/resolve', payload, token);
-		resolving = false;
-		if (!done.ok) {
-			if (done.sent.held === null) {
-				answer = done.sent;
-				lookupFailed = false;
-			} else if (done.sent.held && done.sent.held !== payload.held) {
-				answer = done.sent;
-				lookupFailed = Boolean(done.sent.lookup_failed);
-			} else if (done.sent.held) {
-				answer = done.sent;
-				if (done.sent.lookup_failed) lookupFailed = true;
-			} else {
-				resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+		try {
+			const done = await send<Upload>('/api/import/resolve', payload, token);
+			if (!done.ok) {
+				if (done.sent.held === null) {
+					answer = done.sent;
+					lookupFailed = false;
+				} else if (done.sent.held && done.sent.held !== payload.held) {
+					answer = done.sent;
+					lookupFailed = Boolean(done.sent.lookup_failed);
+				} else if (done.sent.held) {
+					answer = done.sent;
+					if (done.sent.lookup_failed) lookupFailed = true;
+				} else {
+					resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+				}
+				await invalidate('api:import');
+				return;
 			}
+			answer = done.sent;
+			lookupFailed = false;
 			await invalidate('api:import');
-			return;
+		} finally {
+			resolving = false;
 		}
-		answer = done.sent;
-		lookupFailed = false;
-		await invalidate('api:import');
 	}
 
-	async function remove(file: Staged['files'][number]) {
+	async function remove(file: StagedFile) {
 		const asked = t(
 			file.transactions === 1 ? 'accounts.confirmDiscardOne' : 'accounts.confirmDiscardMany',
 			{ filename: file.filename, count: file.transactions }
 		);
 		if (!confirm(asked)) return;
 		removing = file.id;
-		const done = await send(`/api/statements/${file.id}/discard`, {}, token);
-		problems = done.sent.errors ?? [];
-		removing = null;
-		await invalidate('api:import');
+		problems = [];
+		try {
+			const done = await send(`/api/statements/${file.id}/discard`, {}, token);
+			problems = done.sent.errors ?? [];
+			await invalidate('api:import');
+		} finally {
+			removing = null;
+		}
 	}
 
-	async function save(commit: boolean) {
-		saving = commit ? 'commit' : 'save';
+	async function discardMany(mode: 'selected' | 'all') {
+		const selectedSet = new Set(selected);
+		const targets =
+			mode === 'all' ? staged.files : staged.files.filter((file) => selectedSet.has(file.id));
+		if (targets.length === 0) return;
+		const totalRows = targets.reduce((sum, file) => sum + file.transactions, 0);
+		const rowsText =
+			totalRows === 1 ? t('accounts.rowsOne') : t('accounts.rowsMany', { count: totalRows });
+		const asked =
+			mode === 'all'
+				? t('import.confirmDiscardAll', { count: targets.length, rows: rowsText })
+				: t(
+						targets.length === 1
+							? 'import.confirmDiscardSelectedOne'
+							: 'import.confirmDiscardSelectedMany',
+						{ count: targets.length, rows: rowsText }
+					);
+		if (!confirm(asked)) return;
+		removing = mode;
+		problems = [];
+		const payload =
+			mode === 'all'
+				? { owner: staged.owner, all: true }
+				: { owner: staged.owner, ids: targets.map((file) => file.id) };
+		try {
+			const done = await send<DiscardResult>('/api/import/discard', payload, token);
+			problems = done.sent.errors ?? [];
+			if (done.ok && targets.length === staged.files.length) {
+				answer = null;
+			}
+			await invalidate('api:import');
+		} finally {
+			removing = null;
+		}
+	}
+
+	async function save(mode: 'save' | 'commit-selected' | 'commit-ready') {
+		const commit = mode !== 'save';
+		const fileIds =
+			mode === 'commit-selected' ? selected : mode === 'commit-ready' ? readyIds : undefined;
+		saving = mode;
 		problems = [];
 		clearOffers();
-		const done = await send<CategorizeResult>(
-			'/api/import/categories',
-			{ owner: staged.owner, choices: pending, commit },
-			token
-		);
-		saving = null;
-		if (done.ok) {
-			own = {};
-			chosen = {};
-			committed = done.sent.committed;
-			offers = done.sent.suggestions ?? [];
-			unoffered = done.sent.unoffered ?? null;
-			if (committed) answer = null;
-		} else {
-			problems = done.sent.errors ?? [];
+		const payload: Record<string, unknown> = { owner: staged.owner, choices: pending, commit };
+		if (fileIds !== undefined) payload.file_ids = fileIds;
+		try {
+			const done = await send<CategorizeResult>('/api/import/categories', payload, token);
+			if (done.ok) {
+				own = {};
+				chosen = {};
+				committed = done.sent.committed;
+				offers = done.sent.suggestions ?? [];
+				unoffered = done.sent.unoffered ?? null;
+				if (committed) answer = null;
+			} else {
+				problems = done.sent.errors ?? [];
+			}
+			await invalidate('api:import');
+		} finally {
+			saving = null;
 		}
-		await invalidate('api:import');
 	}
 
 	async function addRule(offer: RuleSuggestion) {
@@ -207,8 +287,6 @@
 		return null;
 	}
 
-	const statements = (count: number) =>
-		count === 1 ? t('import.oneStatement') : t('import.manyStatements', { count });
 	const transactions = $derived(
 		resolve('/transactions') +
 			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
@@ -317,7 +395,18 @@
 			{/if}
 		</div>
 		<div class="space-y-6 lg:sticky lg:top-20">
-			<StagedFiles files={staged.files} {blocked} {removing} onremove={remove} />
+			<StagedFiles
+				files={staged.files}
+				{readiness}
+				{selected}
+				{busy}
+				{removing}
+				ontoggle={toggleFile}
+				ontoggleall={toggleAll}
+				onremove={remove}
+				ondiscardselected={() => discardMany('selected')}
+				ondiscardall={() => discardMany('all')}
+			/>
 
 			<div class="space-y-2">
 				{#each problems as problem (problem)}
@@ -325,19 +414,31 @@
 				{/each}
 				<button
 					type="button"
-					onclick={() => save(true)}
-					disabled={saving !== null}
+					onclick={() => save('commit-selected')}
+					disabled={busy || selected.length === 0}
 					class="h-11 w-full rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-10"
 				>
-					{saving === 'commit'
+					{saving === 'commit-selected'
 						? t('import.committing')
-						: t('import.commitCta', { statements: statements(staged.files.length) })}
+						: t('import.commitSelectedCta', { count: selected.length })}
 				</button>
+				{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
+					<button
+						type="button"
+						onclick={() => save('commit-ready')}
+						disabled={busy}
+						class="h-11 w-full rounded-control border border-line px-4 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:h-10"
+					>
+						{saving === 'commit-ready'
+							? t('import.committing')
+							: t('import.commitAllReadyCta', { count: readyIds.length })}
+					</button>
+				{/if}
 				{#if pending.length}
 					<button
 						type="button"
-						onclick={() => save(false)}
-						disabled={saving !== null}
+						onclick={() => save('save')}
+						disabled={busy}
 						class="h-11 w-full rounded-control border border-line px-4 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:h-9"
 					>
 						{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}

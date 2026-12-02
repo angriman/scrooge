@@ -98,6 +98,9 @@
 			<p class="mb-2 text-small text-caution" role="status">{error}</p>
 		{/each}
 		<div class="flex flex-col gap-4">
+			{#if listed.editable}
+				<AddCategory under={listed.groups} onadd={add} summary={t('settings.addCategorySummary')} />
+			{/if}
 			{#each sections(listed.categories) as section (section.heading)}
 				<section>
 					<h3 class="text-caption font-medium text-ink-secondary">{section.heading}</h3>
@@ -118,9 +121,6 @@
 					</ul>
 				</section>
 			{/each}
-			{#if listed.editable}
-				<AddCategory under={listed.groups} onadd={add} summary={t('settings.addCategorySummary')} />
-			{/if}
 		</div>
 	</Panel>
 </div>

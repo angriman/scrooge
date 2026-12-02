@@ -67,9 +67,10 @@ export function mergeInto(listed: readonly ListedCategory[], category: ListedCat
 		.filter((group) => group.names.length);
 }
 
-/** Whether `category` can be renamed, moved or taken out: only what was added, the taxonomy's
- * own is merged instead; and not what the config gives rows no rule matches (`unmatched`),
- * which every import needs. Moved: an expense. Taken out: only when no row carries it. */
+/** Whether `category` can be renamed, moved, merged or taken out: built-in system categories
+ * stay as they are (they can be merged into, never changed or merged away), and so does what
+ * the config gives rows no rule matches (`unmatched`). Moved: an expense. Taken out: only when
+ * no row carries it. */
 export const renamable = (category: ListedCategory, unmatched: string | null = null): boolean =>
 	!category.built_in && category.name !== unmatched;
 export const movable = (category: ListedCategory): boolean =>
@@ -78,7 +79,7 @@ export const removable = (category: ListedCategory, unmatched: string | null = n
 	renamable(category, unmatched) && category.rows === 0;
 /** Whether it can be merged away into another. */
 export const mergeable = (category: ListedCategory, unmatched: string | null = null): boolean =>
-	category.name !== unmatched;
+	!category.built_in && category.name !== unmatched;
 
 /** Deduplicated leaf categories grouped by heading, for choosing the `unmatched` fallback. */
 export function unmatchedOptions(listed: readonly ListedCategory[]): Headed[] {

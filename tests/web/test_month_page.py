@@ -273,6 +273,7 @@ def test_a_category_is_added_from_the_page_and_can_then_be_chosen(
     page = client.get("/months/Lukas/2026-08").text
     assert "<h2>Add a category</h2>" in page
     assert '<option value="expenses:Home">Expenses, Home</option>' in page
+    assert '<option value="transfer:">Between accounts</option>' in page
     assert '<option value="Pets"' not in page
     form = sent(client, name="Pets", under="expenses:Home", owner="Lukas")
     response = client.post("/months/Lukas/2026-08/category", data=form)
@@ -282,8 +283,9 @@ def test_a_category_is_added_from_the_page_and_can_then_be_chosen(
         '<option value="Pets" label="Home" data-side="expenses">'
         in client.get("/months/Lukas/2026-08").text
     )
-    added = (tmp_path / "categories.yaml").read_text(encoding="utf-8")
-    assert added == "categories:\n  expenses:\n    Home:\n    - Pets\n  income: []\n"
+    assert categories.Extra("Pets", "expenses", "Home") in categories.load(
+        tmp_path / "categories.yaml"
+    )
     again = client.post("/months/Lukas/2026-08/category", data=form)
     assert again.status_code == 409
     assert "No category was added: there is already a category &#39;Pets&#39;." in again.text

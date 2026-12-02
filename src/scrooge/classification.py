@@ -608,14 +608,17 @@ def personal_file(rules_file: Path, owner: str) -> Path:
     return rules_file.with_name(PERSONAL.format(owner=owner.lower()))
 
 
-def between_people(rules: Iterable[Rule], others: Patterns) -> tuple[Rule, ...]:
+def between_people(
+    rules: Iterable[Rule],
+    others: Patterns,
+    transfers: Collection[str] = categories.TRANSFERS,
+) -> tuple[Rule, ...]:
     """The rules as they apply to one person's statements when `others` recognise the rest.
 
     Those giving a transfer category no longer match a row naming one of the others (D14).
     """
     return tuple(
-        replace(rule, unless=others) if rule.category in categories.TRANSFERS else rule
-        for rule in rules
+        replace(rule, unless=others) if rule.category in transfers else rule for rule in rules
     )
 
 
@@ -625,23 +628,43 @@ def names(txn: Transaction, people: Patterns) -> bool:
     return any(pattern.search(text) for pattern in people)
 
 
-def classify(transactions: Iterable[Transaction], rules: Sequence[Rule]) -> tuple[Transaction, ...]:
-    """Give every uncategorized transaction the category of the first rule that matches it."""
-    return tuple(_classify(txn, rules) for txn in transactions)
+def classify(
+    transactions: Iterable[Transaction],
+    rules: Sequence[Rule],
+    transfers: Collection[str] = categories.TRANSFERS,
+    known: Collection[str] | None = None,
+) -> tuple[Transaction, ...]:
+    """Give every uncategorized transaction the category of the first rule that matches it.
+
+    When `known` is given, an extractor-assigned category that the setup removed or renamed is
+    cleared first so the user's rules (or review) can categorize the row instead.
+    """
+    return tuple(_classify(txn, rules, transfers, known) for txn in transactions)
 
 
-def _classify(txn: Transaction, rules: Sequence[Rule]) -> Transaction:
-    if txn.category or txn.kind is Kind.INTERNAL:
+def _classify(
+    txn: Transaction,
+    rules: Sequence[Rule],
+    transfers: Collection[str],
+    known: Collection[str] | None,
+) -> Transaction:
+    if txn.kind is Kind.INTERNAL:
         return txn
+    if txn.category and (known is None or txn.category in known):
+        return txn
+    if txn.category:
+        txn = replace(txn, category="")
     for rule in rules:
         if rule.matches(txn):
-            return replace(txn, category=rule.category, kind=rule.kind or _kind(txn, rule))
+            return replace(
+                txn, category=rule.category, kind=rule.kind or _kind(txn, rule, transfers)
+            )
     return txn
 
 
-def _kind(txn: Transaction, rule: Rule) -> Kind:
+def _kind(txn: Transaction, rule: Rule, transfers: Collection[str]) -> Kind:
     """The extractor's kind, unless the category says its income or expense is a transfer."""
-    if rule.category in categories.TRANSFERS and txn.kind in _FLOWS:
+    if rule.category in transfers and txn.kind in _FLOWS:
         return Kind.TRANSFER
     return txn.kind
 
