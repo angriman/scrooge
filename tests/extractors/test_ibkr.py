@@ -274,6 +274,55 @@ def test_zero_cash_corporate_actions_are_skipped(result: Extraction) -> None:
     assert not any("Split" in t.description for t in result.transactions)
 
 
+def test_rights_issue_and_delisted_corporate_actions_update_holdings() -> None:
+    content = CSV.replace(
+        "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+        'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+        '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+        '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+        '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",-20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-25,"2026-09-24, 20:25:00",'
+        '"ACME(US0000000001) Split 2 for 1 (ACME, ACME CORP, US0000000001)",20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-25,"2026-09-24, 20:25:00",'
+        '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",0,0,0,0,\n'
+        "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+    ).replace(
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,",
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,\n"
+        "Financial Instrument Information,Data,Stocks,ACME.RTS,ACME CORP - RIGHTS,1009,"
+        "US000RGT0001,,CORPACT,1,RIGHT,",
+    )
+    extracted = ibkr.extract(content, "rights.csv")
+    check_balances(extracted)
+    actions = [
+        t for t in extracted.transactions if isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS"
+    ]
+    assert [
+        (t.date, t.quantity, t.amount, t.price, t.cost, t.asset_tab, t.description) for t in actions
+    ] == [
+        (
+            date(2026, 9, 18),
+            Decimal(20),
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+            "Stocks",
+            "Subscribable Rights Issue: 20 ACME.RTS",
+        ),
+        (
+            date(2026, 9, 24),
+            Decimal(-20),
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+            "Stocks",
+            "Delisted: 20 ACME.RTS",
+        ),
+    ]
+    assert not any("Split" in t.description for t in extracted.transactions)
+
+
 def test_shares_moved_in_change_the_quantity_held_and_no_cash(result: Extraction) -> None:
     [moved] = [t for t in result.transactions if t.source_ref.startswith("Transfers:")]
     assert isinstance(moved, SecurityTrade)
@@ -872,3 +921,346 @@ def test_an_unknown_grant_activity_is_refused() -> None:
     content = CSV + GRANTS.replace("Stock Award Vesting", "Stock Award Forfeiture")
     with pytest.raises(UnsupportedStatementError, match="Stock Award Forfeiture"):
         ibkr.extract(content, source_file="activity.csv")
+
+
+def test_ibkr_monthly_futures_option_symbol_uses_instrument_expiry_and_multiplier() -> None:
+    trade = (
+        "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+        "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code\n"
+        "Trades,Data,Order,Options On Futures,USD,XX DEC26 100 P,"
+        '"2026-09-15, 16:00:00",-1,0.25,0.25,250,-1.5,-248.5,0,0,0,O\n'
+    )
+    info = (
+        "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,"
+        "Underlying,Listing Exch,Multiplier,Expiry,Delivery Month,Type,Strike,Code\n"
+        "Financial Instrument Information,Data,Options On Futures,OXXZ6 P1000,XX DEC26 100 P,"
+        '999999,XXZ6,CBOT,"1,000",2026-11-20,2026-12,P,100,\n'
+    )
+    with_info = ibkr.extract(CSV + trade + info, "monthly.csv")
+    [opt] = [
+        t
+        for t in with_info.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "XX DEC26 100 P"
+    ]
+    assert opt.option == OptionContract(
+        "XX", date(2026, 11, 20), Decimal(100), "put", Decimal(1000)
+    )
+
+    without_info = ibkr.extract(CSV + trade, "monthly_no_info.csv")
+    [fallback] = [
+        t
+        for t in without_info.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "XX DEC26 100 P"
+    ]
+    assert fallback.option == OptionContract(
+        "XX", date(2026, 12, 1), Decimal(100), "put", Decimal(1000)
+    )
+
+
+def _with_corp_action(row: str, *, extra: str = "") -> str:
+    return (
+        CSV.replace(
+            "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+            f"{row}\nCorporate Actions,Data,Total,,,,,,5000,0,120.4,",
+        )
+        + extra
+    )
+
+
+def _split_legs(extracted: Extraction) -> list[SecurityTrade]:
+    return [
+        t
+        for t in extracted.transactions
+        if isinstance(t, SecurityTrade) and t.description.startswith("Split ")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("action_desc", "qty", "expected_close", "expected_open"),
+    [
+        (
+            "ACME(US0000000001) Split 8 for 1 (ACME  261120P00100000, ACME 20NOV26 100 P, )",
+            "-7",
+            (
+                "ACME 20NOV26 800 P",
+                Decimal(1),
+                "Split 8 for 1 close: 1 ACME 20NOV26 800 P",
+                OptionContract("ACME", date(2026, 11, 20), Decimal(800), "put", Decimal(100)),
+            ),
+            (
+                "ACME 20NOV26 100 P",
+                Decimal(-8),
+                "Split 8 for 1 open: 8 ACME 20NOV26 100 P",
+                OptionContract("ACME", date(2026, 11, 20), Decimal(100), "put", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "2",
+            (
+                "ACME 16OCT26 240 C",
+                Decimal(-2),
+                "Split 2 for 1 close: 2 ACME 16OCT26 240 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal(240), "call", Decimal(100)),
+            ),
+            (
+                "ACME 16OCT26 120 C",
+                Decimal(4),
+                "Split 2 for 1 open: 4 ACME 16OCT26 120 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal(120), "call", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 8 for 1 (ACME  261120P00106250, ACME 20NOV26 106.25 P, )",
+            "-7",
+            (
+                "ACME 20NOV26 850 P",
+                Decimal(1),
+                "Split 8 for 1 close: 1 ACME 20NOV26 850 P",
+                OptionContract("ACME", date(2026, 11, 20), Decimal(850), "put", Decimal(100)),
+            ),
+            (
+                "ACME 20NOV26 106.25 P",
+                Decimal(-8),
+                "Split 8 for 1 open: 8 ACME 20NOV26 106.25 P",
+                OptionContract("ACME", date(2026, 11, 20), Decimal("106.25"), "put", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 3 for 2 (ACME  260908C00100000, ACME 8SEP26 100 C, )",
+            "1",
+            (
+                "ACME 08SEP26 150 C",
+                Decimal(-2),
+                "Split 3 for 2 close: 2 ACME 08SEP26 150 C",
+                OptionContract("ACME", date(2026, 9, 8), Decimal(150), "call", Decimal(100)),
+            ),
+            (
+                "ACME 8SEP26 100 C",
+                Decimal(3),
+                "Split 3 for 2 open: 3 ACME 8SEP26 100 C",
+                OptionContract("ACME", date(2026, 9, 8), Decimal(100), "call", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 1 for 2 (ACME  261016C00200000, ACME 16OCT26 200 C, )",
+            "-2",
+            (
+                "ACME 16OCT26 100 C",
+                Decimal(-4),
+                "Split 1 for 2 close: 4 ACME 16OCT26 100 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal(100), "call", Decimal(100)),
+            ),
+            (
+                "ACME 16OCT26 200 C",
+                Decimal(2),
+                "Split 1 for 2 open: 2 ACME 16OCT26 200 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal(200), "call", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 1 for 10 (ACME  261016C00101000, ACME 16OCT26 101 C, )",
+            "-9",
+            (
+                "ACME 16OCT26 10.1 C",
+                Decimal(-10),
+                "Split 1 for 10 close: 10 ACME 16OCT26 10.1 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal("10.1"), "call", Decimal(100)),
+            ),
+            (
+                "ACME 16OCT26 101 C",
+                Decimal(1),
+                "Split 1 for 10 open: 1 ACME 16OCT26 101 C",
+                OptionContract("ACME", date(2026, 10, 16), Decimal(101), "call", Decimal(100)),
+            ),
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 1 (ACME  260908C00120000, )",
+            "-1",
+            (
+                "ACME 08SEP26 240 C",
+                Decimal(1),
+                "Split 2 for 1 close: 1 ACME 08SEP26 240 C",
+                OptionContract("ACME", date(2026, 9, 8), Decimal(240), "call", Decimal(100)),
+            ),
+            (
+                "ACME  260908C00120000",
+                Decimal(-2),
+                "Split 2 for 1 open: 2 ACME  260908C00120000",
+                OptionContract("ACME", date(2026, 9, 8), Decimal(120), "call", Decimal(100)),
+            ),
+        ),
+    ],
+)
+def test_option_split_corporate_actions_emit_close_and_open_legs(
+    action_desc: str,
+    qty: str,
+    expected_close: tuple[str, Decimal, str, OptionContract],
+    expected_open: tuple[str, Decimal, str, OptionContract],
+) -> None:
+    row = (
+        f'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+        f'"{action_desc}",{qty},0,0,0,'
+    )
+    extracted = ibkr.extract(_with_corp_action(row), "split.csv")
+    check_balances(extracted)
+    close_leg, open_leg = _split_legs(extracted)
+    assert (
+        close_leg.ticker,
+        close_leg.quantity,
+        close_leg.description,
+        close_leg.option,
+    ) == expected_close
+    assert (
+        open_leg.ticker,
+        open_leg.quantity,
+        open_leg.description,
+        open_leg.option,
+    ) == expected_open
+    assert (close_leg.position_effect, open_leg.position_effect) == ("close", "open")
+    assert (close_leg.source_ref, open_leg.source_ref) == (
+        "Corporate Actions:3:close",
+        "Corporate Actions:3:open",
+    )
+    for leg in (close_leg, open_leg):
+        assert (leg.date, leg.account, leg.currency, leg.amount, leg.price, leg.cost) == (
+            date(2026, 9, 14),
+            "IBKR USD",
+            "USD",
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+        )
+        assert (leg.kind, leg.category, leg.asset_tab) == (
+            Kind.SECURITY_TRADE,
+            categories.INVESTMENTS,
+            "Options",
+        )
+
+
+def test_option_split_inherits_monthly_futures_format_and_instrument_multipliers() -> None:
+    row = (
+        "Corporate Actions,Data,Options On Futures - Held with Interactive Brokers,USD,"
+        '2026-09-14,"2026-09-11, 20:25:00",'
+        '"XX Split 2 for 1 (OXXZ6 P1000, XX DEC26 100 P, )",-1,0,0,0,'
+    )
+    info = (
+        "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,"
+        "Underlying,Listing Exch,Multiplier,Expiry,Delivery Month,Type,Strike,Code\n"
+        "Financial Instrument Information,Data,Options On Futures,OXXZ6 P1000,XX DEC26 100 P,"
+        '999999,XXZ6,CBOT,"1,000",2026-11-20,2026-12,P,100,\n'
+        "Financial Instrument Information,Data,Options On Futures,OXXZ6 P2000,XX DEC26 200 P,"
+        '999998,XXZ6,CBOT,"500",2026-11-20,2026-12,P,200,\n'
+    )
+    extracted = ibkr.extract(_with_corp_action(row, extra=info), "fut_split.csv")
+    check_balances(extracted)
+    close_leg, open_leg = _split_legs(extracted)
+    assert close_leg.ticker == "XX DEC26 200 P"
+    assert open_leg.ticker == "XX DEC26 100 P"
+    assert close_leg.option == OptionContract(
+        "XX", date(2026, 11, 20), Decimal(200), "put", Decimal(500)
+    )
+    assert open_leg.option == OptionContract(
+        "XX", date(2026, 11, 20), Decimal(100), "put", Decimal(1000)
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        # Zero-quantity option split is skipped without emitting 0-quantity trades.
+        (
+            'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+            '"ACME(US0000000001) Split 2 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",'
+            "0,0,0,0,"
+        ),
+        # Non-split zero-proceeds option corporate action is skipped.
+        (
+            'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+            '"ACME(US0000000001) Symbol Change (ACME  261016C00120000, ACME 16OCT26 120 C, )",'
+            "0,0,0,0,"
+        ),
+        # Zero-proceeds corporate action on an unrelated category is skipped.
+        ('Corporate Actions,Data,Bonds,USD,2026-09-14,"2026-09-11, 20:25:00","BOND Note",0,0,0,0,'),
+    ],
+)
+def test_zero_quantity_and_non_split_option_corporate_actions_are_skipped(row: str) -> None:
+    extracted = ibkr.extract(_with_corp_action(row), "noop.csv")
+    check_balances(extracted)
+    assert _split_legs(extracted) == []
+
+
+@pytest.mark.parametrize(
+    ("action_desc", "qty", "proceeds", "exc", "match"),
+    [
+        (
+            "ACME(US0000000001) Split 1 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "-1",
+            "0",
+            UnsupportedStatementError,
+            "unsupported option split",
+        ),
+        (
+            "ACME(US0000000001) Split 0 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "-1",
+            "0",
+            UnsupportedStatementError,
+            "unsupported option split",
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 0 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "-1",
+            "0",
+            UnsupportedStatementError,
+            "unsupported option split",
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 1 without parens",
+            "-1",
+            "0",
+            UnsupportedStatementError,
+            "unsupported option split",
+        ),
+        (
+            "ACME(US0000000001) Split 3 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "-1",
+            "0",
+            UnsupportedStatementError,
+            "whole contracts",
+        ),
+        (
+            "ACME(US0000000001) Split 1 for 3 (ACME  261016C00100000, ACME 16OCT26 100 C, )",
+            "-2",
+            "0",
+            UnsupportedStatementError,
+            "exact decimal",
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 1 (ACME 32OCT26 120 C, ACME 16FOO26 120 C, BAD)",
+            "-1",
+            "0",
+            ExtractionError,
+            "cannot parse option symbol",
+        ),
+        (
+            "ACME(US0000000001) Split 2 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",
+            "-1",
+            "12.50",
+            UnsupportedStatementError,
+            "unsupported corporate action",
+        ),
+    ],
+)
+def test_invalid_or_unsupported_option_splits_raise(
+    action_desc: str,
+    qty: str,
+    proceeds: str,
+    exc: type[Exception],
+    match: str,
+) -> None:
+    row = (
+        f'Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00",'
+        f'"{action_desc}",{qty},{proceeds},0,0,'
+    )
+    with pytest.raises(exc, match=match):
+        ibkr.extract(_with_corp_action(row), "bad_split.csv")

@@ -4,10 +4,10 @@ There is no month to close: a person imports statements whenever they have them,
 period, and commits what was staged. `stage` stores what the pipeline produced for one person.
 Of each account a statement covers, what statements of its source have committed already is
 left as it is: the rows the statement books there are only compared with what is stored, and
-the rest is staged from the day after. A staged statement replaces what an earlier staged
-import of the same source stored for the same accounts and days. The dashboards see nothing
-of it until `commit`. A day is staged only once it is over: what a statement books on the day
-of the import or later waits for the next import.
+every uncovered day before, between, or after is staged. A staged statement replaces what an
+earlier staged import of the same source stored for the same accounts and days. The dashboards
+see nothing of it until `commit`. A day is staged only once it is over: what a statement books
+on the day of the import or later waits for the next import.
 
 A pension certificate is a statement of the one day it is dated and gives its account a
 balance and no rows. The balance a yearly certificate says its year began with is stored like
@@ -106,7 +106,7 @@ class Batch:
     statements: Sequence[Statement]
     month: Month
     people: People
-    categories: Sequence[Extra] = ()  # what `categories.yaml` adds to the taxonomy
+    categories: Sequence[Extra] | None = None  # editable categories from `categories.yaml`
     # Pension certificates: not part of `month`, which may then be empty.
     certificates: Sequence[Certificate] = ()
 
@@ -137,26 +137,35 @@ class _Part:
     accounts: Mapping[str, int]  # name -> id of every account it touches
     period: tuple[date, date]  # up to the last day that is over
     balances: tuple[CashBalance, ...]  # their closing on that day
-    # account name -> the first day to stage; None: every day of it is committed
-    starts: Mapping[str, date | None]
+    # account name -> disjoint uncovered (start, end) spans to stage; () when all are committed
+    spans: Mapping[str, tuple[tuple[date, date], ...]]
+    # account name -> committed (low, high) spans overlapped by `period`
+    committed: Mapping[str, tuple[tuple[date, date], ...]]
 
     @property
     def staged(self) -> bool:
-        return any(start is not None for start in self.starts.values())
+        return any(self.spans.values())
 
     @property
     def first(self) -> date:
-        return min(start for start in self.starts.values() if start is not None)
+        return min(span[0] for spans in self.spans.values() for span in spans)
+
+    @property
+    def last(self) -> date:
+        return max(span[1] for spans in self.spans.values() for span in spans)
+
+    def covers(self, account: str, day: date) -> bool:
+        return any(low <= day <= high for low, high in self.spans[account])
 
 
 def stage(conn: sqlite3.Connection, batch: Batch, now: datetime) -> Staged:
     """Store the statements for their owner, replacing an earlier staged import of the same.
 
-    A statement may reach back into days that are committed, as an export of the year so far
-    does: those days are left as they are, its rows booked in them are only compared with
-    what is stored (`Staged.differences`), and the rest is staged from the day after the
-    last one committed. One that starts before what is committed of an account and reaches
-    into it is refused, as is a certificate of a day another committed certificate states.
+    A statement may overlap days that are committed — at its start, its end, or in the middle,
+    as a wider re-export does: committed days are left as they are, rows booked in them are
+    only compared with what is stored (`Staged.differences`), and every uncovered range before,
+    between, or after them is staged. A certificate of a day another committed certificate
+    states is refused.
     """
     owner, people = batch.owner, batch.people
     statements = in_date_order(batch.statements)
@@ -186,35 +195,11 @@ def stage(conn: sqlite3.Connection, batch: Batch, now: datetime) -> Staged:
         # Ids come from all the rows: the counter among identical ones must not depend on
         # which days are committed or over.
         numbered = list(zip(transaction_ids(owner, rows), (txn for _, txn in rows), strict=True))
-        new: list[tuple[str, Transaction]] = []
-        old: dict[tuple[str, str], list[tuple[str, Transaction]]] = defaultdict(list)
-        later = 0
-        for txn_id, txn in numbered:
-            part = parts[txn.source_file]
-            start = part.starts[txn.account]
-            if txn.booking_date > part.period[1]:
-                later += 1
-            elif start is not None and txn.booking_date >= start:
-                new.append((txn_id, txn))
-            else:
-                old[txn.source_file, txn.account].append((txn_id, txn))
-        already = sum(len(found) for found in old.values())
-        differences: list[str] = []
-        for (filename, account), found in old.items():
-            part = parts[filename]
-            unknown, absent = _compare(conn, part, account, found)
-            already -= len(unknown)
-            differences += [*unknown, *absent]
+        new, old, later = _partition(parts, numbered)
+        already, differences = _compare_all(conn, parts, old)
 
         staged = [part for part in parts.values() if part.staged]
-        replaced: set[int] = set()
-        for part in staged:
-            for name, account_id in part.accounts.items():
-                if (start := part.starts[name]) is not None:
-                    span = (start, part.period[1])
-                    replaced |= store.delete_statement_rows(
-                        conn, part.statement.source, [account_id], span
-                    )
+        replaced = _clear_staged(conn, staged)
         files = {part.statement.filename: _store_file(conn, owner_id, part, now) for part in staged}
 
         leaves = store.leaf_categories(conn)
@@ -229,13 +214,16 @@ def stage(conn: sqlite3.Connection, batch: Batch, now: datetime) -> Staged:
                 statement_file=files[txn.source_file],
             )
         for part in staged:
-            _store_balances(conn, part, files[part.statement.filename])
+            file_rows = by_file[part.statement.filename]
+            _store_balances(conn, part, files[part.statement.filename], file_rows)
             _store_valuation(conn, part, files[part.statement.filename])
         stored, dropped, unchanged = _store_certificates(conn, owner_id, batch.certificates, now)
         replaced |= dropped
 
         store.drop_unused_files(conn, replaced - set(files.values()) - stored)
         gaps = tuple(str(gap) for gap in _unsettled(conn, owner_id))
+        for part in staged:
+            _check_overlap(conn, part, by_file[part.statement.filename])
         store.apply_overrides(conn)
         pairs.mark(conn)
         refuse_after_closing(conn, owner_id)
@@ -253,6 +241,41 @@ def stage(conn: sqlite3.Connection, batch: Batch, now: datetime) -> Staged:
                 )
             ),
         )
+
+
+def _partition(
+    parts: Mapping[str, _Part], numbered: Sequence[tuple[str, Transaction]]
+) -> tuple[
+    list[tuple[str, Transaction]],
+    dict[tuple[str, str], list[tuple[str, Transaction]]],
+    int,
+]:
+    """Split rows into new (to stage), old (on committed days), and later (not over yet)."""
+    new: list[tuple[str, Transaction]] = []
+    old: dict[tuple[str, str], list[tuple[str, Transaction]]] = defaultdict(list)
+    later = 0
+    for txn_id, txn in numbered:
+        part = parts[txn.source_file]
+        if txn.booking_date > part.period[1]:
+            later += 1
+        elif part.covers(txn.account, txn.booking_date):
+            new.append((txn_id, txn))
+        else:
+            old[txn.source_file, txn.account].append((txn_id, txn))
+    return new, old, later
+
+
+def _clear_staged(conn: sqlite3.Connection, staged: Sequence[_Part]) -> set[int]:
+    """Remove earlier staged rows that `staged` replaces; committed rows are never touched."""
+    replaced: set[int] = set()
+    for part in staged:
+        file_period = (part.first, part.last)
+        for name, account_id in part.accounts.items():
+            for span in part.spans[name]:
+                replaced |= store.delete_statement_rows(
+                    conn, part.statement.source, [account_id], span, file_period=file_period
+                )
+    return replaced
 
 
 def in_date_order(statements: Iterable[Statement]) -> list[Statement]:
@@ -292,7 +315,7 @@ def _part(
     rows: Sequence[Transaction],
     over: date,
 ) -> _Part:
-    """What of the statement is new: each account from the day after what is committed of it,
+    """What of the statement is new: each account's uncovered spans around what is committed of it,
     up to the last day that is over."""
     extraction = statement.extraction
     first, last = extraction.period
@@ -318,33 +341,35 @@ def _part(
             replace(b, closing=b.closing - moved[b.account, b.currency]) for b in balances
         )
         last = over
-    starts = {
-        name: _start(conn, statement, name, account, (first, last)) if first <= last else None
+    committed = {
+        name: tuple(
+            (low, high)
+            for low, high in store.committed_spans(conn, statement.source, account)
+            if low <= last and high >= first
+        )
         for name, account in accounts.items()
     }
-    return _Part(statement, accounts, (first, last), balances, starts)
+    spans = {name: _uncovered((first, last), committed[name]) for name in accounts}
+    return _Part(statement, accounts, (first, last), balances, spans, committed)
 
 
-def _start(
-    conn: sqlite3.Connection,
-    statement: Statement,
-    name: str,
-    account: int,
-    period: tuple[date, date],
-) -> date | None:
-    """The first day of the account to stage from the statement; None when all are committed."""
+def _uncovered(
+    period: tuple[date, date], committed: Sequence[tuple[date, date]]
+) -> tuple[tuple[date, date], ...]:
+    """Sub-ranges of `period` not covered by any of the merged `committed` spans."""
     first, last = period
-    span = store.committed_span(conn, statement.source, account)
-    if span is None or last < span[0] or first > span[1]:
-        return first
-    low, high = span
-    if first < low:
-        msg = (
-            f"{statement.filename} covers {name} from {first}, before what is committed of it "
-            f"({low} to {high}), and reaches into it: export it up to {low - timedelta(days=1)}"
-        )
-        raise CommittedError(msg)
-    return None if last <= high else high + timedelta(days=1)
+    if first > last:
+        return ()
+    spans: list[tuple[date, date]] = []
+    cursor = first
+    for low, high in committed:
+        if cursor < low:
+            spans.append((cursor, low - timedelta(days=1)))
+        cursor = high + timedelta(days=1)
+        if cursor > last:
+            return tuple(spans)
+    spans.append((cursor, last))
+    return tuple(spans)
 
 
 def _store_file(conn: sqlite3.Connection, owner_id: int, part: _Part, now: datetime) -> int:
@@ -363,35 +388,109 @@ def _store_file(conn: sqlite3.Connection, owner_id: int, part: _Part, now: datet
         source=statement.source,
         filename=statement.filename,
         sha256=statement.sha256,
-        period=(part.first, part.period[1]),
+        period=(part.first, part.last),
         reconciled="yes" if _has_figures(statement) else "nothing_to_check",
         imported_at=db.timestamp(now),
-        holdings=statement.extraction.holdings is not None,
+        holdings=statement.extraction.holdings is not None and part.last == part.period[1],
         account_number=statement.extraction.account_id,
     )
-    staged = [part.accounts[name] for name, start in part.starts.items() if start is not None]
+    staged = [part.accounts[name] for name, spans in part.spans.items() if spans]
     store.link_accounts(conn, file_id, staged)
     return file_id
 
 
-def _store_balances(conn: sqlite3.Connection, part: _Part, file_id: int) -> None:
-    """The balances the statement closes on and, for an account it covers from its first day,
-    the one it started from. An account it covers from a later day starts from what is
-    committed: the chain from there to its closing balance is what is checked."""
+def _balance_on(balance: CashBalance, rows: Sequence[Transaction], day: date) -> Decimal:
+    """The statement's running balance for `balance.account` at the end of `day`."""
+    return balance.opening + sum(
+        (
+            txn.amount
+            for txn in rows
+            if txn.account == balance.account
+            and txn.currency == balance.currency
+            and txn.booking_date <= day
+        ),
+        Decimal(0),
+    )
+
+
+def _store_balances(
+    conn: sqlite3.Connection, part: _Part, file_id: int, rows: Sequence[Transaction]
+) -> None:
+    """Store the opening and closing balances of the statement's staged spans.
+
+    An account covered from its first day stores its opening balance; one covered to its last
+    day stores its closing balance; one whose staged span ends before committed days keeps
+    any committed balance already on that boundary (and is checked against it by
+    `_check_overlap`).
+    """
     first, last = part.period
     for balance in part.balances:
-        start = part.starts[balance.account]
-        if start is None:
+        spans = part.spans[balance.account]
+        if not spans:
             continue
         account = part.accounts[balance.account]
-        store.set_closing_balance(conn, account, last, balance.closing, file_id)
-        if start == first:
-            before = first - timedelta(days=1)
-            store.set_opening_balance(conn, account, before, balance.opening, file_id)
+        if spans[0][0] == first:
+            store.set_opening_balance(
+                conn, account, first - timedelta(days=1), balance.opening, file_id
+            )
+        if spans[-1][1] == last:
+            store.set_closing_balance(conn, account, last, balance.closing, file_id)
+        else:
+            end = spans[-1][1]
+            store.set_opening_balance(conn, account, end, _balance_on(balance, rows, end), file_id)
+
+
+def _check_overlap(conn: sqlite3.Connection, part: _Part, rows: Sequence[Transaction]) -> None:
+    """A balance statement that stages days before committed ones must agree with every
+    committed balance it passes through."""
+    first, last = part.period
+    for balance in part.balances:
+        spans = part.spans[balance.account]
+        committed = part.committed[balance.account]
+        if not spans or not committed or spans[0][0] >= committed[-1][0]:
+            continue
+        account = part.accounts[balance.account]
+        for day, standing in store.committed_balances(
+            conn, account, (first - timedelta(days=1), last)
+        ):
+            reached = _balance_on(balance, rows, day)
+            if reached != standing:
+                raise ChainMismatchError(
+                    balance.account,
+                    balance.currency,
+                    (first - timedelta(days=1), day),
+                    standing,
+                    reached,
+                )
+
+
+def _compare_all(
+    conn: sqlite3.Connection,
+    parts: Mapping[str, _Part],
+    old: Mapping[tuple[str, str], Sequence[tuple[str, Transaction]]],
+) -> tuple[int, list[str]]:
+    already = sum(len(found) for found in old.values())
+    differences: list[str] = []
+    for part in parts.values():
+        filename = part.statement.filename
+        for account, committed in part.committed.items():
+            found = old.get((filename, account), ())
+            for span in committed:
+                in_span = [
+                    (tid, txn) for tid, txn in found if span[0] <= txn.booking_date <= span[1]
+                ]
+                unknown, absent = _compare(conn, part, account, span, in_span)
+                already -= len(unknown)
+                differences += [*unknown, *absent]
+    return already, differences
 
 
 def _compare(
-    conn: sqlite3.Connection, part: _Part, account: str, old: Sequence[tuple[str, Transaction]]
+    conn: sqlite3.Connection,
+    part: _Part,
+    account: str,
+    span: tuple[date, date],
+    old: Sequence[tuple[str, Transaction]],
 ) -> tuple[list[str], list[str]]:
     """How the statement's rows booked on committed days of the account differ from what is
     stored there: the rows of the statement that are not stored, and the stored rows it does
@@ -400,15 +499,22 @@ def _compare(
     A row is the same row when its id is (D15), or when it happened on the same day with the
     same amount and text: an older import may have booked it on another day (before
     2026-10-16 a Migros row was booked on its value date and a Revolut row on the day it
-    started). What is stored is looked at from the day of the statement's first row: an
-    export may begin in the middle of what is committed.
+    started). When the statement begins inside what is committed, what is stored is looked at
+    from the day of its first row in that span.
     """
     statement = part.statement
-    start = part.starts[account]
-    first = min(txn.booking_date for _, txn in old)
-    last = max(txn.booking_date for _, txn in old) if start is None else start - timedelta(days=1)
+    low, high = span
+    if part.period[0] < low:
+        first, last = low, min(part.period[1], high)
+    elif not old:
+        return [], []
+    else:
+        first = min(txn.booking_date for _, txn in old)
+        last = high if part.period[1] > high else max(txn.booking_date for _, txn in old)
     window = (first - _MOVED, last + _MOVED)
-    stored = store.statement_rows(conn, statement.source, [part.accounts[account]], window)
+    stored = store.statement_rows(
+        conn, statement.source, [part.accounts[account]], window, committed_only=True
+    )
     found = {txn_id for txn_id, _ in old}
     unmatched = [(txn_id, txn) for txn_id, txn in old if txn_id not in stored]
     absent = {
@@ -521,15 +627,19 @@ def _store_certificates(
 def _store_valuation(conn: sqlite3.Connection, part: _Part, file_id: int) -> None:
     """What the statement says its accounts held and were worth at the end of its period.
 
-    A statement that says so is never cut short (`_part`), so its period ends where it says.
+    Stored only when the statement's end is staged (`part.last == part.period[1]`): when it
+    falls inside committed days, those days already hold their own valuation.
     """
     extraction, last = part.statement.extraction, part.period[1]
+    if part.last < last:
+        return
     store.set_statement_values(conn, file_id, extraction.values)
     # the only rates the database keeps; they go with the statement, as its holdings do
     kept = {rate.currency: rate.rate for rate in extraction.rates if rate.base == _RATES_IN}
     store.set_statement_rates(conn, file_id, last, kept)
     for holding in extraction.holdings or ():
-        if part.starts[holding.account] is not None:
+        spans = part.spans[holding.account]
+        if spans and spans[-1][1] == last:
             store.set_holding(conn, part.accounts[holding.account], last, holding, file_id)
 
 
@@ -953,22 +1063,28 @@ def add_category(
     """Add a category to the taxonomy: in `file` (`categories.yaml`), which every import
     reads, and in the database. Returns it.
 
-    `side` is `expenses` or `income`. An expense goes under `group`, one of the top-level
-    categories there are, or under a new one named like itself when no group is given.
+    `side` is `expenses`, `income` or `transfer`. An expense goes under `group`, one of the
+    top-level categories there are, or under a new one named like itself when no group is given.
     """
     name = " ".join(name.split())
     if not categories.key(name):
         msg = "a category needs a name, with a letter or a digit"
         raise StagingError(msg)
-    if side not in categories.SIDES:
-        msg = "a category is added to the expenses or to the income"
+    if side not in categories.CATEGORY_SIDES:
+        msg = "a category is added to expenses, income or transfers"
         raise StagingError(msg)
     with _rules_kept() as before, db.transaction(conn):
         extras = categories.load(file)
         store.seed_categories(conn, extras)
         leaves = store.leaf_categories(conn)
         new = categories.key(name)
-        if (side, new) in leaves or ("transfer", new) in leaves:
+        conflict = (
+            new in categories.SYSTEM
+            or (side, new) in leaves
+            or ("transfer", new) in leaves
+            or (side == "transfer" and any(key == new for _, key in leaves))
+        )
+        if conflict:
             msg = f"there is already a category {name!r}"
             raise StagingError(msg)
         if side == "expenses" and group and categories.key(group) not in categories.groups(extras):

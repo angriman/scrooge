@@ -26,13 +26,20 @@ LENT = Transaction(
 )
 
 
-def test_a_missing_or_empty_file_adds_nothing(tmp_path: Path) -> None:
+def test_a_missing_or_empty_file_uses_the_default_seed(tmp_path: Path) -> None:
     path = tmp_path / "categories.yaml"
-    assert categories.load(path) == ()
+    assert categories.load(path) == categories.seed()
     path.write_text(HEADER, encoding="utf-8")
+    assert categories.load(path) == categories.seed()
+    assert categories.names(categories.seed()) == categories.ORDER
+    assert categories.groups(categories.seed()) == tuple(categories.EXPENSE_GROUPS)
+    assert categories.transfers(categories.seed()) == categories.TRANSFERS
+    # Removing every editable category still keeps the built-in system categories.
+    path.write_text("categories:\n  expenses: {}\n  income: []\n  transfer: []\n", encoding="utf-8")
     assert categories.load(path) == ()
-    assert categories.names(()) == categories.ORDER
-    assert categories.groups(()) == tuple(categories.EXPENSE_GROUPS)
+    assert set(categories.names(())) == categories.SYSTEM
+    assert categories.groups(()) == tuple(categories.SYSTEM_EXPENSE_GROUPS)
+    assert categories.transfers(()) == ()
 
 
 def test_added_categories_are_saved_under_the_comments_and_read_back(tmp_path: Path) -> None:
@@ -42,15 +49,42 @@ def test_added_categories_are_saved_under_the_comments_and_read_back(tmp_path: P
         Extra("Prestiti", "expenses", "Prestiti"),
         Extra("Garden", "expenses", "Home"),
         Extra("Prestiti", "income"),
+        Extra("Wise top-up", "transfer"),
     )
     for extra in (*added, added[0]):  # saving one twice changes nothing
         categories.add(path, extra)
     assert path.read_text(encoding="utf-8").startswith(HEADER + "categories:\n  expenses:\n")
-    assert categories.load(path) == added
-    assert categories.names(added) == (*categories.ORDER, "prestiti", "garden")
-    assert categories.groups(added) == (*categories.EXPENSE_GROUPS, "prestiti")
-    assert categories.Labels.of(added)("garden") == "Garden"
-    assert categories.Labels.of(added)(categories.GROUP_HOME) == "Home"
+    loaded = categories.load(path)
+    for extra in added:
+        assert extra in loaded
+    assert set(categories.names(loaded)) == set(categories.ORDER) | {
+        "prestiti",
+        "garden",
+        "wise_top_up",
+    }
+    assert categories.groups(loaded) == (*categories.EXPENSE_GROUPS, "prestiti")
+    assert categories.transfers(loaded) == (*categories.TRANSFERS, "wise_top_up")
+    assert categories.Labels.of(loaded)("garden") == "Garden"
+    assert categories.Labels.of(loaded)("wise_top_up") == "Wise top-up"
+    assert categories.Labels.of(loaded)(categories.GROUP_HOME) == "Home"
+
+
+def test_seeded_categories_can_be_renamed_moved_and_dropped_in_file(tmp_path: Path) -> None:
+    path = tmp_path / "categories.yaml"
+    categories.rename(path, categories.GROCERIES, "Supermarket")
+    categories.rename(path, categories.REVOLUT_TOP_UP, "Revolut funding")
+    categories.move(path, "supermarket", "Home")
+    categories.drop(path, categories.BARBER)
+    categories.drop(path, categories.IBKR_TOP_UP)
+    loaded = categories.load(path)
+    assert Extra("Supermarket", "expenses", "Home") in loaded
+    assert Extra("Revolut funding", "transfer") in loaded
+    assert categories.GROCERIES not in categories.names(loaded)
+    assert categories.GROUP_FOOD not in categories.groups(loaded)
+    assert categories.BARBER not in categories.names(loaded)
+    assert categories.GROUP_PERSONAL_CARE not in categories.groups(loaded)
+    assert categories.IBKR_TOP_UP not in categories.transfers(loaded)
+    assert "revolut_funding" in categories.transfers(loaded)
 
 
 def test_a_rule_may_name_an_added_category(tmp_path: Path) -> None:
@@ -58,7 +92,7 @@ def test_a_rule_may_name_an_added_category(tmp_path: Path) -> None:
     rules.write_text("rules:\n  - {match: Jonas, category: Prestiti}\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="unknown category 'Prestiti'"):
         load_rules([rules])
-    known = categories.names((Extra("Prestiti", "income"),))
+    known = categories.names((*categories.seed(), Extra("Prestiti", "income")))
     assert load_rules([rules], known)[0].category == "prestiti"
 
 
@@ -67,11 +101,12 @@ def test_a_rule_may_name_an_added_category(tmp_path: Path) -> None:
     [
         ("- Prestiti\n", "top-level 'categories'"),
         ("categories: [Prestiti]\n", "top-level 'categories'"),
-        ("categories: {transfer: [Own transfer]}\n", "top-level 'categories'"),
+        ("categories: {other: [Own transfer]}\n", "top-level 'categories'"),
         ("categories: {uscite: [Prestiti]}\n", "'expenses' maps each top-level category"),
         ("categories: {uscite: {Home: Garden}}\n", "'expenses' maps each top-level category"),
-        ("categories: {entrate: [1]}\n", "'income' is a list of names"),
-        ("categories: {entrate: ['']}\n", "'income' is a list of names"),
+        ("categories: {entrate: [1]}\n", "'income' and 'transfer' are lists of names"),
+        ("categories: {entrate: ['']}\n", "'income' and 'transfer' are lists of names"),
+        ("categories: {transfer: [1]}\n", "'income' and 'transfer' are lists of names"),
     ],
 )
 def test_a_malformed_file_is_refused(tmp_path: Path, text: str, message: str) -> None:
@@ -89,13 +124,25 @@ def test_review_adds_categories_on_the_side_the_money_went(tmp_path: Path) -> No
         replace(LENT, description="Garden Centre"),
         replace(LENT, description="Another Friend"),
         replace(LENT, description="Hardware Store"),
+        replace(LENT, description="Wise Account"),
     ]
-    answers = iter(["+", "+ home: ", "+Prestiti", "+Other:Prestiti", "+home:Garden", "prestiti"])
+    answers = iter(
+        [
+            "+",
+            "+ home: ",
+            "+Prestiti",
+            "+Other:Prestiti",
+            "+home:Garden",
+            "prestiti",
+            "garden",
+            "+transfer:Wise top-up",
+        ]
+    )
     asked: list[str] = []
 
     def ask(question: str) -> str:
         asked.append(question)
-        return next(answers, str(len(categories.ORDER) + 2))  # the number Garden was given
+        return next(answers)
 
     out = io.StringIO()
     review.ask_categories(pending, rules, out, ask)
@@ -103,15 +150,20 @@ def test_review_adds_categories_on_the_side_the_money_went(tmp_path: Path) -> No
     assert "+Name        a new category; +Group:Name puts an expense under" in text
     assert "unknown category '+'" in asked[1]
     assert "unknown category '+ home:'" in asked[2]
-    number = len(categories.ORDER) + 1
-    assert f"new category {number}=Prestiti (expenses under Prestiti) in {added}" in text
-    assert f"new category {number}=Prestiti (income) in {added}" in text  # a group means nothing
-    assert f"new category {number + 1}=Garden (expenses under Home) in {added}" in text
-    assert categories.load(added) == (
-        Extra("Prestiti", "expenses", "Prestiti"),
-        Extra("Garden", "expenses", "Home"),
-        Extra("Prestiti", "income"),
-    )
+    loaded = categories.load(added)
+    known = categories.names(loaded)
+    prestiti_num = known.index("prestiti") + 1
+    garden_num = known.index("garden") + 1
+    wise_num = known.index("wise_top_up") + 1
+    # Prestiti was added before Garden shifted it down by 1 in Home.
+    assert f"new category {prestiti_num - 1}=Prestiti (expenses under Prestiti) in {added}" in text
+    assert f"new category {prestiti_num - 1}=Prestiti (income) in {added}" in text
+    assert f"new category {garden_num}=Garden (expenses under Home) in {added}" in text
+    assert f"new category {wise_num}=Wise top-up (transfer) in {added}" in text
+    assert Extra("Prestiti", "expenses", "Prestiti") in loaded
+    assert Extra("Garden", "expenses", "Home") in loaded
+    assert Extra("Prestiti", "income") in loaded
+    assert Extra("Wise top-up", "transfer") in loaded
     saved = [line.partition("category: ")[2] for line in rules.read_text("utf-8").splitlines()[1:]]
     assert saved == [
         '"Prestiti", direction: out}',
@@ -119,6 +171,7 @@ def test_review_adds_categories_on_the_side_the_money_went(tmp_path: Path) -> No
         '"Garden", direction: out}',
         '"Prestiti", direction: out}',
         '"Garden", direction: out}',
+        '"Wise top-up", direction: out}',
     ]
 
     # the menu of the next session lists them
@@ -126,9 +179,10 @@ def test_review_adds_categories_on_the_side_the_money_went(tmp_path: Path) -> No
     review.ask_categories([replace(LENT, description="New")], rules, out, lambda _: "q")
     listed = out.getvalue()
     rows = [re.split(r" {2,}", line.strip()) for line in listed.splitlines()]
-    assert next(row for row in rows if row[0] == "Home")[-1] == f"{number + 1} Garden"
-    assert rows[rows.index(["Income"]) - 1] == ["Prestiti", f"{number} Prestiti"]  # a new group
-    assert f"   {number} Prestiti\nTransfers\n" in listed  # the same number on both sides
+    assert next(row for row in rows if row[0] == "Home")[-1] == f"{garden_num} Garden"
+    assert rows[rows.index(["Income"]) - 1] == ["Prestiti", f"{prestiti_num} Prestiti"]
+    assert f"   {prestiti_num} Prestiti\nTransfers\n" in listed  # the same number on both sides
+    assert f"{wise_num} Wise top-up" in listed
 
 
 def review_one(tmp_path: Path, *answers: str) -> tuple[str, list[str], str]:
@@ -171,7 +225,7 @@ def test_review_asks_which_one_when_several_categories_match(tmp_path: Path) -> 
 
 def test_review_lists_the_categories_again_on_a_question_mark(tmp_path: Path) -> None:
     text, asked, saved = review_one(tmp_path, "?", "999", "q")
-    assert text.count(f"\n{review.menu(())}\n") == 2
+    assert text.count(f"\n{review.menu()}\n") == 2
     assert text.count("  ?            list the categories again\n") == 2
     assert asked[0] == asked[1]  # the same row is asked again
     assert asked[2] == "  unknown category '999', try again (? lists them) -> "
@@ -179,7 +233,7 @@ def test_review_lists_the_categories_again_on_a_question_mark(tmp_path: Path) ->
 
 
 def test_the_list_of_categories_fits_the_screen() -> None:
-    lines = review.menu(()).splitlines()
+    lines = review.menu().splitlines()
     assert max(map(len, lines)) <= 100
     assert lines[0] == "Expenses"
     assert "Income" in lines
@@ -263,24 +317,26 @@ def test_a_file_of_before_is_read_and_written_again_with_the_new_side_names(tmp_
         "  entrate: [Prestiti]\n",
         encoding="utf-8",
     )
-    assert categories.load(path) == (
-        Extra("Spedizioni", "expenses", "Trasporti"),
-        Extra("Prestiti", "expenses", "Prestiti"),
-        Extra("Prestiti", "income"),
-    )
-    assert categories.load(path)[0].group_key == categories.GROUP_TRANSPORT
+    loaded = categories.load(path)
+    assert Extra("Spedizioni", "expenses", "Transport") in loaded
+    assert Extra("Prestiti", "expenses", "Prestiti") in loaded
+    assert Extra("Prestiti", "income") in loaded
+    assert Extra("Rent", "expenses", "Home") in loaded  # merged onto the default seed
     categories.add(path, Extra("Pets", "expenses", "Home"))
-    categories.add(path, Extra("Couriers", "expenses", "Transport"))  # under the one of its key
-    assert path.read_text(encoding="utf-8") == HEADER + (  # the names stay as written
-        "categories:\n  expenses:\n    Trasporti:\n    - Spedizioni\n    - Couriers\n"
-        "    Prestiti:\n    - Prestiti\n    Home:\n    - Pets\n  income:\n  - Prestiti\n"
-    )
+    categories.add(path, Extra("Couriers", "expenses", "Transport"))
+    written = path.read_text(encoding="utf-8")
+    assert written.startswith(HEADER + "categories:\n  expenses:\n")
+    assert "\n  transfer:\n" in written
+    after = categories.load(path)
+    assert Extra("Pets", "expenses", "Home") in after
+    assert Extra("Couriers", "expenses", "Transport") in after
+    assert Extra("Spedizioni", "expenses", "Transport") in after
 
 
 def test_both_names_of_one_side_are_refused_unless_one_is_empty(tmp_path: Path) -> None:
     path = tmp_path / "categories.yaml"
     path.write_text("categories: {expenses: {}, uscite: {Casa: [Pets]}}\n", encoding="utf-8")
-    assert categories.load(path) == (Extra("Pets", "expenses", "Casa"),)
+    assert Extra("Pets", "expenses", "Home") in categories.load(path)
     path.write_text("categories: {income: [A], entrate: [B]}\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="'entrate' and the other name of that side"):
         categories.load(path)

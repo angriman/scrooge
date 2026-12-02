@@ -310,7 +310,7 @@ def _printed(
     file_cond, file_args = _scope("f.id", committed=committed, file_ids=file_ids)
     for account, day in conn.execute(
         "SELECT DISTINCT b.account_id, f.period_end FROM statement_files f "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
-        "JOIN balances b ON b.statement_file_id = f.id "
+        "JOIN balances b ON b.statement_file_id = f.id AND b.date = f.period_end "
         "JOIN accounts a ON a.id = b.account_id "
         "WHERE f.holdings = 'printed' AND a.owner_id = coalesce(?, a.owner_id) " + file_cond,
         (owner_id, *file_args),

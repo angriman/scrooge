@@ -4,19 +4,26 @@ A category is known by its key (`groceries`, `own_transfer`): the database, the 
 rules all name it so. People see its label, from a table per language (`LABELS`), so a new
 language or a label written better is a change of that table, never of the stored data.
 
-The taxonomy below is the base. `categories.yaml` adds to it (never removes or renames):
+A small set of built-in categories (`SYSTEM`) power investment, payout and cost tracking and
+stay fixed (`Banking: [Fees, Withholding tax]`, `Investments: [Trading, Investments]`, and
+income `Salary`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`). Every other
+category starts from the default seed below and lives in `categories.yaml`, where each setup
+can add, rename, move, merge or remove expenses, income and transfers freely:
 
     categories:
       expenses:
-        Loans: [Loans]   # top-level category: its leaves
-      income: [Loans]
+        Home: [Rent, Utilities, Household]
+      income: [Refunds, Gifts received]
+      transfer: [Own transfer]
 
-A category added there, or on a page, has no translation: its label is the name it was given,
-and its key is made from that name (`key`). A file may name a built-in category by its key, by
-its English label or by the Italian name it had until 2026-11-24, and a file written before
-then says `uscite` and `entrate` for `expenses` and `income`: all are read as they were meant,
-and never rewritten for it on load. `scrooge migrate-files` writes them once with today's
-names; reading the old ones can go once it has been out for a release or two.
+An older `categories.yaml` without a `transfer` key is read as additive to the default seed,
+and written as a full taxonomy on the first edit. A category not in `LABELS` has no
+translation: its label is the name it was given, and its key is made from that name (`key`).
+A file may name a seeded category by its key, by its English label or by the Italian name it
+had until 2026-11-24, and a file written before then says `uscite` and `entrate` for
+`expenses` and `income`: all are read as they were meant, and never rewritten for it on load.
+`scrooge migrate-files` writes them once with today's names; reading the old ones can go once
+it has been out for a release or two.
 """
 
 from __future__ import annotations
@@ -362,7 +369,37 @@ class Labels:
         return cls(added, language=language)
 
 
-# Every leaf category, in the order rows are written to the sheet.
+# Built-in categories used by analytics, cost/payout tracking and broker extractors: always
+# present and non-editable. Every other category in the default taxonomy below is a seed that
+# each setup can edit, move, merge or remove in `categories.yaml`.
+SYSTEM_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
+    GROUP_BANKING: (FEES, WITHHOLDING_TAX),
+    GROUP_INVESTMENTS: (TRADING, INVESTMENTS),
+}
+SYSTEM_INCOME_LEAVES: tuple[str, ...] = (
+    SALARY,
+    DIVIDENDS,
+    INTEREST,
+    TRADING,
+    FEES,
+    INVESTMENTS,
+)
+SYSTEM_GROUPS: frozenset[str] = frozenset(SYSTEM_EXPENSE_GROUPS)
+SYSTEM: frozenset[str] = frozenset(
+    [
+        *(leaf for leaves in SYSTEM_EXPENSE_GROUPS.values() for leaf in leaves),
+        *SYSTEM_INCOME_LEAVES,
+    ]
+)
+SEED_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
+    group: leaves for group, leaves in EXPENSE_GROUPS.items() if group not in SYSTEM_EXPENSE_GROUPS
+}
+SEED_INCOME_LEAVES: tuple[str, ...] = tuple(
+    leaf for leaf in INCOME_LEAVES if leaf not in SYSTEM_INCOME_LEAVES
+)
+SEED_TRANSFERS: tuple[str, ...] = TRANSFERS
+
+# Every leaf category of the default taxonomy, in order.
 ORDER: tuple[str, ...] = tuple(
     dict.fromkeys(
         [
@@ -376,20 +413,21 @@ ALL: frozenset[str] = frozenset(ORDER)
 GROUPS: frozenset[str] = frozenset(EXPENSE_GROUPS)
 
 FILE = "categories.yaml"  # looked for next to the first rules file
-SIDES = ("expenses", "income")  # the sides' names in the database and in `Extra`
+SIDES = ("expenses", "income")  # the flow sides' names (used by context filters)
+CATEGORY_SIDES = ("expenses", "income", "transfer")  # every side a category can live on
 # How `categories.yaml` named each side until 2026-11-24. Reading them can go once
 # `scrooge migrate-files` has been out for a release or two.
 OLD_SIDES = {"uscite": "expenses", "entrate": "income"}
 # How `categories.yaml` names each side, and how it named them before.
-_SIDE_NAMES = {"expenses": "expenses", "income": "income", **OLD_SIDES}
+_SIDE_NAMES = {"expenses": "expenses", "income": "income", "transfer": "transfer", **OLD_SIDES}
 
 
 @dataclass(frozen=True, slots=True)
 class Extra:
-    """A leaf category added by `categories.yaml`, by the names written there."""
+    """A user-editable leaf category from `categories.yaml`, by the names written there."""
 
     name: str
-    side: str  # "expenses" | "income"
+    side: str  # "expenses" | "income" | "transfer"
     group: str = ""  # expenses only: the top-level category it sits under
 
     @property
@@ -401,81 +439,174 @@ class Extra:
         return key(self.group) if self.group else ""
 
 
+@dataclass(frozen=True, slots=True)
+class Taxonomy:
+    """The complete resolved taxonomy of a setup: system categories plus the user's editable
+    ones from `categories.yaml`, by key and in display order."""
+
+    expenses: dict[str, tuple[str, ...]]
+    income: tuple[str, ...]
+    transfer: tuple[str, ...]
+
+
+def seed() -> tuple[Extra, ...]:
+    """The default editable categories a new setup starts with."""
+    return (
+        *(
+            Extra(LABELS_EN[leaf], "expenses", LABELS_EN[group])
+            for group, leaves in SEED_EXPENSE_GROUPS.items()
+            for leaf in leaves
+        ),
+        *(Extra(LABELS_EN[name], "income") for name in SEED_INCOME_LEAVES),
+        *(Extra(LABELS_EN[name], "transfer") for name in SEED_TRANSFERS),
+    )
+
+
+def taxonomy(extras: Iterable[Extra] | None = None) -> Taxonomy:
+    """Merge `extras` (the default seed when None) with the non-editable `SYSTEM` categories."""
+    items = seed() if extras is None else tuple(extras)
+    user_expenses: dict[str, list[str]] = {}
+    for extra in items:
+        if extra.side == "expenses" and extra.key not in SYSTEM:
+            leaves = user_expenses.setdefault(extra.group_key, [])
+            if extra.key not in leaves:
+                leaves.append(extra.key)
+    system_extras = {group: user_expenses.pop(group, []) for group in SYSTEM_EXPENSE_GROUPS}
+    expenses: dict[str, tuple[str, ...]] = {}
+    inserted_system = False
+    for group, leaves in user_expenses.items():
+        if not leaves:
+            continue
+        if group == UNSORTED and not inserted_system:
+            for sys_group, sys_leaves in SYSTEM_EXPENSE_GROUPS.items():
+                expenses[sys_group] = tuple(dict.fromkeys([*sys_leaves, *system_extras[sys_group]]))
+            inserted_system = True
+        expenses[group] = tuple(leaves)
+    if not inserted_system:
+        for sys_group, sys_leaves in SYSTEM_EXPENSE_GROUPS.items():
+            expenses[sys_group] = tuple(dict.fromkeys([*sys_leaves, *system_extras[sys_group]]))
+
+    user_income = [e.key for e in items if e.side == "income" and e.key not in SYSTEM]
+    if UNSORTED in user_income:
+        at = user_income.index(UNSORTED)
+        before_unsorted, from_unsorted = user_income[:at], user_income[at:]
+    else:
+        before_unsorted, from_unsorted = user_income, []
+    income = tuple(
+        dict.fromkeys(
+            [
+                SALARY,
+                DIVIDENDS,
+                INTEREST,
+                *before_unsorted,
+                TRADING,
+                FEES,
+                INVESTMENTS,
+                *from_unsorted,
+            ]
+        )
+    )
+    transfer = tuple(
+        dict.fromkeys(e.key for e in items if e.side == "transfer" and e.key not in SYSTEM)
+    )
+    return Taxonomy(expenses, income, transfer)
+
+
 def load(path: Path) -> tuple[Extra, ...]:
-    """The categories `path` adds to the taxonomy; none when the file does not exist."""
+    """The editable categories of `path`; the default seed when the file does not exist."""
     return parse(path.read_text(encoding="utf-8") if path.exists() else "", path)
 
 
 def parse(text: str, path: Path) -> tuple[Extra, ...]:
-    """The categories `text`, the content of `path`, adds to the taxonomy."""
-    expenses, income = _sides(yaml.safe_load(text), path)
+    """The editable categories of `text`, the content of `path`."""
+    expenses, income, transfer = _sides(yaml.safe_load(text), path)
     return (
         *(Extra(leaf, "expenses", group) for group, leaves in expenses.items() for leaf in leaves),
         *(Extra(name, "income") for name in income),
+        *(Extra(name, "transfer") for name in transfer),
     )
 
 
-def names(extras: tuple[Extra, ...]) -> tuple[str, ...]:
-    """The key of every leaf category: the taxonomy in its order, then the added ones."""
-    return tuple(dict.fromkeys([*ORDER, *(extra.key for extra in extras)]))
-
-
-def groups(extras: tuple[Extra, ...]) -> tuple[str, ...]:
-    """The key of every top-level category of the expenses."""
+def names(extras: Iterable[Extra] | None = None) -> tuple[str, ...]:
+    """The key of every leaf category in the taxonomy, in order."""
+    tax = taxonomy(extras)
     return tuple(
-        dict.fromkeys([*EXPENSE_GROUPS, *(e.group_key for e in extras if e.side == "expenses")])
+        dict.fromkeys(
+            [
+                *(leaf for leaves in tax.expenses.values() for leaf in leaves),
+                *tax.income,
+                *tax.transfer,
+            ]
+        )
     )
+
+
+def groups(extras: Iterable[Extra] | None = None) -> tuple[str, ...]:
+    """The key of every top-level category of the expenses."""
+    return tuple(taxonomy(extras).expenses)
+
+
+def transfers(extras: Iterable[Extra] | None = None) -> tuple[str, ...]:
+    """The key of every transfer ('between accounts') category."""
+    return taxonomy(extras).transfer
 
 
 def add(path: Path, extra: Extra) -> None:
     """Save one more category in `path` (created if missing), keeping its leading comments.
     It goes under the group written there that has the key of its own group, if one has."""
     with yamlfiles.LOCK:
-        expenses, income = _read(path)
+        expenses, income, transfer = _read(path)
         if extra.side == "expenses":
             group = next((g for g in expenses if key(g) == extra.group_key), extra.group)
             leaves = expenses.setdefault(group, [])
-        else:
+        elif extra.side == "income":
             leaves = income
+        else:
+            leaves = transfer
         if extra.key not in map(key, leaves):
             leaves.append(extra.name)
-        _write(path, expenses, income)
+        _write(path, expenses, income, transfer)
 
 
 def rename(path: Path, old: str, new: str) -> None:
-    """Call the added category of key `old` `new` in `path`, everywhere it is added, and so the
-    group of its own it was added with, if it was; the order stays as it was."""
+    """Call the editable category of key `old` `new` in `path`, everywhere it appears, and so
+    the non-system group of its own it sits under, if any; the order stays as it was."""
     with yamlfiles.LOCK:
-        expenses, income = _read(path)
+        expenses, income, transfer = _read(path)
 
         def swap(name: str) -> str:
             return new if key(name) == old else name
 
         expenses = {
-            group if key(group) in EXPENSE_GROUPS else swap(group): [swap(n) for n in leaves]
+            group if key(group) in SYSTEM_GROUPS else swap(group): [swap(n) for n in leaves]
             for group, leaves in expenses.items()
         }
-        _write(path, expenses, [swap(name) for name in income])
+        _write(path, expenses, [swap(name) for name in income], [swap(name) for name in transfer])
 
 
 def drop(path: Path, name: str) -> None:
-    """Take the added category of key `name` out of `path`, and the group it leaves empty."""
+    """Take the editable category of key `name` out of `path`, and the group it leaves empty."""
     with yamlfiles.LOCK:
-        expenses, income = _read(path)
-        _write(path, _without(expenses, name), [entry for entry in income if key(entry) != name])
+        expenses, income, transfer = _read(path)
+        _write(
+            path,
+            _without(expenses, name),
+            [entry for entry in income if key(entry) != name],
+            [entry for entry in transfer if key(entry) != name],
+        )
 
 
 def move(path: Path, name: str, group: str) -> None:
-    """Put the added expense category of key `name` under the top-level category `group` in
+    """Put the editable expense category of key `name` under the top-level category `group` in
     `path` (one written there with its key, else a new one of that name), at its end; the
     group it leaves empty goes."""
     with yamlfiles.LOCK:
-        expenses, income = _read(path)
+        expenses, income, transfer = _read(path)
         written = next((n for leaves in expenses.values() for n in leaves if key(n) == name), name)
         moved = _without(expenses, name)
         under = next((g for g in moved if key(g) == key(group)), group)
         moved.setdefault(under, []).append(written)
-        _write(path, moved, income)
+        _write(path, moved, income, transfer)
 
 
 def _without(expenses: dict[str, list[str]], name: str) -> dict[str, list[str]]:
@@ -484,29 +615,58 @@ def _without(expenses: dict[str, list[str]], name: str) -> dict[str, list[str]]:
     return {group: leaves for group, leaves in kept.items() if leaves or not expenses[group]}
 
 
-def _write(path: Path, expenses: dict[str, list[str]], income: list[str]) -> None:
-    """Write the additions to `path` again, keeping its leading comments."""
+def _write(
+    path: Path, expenses: dict[str, list[str]], income: list[str], transfer: list[str]
+) -> None:
+    """Write the editable taxonomy to `path`, keeping its leading comments."""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     header = "".join(takewhile(lambda line: line.startswith("#"), text.splitlines(keepends=True)))
     body = yaml.safe_dump(
-        {"categories": {"expenses": expenses, "income": income}},
+        {"categories": {"expenses": expenses, "income": income, "transfer": transfer}},
         allow_unicode=True,
         sort_keys=False,
     )
     yamlfiles.write(path, header + body)
 
 
-def _read(path: Path) -> tuple[dict[str, list[str]], list[str]]:
-    """The groups of expenses and their leaves, and the income, by the names written."""
+def _seed_sides() -> tuple[dict[str, list[str]], list[str], list[str]]:
+    expenses = {
+        LABELS_EN[group]: [LABELS_EN[leaf] for leaf in leaves]
+        for group, leaves in SEED_EXPENSE_GROUPS.items()
+    }
+    income = [LABELS_EN[name] for name in SEED_INCOME_LEAVES]
+    transfer = [LABELS_EN[name] for name in SEED_TRANSFERS]
+    return expenses, income, transfer
+
+
+def _merge_legacy(
+    expenses: dict[str, list[str]], income: list[str]
+) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """Merge an older additive-only `categories.yaml` onto the default seed."""
+    base_expenses, base_income, base_transfer = _seed_sides()
+    for group, leaves in expenses.items():
+        target = next((g for g in base_expenses if key(g) == key(group)), group)
+        dest = base_expenses.setdefault(target, [])
+        for leaf in leaves:
+            if key(leaf) not in map(key, dest):
+                dest.append(leaf)
+    for name in income:
+        if key(name) not in map(key, base_income):
+            base_income.append(name)
+    return base_expenses, base_income, base_transfer
+
+
+def _read(path: Path) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """The editable expenses, income and transfers of `path`, by the names written."""
     return _sides(yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None, path)
 
 
-def _sides(data: object, path: Path) -> tuple[dict[str, list[str]], list[str]]:
-    """The groups of expenses and their leaves, and the income, of the parsed `path`."""
+def _sides(data: object, path: Path) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """The editable expenses, income and transfers of the parsed `path`."""
     data = data or {}
     added = (data.get("categories") or {}) if isinstance(data, dict) else None
     if not isinstance(added, dict) or not added.keys() <= _SIDE_NAMES.keys():
-        msg = f"{path}: expected a top-level 'categories' with 'expenses' and 'income'"
+        msg = f"{path}: expected a top-level 'categories' with 'expenses', 'income' and 'transfer'"
         raise ConfigError(msg)
     sides: dict[str, object] = {}
     for name, value in added.items():
@@ -516,17 +676,23 @@ def _sides(data: object, path: Path) -> tuple[dict[str, list[str]], list[str]]:
         sides[_SIDE_NAMES[name]] = sides.get(_SIDE_NAMES[name]) or value
     expenses = sides.get("expenses") or {}
     income = sides.get("income") or []
+    transfer = sides.get("transfer") or []
     if (
         not isinstance(expenses, dict)
         or not all(_is_names(leaves) for leaves in expenses.values())
         or not _is_names(income)
+        or not _is_names(transfer)
     ):
         msg = (
             f"{path}: 'expenses' maps each top-level category to a list of names, "
-            "'income' is a list of names"
+            "'income' and 'transfer' are lists of names"
         )
         raise ConfigError(msg)
-    return {str(group): list(leaves) for group, leaves in expenses.items()}, list(income)
+    parsed_expenses = {str(group): list(leaves) for group, leaves in expenses.items()}
+    parsed_income = list(income)
+    if "transfer" in added:
+        return parsed_expenses, parsed_income, list(transfer)
+    return _merge_legacy(parsed_expenses, parsed_income)
 
 
 def _is_names(value: object) -> TypeGuard[list[str]]:
