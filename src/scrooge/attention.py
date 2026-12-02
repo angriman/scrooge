@@ -28,7 +28,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from scrooge import networth, query, recurring
+from scrooge import categories, networth, query, recurring
 from scrooge.analysis import CENT
 from scrooge.extractors.common import month_end
 
@@ -67,12 +67,12 @@ class Changes:
 def uncategorised(
     conn: sqlite3.Connection, owner: str | None, category: str
 ) -> tuple[Uncategorised, ...]:
-    """How many committed rows of `owner`, or of each person, are still in `category`, by
-    name; nobody when no category is named, or the database has none of that name."""
-    if not category:
-        return ()
+    """How many committed rows of `owner`, or of each person, are still in `category` (falling
+    back to `categories.UNSORTED` when `category` is empty), by name; nobody when the database
+    has none of that name."""
+    target = category.strip() or categories.UNSORTED
     try:
-        rows = query.run(conn, query.Filter(owner=owner, category=category)).rows
+        rows = query.run(conn, query.Filter(owner=owner, category=target)).rows
     except query.QueryError:
         return ()
     counted = Counter(row.owner for row in rows)

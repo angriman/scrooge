@@ -120,6 +120,7 @@ export const en = {
 	'notices.differOne': '1 balance differs from what the statements say.',
 	'notices.differMany': '{count} balances differ from what the statements say.',
 	'notices.reviewThem': 'Review them',
+	'notices.uncategorisedFallback': 'Uncategorized',
 	'notices.uncategorisedOne': '1 row is still in {category}.',
 	'notices.uncategorisedMany': '{count} rows are still in {category}.',
 	'notices.uncategorisedOwnerOne': '1 row of {owner} is still in {category}.',
@@ -916,11 +917,15 @@ export const en = {
 	'import.committing': 'Committing…',
 	'import.commitCta': 'Commit {statements}',
 	'import.commitSelectedCta': 'Commit selected ({count})',
+	'import.commitSelectedUncategorizedCta':
+		'Commit selected ({count}) with {uncategorized} uncategorized',
 	'import.commitAllReadyCta': 'Commit all ready ({count})',
 	'import.savingCategories': 'Saving…',
 	'import.saveCategoriesCta': 'Save categories and keep them staged',
 	'import.commitHint':
 		'The categories chosen are saved with the commit. A copy of the database is kept first.',
+	'import.commitUncategorizedHint':
+		'Remaining uncategorized rows will be filed under {category} so you can categorize them later. A copy of the database is kept first.',
 	'import.onceCommittedTitle': 'Once committed',
 	'import.onceCommittedNote': 'What the rows staged add up to, by category.',
 	'import.waitingForCategory': 'Waiting for a category',
@@ -977,6 +982,7 @@ export const en = {
 	'import.stagedNote': 'Not counted anywhere until they are committed.',
 	'import.readySummary': '{ready} of {total} ready to commit.',
 	'import.readyBadge': 'Ready',
+	'import.uncategorizedBadge': 'Uncategorized',
 	'import.blockedBadge': 'Blocked',
 	'import.selectFileAria': 'Select {filename}',
 	'import.selectAll': 'Select all',

@@ -6,13 +6,18 @@ import type { StagedFile, StagedRow } from '#lib/types.js';
 
 export interface FileReadiness {
 	id: number;
-	/** True when this file and every staged prerequisite it requires can be committed now. */
+	/** True when this file and every staged prerequisite it requires have no structural
+	 * blocking reasons (reconciliation or overlap), so they can be committed (filing any
+	 * remaining uncategorized rows under the fallback category). */
+	committable: boolean;
+	/** True when this file and every staged prerequisite it requires are committable and have
+	 * zero remaining uncategorized rows. */
 	ready: boolean;
 	/** Structural blocking reasons (reconciliation or overlap) reported for this file itself. */
 	reasons: string[];
 	/** Rows in this file still lacking a category after applying unsaved `pending` choices. */
 	uncategorized: number;
-	/** Direct prerequisite staged files that are currently not ready. */
+	/** Direct prerequisite staged files that are currently structurally blocked. */
 	waitingOn: StagedFile[];
 	/** Direct prerequisite staged file ids. */
 	requires: number[];
@@ -35,35 +40,58 @@ export function evaluateReadiness(
 		}
 	}
 	const byId = new Map(files.map((file) => [file.id, file]));
-	const memo = new Map<number, boolean>();
+	const committableMemo = new Map<number, boolean>();
+	const readyMemo = new Map<number, boolean>();
 
-	const isReady = (id: number, visiting = new Set<number>()): boolean => {
-		const cached = memo.get(id);
+	const isCommittable = (id: number, visiting = new Set<number>()): boolean => {
+		const cached = committableMemo.get(id);
 		if (cached !== undefined) return cached;
 		const file = byId.get(id);
 		if (!file) return true;
-		if (file.reasons.length > 0 || (liveUncat.get(id) ?? 0) > 0) {
-			memo.set(id, false);
+		if (file.reasons.length > 0) {
+			committableMemo.set(id, false);
+			return false;
+		}
+		visiting.add(id);
+		for (const reqId of file.requires) {
+			if (!visiting.has(reqId) && !isCommittable(reqId, visiting)) {
+				committableMemo.set(id, false);
+				return false;
+			}
+		}
+		committableMemo.set(id, true);
+		return true;
+	};
+
+	const isReady = (id: number, visiting = new Set<number>()): boolean => {
+		const cached = readyMemo.get(id);
+		if (cached !== undefined) return cached;
+		const file = byId.get(id);
+		if (!file) return true;
+		if (!isCommittable(id) || (liveUncat.get(id) ?? 0) > 0) {
+			readyMemo.set(id, false);
 			return false;
 		}
 		visiting.add(id);
 		for (const reqId of file.requires) {
 			if (!visiting.has(reqId) && !isReady(reqId, visiting)) {
-				memo.set(id, false);
+				readyMemo.set(id, false);
 				return false;
 			}
 		}
-		memo.set(id, true);
+		readyMemo.set(id, true);
 		return true;
 	};
 
 	return files.map((file) => {
+		const committable = isCommittable(file.id);
 		const ready = isReady(file.id);
 		const waitingOn = file.requires
 			.map((id) => byId.get(id))
-			.filter((req): req is StagedFile => req !== undefined && !isReady(req.id));
+			.filter((req): req is StagedFile => req !== undefined && !isCommittable(req.id));
 		return {
 			id: file.id,
+			committable,
 			ready,
 			reasons: file.reasons,
 			uncategorized: liveUncat.get(file.id) ?? 0,

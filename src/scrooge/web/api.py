@@ -632,6 +632,7 @@ def _staged(request: Request) -> Response:
         staged = months.draft(conn, owner)
         found = query.choices(conn, owner, language=language_of(request))
         kept = _originals(request, conn, (file.id for file in staged.files))
+        fallback_key = store.category_key(conn, state.unmatched or categories.UNSORTED)
     return JSONResponse(
         {
             "owners": owners,
@@ -640,6 +641,7 @@ def _staged(request: Request) -> Response:
             "choices": wire.choices(found),
             # What a new expense category can go under.
             "under": [found.label(group) for group in found.groups],
+            "unmatched": found.label(fallback_key),
             "rules": state.rules is not None,
             "lookup": state.maturities is not None,
             "errors": [],
@@ -836,6 +838,15 @@ def _file_ids(sent: dict[str, object]) -> list[int] | None:
     return list(raw)
 
 
+def _allow_uncategorized(sent: dict[str, object]) -> bool:
+    """Optional `allow_uncategorized` boolean for filing remaining uncategorized rows under the
+    configured `unmatched` category (or built-in `Uncategorized`) on commit."""
+    raw = sent.get("allow_uncategorized", False)
+    if not isinstance(raw, bool):
+        raise _RefusedError("Send allow_uncategorized as a boolean.")
+    return raw
+
+
 def _choices(
     sent: dict[str, object], staged: months.Draft, conn: sqlite3.Connection
 ) -> list[staging.Choice]:
@@ -891,10 +902,10 @@ def _offered(
 async def _categorize_staged(request: Request) -> Response:
     """Give the categories chosen to staged rows of one person, all of them or none, and with
     `"commit": true` then commit everything staged (or only `"file_ids"` when given) for that
-    person: `{"owner", "choices": [{"ids", "category", "rule"}], "commit", "file_ids"}`. Rows
-    that had a category and were given another without a rule are answered with the rules to
-    offer for them (`suggestions`, plan decision 56; `unoffered` says why there are none when
-    the rules files cannot be read)."""
+    person: `{"owner", "choices": [{"ids", "category", "rule"}], "commit", "file_ids",
+    "allow_uncategorized"}`. Rows that had a category and were given another without a rule are
+    answered with the rules to offer for them (`suggestions`, plan decision 56; `unoffered` says
+    why there are none when the rules files cannot be read)."""
     sent = await _sent(request)
     owners = _importable(request)
     state = request.app.state
@@ -906,6 +917,7 @@ async def _categorize_staged(request: Request) -> Response:
         conn = db.connect(state.database)
         try:
             selected = _file_ids(sent)
+            allow_uncat = _allow_uncategorized(sent)
             made = _choices(sent, months.draft(conn, owner), conn)
             remember = None if state.rules is None else state.rules.of(owner)
             changed = (
@@ -920,9 +932,19 @@ async def _categorize_staged(request: Request) -> Response:
                 return changed, None, by_hand
             try:
                 files, _ = staging.commit_with_copy(
-                    conn, state.database, owner=owner, now=state.clock(), file_ids=selected
+                    conn,
+                    state.database,
+                    owner=owner,
+                    now=state.clock(),
+                    file_ids=selected,
+                    allow_uncategorized=allow_uncat,
+                    unmatched=state.unmatched,
                 )
-            except (staging.StagingError, ReconciliationError) as exc:
+            except (
+                staging.StagingError,
+                ReconciliationError,
+                store.UnknownCategoryError,
+            ) as exc:
                 raise _CommitRefusedError(f"Not committed: {wire.sentence(exc)}") from exc
             return changed, len(files), by_hand
         finally:

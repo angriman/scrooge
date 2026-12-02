@@ -77,9 +77,10 @@ def test_a_missing_rate_is_a_sentence_and_the_change_is_unknown(tmp_path: Path) 
     assert sent["errors"][0].endswith(".")
 
 
-def test_without_unmatched_there_is_nothing_to_categorise(tmp_path: Path) -> None:
+def test_without_unmatched_committed_unsorted_rows_still_surface(tmp_path: Path) -> None:
     sent = _client(tmp_path, unmatched="").get("/api/attention").json()
-    assert (sent["unmatched"], sent["uncategorised"]) == (None, [])
+    assert sent["unmatched"] is None
+    assert sent["uncategorised"] == [{"owner": PARTNER, "count": 1}, {"owner": OWNER, "count": 2}]
 
 
 def test_nobody_of_that_name_is_not_found(tmp_path: Path) -> None:

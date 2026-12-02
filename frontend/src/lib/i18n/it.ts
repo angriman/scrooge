@@ -125,6 +125,7 @@ export const it: Messages = {
 	'notices.differOne': '1 saldo differisce da quanto indicato negli estratti.',
 	'notices.differMany': '{count} saldi differiscono da quanto indicato negli estratti.',
 	'notices.reviewThem': 'Verifica',
+	'notices.uncategorisedFallback': 'Non classificato',
 	'notices.uncategorisedOne': '1 movimento è ancora in {category}.',
 	'notices.uncategorisedMany': '{count} movimenti sono ancora in {category}.',
 	'notices.uncategorisedOwnerOne': '1 movimento di {owner} è ancora in {category}.',
@@ -931,11 +932,15 @@ export const it: Messages = {
 	'import.committing': 'Conferma in corso…',
 	'import.commitCta': 'Conferma {statements}',
 	'import.commitSelectedCta': 'Conferma selezionati ({count})',
+	'import.commitSelectedUncategorizedCta':
+		'Conferma selezionati ({count}) con {uncategorized} da categorizzare',
 	'import.commitAllReadyCta': 'Conferma tutti i pronti ({count})',
 	'import.savingCategories': 'Salvataggio…',
 	'import.saveCategoriesCta': 'Salva categorie e mantieni in attesa',
 	'import.commitHint':
 		'Le categorie scelte vengono salvate con la conferma. Prima viene salvato un backup del database.',
+	'import.commitUncategorizedHint':
+		'I movimenti ancora senza categoria verranno assegnati a {category} per categorizzarli in seguito. Prima viene salvato un backup del database.',
 	'import.onceCommittedTitle': 'Riepilogo alla conferma',
 	'import.onceCommittedNote': 'Totale dei movimenti in attesa, per categoria.',
 	'import.waitingForCategory': 'In attesa di categoria',
@@ -996,6 +1001,7 @@ export const it: Messages = {
 	'import.stagedNote': 'Non inclusi nei totali finché non confermati.',
 	'import.readySummary': '{ready} su {total} pronti per la conferma.',
 	'import.readyBadge': 'Pronto',
+	'import.uncategorizedBadge': 'Da categorizzare',
 	'import.blockedBadge': 'Bloccato',
 	'import.selectFileAria': 'Seleziona {filename}',
 	'import.selectAll': 'Seleziona tutto',

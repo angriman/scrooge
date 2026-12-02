@@ -90,9 +90,40 @@ def test_rows_still_unmatched_are_counted_per_person(database: Path) -> None:
         assert attention.uncategorised(conn, PARTNER, UNSORTED) == (
             attention.Uncategorised(PARTNER, 1),
         )
-        # Without `unmatched` every row was given a category before it was committed.
-        assert attention.uncategorised(conn, None, "") == ()
+        # Empty `unmatched` falls back to built-in `categories.UNSORTED` so deferred rows surface.
+        assert attention.uncategorised(conn, None, "") == (
+            attention.Uncategorised(PARTNER, 1),
+            attention.Uncategorised(OWNER, 2),
+        )
         assert attention.uncategorised(conn, None, "Nowhere") == ()
+
+
+def test_uncategorised_includes_deferred_transfer_rows(tmp_path: Path) -> None:
+    path = tmp_path / "transfer.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    close(
+        conn,
+        OWNER,
+        SPAN,
+        (
+            "migros",
+            [
+                txn(
+                    "500",
+                    date=date(2026, 10, 8),
+                    kind=Kind.TRANSFER,
+                    category=UNSORTED,
+                    source_ref="t1",
+                ),
+            ],
+        ),
+        now=BUILT,
+    )
+    conn.commit()
+    conn.close()
+    with db.reading(path) as reader:
+        assert attention.uncategorised(reader, None, "") == (attention.Uncategorised(OWNER, 1),)
 
 
 def test_a_rise_lately_and_a_payment_that_started_lately_are_changes(database: Path) -> None:

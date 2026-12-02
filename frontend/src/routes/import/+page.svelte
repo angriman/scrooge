@@ -54,20 +54,29 @@
 	const pending = $derived(toSend(staged.groups, chosen, own, rows));
 	// Live per-file readiness, counting unsaved categories chosen here, which the commit saves first.
 	const readiness = $derived(evaluateReadiness(staged.files, staged.rows, pending));
+	const committableIds = $derived(
+		readiness.filter((item) => item.committable).map((item) => item.id)
+	);
 	const readyIds = $derived(readiness.filter((item) => item.ready).map((item) => item.id));
 
 	let selectedOwner = '';
-	let prevReady = new Set<number>();
+	let prevCommittable = new Set<number>();
 	let selected = $state<number[]>([]);
 	$effect.pre(() => {
-		const [who, files, ready] = [staged.owner, staged.files, readyIds];
+		const [who, files, committable] = [staged.owner, staged.files, committableIds];
 		untrack(() => {
 			const reset = who !== selectedOwner;
-			selected = syncSelection(selected, files, ready, prevReady, reset);
+			selected = syncSelection(selected, files, committable, prevCommittable, reset);
 			selectedOwner = who;
-			prevReady = new Set(ready);
+			prevCommittable = new Set(committable);
 		});
 	});
+	const selectedSet = $derived(new Set(selected));
+	const selectedUncategorized = $derived(
+		readiness
+			.filter((item) => selectedSet.has(item.id))
+			.reduce((sum, item) => sum + item.uncategorized, 0)
+	);
 
 	function toggleFile(id: number) {
 		selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
@@ -238,11 +247,13 @@
 		const commit = mode !== 'save';
 		const fileIds =
 			mode === 'commit-selected' ? selected : mode === 'commit-ready' ? readyIds : undefined;
+		const allowUncategorized = mode === 'commit-selected' && selectedUncategorized > 0;
 		saving = mode;
 		problems = [];
 		clearOffers();
 		const payload: Record<string, unknown> = { owner: staged.owner, choices: pending, commit };
 		if (fileIds !== undefined) payload.file_ids = fileIds;
+		if (allowUncategorized) payload.allow_uncategorized = true;
 		try {
 			const done = await send<CategorizeResult>('/api/import/categories', payload, token);
 			if (done.ok) {
@@ -420,7 +431,12 @@
 				>
 					{saving === 'commit-selected'
 						? t('import.committing')
-						: t('import.commitSelectedCta', { count: selected.length })}
+						: selectedUncategorized > 0
+							? t('import.commitSelectedUncategorizedCta', {
+									count: selected.length,
+									uncategorized: selectedUncategorized
+								})
+							: t('import.commitSelectedCta', { count: selected.length })}
 				</button>
 				{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
 					<button
@@ -445,7 +461,9 @@
 					</button>
 				{/if}
 				<p class="text-caption text-ink-muted">
-					{t('import.commitHint')}
+					{selectedUncategorized > 0
+						? t('import.commitUncategorizedHint', { category: staged.unmatched })
+						: t('import.commitHint')}
 				</p>
 			</div>
 
