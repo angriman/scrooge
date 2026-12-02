@@ -39,16 +39,42 @@ Patterns = Sequence[re.Pattern[str]]  # what recognises a person: names, IBANs
 
 
 class UnknownInstrumentError(Exception):
-    """A security trade has no asset tab (D12): the write is blocked until the user maps it."""
+    """Security trades or holdings have no asset tab (D12) or bills lack a maturity date:
+    the write is blocked until the user maps them."""
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        tickers: Sequence[str] = (),
+        bills: Sequence[str] = (),
+    ) -> None:
+        self.tickers = tuple(dict.fromkeys(tickers))
+        self.bills = tuple(dict.fromkeys(bills))
+        if not message:
+            parts: list[str] = []
+            if self.tickers:
+                names = ", ".join(self.tickers)
+                parts.append(
+                    f"{names}: no asset tab; add it to instruments.yaml (ETFs/Stocks/Bonds)"
+                )
+            if self.bills:
+                names = ", ".join(self.bills)
+                parts.append(f"{names}: no maturity date; add 'maturity' to instruments.yaml")
+            message = "; ".join(parts) or "unknown instrument"
+        super().__init__(message)
 
 
 class UnknownMaturityError(UnknownInstrumentError):
     """T-bills were traded whose maturity neither the statement nor `instruments.yaml` gives."""
 
     def __init__(self, bills: Sequence[str]) -> None:
-        self.bills = tuple(bills)
-        names = ", ".join(self.bills)
-        super().__init__(f"{names}: no maturity date; add 'maturity' to instruments.yaml")
+        deduped = tuple(dict.fromkeys(bills))
+        names = ", ".join(deduped)
+        super().__init__(
+            f"{names}: no maturity date; add 'maturity' to instruments.yaml",
+            bills=deduped,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,6 +508,55 @@ def upsert_instrument(
         return _write_instruments(path, updated)
 
 
+def parse_maturity(raw: object, symbol: str) -> date:
+    """Validate a required `YYYY-MM-DD` maturity date for `symbol`."""
+    parsed = _parse_maturity(raw, symbol)
+    if parsed is None:
+        msg = f"{symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg)
+    return parsed
+
+
+def merge_instruments(
+    path: Path,
+    tabs: Mapping[str, str] | None = None,
+    maturities: Mapping[str, date | str] | None = None,
+) -> dict[str, Instrument]:
+    """Atomically merge asset tabs and/or T-bill maturities into `instruments.yaml` under
+    `yamlfiles.LOCK`, preserving existing fields and file comments."""
+    cleaned_tabs: dict[str, str] = {}
+    for raw_symbol, raw_tab in (tabs or {}).items():
+        symbol = normalize_instrument_symbol(raw_symbol, where="symbol")
+        cleaned_tab = raw_tab.strip()
+        if cleaned_tab not in ASSET_TABS:
+            msg = f"{symbol}: tab must be one of ETFs, Stocks or Bonds"
+            raise ConfigError(msg)
+        cleaned_tabs[symbol] = cleaned_tab
+
+    cleaned_maturities: dict[str, date] = {}
+    for raw_symbol, raw_maturity in (maturities or {}).items():
+        symbol = normalize_instrument_symbol(raw_symbol, where="symbol")
+        cleaned_maturities[symbol] = parse_maturity(raw_maturity, symbol)
+
+    if not cleaned_tabs and not cleaned_maturities:
+        msg = "no instrument tabs or maturities to save"
+        raise ConfigError(msg)
+
+    with yamlfiles.LOCK:
+        current = read_instruments(path)
+        updated = dict(current)
+        for symbol in dict.fromkeys((*cleaned_tabs, *cleaned_maturities)):
+            existing = updated.get(symbol, Instrument())
+            updated[symbol] = normalize_instrument(
+                symbol,
+                tab=cleaned_tabs.get(symbol, existing.tab),
+                ticker=existing.ticker,
+                maturity=cleaned_maturities.get(symbol, existing.maturity),
+                price_symbol=existing.price_symbol,
+            )
+        return _write_instruments(path, updated)
+
+
 def remove_instrument(path: Path, symbol: str) -> dict[str, Instrument]:
     """Atomically remove one entry from `instruments.yaml` under `yamlfiles.LOCK`."""
     cleaned = normalize_instrument_symbol(symbol, where="symbol")
@@ -625,8 +700,7 @@ def resolve_holding(holding: Holding, instruments: Mapping[str, Instrument]) -> 
     override = instruments.get(holding.ticker, Instrument())
     tab = override.tab or holding.asset_tab
     if not tab:
-        msg = f"{holding.ticker}: no asset tab; add it to instruments.yaml (ETFs/Stocks/Bonds)"
-        raise UnknownInstrumentError(msg)
+        raise UnknownInstrumentError(tickers=(holding.ticker,))
     _check_option_tab(holding.ticker, tab, holding.option)
     return replace(holding, asset_tab=tab, ticker=override.ticker or holding.ticker)
 
@@ -634,17 +708,19 @@ def resolve_holding(holding: Holding, instruments: Mapping[str, Instrument]) -> 
 def resolve_instruments(
     transactions: Iterable[Transaction], instruments: dict[str, Instrument]
 ) -> tuple[Transaction, ...]:
-    """Apply `instruments.yaml` to security trades; a trade left without a tab is an error,
-    and so are bills left without a maturity, all named at once."""
+    """Apply `instruments.yaml` to security trades; trades left without a tab and bills left
+    without a maturity are all collected and named at once."""
     resolved: list[Transaction] = []
+    missing_tabs: list[str] = []
     undated: list[str] = []
     for txn in transactions:
         if isinstance(txn, SecurityTrade):
             override = instruments.get(txn.ticker, Instrument())
             tab = override.tab or txn.asset_tab
             if not tab:
-                msg = f"{txn.ticker}: no asset tab; add it to instruments.yaml (ETFs/Stocks/Bonds)"
-                raise UnknownInstrumentError(msg)
+                if txn.ticker not in missing_tabs:
+                    missing_tabs.append(txn.ticker)
+                continue
             _check_option_tab(txn.ticker, tab, txn.option)
             maturity = txn.maturity or override.maturity
             if tab == "Bonds" and maturity is None and txn.ticker not in undated:
@@ -653,6 +729,8 @@ def resolve_instruments(
             resolved.append(replace(txn, asset_tab=tab, ticker=ticker, maturity=maturity))
         else:
             resolved.append(txn)
+    if missing_tabs:
+        raise UnknownInstrumentError(tickers=missing_tabs, bills=undated)
     if undated:
         raise UnknownMaturityError(undated)
     return tuple(resolved)

@@ -19,9 +19,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
+from typing import NoReturn
 
 from scrooge import archives, categories, classification, pipeline, router, staging
-from scrooge.classification import Instrument
+from scrooge.classification import Instrument, UnknownInstrumentError
 from scrooge.errors import ConfigError, ExtractionError
 from scrooge.staging import Batch, People, Staged
 from scrooge.storage import originals, store
@@ -121,7 +122,7 @@ def read(owner: str, files: Sequence[Path], setup: Setup, unpack_into: Path | No
         outcomes += refused
     for path, name in sorted(named.items(), key=lambda item: item[1]):
         try:
-            found = _read_one(path, name, setup.labels, instruments)
+            found = _read_one(path, name, setup.labels)
         except _REFUSED as exc:
             outcomes.append(File(path, name, problem=str(exc)))
             continue
@@ -133,14 +134,7 @@ def read(owner: str, files: Sequence[Path], setup: Setup, unpack_into: Path | No
             outcomes.append(File(path, name, found.stated.source))
         else:
             outcomes.append(File(path, name))
-    try:
-        month = _classified(owner, statements, setup)
-    except CardBillMismatchError as exc:
-        # The card's payments against the bank's debits: the invoice is the one set aside.
-        cards = {s.filename for s in statements if s.source == SWISSCARD}
-        outcomes = [replace(f, problem=str(exc)) if f.name in cards else f for f in outcomes]
-        statements = [s for s in statements if s.filename not in cards]
-        month = _classified(owner, statements, setup)
+    statements, outcomes, month = _classify_all(owner, statements, outcomes, setup, instruments)
     outcomes.sort(key=lambda f: f.name)
     return Read(owner, tuple(outcomes), tuple(statements), tuple(certificates), month)
 
@@ -152,7 +146,7 @@ def _unpacked(named: Mapping[Path, str], folder: Path) -> tuple[dict[Path, str],
 
 
 def _read_one(
-    path: Path, name: str, labels: Mapping[str, str], instruments: Mapping[str, Instrument]
+    path: Path, name: str, labels: Mapping[str, str]
 ) -> pipeline.Statement | pipeline.Certificate | None:
     scanned = router.load_certificate(path)
     if scanned is not None:
@@ -164,12 +158,50 @@ def _read_one(
     statement = pipeline.Statement(loaded[0], name, _digest(path), loaded[1])
     check_balances(statement.extraction)
     (statement,) = pipeline.relabel([statement], labels)
-    (statement,) = pipeline.resolve_holdings([statement], instruments)
     return statement
 
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _raise_unknown(
+    holding_err: UnknownInstrumentError | None,
+    trade_err: UnknownInstrumentError,
+) -> NoReturn:
+    if holding_err is None:
+        raise trade_err
+    tickers = tuple(dict.fromkeys((*holding_err.tickers, *trade_err.tickers)))
+    bills = tuple(dict.fromkeys((*holding_err.bills, *trade_err.bills)))
+    raise UnknownInstrumentError(tickers=tickers, bills=bills)
+
+
+def _classify_all(
+    owner: str,
+    statements: list[pipeline.Statement],
+    outcomes: list[File],
+    setup: Setup,
+    instruments: dict[str, Instrument],
+) -> tuple[list[pipeline.Statement], list[File], pipeline.Month]:
+    holding_err: UnknownInstrumentError | None = None
+    try:
+        statements = pipeline.resolve_holdings(statements, instruments)
+    except UnknownInstrumentError as exc:
+        holding_err = exc
+    try:
+        try:
+            month = _classified(owner, statements, setup, instruments)
+        except CardBillMismatchError as exc:
+            # The card's payments against the bank's debits: the invoice is the one set aside.
+            cards = {s.filename for s in statements if s.source == SWISSCARD}
+            outcomes = [replace(f, problem=str(exc)) if f.name in cards else f for f in outcomes]
+            statements = [s for s in statements if s.filename not in cards]
+            month = _classified(owner, statements, setup, instruments)
+    except UnknownInstrumentError as trade_err:
+        _raise_unknown(holding_err, trade_err)
+    if holding_err is not None:
+        raise holding_err
+    return statements, outcomes, month
 
 
 def again(found: Read, setup: Setup) -> Read:
@@ -178,7 +210,10 @@ def again(found: Read, setup: Setup) -> Read:
 
 
 def _classified(
-    owner: str, statements: Sequence[pipeline.Statement], setup: Setup
+    owner: str,
+    statements: Sequence[pipeline.Statement],
+    setup: Setup,
+    instruments: dict[str, Instrument] | None = None,
 ) -> pipeline.Month:
     if not statements:  # certificates alone, or nothing that could be read: no row
         return pipeline.Month(date.min, (), (), ())
@@ -193,8 +228,12 @@ def _classified(
         classification.load_rules(rule_files, known), others, transfers=transfers
     )
     extractions = [(s.source, s.extraction) for s in statements]
-    instruments = classification.load_instruments(setup.instruments)
-    month = pipeline.process(extractions, rules, instruments, transfers=transfers, known=known)
+    resolved_instruments = (
+        classification.load_instruments(setup.instruments) if instruments is None else instruments
+    )
+    month = pipeline.process(
+        extractions, rules, resolved_instruments, transfers=transfers, known=known
+    )
     if not setup.unmatched:
         return month
     if setup.unmatched not in known:

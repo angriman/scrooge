@@ -642,9 +642,17 @@ export interface Imported {
 	later: number;
 }
 
-/** What an upload, or a look-up of its bills, answered. */
+/** What an upload, look-up, or inline metadata resolution answered. */
 export interface Upload {
 	imported?: Imported;
+	/** Held upload token when missing instrument metadata can be resolved inline. */
+	held?: string | null;
+	/** Instrument tickers missing an asset tab (`Stocks`, `ETFs`, or `Bonds`). */
+	instruments?: string[];
+	/** T-bill CUSIPs missing a maturity date. */
+	bills?: string[];
+	/** True when a TreasuryDirect lookup failed or left bills unresolved. */
+	lookup_failed?: boolean;
 	/** Bills it stopped on, and the key that imports the same files once they are looked up. */
 	undated?: { bills: string[]; held: string | null };
 	notice?: string | null;

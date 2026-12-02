@@ -270,6 +270,8 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
         ("/api/settings/benchmarks", {"benchmarks": ["VT"]}),
         ("/api/settings/instruments/save", {"symbol": "WIDG", "tab": "ETFs"}),
         ("/api/settings/instruments/remove", {"symbol": "WIDG"}),
+        ("/api/import/maturities", {"held": "x"}),
+        ("/api/import/resolve", {"held": "x", "instruments": {"WIDG": "ETFs"}}),
     ]
 
     # Without config_path or instruments_path, read_only still enforces 403 before 404.
@@ -328,5 +330,14 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
 
     for path, body in posts:
         assert client.post(path, json=body, headers={"x-token": token}).status_code == 403
+    assert (
+        client.post(
+            "/api/import",
+            data={"owner": "Lukas"},
+            files=[("file", ("notes.txt", b"hello"))],
+            headers={"x-token": token},
+        ).status_code
+        == 403
+    )
     assert cfg.read_text(encoding="utf-8") == cfg_text
     assert inst.read_text(encoding="utf-8") == inst_text
