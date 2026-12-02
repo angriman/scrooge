@@ -5,7 +5,7 @@
 #   - failed CI  -> comments asking the author to address failures
 #   - passed CI  -> picks Gemini 4 Hydrogen High (large/critical logic PRs) or Hydrogen Medium
 #                   (smaller/focused PRs), posts review comments or pushes verified small fixes;
-#                   never auto-merges.
+#                   squash-merges high-confidence non-critical approvals targeting `main`.
 #
 # Requires repository secret `GEMINI_API_KEY`. Optional `PR_REVIEW_TOKEN` PAT allows pushed fix
 # commits to re-trigger CI automatically.

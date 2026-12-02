@@ -3,7 +3,8 @@
 Selects up to N open same-repo PRs from collaborators (ordered bottom-of-stack
 first), asks authors to fix failing CI, or runs `agy -p` with model adaptation
 (Hydrogen High for large/critical logic PRs, Hydrogen Medium otherwise) to post
-reviews or push verified small fixes without auto-merging.
+reviews, push verified small fixes, or squash-merge high-confidence non-critical
+approvals targeting `main`.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ import os
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,7 @@ CRITICAL_FILES = frozenset(
 )
 LOGIC_PREFIXES = ("src/scrooge/", "frontend/src/")
 LOGIC_SUFFIXES = (".py", ".ts", ".svelte")
+AUTO_MERGE_EXCLUDED_PREFIXES = (*CRITICAL_PREFIXES, ".github/workflows/")
 
 REVIEW_SCHEMA = json.dumps(
     {
@@ -51,6 +54,10 @@ REVIEW_SCHEMA = json.dumps(
             "outcome": {
                 "type": "string",
                 "enum": ["approve_ready", "small_fixes", "request_changes"],
+            },
+            "confidence": {
+                "type": "string",
+                "enum": ["high", "medium", "low"],
             },
             "body": {"type": "string"},
             "commit_message": {"type": "string"},
@@ -67,7 +74,7 @@ REVIEW_SCHEMA = json.dumps(
                 },
             },
         },
-        "required": ["outcome", "body", "commit_message", "comments"],
+        "required": ["outcome", "confidence", "body", "commit_message", "comments"],
     }
 )
 
@@ -382,6 +389,62 @@ def post_review(
     raise RuntimeError(f"Failed to post review on #{pr.number}: {proc.stderr}")
 
 
+def touches_critical_paths(files: Sequence[dict[str, object]]) -> bool:
+    """Return True if any changed file is in a critical or workflow-protected path."""
+    for entry in files:
+        path = str(entry.get("path", ""))
+        if path in CRITICAL_FILES or path.startswith(AUTO_MERGE_EXCLUDED_PREFIXES):
+            return True
+    return False
+
+
+def can_auto_merge(
+    pr: PullRequest,
+    result: dict[str, Any],
+    files: Sequence[dict[str, object]],
+    *,
+    dirty: Sequence[str] = (),
+) -> bool:
+    """Return True only for high-confidence non-critical `approve_ready` PRs targeting `main`."""
+    if pr.base_ref != "main" or dirty:
+        return False
+    if result.get("outcome") != "approve_ready" or result.get("confidence") != "high":
+        return False
+    raw_comments = result.get("comments")
+    if isinstance(raw_comments, list) and raw_comments:
+        return False
+    return not touches_critical_paths(files)
+
+
+def merge_pr(repo: str, number: int, *, dry_run: bool) -> bool:
+    """Squash-merge a PR and delete its branch; return False if GitHub refuses."""
+    if dry_run:
+        LOG.info("[dry-run] Would squash-merge PR #%d", number)
+        return True
+    proc = _run(
+        [
+            _exe("gh"),
+            "pr",
+            "merge",
+            str(number),
+            "--repo",
+            repo,
+            "--squash",
+            "--delete-branch",
+        ],
+        check=False,
+    )
+    if proc.returncode == 0:
+        LOG.info("Auto-merged PR #%d via squash.", number)
+        return True
+    LOG.warning(
+        "Auto-merge failed for #%d (leaving open for human merge): %s",
+        number,
+        proc.stderr.strip(),
+    )
+    return False
+
+
 def build_review_prompt(pr: PullRequest) -> str:
     """Build the review prompt for `agy -p` following repo conventions."""
     return (
@@ -394,13 +457,12 @@ def build_review_prompt(pr: PullRequest) -> str:
         "Hard rules:\n"
         "- NEVER run `gh pr merge`, `gh pr review`, `gh pr comment`, or `git push`. "
         "The caller handles GitHub API calls and git pushes.\n"
-        "- NEVER auto-merge or suggest auto-merging; a human decides when to merge.\n"
         "- Keep review comments short, technical, anchored to new-file lines in the diff, "
         "with a concrete failing case and numbers when pointing out a bug. "
         "No praise, no PR summary.\n"
         "- Never include `Co-Authored-By`, session IDs, links, or real financial numbers.\n\n"
         "Choose exactly one `outcome`:\n"
-        "1. `approve_ready`: Clean PR ready for human merge. Make no edits (`git status` "
+        "1. `approve_ready`: Clean PR ready to merge. Make no edits (`git status` "
         'must stay clean). Set `commit_message` to `""` and `comments` to `[]`.\n'
         "2. `small_fixes`: Only small, mechanical, unambiguous fixes are needed (e.g., a "
         "missing test case, title/copy tweak, docstring, clamp, formatting/lint fix). Apply "
@@ -412,7 +474,13 @@ def build_review_prompt(pr: PullRequest) -> str:
         "spec disagreement, or UI changes needing manual visual inspection). Ensure "
         "`git checkout -- .` and `git clean -fd` leave the working tree clean, write a 2-3 "
         "sentence `body`, and provide line-anchored `comments` (`path`, `line`, `body`). "
-        'Set `commit_message` to `""`.\n'
+        'Set `commit_message` to `""`.\n\n'
+        "Set `confidence`:\n"
+        '- `"high"`: Only when `outcome` is `approve_ready`, `comments` is `[]`, all '
+        "requirements and edge cases are clearly covered by tests, and no visual/UI, "
+        "architectural, or security/data-integrity judgment is needed.\n"
+        '- `"medium"` or `"low"`: Whenever `outcome` is not `approve_ready`, or when there '
+        "is any uncertainty, UI/UX change needing visual verification, or subtle trade-off.\n"
     )
 
 
@@ -522,6 +590,7 @@ class ReviewContext:
     pr: PullRequest
     model: str
     dry_run: bool
+    files: Sequence[dict[str, object]] = field(default_factory=list)
 
 
 def _apply_review_outcome(ctx: ReviewContext, result: dict[str, Any]) -> str:
@@ -575,9 +644,10 @@ def _apply_review_outcome(ctx: ReviewContext, result: dict[str, Any]) -> str:
         _clean_worktree(workdir)
 
     if outcome == "approve_ready":
+        auto_merge = can_auto_merge(pr, result, ctx.files, dirty=dirty)
+        status_note = "Auto-merging via squash." if auto_merge else "Ready for human merge."
         ok_body = (
-            f"Automated review (`{model}`) found no blocking issues. "
-            f"Ready for human merge.\n\n{body}"
+            f"Automated review (`{model}`) found no blocking issues. {status_note}\n\n{body}"
         ).strip()
         post_review(
             repo,
@@ -585,6 +655,8 @@ def _apply_review_outcome(ctx: ReviewContext, result: dict[str, Any]) -> str:
             ReviewSubmission("COMMENT", ok_body, comments, [pr.head_oid]),
             dry_run=dry_run,
         )
+        if auto_merge and merge_pr(repo, pr.number, dry_run=dry_run):
+            return "auto_merged"
         return "approve_ready"
 
     post_review(
@@ -632,7 +704,14 @@ def process_pr(
     try:
         _run([git, "worktree", "add", "--detach", str(workdir), pr.head_oid], cwd=repo_root)
         result = _run_agy_review(workdir, pr, model, timeout_minutes)
-        ctx = ReviewContext(repo=repo, workdir=workdir, pr=pr, model=model, dry_run=dry_run)
+        ctx = ReviewContext(
+            repo=repo,
+            workdir=workdir,
+            pr=pr,
+            model=model,
+            dry_run=dry_run,
+            files=files,
+        )
         return _apply_review_outcome(ctx, result)
     finally:
         _run([git, "worktree", "remove", "--force", str(workdir)], cwd=repo_root, check=False)

@@ -174,3 +174,63 @@ def test_list_open_prs_parses_rest_payload(monkeypatch: pytest.MonkeyPatch) -> N
     assert prs[1].is_cross_repo
     assert prs[1].is_draft
     assert prs[2].is_cross_repo
+
+
+def test_can_auto_merge_enforces_confidence_base_and_critical_paths() -> None:
+    pr = _make_pr(20, base_ref="main")
+    safe_files = [{"path": "src/scrooge/overview.py", "additions": 10, "deletions": 2}]
+    high_ok = {"outcome": "approve_ready", "confidence": "high", "comments": []}
+
+    assert PR_REVIEW.can_auto_merge(pr, high_ok, safe_files)
+    assert not PR_REVIEW.can_auto_merge(
+        pr, {"outcome": "approve_ready", "confidence": "medium", "comments": []}, safe_files
+    )
+    assert not PR_REVIEW.can_auto_merge(
+        pr, {"outcome": "small_fixes", "confidence": "high", "comments": []}, safe_files
+    )
+    assert not PR_REVIEW.can_auto_merge(
+        pr,
+        {"outcome": "approve_ready", "confidence": "high", "comments": [{"line": 1}]},
+        safe_files,
+    )
+    assert not PR_REVIEW.can_auto_merge(_make_pr(21, base_ref="other-branch"), high_ok, safe_files)
+    assert not PR_REVIEW.can_auto_merge(pr, high_ok, safe_files, dirty=["src/scrooge/overview.py"])
+
+    for critical in (
+        "src/scrooge/validation.py",
+        "src/scrooge/storage/migrations/0017_stock_vesting.sql",
+        "src/scrooge/extractors/ibkr.py",
+        "src/scrooge/web/auth.py",
+        ".github/workflows/ci.yml",
+    ):
+        assert not PR_REVIEW.can_auto_merge(pr, high_ok, [{"path": critical}])
+
+
+def test_apply_review_outcome_auto_merges_and_handles_merge_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = _make_pr(30, base_ref="main")
+    ctx = PR_REVIEW.ReviewContext(
+        repo="owner/repo",
+        workdir=tmp_path,
+        pr=pr,
+        model=PR_REVIEW.SMALL_MODEL,
+        dry_run=False,
+        files=[{"path": "src/scrooge/overview.py"}],
+    )
+    posted: list[object] = []
+    monkeypatch.setattr(PR_REVIEW, "_changed_files", lambda _w: [])
+    monkeypatch.setattr(PR_REVIEW, "post_review", lambda _r, _p, sub, **_kw: posted.append(sub))
+
+    monkeypatch.setattr(PR_REVIEW, "merge_pr", lambda *_a, **_kw: True)
+    status = PR_REVIEW._apply_review_outcome(
+        ctx, {"outcome": "approve_ready", "confidence": "high", "body": "LGTM", "comments": []}
+    )
+    assert status == "auto_merged"
+    assert len(posted) == 1
+
+    monkeypatch.setattr(PR_REVIEW, "merge_pr", lambda *_a, **_kw: False)
+    status_fallback = PR_REVIEW._apply_review_outcome(
+        ctx, {"outcome": "approve_ready", "confidence": "high", "body": "LGTM", "comments": []}
+    )
+    assert status_fallback == "approve_ready"
