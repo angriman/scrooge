@@ -19,6 +19,7 @@ import {
 	over,
 	plot,
 	rangeOf,
+	rangeOptions,
 	resolvePointIndex,
 	resolveView,
 	twrSinceNote
@@ -32,6 +33,22 @@ describe('the range', () => {
 		expect(rangeOf(null)).toBe('ytd');
 		expect(rangeOf('3y')).toBe('ytd');
 		expect(rangeOf('5y')).toBe('ytd');
+	});
+
+	it('offers 1M, 6M, YTD, 1Y (plus All on multi-year history) without past calendar years', () => {
+		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y'
+		]);
+		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y',
+			'all'
+		]);
 	});
 
 	it('is named after the figure it is of', () => {

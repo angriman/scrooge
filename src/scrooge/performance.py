@@ -73,7 +73,7 @@ from scrooge.networth import CARD, PENSION, PILLAR2, MissingRateError, Series, c
 from scrooge.storage.money import from_nano
 from scrooge.storage.store import committed_or_typed, marks
 
-RANGES = ("1m", "6m", "1y", "ytd", "all")  # shared named ranges across the app
+RANGES = ("1m", "6m", "ytd", "1y", "all")  # shared named ranges across the app
 DEFAULT_RANGE = "ytd"
 # How many days before the last day a range starts from, as the overview counts them.
 _BACK = {"1m": 30, "6m": 183, "1y": 365}
