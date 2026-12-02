@@ -11,6 +11,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { coveredUpTo } from '#lib/coverage/covered.js';
+	import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 	import { day, dayOfYear } from '#lib/format/date.js';
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -31,6 +32,7 @@
 
 	$effect(() => {
 		setLanguage(data.session.language);
+		setCurrencyDisplay(data.session.ui.currency_display);
 	});
 
 	async function chooseLanguage(chosen: string) {
@@ -160,19 +162,21 @@
 						onchange={(chosen) => show(here(), { owner: chosen || null })}
 					/>
 				{/if}
-				<Choice
-					label={t('nav.currency')}
-					value={currency}
-					options={data.session.currencies}
-					onchange={(chosen) => show(here(), { currency: chosen })}
-				/>
-				<Choice
-					label={t('nav.language')}
-					value={getLanguage().toUpperCase()}
-					options={data.session.languages.map((lang) => lang.toUpperCase())}
-					onchange={chooseLanguage}
-					class="hidden sm:inline-flex"
-				/>
+				{#if data.session.ui.top_bar_selectors}
+					<Choice
+						label={t('nav.currency')}
+						value={currency}
+						options={data.session.currencies}
+						onchange={(chosen) => show(here(), { currency: chosen })}
+					/>
+					<Choice
+						label={t('nav.language')}
+						value={getLanguage().toUpperCase()}
+						options={data.session.languages.map((lang) => lang.toUpperCase())}
+						onchange={chooseLanguage}
+						class="hidden sm:inline-flex"
+					/>
+				{/if}
 				<a
 					href={resolve('/settings') + along}
 					aria-label={t('nav.settingsLabel')}

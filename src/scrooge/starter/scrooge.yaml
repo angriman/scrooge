@@ -51,4 +51,11 @@ currency: $currency
 # [] to skip fetching baseline tickers; include any extra tickers alongside the ones you use.
 # benchmarks: [VT, VOO, QQQ, URTH, GLD, BIL, BNDW, TLT]
 
+# UI display preferences (also editable from Settings -> Appearance).
+# ui:
+#   currency_display: symbol        # "symbol" or "code" (ISO 4217 codes)
+#   top_bar_selectors: false        # show currency and language dropdowns in the header
+#   cashflow_salary_metrics: true   # show % of salary lines on Cash Flow overview
+#   investments_compare: []         # remembered benchmark keys or tickers on Investments
+
 $serve

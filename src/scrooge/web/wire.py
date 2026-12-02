@@ -22,6 +22,7 @@ from scrooge import (
     attention,
     benchmark,
     categories,
+    configfile,
     costs,
     holding_returns,
     holds,
@@ -88,6 +89,17 @@ def build(info: build_.Info) -> JSON:
         "version": info.version,
         "sha": info.sha,
         "date": info.date,
+    }
+
+
+def ui_preferences(prefs: configfile.UIPreferences, *, editable: bool) -> JSON:
+    """Shared UI display preferences stored in `scrooge.yaml`."""
+    return {
+        "currency_display": prefs.currency_display,
+        "top_bar_selectors": prefs.top_bar_selectors,
+        "cashflow_salary_metrics": prefs.cashflow_salary_metrics,
+        "investments_compare": list(prefs.investments_compare),
+        "editable": editable,
     }
 
 
@@ -299,6 +311,7 @@ def month(shown: recap.Recap, label: categories.Labels) -> JSON:
         "over": shown.over,
         "ytd": shown.ytd,
         "months": shown.months,
+        "before_day": day(shown.before_day),
         "before": number(shown.before),
         "after": number(shown.after),
         "moved": number(shown.moved),

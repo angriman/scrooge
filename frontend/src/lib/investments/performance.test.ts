@@ -1,13 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount } from '#lib/types.js';
 import {
+	absolutePlot,
 	benchmarkDelta,
 	compared,
 	cumulativeGain,
 	described,
 	direction,
-	dualPlot,
 	formatCurrencyTick,
 	formatReturnTick,
 	instead,
@@ -19,8 +21,10 @@ import {
 	over,
 	plot,
 	rangeOf,
+	rangeOptions,
 	resolvePointIndex,
 	resolveView,
+	twrPlot,
 	twrSinceNote
 } from './performance.js';
 
@@ -32,6 +36,22 @@ describe('the range', () => {
 		expect(rangeOf(null)).toBe('ytd');
 		expect(rangeOf('3y')).toBe('ytd');
 		expect(rangeOf('5y')).toBe('ytd');
+	});
+
+	it('offers 1M, 6M, YTD, 1Y (plus All on multi-year history) without past calendar years', () => {
+		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y'
+		]);
+		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y',
+			'all'
+		]);
 	});
 
 	it('is named after the figure it is of', () => {
@@ -272,60 +292,59 @@ describe('view resolution', () => {
 	});
 });
 
-describe('dual-axis plot and hero metrics', () => {
+describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 	const frame = {
 		width: 600,
 		height: 264,
 		top: 12,
-		right: 54,
+		right: 12,
 		bottom: 26,
 		left: 56
 	};
 
-	it('scales currency left axis independently from percentage right axis', () => {
-		const series: InvestedDay[] = [
-			{
-				day: '2026-01-01',
-				value: '10000.00',
-				invested: '10000.00',
-				benchmarks: ['10000.00'],
-				twr: '0.00',
-				benchmark_returns: ['0.00']
-			},
-			{
-				day: '2026-06-01',
-				value: '12500.00',
-				invested: '11000.00',
-				benchmarks: ['11500.00'],
-				twr: '14.50',
-				benchmark_returns: ['5.00']
-			},
-			{
-				day: '2026-09-30',
-				value: '15000.00',
-				invested: '12000.00',
-				benchmarks: ['13200.00'],
-				twr: '25.00',
-				benchmark_returns: ['10.00']
-			}
-		];
-		const drawn = dualPlot(series, frame)!;
+	const richSeries: InvestedDay[] = [
+		{
+			day: '2026-01-01',
+			value: '10000.00',
+			invested: '10000.00',
+			benchmarks: ['10000.00'],
+			twr: '0.00',
+			benchmark_returns: ['0.00']
+		},
+		{
+			day: '2026-06-01',
+			value: '12500.00',
+			invested: '11000.00',
+			benchmarks: ['18500.00'],
+			twr: '14.50',
+			benchmark_returns: ['5.00']
+		},
+		{
+			day: '2026-09-30',
+			value: '15000.00',
+			invested: '12000.00',
+			benchmarks: ['22000.00'],
+			twr: '25.00',
+			benchmark_returns: ['10.00']
+		}
+	];
+
+	it('twrPlot scales a single % Y-axis independently of currency and closes twrArea to 0%', () => {
+		const drawn = twrPlot(richSeries, frame)!;
 		expect(drawn).not.toBeNull();
 		expect(drawn.hasReturns).toBe(true);
-		expect(drawn.valueLow).toBeLessThanOrEqual(10000);
-		expect(drawn.valueHigh).toBeGreaterThanOrEqual(15000);
 		expect(drawn.returnLow).toBe(0);
 		expect(drawn.returnHigh).toBeGreaterThanOrEqual(25);
 		expect(drawn.zeroReturnY).toBeNull();
-		expect(drawn.value).toMatch(/^M.*L.*L/);
-		expect(drawn.invested).toMatch(/^M.*L.*L/);
 		expect(drawn.twr).toMatch(/^M.*L.*L/);
+		const zeroY = Math.round(drawn.yReturn(0) * 10) / 10;
+		expect(drawn.twrArea).toMatch(new RegExp(`^M.*L.*L.*,${zeroY}L.*,${zeroY}Z$`));
 		expect(drawn.benchmarkReturns).toHaveLength(1);
 		expect(drawn.benchmarkReturns[0]).toMatch(/^M.*L.*L/);
 		expect(drawn.xTicks.length).toBeGreaterThanOrEqual(2);
 	});
 
-	it('skips leading null return points when TWR starts after the range start', () => {
+	it('twrPlot skips leading null return points for both line and area', () => {
 		const series: InvestedDay[] = [
 			{
 				day: '2026-08-30',
@@ -352,19 +371,18 @@ describe('dual-axis plot and hero metrics', () => {
 				benchmark_returns: ['12.00']
 			}
 		];
-		const drawn = dualPlot(series, frame)!;
+		const drawn = twrPlot(series, frame)!;
 		expect(drawn.twrYs[0]).toBeNull();
 		expect(drawn.twrYs[1]).not.toBeNull();
 		expect(drawn.benchmarkReturnYs[0][0]).toBeNull();
 		expect(drawn.benchmarkReturnYs[0][1]).not.toBeNull();
-		// Path starts at the second point (index 1), not index 0.
-		expect(drawn.twr.startsWith(`M${Math.round(drawn.xs[1] * 10) / 10},`)).toBe(true);
-		expect(drawn.benchmarkReturns[0].startsWith(`M${Math.round(drawn.xs[1] * 10) / 10},`)).toBe(
-			true
-		);
+		const secondX = Math.round(drawn.xs[1] * 10) / 10;
+		expect(drawn.twr.startsWith(`M${secondX},`)).toBe(true);
+		expect(drawn.twrArea.startsWith(`M${secondX},`)).toBe(true);
+		expect(drawn.benchmarkReturns[0].startsWith(`M${secondX},`)).toBe(true);
 	});
 
-	it('computes zeroReturnY when returns cross from negative to positive', () => {
+	it('twrPlot computes zeroReturnY when returns cross from negative to positive', () => {
 		const series: InvestedDay[] = [
 			{
 				day: '2026-09-01',
@@ -391,14 +409,14 @@ describe('dual-axis plot and hero metrics', () => {
 				benchmark_returns: []
 			}
 		];
-		const drawn = dualPlot(series, frame)!;
+		const drawn = twrPlot(series, frame)!;
 		expect(drawn.returnLow).toBeLessThan(0);
 		expect(drawn.returnHigh).toBeGreaterThan(0);
 		expect(drawn.zeroReturnY).toBe(drawn.yReturn(0));
 		expect(drawn.returnTicks).toContain(0);
 	});
 
-	it('handles flat cash-only series, all-null returns, and short/degenerate inputs safely', () => {
+	it('twrPlot handles flat 0% returns, all-null returns, and short/narrow frames safely', () => {
 		const flat: InvestedDay[] = [
 			{
 				day: '2026-09-01',
@@ -417,31 +435,101 @@ describe('dual-axis plot and hero metrics', () => {
 				benchmark_returns: []
 			}
 		];
-		const drawnFlat = dualPlot(flat, frame)!;
-		expect(Number.isFinite(drawnFlat.yValue(5000))).toBe(true);
+		const drawnFlat = twrPlot(flat, frame)!;
 		expect(drawnFlat.returnTicks).toEqual([-1, 0, 1]);
 		expect(drawnFlat.zeroReturnY).toBe(drawnFlat.yReturn(0));
 
 		const noTwr = flat.map((pt) => ({ ...pt, twr: null }));
-		const drawnNoTwr = dualPlot(noTwr, frame)!;
+		const drawnNoTwr = twrPlot(noTwr, frame)!;
 		expect(drawnNoTwr.hasReturns).toBe(false);
 		expect(drawnNoTwr.twr).toBe('');
+		expect(drawnNoTwr.twrArea).toBe('');
 		expect(drawnNoTwr.zeroReturnY).toBeNull();
 
-		expect(dualPlot(flat.slice(0, 1), frame)).toBeNull();
-		expect(dualPlot(flat, { ...frame, width: 80 })).toBeNull();
+		expect(twrPlot(flat.slice(0, 1), frame)).toBeNull();
+		expect(twrPlot(flat, { ...frame, width: 60 })).toBeNull();
+	});
+
+	it('absolutePlot scales value and invested on a single currency Y-axis ignoring benchmarks', () => {
+		const drawn = absolutePlot(richSeries, frame)!;
+		expect(drawn).not.toBeNull();
+		expect(drawn.valueLow).toBeLessThanOrEqual(10000);
+		// Ignores the 22000 benchmark value when scaling Absolute mode.
+		expect(drawn.valueHigh).toBeGreaterThanOrEqual(15000);
+		expect(drawn.valueHigh).toBeLessThan(20000);
+		expect(drawn.zeroValueY).toBeNull();
+		expect(drawn.value).toMatch(/^M.*L.*L/);
+		expect(drawn.invested).toMatch(/^M.*L.*L/);
+		expect(drawn.area).toMatch(/^M.*Z$/);
+		expect(drawn.xTicks.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('absolutePlot computes zeroValueY when values cross zero and handles flat/degenerate inputs', () => {
+		const negativeToPositive: InvestedDay[] = [
+			{
+				day: '2026-09-01',
+				value: '-500.00',
+				invested: '0.00',
+				benchmarks: [],
+				twr: null,
+				benchmark_returns: []
+			},
+			{
+				day: '2026-09-30',
+				value: '1500.00',
+				invested: '1000.00',
+				benchmarks: [],
+				twr: null,
+				benchmark_returns: []
+			}
+		];
+		const crossed = absolutePlot(negativeToPositive, frame)!;
+		expect(crossed.valueLow).toBeLessThan(0);
+		expect(crossed.valueHigh).toBeGreaterThan(0);
+		expect(crossed.zeroValueY).toBe(crossed.yValue(0));
+
+		const flat: InvestedDay[] = [
+			{
+				day: '2026-09-01',
+				value: '5000.00',
+				invested: '5000.00',
+				benchmarks: [],
+				twr: '0.00',
+				benchmark_returns: []
+			},
+			{
+				day: '2026-09-30',
+				value: '5000.00',
+				invested: '5000.00',
+				benchmarks: [],
+				twr: '0.00',
+				benchmark_returns: []
+			}
+		];
+		const drawnFlat = absolutePlot(flat, frame)!;
+		expect(Number.isFinite(drawnFlat.yValue(5000))).toBe(true);
+		expect(absolutePlot(flat.slice(0, 1), frame)).toBeNull();
+		expect(absolutePlot(flat, { ...frame, width: 60 })).toBeNull();
 	});
 
 	it('formats ticks with currency symbols and exact percentage signs', () => {
-		expect(niceTicks(0, 17550, 4)).toEqual([0, 5000, 10000, 15000, 20000]);
-		expect(niceTicks(-4.2, 12.8, 4)).toEqual([-5, 0, 5, 10, 15]);
-		expect(formatCurrencyTick(15000, 'USD')).toBe('$15k');
-		expect(formatCurrencyTick(20000, 'EUR')).toBe('€20k');
-		expect(formatCurrencyTick(-5000, 'GBP')).toBe('−£5k');
-		expect(formatCurrencyTick(15000, 'CHF')).toBe('15k');
-		expect(formatReturnTick(0)).toBe('0%');
-		expect(formatReturnTick(5)).toBe('+5%');
-		expect(formatReturnTick(-2.5)).toBe('−2.5%');
+		try {
+			expect(niceTicks(0, 17550, 4)).toEqual([0, 5000, 10000, 15000, 20000]);
+			expect(niceTicks(-4.2, 12.8, 4)).toEqual([-5, 0, 5, 10, 15]);
+			expect(formatCurrencyTick(15000, 'USD')).toBe('$15k');
+			expect(formatCurrencyTick(20000, 'EUR')).toBe('€20k');
+			expect(formatCurrencyTick(-5000, 'GBP')).toBe('−£5k');
+			expect(formatCurrencyTick(15000, 'JPY')).toBe('¥15k');
+			expect(formatCurrencyTick(15000, 'CHF')).toBe('15k');
+			setCurrencyDisplay('code');
+			expect(formatCurrencyTick(15000, 'USD')).toBe('15k');
+			expect(formatCurrencyTick(15000, 'JPY')).toBe('15k');
+			expect(formatReturnTick(0)).toBe('0%');
+			expect(formatReturnTick(5)).toBe('+5%');
+			expect(formatReturnTick(-2.5)).toBe('−2.5%');
+		} finally {
+			setCurrencyDisplay('symbol');
+		}
 	});
 
 	it('computes exact cumulative gain, net flows to date, and benchmark deltas', () => {
@@ -467,5 +555,26 @@ describe('dual-axis plot and hero metrics', () => {
 		expect(resolvePointIndex('Escape', 2, 5)).toBeNull();
 		expect(resolvePointIndex('Enter', 2, 5)).toBeUndefined();
 		expect(resolvePointIndex('ArrowLeft', null, 0)).toBeUndefined();
+	});
+
+	it('wires PerformanceHero with TWR % default, single-axis toggle, and disabled benchmarks in Absolute mode', () => {
+		const heroSource = readFileSync(new URL('./PerformanceHero.svelte', import.meta.url), 'utf8');
+		const pickerSource = readFileSync(new URL('./BaselinePicker.svelte', import.meta.url), 'utf8');
+
+		expect(heroSource).toContain("let mode = $state<ChartMode>('twr');");
+		expect(heroSource).toContain("t('investments.chartModeTwr')");
+		expect(heroSource).toContain("t('investments.chartModeAbsolute')");
+		expect(heroSource).toContain('twrPlot(performance.series, frame)');
+		expect(heroSource).toContain('absolutePlot(performance.series, frame)');
+		expect(heroSource).not.toContain('dualPlot');
+		expect(heroSource).toContain('right: 12');
+		expect(heroSource).toContain("disabled={mode === 'absolute'}");
+		expect(heroSource).toContain('data-saved-benchmarks-notice');
+		expect(heroSource).toContain("t('investments.switchToTwr')");
+		expect(heroSource).toContain("t('investments.switchToAbsolute')");
+		expect(heroSource).toContain('data-chart-readout');
+		expect(heroSource).toContain("t('investments.portfolioValueLegend')");
+		expect(heroSource).toContain("t('investments.netInvestedLegend')");
+		expect(pickerSource).toContain('if (disabled && open) open = false;');
 	});
 });

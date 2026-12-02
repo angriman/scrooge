@@ -1,14 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { BaselineOption } from '#lib/types.js';
+import type { BaselineOption, Session } from '#lib/types.js';
+import { load } from '../../routes/investments/+page.js';
 import {
+	COMPARE_STORAGE_KEY,
 	baselineLabel,
 	baselineSubtitle,
 	compareButtonLabel,
 	compareParamFor,
 	groupBaselines,
 	parseCompareParam,
-	sanitizeCompareParam
+	readStoredCompare,
+	resetStoredCompareFallback,
+	resolveCompareSelection,
+	sanitizeCompareParam,
+	writeStoredCompare
 } from './baselines.js';
 
 const OPTIONS: BaselineOption[] = [
@@ -17,6 +23,57 @@ const OPTIONS: BaselineOption[] = [
 	{ key: '60_40', kind: 'portfolio', symbols: ['URTH', 'BNDW'] },
 	{ key: 'CHSPI.SW', kind: 'custom', symbols: ['CHSPI.SW'] }
 ];
+
+function memoryStorage(initial: Record<string, string> = {}) {
+	const map = new Map<string, string>(Object.entries(initial));
+	return {
+		getItem: (key: string) => map.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			map.set(key, value);
+		},
+		raw: () => map.get(COMPARE_STORAGE_KEY) ?? null
+	};
+}
+
+function throwingStorage() {
+	return {
+		getItem: () => {
+			throw new DOMException('Blocked', 'SecurityError');
+		},
+		setItem: () => {
+			throw new DOMException('Blocked', 'SecurityError');
+		}
+	};
+}
+
+function sampleSession(overrides: Partial<Session['ui']> = {}): Session {
+	return {
+		people: [],
+		currencies: ['CHF', 'USD', 'EUR'],
+		currency: 'CHF',
+		languages: ['en', 'it'],
+		language: 'en',
+		read_only: overrides.editable === false,
+		signing: false,
+		rules: true,
+		prices: true,
+		typing: [],
+		token: 'tok',
+		build: { version: '0.1.0', sha: 'abc1234', date: '2026-08-31' },
+		ui: {
+			currency_display: 'symbol',
+			top_bar_selectors: false,
+			cashflow_salary_metrics: true,
+			investments_compare: [],
+			editable: true,
+			...overrides
+		}
+	};
+}
+
+afterEach(() => {
+	resetStoredCompareFallback();
+});
 
 describe('baselines helpers', () => {
 	it('parses, normalizes, deduplicates, and serializes compare query parameters', () => {
@@ -53,5 +110,183 @@ describe('baselines helpers', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('benchmark persistence storage helpers', () => {
+	it('distinguishes unset (null) from explicitly cleared ([]) and deduplicates valid arrays', () => {
+		const storage = memoryStorage();
+		expect(readStoredCompare(storage)).toBeNull();
+
+		writeStoredCompare(['SP500', 'vt', 'sp500', '  '], storage);
+		expect(storage.raw()).toBe('["sp500","VT"]');
+		expect(readStoredCompare(storage)).toEqual(['sp500', 'VT']);
+
+		writeStoredCompare([], storage);
+		expect(storage.raw()).toBe('[]');
+		expect(readStoredCompare(storage)).toEqual([]);
+	});
+
+	it('returns null for corrupt JSON or non-string arrays', () => {
+		expect(readStoredCompare(memoryStorage({ [COMPARE_STORAGE_KEY]: '{bad' }))).toBeNull();
+		expect(readStoredCompare(memoryStorage({ [COMPARE_STORAGE_KEY]: '"VT"' }))).toBeNull();
+		expect(readStoredCompare(memoryStorage({ [COMPARE_STORAGE_KEY]: '[1, 2]' }))).toBeNull();
+	});
+
+	it('keeps an in-memory session fallback without throwing when storage is blocked', () => {
+		const blocked = throwingStorage();
+		expect(readStoredCompare(blocked)).toBeNull();
+		expect(() => writeStoredCompare(['sp500', 'VT'], blocked)).not.toThrow();
+		expect(readStoredCompare(blocked)).toEqual(['sp500', 'VT']);
+
+		writeStoredCompare([], blocked);
+		expect(readStoredCompare(blocked)).toEqual([]);
+	});
+
+	it('resolves compare selection with URL > read-only localStorage > scrooge.yaml precedence', () => {
+		const storage = memoryStorage({ [COMPARE_STORAGE_KEY]: '["gold"]' });
+
+		// 1. Explicit URL parameter always wins (both populated and empty).
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams('compare=VT,VOO'),
+				{ editable: true, investments_compare: ['sp500'] },
+				storage
+			)
+		).toEqual({ selected: ['VT', 'VOO'], explicit: true });
+
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams('compare='),
+				{ editable: false, investments_compare: ['sp500'] },
+				storage
+			)
+		).toEqual({ selected: [], explicit: true });
+
+		// 2. Writable mode uses scrooge.yaml and ignores stale localStorage.
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams(),
+				{ editable: true, investments_compare: ['sp500', '60_40'] },
+				storage
+			)
+		).toEqual({ selected: ['sp500', '60_40'], explicit: false });
+
+		// 3. Read-only mode uses localStorage override (including explicit empty '[]'), falling back
+		// to scrooge.yaml when unset or corrupt.
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams(),
+				{ editable: false, investments_compare: ['sp500'] },
+				storage
+			)
+		).toEqual({ selected: ['gold'], explicit: false });
+
+		const cleared = memoryStorage({ [COMPARE_STORAGE_KEY]: '[]' });
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams(),
+				{ editable: false, investments_compare: ['sp500'] },
+				cleared
+			)
+		).toEqual({ selected: [], explicit: false });
+
+		const unset = memoryStorage();
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams(),
+				{ editable: false, investments_compare: ['sp500'] },
+				unset
+			)
+		).toEqual({ selected: ['sp500'], explicit: false });
+
+		const corrupt = memoryStorage({ [COMPARE_STORAGE_KEY]: 'not-json' });
+		expect(
+			resolveCompareSelection(
+				new URLSearchParams(),
+				{ editable: false, investments_compare: ['sp500'] },
+				corrupt
+			)
+		).toEqual({ selected: ['sp500'], explicit: false });
+	});
+});
+
+describe('investments page loader benchmark persistence', () => {
+	async function runLoad(href: string, session: Session, perfResponder: (url: URL) => Response) {
+		const requested: string[] = [];
+		const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+			const target = typeof input === 'string' ? input : input.toString();
+			requested.push(target);
+			const parsed = new URL(target, 'http://127.0.0.1');
+			if (parsed.pathname === '/api/performance') {
+				return perfResponder(parsed);
+			}
+			return new Response(JSON.stringify({ holdings: null, pensions: null, errors: [] }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			});
+		});
+		const event = {
+			fetch: fetchMock,
+			url: new URL(href, 'http://127.0.0.1'),
+			parent: async () => ({ session })
+		} as unknown as Parameters<typeof load>[0];
+		const result = await load(event);
+		return { result, requested };
+	}
+
+	it('passes persisted ui.investments_compare to /api/performance', async () => {
+		const session = sampleSession({ editable: true, investments_compare: ['sp500', 'VT'] });
+		const { result, requested } = await runLoad(
+			'/app/investments?range=1y',
+			session,
+			() =>
+				new Response(JSON.stringify({ performance: null, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+		);
+		const perfCalls = requested.filter((item) => item.startsWith('/api/performance'));
+		expect(perfCalls).toHaveLength(1);
+		const perfUrl = new URL(perfCalls[0], 'http://127.0.0.1');
+		expect(perfUrl.searchParams.get('range')).toBe('1y');
+		expect(perfUrl.searchParams.get('compare')).toBe('sp500|VT');
+		expect(result?.compareSelected).toEqual(['sp500', 'VT']);
+	});
+
+	it('retries /api/performance once without compare when a stale persisted ticker returns 400', async () => {
+		const session = sampleSession({ editable: true, investments_compare: ['REMOVED'] });
+		const { result, requested } = await runLoad('/app/investments?range=ytd', session, (url) => {
+			if (url.searchParams.get('compare') === 'REMOVED') {
+				return new Response(JSON.stringify({ errors: ['Unknown benchmark: REMOVED.'] }), {
+					status: 400,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
+			return new Response(JSON.stringify({ performance: null, errors: [] }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			});
+		});
+		const perfCalls = requested.filter((item) => item.startsWith('/api/performance'));
+		expect(perfCalls).toHaveLength(2);
+		expect(new URL(perfCalls[0], 'http://127.0.0.1').searchParams.get('compare')).toBe('REMOVED');
+		expect(new URL(perfCalls[1], 'http://127.0.0.1').searchParams.has('compare')).toBe(false);
+		expect(result?.compareSelected).toEqual([]);
+	});
+
+	it('propagates HTTP 400 for an explicit invalid ?compare= URL parameter', async () => {
+		const session = sampleSession({ editable: true, investments_compare: ['sp500'] });
+		await expect(
+			runLoad(
+				'/app/investments?compare=UNKNOWN',
+				session,
+				() =>
+					new Response(JSON.stringify({ errors: ['Unknown benchmark: UNKNOWN.'] }), {
+						status: 400,
+						headers: { 'content-type': 'application/json' }
+					})
+			)
+		).rejects.toMatchObject({ status: 400 });
 	});
 });

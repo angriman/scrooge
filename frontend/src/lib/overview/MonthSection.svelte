@@ -52,7 +52,7 @@ read as complete.
 
 	const activeMode = $derived<RecapMode>(mode ?? (recap.ytd ? 'ytd' : 'month'));
 
-	const eve = $derived(addDays(recap.first, -1));
+	const startDay = $derived(recap.before_day ?? addDays(recap.first, -1));
 	const listed = $derived(recap.categories.slice(0, SHOWN));
 	const rest = $derived(
 		recap.categories.length > SHOWN
@@ -202,7 +202,7 @@ read as complete.
 					arrived={recap.arrived}
 					other={recap.other}
 					after={recap.after}
-					from={dayOfYear(eve)}
+					from={dayOfYear(startDay)}
 					to={dayOfYear(recap.last)}
 				/>
 			{:else}
