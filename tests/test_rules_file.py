@@ -84,5 +84,5 @@ def test_shipped_instruments_file_loads_empty_and_its_example_loads_too(tmp_path
     assert instruments["912797ZZ1"].maturity == date(2026, 12, 24)
 
 
-def test_shipped_categories_file_adds_nothing() -> None:
-    assert categories.load(STARTER / "categories.yaml") == ()
+def test_shipped_categories_file_matches_default_seed() -> None:
+    assert categories.load(STARTER / "categories.yaml") == categories.seed()

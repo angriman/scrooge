@@ -311,7 +311,7 @@ def test_added_categories_are_stored_with_the_taxonomy(conn: sqlite3.Connection)
         Extra("Prestiti", "income"),
     )
     lent = batch(migros("0", "-1", category=added[0].key))  # a row carries the key
-    staging.stage(conn, replace(lent, categories=added), NOW)
+    staging.stage(conn, replace(lent, categories=(*categories.seed(), *added)), NOW)
     tree = rows(
         conn,
         "SELECT c.key, c.side, p.key FROM categories c LEFT JOIN categories p "
@@ -2078,11 +2078,12 @@ def added(conn: sqlite3.Connection) -> list[tuple[Any, ...]]:
     return rows(
         conn,
         "SELECT c.key, c.side, p.key FROM categories c "
-        "LEFT JOIN categories p ON p.id = c.parent_id WHERE c.key IN ('prestiti', 'pets')",
+        "LEFT JOIN categories p ON p.id = c.parent_id "
+        "WHERE c.key IN ('prestiti', 'pets', 'wise_top_up')",
     )
 
 
-def test_a_category_can_be_added_under_a_group_of_its_own_an_old_one_or_the_income(
+def test_a_category_can_be_added_under_a_group_of_its_own_an_old_one_income_or_transfer(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     waiting_month(conn)
@@ -2090,20 +2091,22 @@ def test_a_category_can_be_added_under_a_group_of_its_own_an_old_one_or_the_inco
     staging.add_category(conn, file, name="  Prestiti ", side="expenses", group="")
     staging.add_category(conn, file, name="Pets", side="expenses", group=categories.GROUP_HOME)
     staging.add_category(conn, file, name="Prestiti", side="income", group="")
+    staging.add_category(conn, file, name="Wise top-up", side="transfer", group="")
     assert sorted(added(conn), key=str) == sorted(
         [
             ("prestiti", "expenses", None),  # the group
             ("prestiti", "expenses", "prestiti"),  # and its one leaf
             ("pets", "expenses", categories.GROUP_HOME),
             ("prestiti", "income", None),
+            ("wise_top_up", "transfer", None),
         ],
         key=str,
     )
-    assert categories.load(file) == (
-        categories.Extra("Prestiti", "expenses", "Prestiti"),
-        categories.Extra("Pets", "expenses", "Home"),  # the group by its label, posted by its key
-        categories.Extra("Prestiti", "income"),
-    )
+    loaded = categories.load(file)
+    assert categories.Extra("Prestiti", "expenses", "Prestiti") in loaded
+    assert categories.Extra("Pets", "expenses", "Home") in loaded
+    assert categories.Extra("Prestiti", "income") in loaded
+    assert categories.Extra("Wise top-up", "transfer") in loaded
 
 
 @pytest.mark.parametrize(
@@ -2116,10 +2119,13 @@ def test_a_category_can_be_added_under_a_group_of_its_own_an_old_one_or_the_inco
         ),
         (("Spesa", "expenses", ""), "there is already a category 'Spesa'"),  # its Italian name
         ((categories.SALARY, "income", ""), "there is already a category 'salary'"),
+        (("Dividends", "expenses", ""), "there is already a category 'Dividends'"),
         (("Own transfer", "expenses", ""), "there is already a category 'Own transfer'"),
+        (("Own transfer", "transfer", ""), "there is already a category 'Own transfer'"),
+        (("Groceries", "transfer", ""), "there is already a category 'Groceries'"),
         (("?!", "expenses", ""), "a category needs a name, with a letter or a digit"),
         (("Pets", "expenses", "Zoo"), "no group of categories named 'Zoo'"),
-        (("Pets", "transfer", ""), "a category is added to the expenses or to the income"),
+        (("Pets", "other", ""), "a category is added to expenses, income or transfers"),
     ],
 )
 def test_a_category_that_cannot_be_added_changes_nothing(

@@ -185,12 +185,16 @@ def _classified(
     others = [
         pattern for name, patterns in setup.people.items() if name != owner for pattern in patterns
     ]
-    known = categories.names(categories.load(setup.categories_file))
+    extras = categories.load(setup.categories_file)
+    known = categories.names(extras)
+    transfers = categories.transfers(extras)
     rule_files = [setup.own(owner), *setup.rules]
-    rules = classification.between_people(classification.load_rules(rule_files, known), others)
+    rules = classification.between_people(
+        classification.load_rules(rule_files, known), others, transfers=transfers
+    )
     extractions = [(s.source, s.extraction) for s in statements]
     instruments = classification.load_instruments(setup.instruments)
-    month = pipeline.process(extractions, rules, instruments)
+    month = pipeline.process(extractions, rules, instruments, transfers=transfers, known=known)
     if not setup.unmatched:
         return month
     if setup.unmatched not in known:

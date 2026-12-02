@@ -866,8 +866,8 @@ async def _add_rule(request: Request) -> Response:
 
 async def _add_category(request: Request) -> Response:
     """One more category in the taxonomy, for every import from now on: `{"name", "side",
-    "group"}`, an expense (`expenses`) under `group` or a group of its own, or income
-    (`income`)."""
+    "group"}`, an expense (`expenses`) under `group` or a group of its own, income (`income`),
+    or between accounts (`transfer`)."""
     sent = await _sent(request)
     state = request.app.state
     _importable(request)

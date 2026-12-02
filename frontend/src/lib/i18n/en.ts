@@ -983,9 +983,9 @@ export const en = {
 	'import.addRule': 'Add rule',
 	'import.addCategorySummaryDefault': 'A row fits no category? Add one',
 	'import.categoryNameLabel': 'Name',
-	'import.goesUnderLabel': 'Goes under',
-	'import.expensesOwnGroup': 'Expenses, a group of its own',
-	'import.expensesUnderGroup': 'Expenses, {group}',
+	'import.categoryTypeLabel': 'Type',
+	'import.categoryGroupLabel': 'Group',
+	'import.ownGroupOption': 'A group of its own',
 	'import.addCategoryButton': 'Add category',
 
 	'settings.pageTitle': 'Settings · scrooge',
@@ -1230,7 +1230,7 @@ export const en = {
 	'settings.logosHasLogo': 'Logo set',
 	'settings.categoriesTitle': 'Categories',
 	'settings.categoriesNote':
-		'Built in, then those added. A rename or a merge changes the committed rows and the rules too.',
+		'Expenses, income and moves between accounts. A rename or a merge changes committed rows and rules too. Built-in categories power investment and cost tracking and stay as they are.',
 	'settings.addCategorySummary': 'Add a category',
 	'settings.rulesTitle': 'Rules',
 	'settings.rulesNoteOwner':
@@ -1247,7 +1247,6 @@ export const en = {
 	'settings.rowsOne': '1 row',
 	'settings.rowsMany': '{count} rows',
 	'settings.confirmMerge': "Give {name}'s {rows} and its rules {target}? {gone}",
-	'settings.mergeBuiltInGone': 'It stays, with nothing in it.',
 	'settings.mergeCustomGone': 'It is then taken out.',
 	'settings.confirmRemoveCategory': 'Remove the category {name}?',
 	'settings.newNameAria': 'New name of {name}',
@@ -1259,7 +1258,7 @@ export const en = {
 	'settings.rename': 'Rename',
 	'settings.move': 'Move',
 	'settings.merge': 'Merge',
-	'settings.addedBadge': 'Added',
+	'settings.builtInBadge': 'Built in',
 	'settings.unmatchedHint': 'for rows no rule matches',
 	'settings.ownRulesTitle': "{owner}'s own rules",
 	'settings.sharedRulesTitle': 'Shared rules',

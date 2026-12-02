@@ -106,7 +106,7 @@ class Batch:
     statements: Sequence[Statement]
     month: Month
     people: People
-    categories: Sequence[Extra] = ()  # what `categories.yaml` adds to the taxonomy
+    categories: Sequence[Extra] | None = None  # editable categories from `categories.yaml`
     # Pension certificates: not part of `month`, which may then be empty.
     certificates: Sequence[Certificate] = ()
 
@@ -867,22 +867,28 @@ def add_category(
     """Add a category to the taxonomy: in `file` (`categories.yaml`), which every import
     reads, and in the database. Returns it.
 
-    `side` is `expenses` or `income`. An expense goes under `group`, one of the top-level
-    categories there are, or under a new one named like itself when no group is given.
+    `side` is `expenses`, `income` or `transfer`. An expense goes under `group`, one of the
+    top-level categories there are, or under a new one named like itself when no group is given.
     """
     name = " ".join(name.split())
     if not categories.key(name):
         msg = "a category needs a name, with a letter or a digit"
         raise StagingError(msg)
-    if side not in categories.SIDES:
-        msg = "a category is added to the expenses or to the income"
+    if side not in categories.CATEGORY_SIDES:
+        msg = "a category is added to expenses, income or transfers"
         raise StagingError(msg)
     with _rules_kept() as before, db.transaction(conn):
         extras = categories.load(file)
         store.seed_categories(conn, extras)
         leaves = store.leaf_categories(conn)
         new = categories.key(name)
-        if (side, new) in leaves or ("transfer", new) in leaves:
+        conflict = (
+            new in categories.SYSTEM
+            or (side, new) in leaves
+            or ("transfer", new) in leaves
+            or (side == "transfer" and any(key == new for _, key in leaves))
+        )
+        if conflict:
             msg = f"there is already a category {name!r}"
             raise StagingError(msg)
         if side == "expenses" and group and categories.key(group) not in categories.groups(extras):
