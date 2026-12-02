@@ -669,6 +669,11 @@ export interface CategorizeResult {
 	unoffered: string | null;
 }
 
+export interface DiscardResult {
+	owner: string;
+	discarded: number;
+}
+
 /** Income, spending and what was saved over a span (src/scrooge/savings.py `Totals`). */
 export interface Saved {
 	income: Amount;

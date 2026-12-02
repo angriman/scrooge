@@ -3858,3 +3858,140 @@ def test_ibkr_pre_history_option_position_split_and_expired_reconciles(
         if store.symbols(conn)[h.instrument_id] == "ACME 18SEP26 800 P"
     )
     assert old_holding.opening == Decimal(-1)
+
+
+def _named_migros(opening: str, *amounts: str, month: date, filename: str) -> pipeline.Statement:
+    return replace(migros(opening, *amounts, month=month, source_file=filename), filename=filename)
+
+
+def test_discard_many_removes_selected_deduplicated_subset_and_keeps_rest(
+    conn: sqlite3.Connection,
+) -> None:
+    staging.stage(conn, month_of(JULY, "100", "-10"), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    staging.stage(conn, batch(_named_migros("90", "-10", month=AUGUST, filename="aug.csv")), NOW)
+    staging.stage(conn, batch(_named_migros("80", "-10", month=SEPTEMBER, filename="sep.csv")), NOW)
+    staging.stage(
+        conn,
+        batch(_revolut("50", "-5", month=SEPTEMBER, filename="rev.tsv"), month=SEPTEMBER),
+        NOW,
+    )
+    aug_id = _file_id(conn, "aug.csv")
+    sep_id = _file_id(conn, "sep.csv")
+    rev_id = _file_id(conn, "rev.tsv")
+
+    removed = staging.discard_many(conn, owner=OWNER, file_ids=[sep_id, rev_id, sep_id])
+    assert [f.id for f in removed] == [sep_id, rev_id]
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    assert [f.id for f in store.statement_files(conn, owner_id, staged=True)] == [aug_id]
+    assert len(store.statement_files(conn, owner_id, staged=False)) == 1
+
+
+def test_discard_many_all_removes_owner_staged_only_and_handles_empty(
+    conn: sqlite3.Connection,
+) -> None:
+    # Unknown owner: returns [] without creating an owner row
+    assert staging.discard_many(conn, owner=OWNER, file_ids=None) == []
+    assert staging.discard_many(conn, owner=OWNER, file_ids=[]) == []
+    assert rows(conn, "SELECT count(*) FROM owners") == [(0,)]
+
+    # Committed statement for OWNER + staged statements for OWNER and PARTNER
+    staging.stage(conn, month_of(JULY, "100", "-10"), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    assert staging.discard_many(conn, owner=OWNER, file_ids=None) == []
+    assert staging.discard_many(conn, owner=OWNER, file_ids=[]) == []
+
+    staging.stage(conn, batch(_named_migros("90", "-10", month=AUGUST, filename="aug.csv")), NOW)
+    staging.stage(
+        conn,
+        batch(_revolut("50", "-5", month=SEPTEMBER, filename="rev.tsv"), month=SEPTEMBER),
+        NOW,
+    )
+    staging.stage(
+        conn,
+        batch(_named_migros("40", "-5", month=AUGUST, filename="partner.csv"), owner=PARTNER),
+        NOW,
+    )
+
+    removed = staging.discard_many(conn, owner=OWNER, file_ids=None)
+    assert {f.filename for f in removed} == {"aug.csv", "rev.tsv"}
+    owner_id = store.owner_id(conn, OWNER)
+    partner_id = store.owner_id(conn, PARTNER)
+    assert owner_id is not None
+    assert partner_id is not None
+    assert store.statement_files(conn, owner_id, staged=True) == []
+    assert len(store.statement_files(conn, owner_id, staged=False)) == 1
+    assert [f.filename for f in store.statement_files(conn, partner_id, staged=True)] == [
+        "partner.csv"
+    ]
+
+
+def test_discard_many_refuses_committed_other_owner_or_unknown_atomically(
+    conn: sqlite3.Connection,
+) -> None:
+    staging.stage(conn, month_of(JULY, "100", "-10"), NOW)
+    (committed_file,) = staging.commit(conn, owner=OWNER, now=NOW)
+    staging.stage(conn, batch(_named_migros("90", "-10", month=AUGUST, filename="aug.csv")), NOW)
+    staging.stage(
+        conn,
+        batch(_named_migros("40", "-5", month=AUGUST, filename="partner.csv"), owner=PARTNER),
+        NOW,
+    )
+    aug_id = _file_id(conn, "aug.csv")
+    partner_id = _file_id(conn, "partner.csv")
+    before = dump(conn)
+
+    with pytest.raises(staging.CommittedError, match="is already committed"):
+        staging.discard_many(conn, owner=OWNER, file_ids=[aug_id, committed_file.id])
+    assert dump(conn) == before
+
+    with pytest.raises(staging.NothingStagedError, match=f"{OWNER} has no statement {partner_id}"):
+        staging.discard_many(conn, owner=OWNER, file_ids=[aug_id, partner_id])
+    assert dump(conn) == before
+
+    with pytest.raises(staging.NothingStagedError, match=f"{OWNER} has no statement 99999"):
+        staging.discard_many(conn, owner=OWNER, file_ids=[aug_id, 99999])
+    assert dump(conn) == before
+
+
+def test_discard_many_recomputes_splits_pairs_and_preserves_balance_heirs(
+    conn: sqlite3.Connection,
+) -> None:
+    # 1. T-bill purchase + sale split + overlapping shorter/longer bank statement
+    staging.stage(conn, tastytrade(bill("-4950", "5000", date(2026, 8, 3)), month=AUGUST), NOW)
+    staging.stage(conn, tastytrade(bill("4980", "-5000", date(2026, 9, 2))), NOW)
+    staging.stage(conn, october(), OCTOBER_FIRST)
+    staging.stage(conn, october(content="whole"), NOW)
+    assert rows(conn, "SELECT count(*) FROM transactions WHERE split_of IS NOT NULL") == [(1,)]
+
+    purchase_id = _file_id(conn, "tastytrade 2026-08.csv")
+    shorter_id = rows(conn, "SELECT id FROM statement_files WHERE period_end = '2026-10-07'")[0][0]
+    staging.discard_many(conn, owner=OWNER, file_ids=[purchase_id, shorter_id])
+
+    # Split interest row cleared; longer October file inherited the 2026-09-30 opening balance.
+    assert rows(conn, "SELECT count(*) FROM transactions WHERE split_of IS NOT NULL") == [(0,)]
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    assert [type(gap) for gap in staging.would_refuse(conn, owner_id)] == [MissingLotsError]
+    assert rows(
+        conn,
+        "SELECT b.date, b.amount_nano, f.period_end FROM balances b "
+        "JOIN statement_files f ON f.id = b.statement_file_id "
+        "WHERE f.source = 'migros' ORDER BY 1",
+    ) == [
+        ("2026-09-30", 100_000_000_000, "2026-10-31"),
+        ("2026-10-31", 65_000_000_000, "2026-10-31"),
+    ]
+
+    # 2. Cross-owner transfer pairing cleared on bulk discard
+    conn2 = new_database()
+    try:
+        staging.stage(conn2, revolut(("-200", "Revolut Bank", 7)), NOW)
+        staging.stage(conn2, revolut(("200", "Transfer from LUKAS MEIER", 8), owner=PARTNER), NOW)
+        assert [who for _, _, who in marked(conn2)] == [OWNER, PARTNER]
+        removed = staging.discard_many(conn2, owner=PARTNER, file_ids=None)
+        assert len(removed) == 1
+        assert [who for _, _, who in marked(conn2)] == [None]
+    finally:
+        conn2.close()

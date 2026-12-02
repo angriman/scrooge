@@ -740,6 +740,13 @@ def uncommit(conn: sqlite3.Connection, *, owner: str, file_id: int) -> store.Sta
         return found
 
 
+def _drop_staged(conn: sqlite3.Connection, owner_id: int, file_ids: Iterable[int]) -> None:
+    for file_id in file_ids:
+        store.delete_file(conn, file_id)
+    _unsettled(conn, owner_id)  # the derived rows, without what they gave
+    pairs.mark(conn)
+
+
 def discard(conn: sqlite3.Connection, *, owner: str, file_id: int) -> store.StatementFile:
     """Remove a staged statement and everything it staged. Its original file is kept."""
     with db.transaction(conn):
@@ -748,10 +755,29 @@ def discard(conn: sqlite3.Connection, *, owner: str, file_id: int) -> store.Stat
             msg = f"{found.filename} is committed: take it back first"
             raise CommittedError(msg)
         owner_id = store.ensure_owner(conn, owner)
-        store.delete_file(conn, file_id)
-        _unsettled(conn, owner_id)  # the derived rows, without what it gave
-        pairs.mark(conn)
+        _drop_staged(conn, owner_id, (file_id,))
         return found
+
+
+def discard_many(
+    conn: sqlite3.Connection, *, owner: str, file_ids: Sequence[int] | None = None
+) -> list[store.StatementFile]:
+    """Remove staged statements of `owner` (or all of them when `file_ids` is None) and
+    everything they staged, in one transaction. Original files on disk are kept.
+
+    Refuses committed statements (`CommittedError`) or statements not belonging to `owner`
+    (`NothingStagedError`) before deleting anything.
+    """
+    with db.transaction(conn):
+        owner_id = store.owner_id(conn, owner)
+        if file_ids is None:
+            files = [] if owner_id is None else store.statement_files(conn, owner_id, staged=True)
+        else:
+            files = _selected_files(conn, owner, owner_id, file_ids)
+        if owner_id is None or not files:
+            return []
+        _drop_staged(conn, owner_id, (f.id for f in files))
+        return files
 
 
 def _file_of(conn: sqlite3.Connection, owner: str, file_id: int) -> store.StatementFile:

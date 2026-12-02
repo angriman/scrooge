@@ -1,7 +1,8 @@
 <!--
 @component
 The statements staged for one person: what each is, its readiness status, the days it covers and
-its rows, with selection checkboxes for selective commit and a way to discard it.
+its rows, with selection checkboxes for selective commit or bulk discard and a way to discard one
+or more files.
 -->
 <script lang="ts">
 	import Download from '@lucide/svelte/icons/download';
@@ -16,17 +17,36 @@ its rows, with selection checkboxes for selective commit and a way to discard it
 		files: StagedFile[];
 		readiness: FileReadiness[];
 		selected: number[];
-		/** The id of the statement being removed, if one is. */
-		removing: number | null;
+		/** True while any discard, commit, save, upload, or lookup request is in flight. */
+		busy: boolean;
+		/** Which discard action is in flight, if any. */
+		removing: number | 'selected' | 'all' | null;
 		ontoggle: (id: number) => void;
+		ontoggleall: () => void;
 		onremove: (file: StagedFile) => void;
+		ondiscardselected: () => void;
+		ondiscardall: () => void;
 	}
 
-	let { files, readiness, selected, removing, ontoggle, onremove }: Props = $props();
+	let {
+		files,
+		readiness,
+		selected,
+		busy,
+		removing,
+		ontoggle,
+		ontoggleall,
+		onremove,
+		ondiscardselected,
+		ondiscardall
+	}: Props = $props();
 
 	const statusById = $derived(new Map(readiness.map((item) => [item.id, item])));
 	const selectedSet = $derived(new Set(selected));
 	const readyCount = $derived(readiness.filter((item) => item.ready).length);
+	const selectedCount = $derived(files.filter((file) => selectedSet.has(file.id)).length);
+	const allSelected = $derived(files.length > 0 && selectedCount === files.length);
+	const someSelected = $derived(selectedCount > 0 && selectedCount < files.length);
 
 	const sentence = (text: string) => (text.endsWith('.') ? text : `${text}.`);
 </script>
@@ -37,6 +57,29 @@ its rows, with selection checkboxes for selective commit and a way to discard it
 		? t('import.readySummary', { ready: readyCount, total: files.length })
 		: t('import.stagedNote')}
 >
+	{#if files.length > 1}
+		<div class="flex items-center gap-2.5 border-b border-line pb-2">
+			<label
+				class="inline-flex min-h-11 items-center gap-2.5 sm:min-h-6 {busy
+					? 'cursor-not-allowed opacity-60'
+					: 'cursor-pointer'}"
+			>
+				<span class="grid size-11 shrink-0 place-items-center sm:size-6">
+					<input
+						type="checkbox"
+						checked={allSelected}
+						indeterminate={someSelected}
+						disabled={busy}
+						onchange={ontoggleall}
+						class="size-4 cursor-pointer rounded border-line accent-brand disabled:cursor-not-allowed disabled:opacity-50"
+					/>
+				</span>
+				<span class="text-small font-medium text-ink-secondary">
+					{t(allSelected ? 'import.deselectAll' : 'import.selectAll')}
+				</span>
+			</label>
+		</div>
+	{/if}
 	<ul class="divide-y divide-line">
 		{#each files as file (file.id)}
 			{@const status = statusById.get(file.id)}
@@ -48,15 +91,18 @@ its rows, with selection checkboxes for selective commit and a way to discard it
 			<li class="py-2">
 				<div class="flex items-center gap-2.5">
 					<label
-						class="grid size-11 shrink-0 cursor-pointer place-items-center sm:size-6"
+						class="grid size-11 shrink-0 place-items-center sm:size-6 {busy
+							? 'cursor-not-allowed opacity-60'
+							: 'cursor-pointer'}"
 						title={t('import.selectFileAria', { filename: file.filename })}
 					>
 						<input
 							type="checkbox"
 							{checked}
+							disabled={busy}
 							onchange={() => ontoggle(file.id)}
 							aria-label={t('import.selectFileAria', { filename: file.filename })}
-							class="size-4 cursor-pointer rounded border-line accent-brand"
+							class="size-4 cursor-pointer rounded border-line accent-brand disabled:cursor-not-allowed disabled:opacity-50"
 						/>
 					</label>
 					<span class="min-w-0 flex-1">
@@ -96,10 +142,10 @@ its rows, with selection checkboxes for selective commit and a way to discard it
 					<button
 						type="button"
 						onclick={() => onremove(file)}
-						disabled={removing !== null}
+						disabled={busy}
 						aria-label={t('accounts.removeAria', { filename: file.filename })}
 						title={t('accounts.removeAria', { filename: file.filename })}
-						class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-loss disabled:opacity-50 sm:size-8"
+						class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-loss disabled:cursor-not-allowed disabled:opacity-50 sm:size-8"
 					>
 						<Trash class="size-4" aria-hidden="true" />
 					</button>
@@ -128,4 +174,26 @@ its rows, with selection checkboxes for selective commit and a way to discard it
 			</li>
 		{/each}
 	</ul>
+	{#if files.length > 1}
+		<div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+			<button
+				type="button"
+				onclick={ondiscardselected}
+				disabled={busy || selectedCount === 0}
+				class="inline-flex min-h-11 flex-1 items-center justify-center rounded-control border border-line px-3 text-small font-medium text-loss hover:border-loss/40 hover:bg-loss-soft disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8"
+			>
+				{removing === 'selected'
+					? t('import.discarding')
+					: t('import.discardSelectedCta', { count: selectedCount })}
+			</button>
+			<button
+				type="button"
+				onclick={ondiscardall}
+				disabled={busy}
+				class="inline-flex min-h-11 items-center justify-center rounded-control border border-line px-3 text-small font-medium text-loss hover:border-loss/40 hover:bg-loss-soft disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8"
+			>
+				{removing === 'all' ? t('import.discarding') : t('import.discardAllCta')}
+			</button>
+		</div>
+	{/if}
 </Panel>

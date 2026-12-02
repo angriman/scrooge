@@ -915,6 +915,53 @@ async def _add_category(request: Request) -> Response:
     return JSONResponse({"name": name, "errors": []})
 
 
+def _discard_ids(sent: dict[str, object]) -> list[int] | None:
+    """Statement ids to discard, or None for all staged statements of the owner."""
+    all_staged = sent.get("all")
+    raw_ids = sent.get("ids")
+    if all_staged is not None and not isinstance(all_staged, bool):
+        raise _RefusedError('Send "all": true or a non-empty list of statement "ids".')
+    if all_staged is True:
+        if raw_ids is not None:
+            raise _RefusedError('Send either "all": true or "ids", not both.')
+        return None
+    if (
+        not isinstance(raw_ids, list)
+        or not raw_ids
+        or any(isinstance(item, bool) or not isinstance(item, int) for item in raw_ids)
+    ):
+        raise _RefusedError('Send "all": true or a non-empty list of statement "ids".')
+    return list(raw_ids)
+
+
+async def _discard_staged(request: Request) -> Response:
+    """Remove selected staged statements (`{"owner", "ids": [...]}`) or every staged statement
+    (`{"owner", "all": true}`) of one person in one transaction. Original files are kept."""
+    sent = await _sent(request)
+    owners = _importable(request)
+    owner = None if sent is None else sent.get("owner")
+    if sent is None or not isinstance(owner, str) or owner not in owners:
+        return _refused(('Send {"owner", "ids": [...]} or {"owner", "all": true} as JSON.',))
+    try:
+        file_ids = _discard_ids(sent)
+    except _RefusedError as exc:
+        return _refused((str(exc),))
+    state = request.app.state
+
+    def act() -> int:
+        conn = db.connect(state.database)
+        try:
+            return len(staging.discard_many(conn, owner=owner, file_ids=file_ids))
+        finally:
+            conn.close()
+
+    try:
+        discarded = await run_in_threadpool(act)
+    except staging.StagingError as exc:
+        return JSONResponse({"errors": [f"Nothing was changed: {wire.sentence(exc)}"]}, 409)
+    return JSONResponse({"owner": owner, "discarded": discarded, "errors": []})
+
+
 async def _remove(request: Request, action: Callable[..., object]) -> Response:
     """Remove a staged statement (`staging.discard`) or take back a committed one
     (`staging.uncommit`), which stages it again; says whose it was, for the import page."""
@@ -1528,6 +1575,7 @@ routes = [
     Route("/import", _upload, methods=["POST"], name="api_upload"),
     Route("/import/maturities", _look_up, methods=["POST"], name="api_look_up"),
     Route("/import/categories", _categorize_staged, methods=["POST"], name="api_categorize_staged"),
+    Route("/import/discard", _discard_staged, methods=["POST"], name="api_discard_staged"),
     Route("/import/category", _add_category, methods=["POST"], name="api_add_category"),
     Route("/import/rules", _add_rule, methods=["POST"], name="api_add_rule"),
     Route("/accounts/close", _close, methods=["POST"], name="api_close"),
