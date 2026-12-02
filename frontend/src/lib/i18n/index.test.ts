@@ -63,8 +63,11 @@ describe('i18n', () => {
 		expect(t('cashflow.spendingNote')).toContain('same dates a year earlier');
 		expect(t('cashflow.colPerMonth')).toBe('Per month');
 		expect(t('cashflow.colVsUsual')).toBe('vs usual');
-		expect(t('cashflow.colVsYearBefore')).toBe('vs year before');
+		expect(t('cashflow.colVsYearBefore')).toBe('YoY');
+		expect(t('cashflow.pctVsYearBefore', { pct: '+12%' })).toBe('+12% YoY');
+		expect(t('cashflow.pointsVsYearBefore', { points: '+2.5' })).toBe('+2.5 pts YoY');
 		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% usual');
+		expect(t('cashflow.yearBeforeSuffix', { pct: '+12%' })).toBe('+12% YoY');
 		expect(t('cashflow.colPerMonthTitle')).toContain('selected period');
 		expect(t('cashflow.colVsUsualTitle')).toContain('median month of the 12 months before');
 		expect(t('cashflow.colVsYearBeforeTitle')).toContain('same dates a year earlier');
@@ -77,8 +80,11 @@ describe('i18n', () => {
 		expect(t('cashflow.spendingNote')).toContain('stesse date un anno prima');
 		expect(t('cashflow.colPerMonth')).toBe('Al mese');
 		expect(t('cashflow.colVsUsual')).toBe('vs abituale');
-		expect(t('cashflow.colVsYearBefore')).toBe('vs anno prec.');
+		expect(t('cashflow.colVsYearBefore')).toBe('a/a');
+		expect(t('cashflow.pctVsYearBefore', { pct: '+12%' })).toBe('+12% a/a');
+		expect(t('cashflow.pointsVsYearBefore', { points: '+2.5' })).toBe('+2.5 pt a/a');
 		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% abituale');
+		expect(t('cashflow.yearBeforeSuffix', { pct: '+12%' })).toBe('+12% a/a');
 		expect(t('cashflow.colPerMonthTitle')).toContain('periodo selezionato');
 		expect(t('cashflow.colVsUsualTitle')).toContain('mese mediano dei 12 mesi precedenti');
 		expect(t('cashflow.colVsYearBeforeTitle')).toContain('stesse date un anno prima');

@@ -63,6 +63,7 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 					'inline-flex items-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums dark:bg-raised',
 					yoy.tone
 				)}
+				title={t('cashflow.colVsYearBeforeTitle')}
 			>
 				{t('cashflow.pointsVsYearBefore', { points: yoy.formatted })}
 			</span>
@@ -81,7 +82,7 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 	<div class="mt-4 grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
 		<div class="pb-4 md:pr-5 md:pb-0">
 			<p class="text-small text-ink-secondary">{t('cashflow.moneyIn')}</p>
-			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+			<div class="mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1">
 				<p class="text-figure font-medium tracking-tight text-ink tabular-nums">
 					<Amount value={totals.income} {currency} places={0} />
 				</p>
@@ -91,6 +92,7 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
 							headlinePillTone(summary.incomeChange.tone)
 						)}
+						title={t('cashflow.colVsYearBeforeTitle')}
 					>
 						{t('cashflow.pctVsYearBefore', { pct: summary.incomeChange.formatted })}
 					</span>
@@ -125,7 +127,7 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 
 		<div class="py-4 md:px-5 md:py-0">
 			<p class="text-small text-ink-secondary">{t('cashflow.spent')}</p>
-			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+			<div class="mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1">
 				<p class="text-figure font-medium tracking-tight text-ink tabular-nums">
 					<Amount value={totals.spent} {currency} places={0} />
 				</p>
@@ -135,6 +137,7 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
 							headlinePillTone(summary.spentChange.tone)
 						)}
+						title={t('cashflow.colVsYearBeforeTitle')}
 					>
 						{t('cashflow.pctVsYearBefore', { pct: summary.spentChange.formatted })}
 					</span>
