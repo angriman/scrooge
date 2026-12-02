@@ -718,8 +718,25 @@ def closes_on(conn: sqlite3.Connection, days: Sequence[date]) -> dict[int, list[
 def carried(points: Sequence[tuple[date, _T]], days: Sequence[date]) -> list[_T]:
     """For each day the value of the last of `points` on or before it; the first one stands
     in for the days before it. There must be a point."""
-    when = [day for day, _ in points]
-    return [points[max(bisect_right(when, day) - 1, 0)][1] for day in days]
+    if len(days) <= 4:
+        point_days = [day for day, _ in points]
+        return [points[max(bisect_right(point_days, day) - 1, 0)][1] for day in days]
+    result: list[_T] = []
+    idx = 0
+    limit = len(points)
+    prev_day = days[0]
+    when: list[date] | None = None
+    for day in days:
+        if day < prev_day:
+            if when is None:
+                when = [d for d, _ in points]
+            idx = max(bisect_right(when, day) - 1, 0)
+        else:
+            while idx + 1 < limit and points[idx + 1][0] <= day:
+                idx += 1
+        prev_day = day
+        result.append(points[idx][1])
+    return result
 
 
 def _share_values(
@@ -732,15 +749,15 @@ def _share_values(
     if not closes:
         return [Decimal(0)] * len(days)
     steps = [(step.day, step.quantity) for step in holding.steps]
-    when = [day for day, _ in steps]
+    prices = carried(closes, days)
     values: list[Decimal] = []
-    for day, price in zip(days, carried(closes, days), strict=True):
-        index = bisect_right(when, day)
-        # Like an account, a holding starts with the first thing known about it: nothing
-        # is counted before. Shares held when the account's statements begin are known from
-        # their first day (`holdings.held`).
-        quantity = steps[index - 1][1] if index else Decimal(0)
-        values.append(quantity * multiplier * price)
+    step_idx = -1
+    step_limit = len(steps)
+    for day, price in zip(days, prices, strict=True):
+        while step_idx + 1 < step_limit and steps[step_idx + 1][0] <= day:
+            step_idx += 1
+        quantity = steps[step_idx][1] if step_idx >= 0 else Decimal(0)
+        values.append(quantity * multiplier * price if quantity else Decimal(0))
     return values
 
 
@@ -1154,20 +1171,28 @@ def _mark_explained(
     ]
 
 
-def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check, ...]:
+def checks(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None = None,
+    valued: Valued | None = None,
+    rates: Mapping[str, Sequence[Decimal]] | None = None,
+) -> tuple[Check, ...]:
     """Each statement's own valuation against what is derived for its accounts that day.
 
     A difference is expected and small: another close, a bill valued in a straight line,
     shares awarded and not yet vested. What the statement counts and these pages do not
     (futures, accruals) has nothing derived next to it, and shows in the total.
     """
-    valued = value(conn, owner)
+    if valued is None:
+        valued = value(conn, owner)
     if valued is None:
         return ()
-    rates = rates_on(conn, valued.days)
+    if rates is None:
+        rates = rates_on(conn, valued.days)
     index = {day: n for n, day in enumerate(valued.days)}
     accounts: dict[int, dict[int, str]] = {}
-    by_file: dict[int, tuple[date, dict[str, list[Decimal]], list[Check]]] = {}
+    by_file: dict[int, tuple[date, dict[str, Sequence[Decimal]], list[Check]]] = {}
     rows = conn.execute(
         "SELECT f.id, o.name, f.period_end, v.label, v.currency, v.value_nano "
         "FROM statement_values v JOIN statement_files f ON f.id = v.statement_file_id "
@@ -1189,7 +1214,9 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
                 )
             }
         of_file, at = accounts[file_id], index[day]
-        that_day = {code: values[at : at + 1] for code, values in rates.items()}
+        that_day: dict[str, Sequence[Decimal]] = {
+            code: values[at : at + 1] for code, values in rates.items()
+        }
         derived = None
         if label in _PRINTED:
             derived = sum(

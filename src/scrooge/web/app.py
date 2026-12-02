@@ -81,7 +81,7 @@ from scrooge.prices import MaturitySource, PriceSource
 from scrooge.storage import db, originals, store
 from scrooge.storage import logos as store_logos
 from scrooge.validation import ReconciliationError
-from scrooge.web import api, auth, forms, settings_api, shapes, wire
+from scrooge.web import api, auth, cache, forms, settings_api, shapes, wire
 from scrooge.web import uploads as uploads_
 
 HOST = "127.0.0.1"  # where the app is served unless `scrooge.yaml` names another address
@@ -456,6 +456,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.ui = configfile.UIPreferences() if ui is None else ui
     app.state.default_owner = default_owner
     app.state.held = {}
+    app.state.cache = cache.ReadCache()
     app.state.access = access
     app.state.read_only = read_only
     app.state.hosts = hosts

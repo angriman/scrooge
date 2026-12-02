@@ -15,8 +15,10 @@ from __future__ import annotations
 import contextlib
 import secrets
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from datetime import date, timedelta
+from decimal import Decimal
+from typing import TypeVar
 from urllib.parse import urlsplit
 
 import yaml
@@ -66,11 +68,110 @@ from scrooge.models import Kind, TypedHolding
 from scrooge.storage import db, originals, store
 from scrooge.storage import logos as store_logos
 from scrooge.validation import ReconciliationError
-from scrooge.web import forms, wire
+from scrooge.web import cache, forms, wire
 from scrooge.web import uploads as uploads_
 
 _DIGEST = 12  # how much of a logo's digest its address carries, to change when the image does
 LANGUAGE_COOKIE = "scrooge_language"
+_T = TypeVar("_T")
+
+
+def _cached(
+    request: Request,
+    key: Hashable,
+    compute: Callable[[], _T],
+    stamp: tuple[object, ...],
+) -> _T:
+    read_cache: cache.ReadCache | None = getattr(request.app.state, "cache", None)
+    if read_cache is None:
+        return compute()
+    return read_cache.get_or_compute(stamp, key, compute)
+
+
+def _valued(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> networth.Valued | None:
+    return _cached(request, ("valued", owner), lambda: networth.value(conn, owner), stamp)
+
+
+def _rates(
+    request: Request,
+    conn: sqlite3.Connection,
+    days: Sequence[date],
+    stamp: tuple[object, ...],
+) -> dict[str, list[Decimal]]:
+    return _cached(
+        request,
+        ("rates", days[0], days[-1], len(days)),
+        lambda: networth.rates_on(conn, days),
+        stamp,
+    )
+
+
+def _worth(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    currency: str,
+    *,
+    stamp: tuple[object, ...],
+) -> networth.NetWorth:
+    frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
+
+    def compute() -> networth.NetWorth:
+        valued = _valued(request, conn, owner, stamp)
+        if valued is None:
+            return networth.worth_of(conn, None, currency)
+        rates = _rates(request, conn, valued.days, stamp)
+        return networth.worth_of(conn, valued, currency, rates, frozen=frozen)
+
+    return _cached(request, ("worth", owner, currency, frozen), compute, stamp)
+
+
+def _checks(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> tuple[networth.Check, ...]:
+    def compute() -> tuple[networth.Check, ...]:
+        valued = _valued(request, conn, owner, stamp)
+        if valued is None:
+            return ()
+        rates = _rates(request, conn, valued.days, stamp)
+        return networth.checks(conn, owner=owner, valued=valued, rates=rates)
+
+    return _cached(request, ("checks", owner), compute, stamp)
+
+
+def _overview_summary(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    currency: str,
+    *,
+    stamp: tuple[object, ...],
+) -> overview.Overview:
+    frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
+
+    def compute() -> overview.Overview:
+        valued = _valued(request, conn, owner, stamp)
+        if valued is None:
+            return overview.run(
+                conn,
+                owner=owner,
+                currency=currency,
+                top=overview.TOP,
+                frozen=frozen,
+            )
+        rates = _rates(request, conn, valued.days, stamp)
+        worth = _worth(request, conn, owner, currency, stamp=stamp)
+        return overview.from_worth(conn, valued, worth, rates, top=overview.TOP)
+
+    return _cached(request, ("overview", owner, currency, frozen), compute, stamp)
 
 
 def language_of(request: Request) -> str:
@@ -143,20 +244,15 @@ def _overview(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     errors: list[str] = []
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         shown = wire.unless_rate_missing(
             errors,
-            lambda: overview.run(
-                conn,
-                owner=asked.owner,
-                currency=asked.currency,
-                top=overview.TOP,
-                frozen=request.app.state.frozen,
-            ),
+            lambda: _overview_summary(request, conn, asked.owner, asked.currency, stamp=stamp),
             None,
         )
         checks = wire.unless_rate_missing(
-            errors, lambda: networth.checks(conn, owner=asked.owner), ()
+            errors, lambda: _checks(request, conn, asked.owner, stamp), ()
         )
         found = logos(request, conn)
     return JSONResponse(
@@ -177,12 +273,13 @@ def _networth(request: Request) -> Response:
         return _refused(asked.errors)
     frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
     errors: list[str] = []
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         if asked.by == "liquidity":
             errors += networth.frozen_notes(conn, frozen)
         worth = wire.unless_rate_missing(
             errors,
-            lambda: networth.run(conn, owner=asked.owner, currency=asked.currency, frozen=frozen),
+            lambda: _worth(request, conn, asked.owner, asked.currency, stamp=stamp),
             None,
         )
     series = None if worth is None else wire.series(worth, asked.by)
@@ -196,12 +293,14 @@ def _month(request: Request) -> Response:
     asked = forms.month_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = recap.run(
+            worth = _worth(request, conn, asked.owner, asked.currency, stamp=stamp)
+            shown = recap.from_worth(
                 conn,
+                worth,
                 owner=asked.owner,
-                currency=asked.currency,
                 month=asked.month,
                 ytd=asked.ytd,
             )
@@ -223,10 +322,11 @@ def _attention(request: Request) -> Response:
         return _refused(asked.errors)
     owner = asked.owner
     errors: list[str] = []
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         people = [p for p in query.people(conn) if owner in (None, p.name)]
         lines = together.lines(conn, owner)
-        checks = wire.unless_rate_missing(errors, lambda: networth.checks(conn, owner=owner), ())
+        checks = wire.unless_rate_missing(errors, lambda: _checks(request, conn, owner, stamp), ())
         unmatched: str = request.app.state.unmatched
         unsorted = attention.uncategorised(conn, owner, unmatched)
         label = store.category_labels(conn, language=language_of(request))
