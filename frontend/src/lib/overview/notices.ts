@@ -104,36 +104,32 @@ export function noticeLines(
 			action: { label: t('notices.reviewThem'), href: links.checks }
 		});
 	}
-	const unmatched = attention.unmatched;
-	if (unmatched !== null) {
-		for (const waiting of attention.uncategorised) {
-			const text = onePerson
-				? t(waiting.count === 1 ? 'notices.uncategorisedOne' : 'notices.uncategorisedMany', {
+	const unmatched = attention.unmatched ?? t('notices.uncategorisedFallback');
+	for (const waiting of attention.uncategorised) {
+		const text = onePerson
+			? t(waiting.count === 1 ? 'notices.uncategorisedOne' : 'notices.uncategorisedMany', {
+					count: waiting.count,
+					category: unmatched
+				})
+			: t(
+					waiting.count === 1 ? 'notices.uncategorisedOwnerOne' : 'notices.uncategorisedOwnerMany',
+					{
 						count: waiting.count,
+						owner: waiting.owner,
 						category: unmatched
-					})
-				: t(
-						waiting.count === 1
-							? 'notices.uncategorisedOwnerOne'
-							: 'notices.uncategorisedOwnerMany',
-						{
-							count: waiting.count,
-							owner: waiting.owner,
-							category: unmatched
-						}
-					);
-			lines.push({
-				key: `uncategorised|${waiting.owner}`,
-				kind: 'uncategorised',
-				tone: 'waiting',
-				text,
-				action: {
-					// A copy only shows the rows: their category is changed where the database is.
-					label: t(options.readOnly ? 'notices.seeThem' : 'notices.categorise'),
-					href: links.transactions({ category: unmatched, owner: waiting.owner })
-				}
-			});
-		}
+					}
+				);
+		lines.push({
+			key: `uncategorised|${waiting.owner}`,
+			kind: 'uncategorised',
+			tone: 'waiting',
+			text,
+			action: {
+				// A copy only shows the rows: their category is changed where the database is.
+				label: t(options.readOnly ? 'notices.seeThem' : 'notices.categorise'),
+				href: links.transactions({ category: unmatched, owner: waiting.owner })
+			}
+		});
 	}
 	for (const payment of attention.recurring ?? []) {
 		lines.push({

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from scrooge import categories, staging
-from scrooge.models import CashBalance, Transaction
+from scrooge.models import CashBalance, Kind, Transaction
 from scrooge.storage import db, pairs, store
 from scrooge.storage.ids import transaction_ids
 from tests.storage.conftest import NOW
@@ -950,3 +950,66 @@ def test_migration_0016_upgrades_instruments_and_enforces_option_constraints(
     )
     assert conn.execute("SELECT * FROM committed_closes").fetchall() == []
     conn.close()
+
+
+def test_waiting_in_files_and_category_id_for(conn: sqlite3.Connection) -> None:
+    store.seed_categories(conn)
+    leaves = store.leaf_categories(conn)
+    # category_id_for picks by sign, falls back across sides, handles transfers, and rejects unknown
+    assert (
+        store.category_id_for(leaves, categories.UNSORTED, Decimal(-10))
+        == (leaves["expenses", categories.UNSORTED])
+    )
+    assert (
+        store.category_id_for(leaves, categories.UNSORTED, Decimal(10))
+        == (leaves["income", categories.UNSORTED])
+    )
+    assert (
+        store.category_id_for(leaves, categories.GROCERIES, Decimal(5))
+        == (leaves["expenses", categories.GROCERIES])
+    )
+    assert (
+        store.category_id_for(leaves, categories.OWN_TRANSFER, Decimal(-50))
+        == (leaves["transfer", categories.OWN_TRANSFER])
+    )
+    with pytest.raises(store.UnknownCategoryError, match="'Nope'"):
+        store.category_id_for(leaves, "nope", Decimal(-1), "Nope")
+
+    owner_id = store.ensure_owner(conn, OWNER)
+    assert store.waiting_in_files(conn, owner_id, []) == []
+
+    first_rows = [
+        txn("-10", description="waiting expense", category="", source_file="first.csv"),
+        txn(
+            "25",
+            description="waiting transfer",
+            kind=Kind.TRANSFER,
+            category="",
+            source_file="first.csv",
+        ),
+        txn(
+            "-5",
+            description="internal row",
+            kind=Kind.INTERNAL,
+            category="",
+            source_file="first.csv",
+        ),
+        txn(
+            "-15", description="categorized", category=categories.GROCERIES, source_file="first.csv"
+        ),
+    ]
+    second_rows = [
+        txn("-20", description="other file waiting", category="", source_file="second.tsv")
+    ]
+    first = staging.stage(conn, batch(statement("migros", first_rows, filename="first.csv")), NOW)
+    second = staging.stage(
+        conn, batch(statement("revolut", second_rows, filename="second.tsv")), NOW
+    )
+    found = store.waiting_in_files(conn, owner_id, first.files)
+    assert [(row.description, row.kind) for row in found] == sorted(
+        [("waiting expense", "expense"), ("waiting transfer", "transfer")],
+        key=lambda item: next(r.id for r in found if r.description == item[0]),
+    )
+    assert [row.description for row in store.waiting_in_files(conn, owner_id, second.files)] == [
+        "other file waiting"
+    ]

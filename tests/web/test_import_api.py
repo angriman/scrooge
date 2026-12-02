@@ -1,24 +1,28 @@
 """The import of the app's own pages, through `/api/import`: from the files to what is
 committed."""
 
+import dataclasses
 import hashlib
 import io
 import zipfile
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories, classification
+from scrooge import categories, classification, staging
+from scrooge.models import CashBalance, Kind
+from scrooge.storage import db
 from scrooge.web import app as webapp
 from scrooge.web import uploads as uploads_
 from tests.conftest import INSTRUMENTS_YAML, MATURED
 from tests.fakes import FakeMaturities
-from tests.storage.helpers import PEOPLE
-from tests.web.builders import CLICKED, Site
+from tests.storage.helpers import PEOPLE, batch, statement, txn
+from tests.web.builders import BUILT, CLICKED, Site
 from tests.web.test_maturity_lookup import BILL, MATURES, undated
 
 
@@ -928,3 +932,240 @@ def test_bulk_discard_refuses_bad_payloads_committed_other_owner_csrf_and_readon
     )
     # Migros is still staged after all refused requests
     assert [f["id"] for f in _draft(site)["files"]] == [migros_file["id"]]
+
+
+def test_draft_includes_localized_unmatched_fallback_label(site: Site) -> None:
+    en = site.client.get("/api/import").json()
+    assert en["unmatched"] == categories.LABELS_EN[categories.UNSORTED]
+    it = site.client.get("/api/import", params={"lang": "it"}).json()
+    assert it["unmatched"] == categories.LABELS_IT[categories.UNSORTED]
+
+    custom_setup = dataclasses.replace(site.setup, unmatched=categories.GROCERIES)
+    client = site.app(imports=custom_setup)
+    assert (
+        client.get("/api/import").json()["unmatched"] == categories.LABELS_EN[categories.GROCERIES]
+    )
+    assert (
+        client.get("/api/import", params={"lang": "it"}).json()["unmatched"]
+        == categories.LABELS_IT[categories.GROCERIES]
+    )
+
+
+def test_commit_with_allow_uncategorized_commits_mixed_rows_surfaces_attention_and_allows_recat(
+    site: Site,
+) -> None:
+    # Stage a reconciled statement with uncategorized expense, income, and transfer rows.
+    conn = db.connect(site.database)
+    try:
+        mixed = [
+            txn(
+                "-42",
+                date=date(2026, 9, 4),
+                description="Corner Shop",
+                counterparty="Corner Shop",
+                category="",
+                source_file="mixed.csv",
+                source_ref="m1",
+            ),
+            txn(
+                "-18",
+                date=date(2026, 9, 5),
+                description="Coffee Stand",
+                counterparty="Coffee Stand",
+                category="",
+                source_file="mixed.csv",
+                source_ref="m2",
+            ),
+            txn(
+                "250",
+                date=date(2026, 9, 6),
+                description="Broker Transfer",
+                counterparty="Broker Transfer",
+                kind=Kind.TRANSFER,
+                category="",
+                source_file="mixed.csv",
+                source_ref="m3",
+            ),
+        ]
+        stmt = statement(
+            "migros",
+            mixed,
+            [CashBalance("Migros", "CHF", Decimal(1000), Decimal(1190))],
+            filename="mixed.csv",
+        )
+        staging.stage(conn, batch(stmt), BUILT)
+    finally:
+        conn.close()
+
+    draft = _draft(site)
+    [file] = draft["files"]
+    assert file["ready"] is False
+    assert file["uncategorized"] == 3
+
+    # Non-boolean allow_uncategorized is refused with 409 without mutating.
+    bad_flag = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": "yes"},
+        headers=_headers(site),
+    )
+    assert bad_flag.status_code == 409
+    assert "allow_uncategorized" in bad_flag.json()["errors"][0]
+
+    # allow_uncategorized=True with commit=False does not commit or assign Uncategorized.
+    no_commit = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": False, "allow_uncategorized": True},
+        headers=_headers(site),
+    )
+    assert no_commit.status_code == 200
+    assert no_commit.json()["committed"] is None
+    assert _draft(site)["waiting"] == 3
+
+    # Default/False allow_uncategorized still refuses commit.
+    strict = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": False},
+        headers=_headers(site),
+    )
+    assert strict.status_code == 409
+    assert strict.json()["errors"][0].startswith("Not committed:")
+
+    # Categorize 1 row inline and commit the remaining 2 (expense + transfer) as Uncategorized.
+    shop_id = next(r["id"] for r in draft["rows"] if r["description"] == "Corner Shop")
+    done = site.client.post(
+        "/api/import/categories",
+        json={
+            "owner": "Lukas",
+            "choices": [{"ids": [shop_id], "category": "Groceries", "rule": False}],
+            "commit": True,
+            "file_ids": [file["id"]],
+            "allow_uncategorized": True,
+        },
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert (done.json()["changed"], done.json()["committed"]) == (1, 1)
+    assert _draft(site)["files"] == []
+
+    # Attention surfaces both committed Uncategorized rows even though unmatched is unset ("").
+    attn = site.client.get("/api/attention").json()
+    assert attn["unmatched"] is None
+    assert attn["uncategorised"] == [{"owner": "Lukas", "count": 2}]
+
+    # Transactions filter lists both rows and marks both changeable (including Kind.TRANSFER).
+    listed = site.client.get("/api/transactions", params={"category": "Uncategorized"}).json()
+    assert listed["count"] == 2
+    by_desc = {row["description"]: row for row in listed["rows"]}
+    assert by_desc["Coffee Stand"]["kind"] == "expense"
+    assert by_desc["Coffee Stand"]["changeable"] is True
+    assert by_desc["Broker Transfer"]["kind"] == "transfer"
+    assert by_desc["Broker Transfer"]["changeable"] is True
+
+    # Re-categorizing the deferred Kind.TRANSFER row on /api/transactions/category succeeds.
+    recat = site.client.post(
+        "/api/transactions/category",
+        json={
+            "owner": "Lukas",
+            "ids": [by_desc["Broker Transfer"]["id"]],
+            "category": "Own transfer",
+            "remember": False,
+        },
+        headers=_headers(site),
+    )
+    assert recat.status_code == 200
+    assert recat.json()["changed"] == 1
+    assert site.client.get("/api/attention").json()["uncategorised"] == [
+        {"owner": "Lukas", "count": 1}
+    ]
+
+
+def test_commit_allow_uncategorized_refuses_reconciliation_gap_and_unknown_unmatched(
+    site: Site,
+) -> None:
+    conn = db.connect(site.database)
+    try:
+        # Committed Aug closing 100, staged Oct opening 50 -> MissingStatementError
+        aug = statement(
+            "migros",
+            [
+                txn(
+                    "-10",
+                    date=date(2026, 8, 5),
+                    category=categories.GROCERIES,
+                    source_file="aug.csv",
+                    source_ref="a1",
+                )
+            ],
+            [CashBalance("Migros", "CHF", Decimal(110), Decimal(100))],
+            filename="aug.csv",
+            month=date(2026, 8, 1),
+        )
+        staging.stage(conn, batch(aug, month=date(2026, 8, 1)), BUILT)
+        staging.commit(conn, owner="Lukas", now=BUILT)
+        oct_stmt = statement(
+            "migros",
+            [
+                txn(
+                    "-5",
+                    date=date(2026, 10, 5),
+                    category="",
+                    source_file="oct.csv",
+                    source_ref="o1",
+                )
+            ],
+            [CashBalance("Migros", "CHF", Decimal(50), Decimal(45))],
+            filename="oct.csv",
+            month=date(2026, 10, 1),
+        )
+        staging.stage(conn, batch(oct_stmt, month=date(2026, 10, 1)), BUILT)
+    finally:
+        conn.close()
+
+    gap = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": True},
+        headers=_headers(site),
+    )
+    assert gap.status_code == 409
+    assert gap.json()["errors"][0].startswith("Not committed:")
+    assert _draft(site)["waiting"] == 1
+
+    # Reconciled file on another account with invalid `unmatched` returns 409 Not committed.
+    conn = db.connect(site.database)
+    try:
+        sep_stmt = statement(
+            "revolut",
+            [
+                txn(
+                    "-10",
+                    account="Revolut EUR",
+                    currency="EUR",
+                    date=date(2026, 9, 5),
+                    category="",
+                    source_file="sep.tsv",
+                    source_ref="s1",
+                )
+            ],
+            [CashBalance("Revolut EUR", "EUR", Decimal(100), Decimal(90))],
+            filename="sep.tsv",
+            month=date(2026, 9, 1),
+        )
+        staging.stage(conn, batch(sep_stmt, month=date(2026, 9, 1)), BUILT)
+    finally:
+        conn.close()
+
+    sep_id = next(f["id"] for f in _draft(site)["files"] if f["filename"] == "sep.tsv")
+    bad_unmatched = site.app(imports=dataclasses.replace(site.setup, unmatched="NoSuchCategory"))
+    refused = bad_unmatched.post(
+        "/api/import/categories",
+        json={
+            "owner": "Lukas",
+            "choices": [],
+            "commit": True,
+            "file_ids": [sep_id],
+            "allow_uncategorized": True,
+        },
+        headers=_headers(site),
+    )
+    assert refused.status_code == 409
+    assert refused.json()["errors"][0].startswith("Not committed:")

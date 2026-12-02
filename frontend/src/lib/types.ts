@@ -613,6 +613,8 @@ export interface Staged {
 	choices: Transactions['choices'];
 	/** What a new expense category can go under. */
 	under: string[];
+	/** Localized label of the fallback category used when committing with uncategorized rows. */
+	unmatched: string;
 	rules: boolean;
 	/** Whether bills without a maturity can be looked up. */
 	lookup: boolean;

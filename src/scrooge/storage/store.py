@@ -285,17 +285,15 @@ def leaf_categories(conn: sqlite3.Connection) -> dict[tuple[str, str], int]:
     return {(row["side"], row["key"]): int(row["id"]) for row in rows}
 
 
-def category_for(
+def category_id_for(
     leaves: dict[tuple[str, str], int], name: str, amount: Decimal, said: str = ""
-) -> int | None:
+) -> int:
     """The category of key `name` on the side the sign points to, or on the other one;
     `said` is how it was asked for, which an error repeats (the key without it).
 
     Several keys exist on both sides (Trading, Fees, Investments): the sign decides,
     as in D1. A refund keeps its expense category although it is money coming in.
     """
-    if not name:
-        return None
     if ("transfer", name) in leaves:
         return leaves["transfer", name]
     for side in _SIDES if amount < 0 else _SIDES[::-1]:
@@ -303,6 +301,15 @@ def category_for(
             return leaves[side, name]
     msg = f"unknown category {said or name!r}"
     raise UnknownCategoryError(msg)
+
+
+def category_for(
+    leaves: dict[tuple[str, str], int], name: str, amount: Decimal, said: str = ""
+) -> int | None:
+    """Like `category_id_for`, returning None when `name` is empty."""
+    if not name:
+        return None
+    return category_id_for(leaves, name, amount, said)
 
 
 def upsert_statement_file(  # noqa: PLR0913  # one argument per column
@@ -1338,6 +1345,22 @@ def waiting(
         f"WHERE a.owner_id = ? AND {CHANGEABLE if change else WAITING} "
         f"AND t.id IN ({marks(len(ids))}) ORDER BY t.id",
         (owner, *ids),
+    ).fetchall()
+    return [Waiting(r[0], int(r[1]), r[2], r[3], r[4]) for r in rows]
+
+
+def waiting_in_files(
+    conn: sqlite3.Connection, owner: int, file_ids: Collection[int]
+) -> list[Waiting]:
+    """Rows of `owner` in `file_ids` that still need a category (`WAITING`), in id order."""
+    if not file_ids:
+        return []
+    rows = conn.execute(
+        "SELECT t.id, t.amount_nano, t.kind, t.description, t.counterparty "  # noqa: S608  # only "?" marks and the fixed text above are interpolated
+        "FROM transactions t JOIN accounts a ON a.id = t.account_id "
+        f"WHERE a.owner_id = ? AND {WAITING} "
+        f"AND t.statement_file_id IN ({marks(len(file_ids))}) ORDER BY t.id",
+        (owner, *file_ids),
     ).fetchall()
     return [Waiting(r[0], int(r[1]), r[2], r[3], r[4]) for r in rows]
 
