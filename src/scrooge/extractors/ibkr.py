@@ -66,7 +66,7 @@ _PERIOD = re.compile(r"(\w+) (\d{1,2}), (\d{4}) - (\w+) (\d{1,2}), (\d{4})")
 _MONTHS = {name: number for number, name in enumerate(calendar.month_name) if name}
 _MONTH_ABBR = {name.upper(): number for number, name in enumerate(calendar.month_abbr) if name}
 _OPTION_CATEGORIES = {"Options On Futures", "Equity and Index Options"}
-_IBKR_OPTION = re.compile(r"^(.+?)\s+(\d{1,2})([A-Z]{3})(\d{2})\s+(\d+(?:\.\d+)?)\s+([CP])$")
+_IBKR_OPTION = re.compile(r"^(.+?)\s+(?:(\d{1,2}))?([A-Z]{3})(\d{2})\s+(\d+(?:\.\d+)?)\s+([CP])$")
 _OCC_OPTION = re.compile(r"^([A-Z0-9./]+?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$")
 _CASH_SETTLE_SYMBOL = re.compile(r"\(\s*(.+?)\s*\)")
 # Shares promised and taken back before they vest never were in the account.
@@ -85,12 +85,14 @@ def extract(content: str, source_file: str) -> Extraction:
     pos_rows = sections.get("Open Positions", [])
     trade_rows = sections.get("Trades", [])
     opt_by_symbol, opt_by_underlying = _option_multipliers(info_rows, pos_rows, trade_rows)
+    opt_expiries = _option_expiries(info_rows)
     instruments = _Instruments(
         maturities=_maturities(info_rows),
         asset_tabs=_asset_tabs(info_rows),
         futures=_futures_positions(sections.get("Mark-to-Market Performance Summary", [])),
         opt_by_symbol=opt_by_symbol,
         opt_by_underlying=opt_by_underlying,
+        opt_expiries=opt_expiries,
     )
     parser = _Parser(source_file, start, end, instruments)
 
@@ -140,7 +142,7 @@ def extract(content: str, source_file: str) -> Extraction:
         balances=balances,
         end=end,
         account_id=account.get("Account", ""),
-        holdings=_holdings(pos_rows, instruments.asset_tabs, opt_by_symbol, opt_by_underlying),
+        holdings=_holdings(pos_rows, instruments),
         values=_values(sections.get("Net Asset Value", []), base),
         rates=_rates(sections.get("Forex Balances", []), base),
     )
@@ -256,15 +258,18 @@ def _asset_tabs(rows: list[_Row]) -> dict[str, str]:
     return tabs
 
 
-def _parse_option_symbol(symbol: str) -> tuple[str, date, Decimal, Literal["call", "put"]]:
-    """Parse IBKR option symbol (`NQ 16OCT26 21500 P` or OCC `ACME  261016P00100000`)."""
+def _parse_option_symbol(
+    symbol: str, expiry_override: date | None = None
+) -> tuple[str, date, Decimal, Literal["call", "put"]]:
+    """Parse IBKR option symbol (`NQ 16OCT26 21500 P`, `ZB DEC26 104 P`, or OCC)."""
     text = symbol.strip()
     found = _IBKR_OPTION.fullmatch(text)
     if found is not None:
         month = _MONTH_ABBR.get(found[3])
         if month is not None:
             try:
-                expiry = date(2000 + int(found[4]), month, int(found[2]))
+                day_of_month = int(found[2]) if found[2] else 1
+                expiry = expiry_override or date(2000 + int(found[4]), month, day_of_month)
             except ValueError:
                 pass
             else:
@@ -273,7 +278,7 @@ def _parse_option_symbol(symbol: str) -> tuple[str, date, Decimal, Literal["call
     occ = _OCC_OPTION.fullmatch(text)
     if occ is not None:
         try:
-            expiry = date(2000 + int(occ[2]), int(occ[3]), int(occ[4]))
+            expiry = expiry_override or date(2000 + int(occ[2]), int(occ[3]), int(occ[4]))
         except ValueError:
             pass
         else:
@@ -282,6 +287,23 @@ def _parse_option_symbol(symbol: str) -> tuple[str, date, Decimal, Literal["call
             return occ[1].strip(), expiry, strike, side
     msg = f"cannot parse option symbol {symbol!r}"
     raise ExtractionError(msg)
+
+
+def _option_expiries(info_rows: list[_Row]) -> dict[str, date]:
+    """Collect option expiry dates from Financial Instrument Information by Symbol/Description."""
+    expiries: dict[str, date] = {}
+    for row in info_rows:
+        if _asset_category(row) not in _OPTION_CATEGORIES:
+            continue
+        raw = row.get("Expiry", "").strip()
+        if not raw:
+            continue
+        expiry = parse_iso_date(raw, "Financial Instrument Information expiry")
+        expiries[row["Symbol"]] = expiry
+        desc = row.get("Description", "").strip()
+        if desc:
+            expiries[desc] = expiry
+    return expiries
 
 
 def _add_info_multipliers(
@@ -296,6 +318,9 @@ def _add_info_multipliers(
         mult = parse_decimal(raw, "Financial Instrument Information multiplier")
         if mult > 0:
             by_symbol[row["Symbol"]] = mult
+            desc = row.get("Description", "").strip()
+            if desc:
+                by_symbol[desc] = mult
             underlying = row.get("Underlying", "").strip()
             if underlying:
                 by_underlying[underlying] = mult
@@ -350,13 +375,16 @@ def _option_contract(
     symbol: str,
     category: str,
     mult: Decimal | None,
-    by_symbol: dict[str, Decimal],
-    by_underlying: dict[str, Decimal],
+    instruments: _Instruments,
 ) -> OptionContract:
-    underlying, expiry, strike, put_call = _parse_option_symbol(symbol)
-    resolved = (
-        mult if mult is not None else (by_symbol.get(symbol) or by_underlying.get(underlying))
+    underlying, expiry, strike, put_call = _parse_option_symbol(
+        symbol, instruments.opt_expiries.get(symbol)
     )
+    resolved = mult
+    if resolved is None:
+        resolved = instruments.opt_by_symbol.get(symbol)
+    if resolved is None:
+        resolved = instruments.opt_by_underlying.get(underlying)
     if resolved is None:
         resolved = Decimal(100) if category == "Equity and Index Options" else Decimal(1)
     if resolved <= 0:
@@ -374,12 +402,7 @@ def _position_effect(code: str) -> Literal["", "open", "close"]:
     return ""
 
 
-def _holdings(
-    rows: list[_Row],
-    asset_tabs: dict[str, str],
-    opt_by_symbol: dict[str, Decimal],
-    opt_by_underlying: dict[str, Decimal],
-) -> tuple[Holding, ...]:
+def _holdings(rows: list[_Row], instruments: _Instruments) -> tuple[Holding, ...]:
     """Shares, ETFs, bills, and options held at the end of the period. Futures settle daily
     and are left out; a statement without the section holds nothing.
 
@@ -398,12 +421,12 @@ def _holdings(
         option: OptionContract | None = None
         if is_option:
             mult = parse_decimal(row["Mult"], "Open Positions multiplier")
-            option = _option_contract(symbol, category, mult, opt_by_symbol, opt_by_underlying)
+            option = _option_contract(symbol, category, mult, instruments)
             tab = "Options"
         elif bill:
             tab = "Bonds"
         else:
-            tab = asset_tabs.get(symbol, "")
+            tab = instruments.asset_tabs.get(symbol, "")
         held.append(
             Holding(
                 account=_account(row["Currency"]),
@@ -467,6 +490,7 @@ class _Instruments:
     futures: dict[str, tuple[Decimal, Decimal]]
     opt_by_symbol: dict[str, Decimal]
     opt_by_underlying: dict[str, Decimal]
+    opt_expiries: dict[str, date]
 
 
 class _Parser:
@@ -474,11 +498,10 @@ class _Parser:
         self._source_file = source_file
         self._start = start
         self._end = end
+        self._instruments = instruments
         self._maturities = instruments.maturities
         self._asset_tabs = instruments.asset_tabs
         self._futures = instruments.futures
-        self._opt_by_symbol = instruments.opt_by_symbol
-        self._opt_by_underlying = instruments.opt_by_underlying
         # symbol -> (contracts held, notional value so far) of positions not yet closed
         self._open_futures: dict[str, tuple[Decimal, Decimal]] = {}
 
@@ -908,9 +931,7 @@ class _Parser:
         quantity = parse_decimal(row["Quantity"], "Trades quantity")
         price = parse_decimal(row["T. Price"], "Trades price")
         proceeds = parse_decimal(row["Proceeds"], "Trades proceeds")
-        option = _option_contract(
-            symbol, category, None, self._opt_by_symbol, self._opt_by_underlying
-        )
+        option = _option_contract(symbol, category, None, self._instruments)
         return [
             SecurityTrade(
                 date=self._in_period(parse_iso_date(row["Date/Time"], "Trades"), ref),
