@@ -921,3 +921,37 @@ def test_an_unknown_grant_activity_is_refused() -> None:
     content = CSV + GRANTS.replace("Stock Award Vesting", "Stock Award Forfeiture")
     with pytest.raises(UnsupportedStatementError, match="Stock Award Forfeiture"):
         ibkr.extract(content, source_file="activity.csv")
+
+
+def test_ibkr_monthly_futures_option_symbol_uses_instrument_expiry_and_multiplier() -> None:
+    trade = (
+        "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+        "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code\n"
+        "Trades,Data,Order,Options On Futures,USD,XX DEC26 100 P,"
+        '"2026-09-15, 16:00:00",-1,0.25,0.25,250,-1.5,-248.5,0,0,0,O\n'
+    )
+    info = (
+        "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,"
+        "Underlying,Listing Exch,Multiplier,Expiry,Delivery Month,Type,Strike,Code\n"
+        "Financial Instrument Information,Data,Options On Futures,OXXZ6 P1000,XX DEC26 100 P,"
+        '999999,XXZ6,CBOT,"1,000",2026-11-20,2026-12,P,100,\n'
+    )
+    with_info = ibkr.extract(CSV + trade + info, "monthly.csv")
+    [opt] = [
+        t
+        for t in with_info.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "XX DEC26 100 P"
+    ]
+    assert opt.option == OptionContract(
+        "XX", date(2026, 11, 20), Decimal(100), "put", Decimal(1000)
+    )
+
+    without_info = ibkr.extract(CSV + trade, "monthly_no_info.csv")
+    [fallback] = [
+        t
+        for t in without_info.transactions
+        if isinstance(t, SecurityTrade) and t.ticker == "XX DEC26 100 P"
+    ]
+    assert fallback.option == OptionContract(
+        "XX", date(2026, 12, 1), Decimal(100), "put", Decimal(1000)
+    )
