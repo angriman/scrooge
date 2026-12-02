@@ -220,7 +220,10 @@ describe('investments page loader benchmark persistence', () => {
 			const target = typeof input === 'string' ? input : input.toString();
 			requested.push(target);
 			const parsed = new URL(target, 'http://127.0.0.1');
-			if (parsed.pathname === '/api/performance') {
+			if (
+				parsed.pathname === '/api/performance' ||
+				parsed.pathname === '/api/portfolio-performance'
+			) {
 				return perfResponder(parsed);
 			}
 			return new Response(JSON.stringify({ holdings: null, pensions: null, errors: [] }), {
@@ -231,16 +234,17 @@ describe('investments page loader benchmark persistence', () => {
 		const event = {
 			fetch: fetchMock,
 			url: new URL(href, 'http://127.0.0.1'),
-			parent: async () => ({ session })
+			parent: async () => ({ session }),
+			untrack: <T>(fn: () => T) => fn()
 		} as unknown as Parameters<typeof load>[0];
 		const result = await load(event);
 		return { result, requested };
 	}
 
-	it('passes persisted ui.investments_compare to /api/performance', async () => {
+	it('passes persisted ui.investments_compare and accounts to /api/performance and /api/portfolio-performance', async () => {
 		const session = sampleSession({ editable: true, investments_compare: ['sp500', 'VT'] });
 		const { result, requested } = await runLoad(
-			'/app/investments?range=1y',
+			'/app/investments?owner=Anna&currency=USD&range=1y&accounts=Anna:IBKR',
 			session,
 			() =>
 				new Response(JSON.stringify({ performance: null, errors: [] }), {
@@ -253,10 +257,21 @@ describe('investments page loader benchmark persistence', () => {
 		const perfUrl = new URL(perfCalls[0], 'http://127.0.0.1');
 		expect(perfUrl.searchParams.get('range')).toBe('1y');
 		expect(perfUrl.searchParams.get('compare')).toBe('sp500|VT');
+
+		const portfolioCalls = requested.filter((item) =>
+			item.startsWith('/api/portfolio-performance')
+		);
+		expect(portfolioCalls).toHaveLength(1);
+		const portfolioUrl = new URL(portfolioCalls[0], 'http://127.0.0.1');
+		expect(portfolioUrl.searchParams.get('owner')).toBe('Anna');
+		expect(portfolioUrl.searchParams.get('currency')).toBe('USD');
+		expect(portfolioUrl.searchParams.get('range')).toBe('1y');
+		expect(portfolioUrl.searchParams.get('accounts')).toBe('Anna:IBKR');
+		expect(portfolioUrl.searchParams.get('compare')).toBe('sp500|VT');
 		expect(result?.compareSelected).toEqual(['sp500', 'VT']);
 	});
 
-	it('retries /api/performance once without compare when a stale persisted ticker returns 400', async () => {
+	it('retries /api/performance and /api/portfolio-performance once without compare when a stale persisted ticker returns 400', async () => {
 		const session = sampleSession({ editable: true, investments_compare: ['REMOVED'] });
 		const { result, requested } = await runLoad('/app/investments?range=ytd', session, (url) => {
 			if (url.searchParams.get('compare') === 'REMOVED') {
@@ -274,6 +289,15 @@ describe('investments page loader benchmark persistence', () => {
 		expect(perfCalls).toHaveLength(2);
 		expect(new URL(perfCalls[0], 'http://127.0.0.1').searchParams.get('compare')).toBe('REMOVED');
 		expect(new URL(perfCalls[1], 'http://127.0.0.1').searchParams.has('compare')).toBe(false);
+
+		const portfolioCalls = requested.filter((item) =>
+			item.startsWith('/api/portfolio-performance')
+		);
+		expect(portfolioCalls).toHaveLength(2);
+		expect(new URL(portfolioCalls[0], 'http://127.0.0.1').searchParams.get('compare')).toBe(
+			'REMOVED'
+		);
+		expect(new URL(portfolioCalls[1], 'http://127.0.0.1').searchParams.has('compare')).toBe(false);
 		expect(result?.compareSelected).toEqual([]);
 	});
 

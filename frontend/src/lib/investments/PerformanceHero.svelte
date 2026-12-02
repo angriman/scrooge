@@ -1,22 +1,33 @@
 <!--
 @component
 Portfolio Performance & Value hero card: merges headline portfolio value, cumulative TWR %,
-MWR %, gain, net flows, and benchmark return comparisons into a single-axis chart with a
-segmented toggle between TWR % (default, cumulative portfolio TWR % + selected benchmark %
-returns) and Absolute (portfolio value vs net invested in display currency). Supports pointer
-hover and keyboard scrubbing.
+MWR %, gain, net flows, account filtering, and benchmark comparisons into one fixed-height card
+with a segmented toggle between:
+- TWR % (default): cumulative portfolio TWR % + selected benchmark % returns
+- Absolute: portfolio value vs net invested in display currency
+- Attribution: cumulative gain attribution by holding, by account, or total, with Top N and
+  interactive legend filters
 -->
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Info from '@lucide/svelte/icons/info';
+	import Minus from '@lucide/svelte/icons/minus';
+	import Plus from '@lucide/svelte/icons/plus';
+	import { Popover } from 'bits-ui';
 	import { errorMessage, send } from '#lib/api.js';
-	import { placeHoverReadout } from '#lib/charts/netWorth.js';
+	import type { Day as ChartDay } from '#lib/charts/NetWorthChart.svelte';
+	import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
+	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
+	import { netWorthChartLabel, placeHoverReadout } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day, daysBetween } from '#lib/format/date.js';
-	import { currencySymbol, signedPercent } from '#lib/format/number.js';
+	import { currencySymbol, shortSigned, signedPercent, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
-	import type { PerformanceReport, PricesFetched } from '#lib/types.js';
+	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import AccountsPicker from './AccountsPicker.svelte';
 	import BaselinePicker from './BaselinePicker.svelte';
 	import { baselineLabel } from './baselines.js';
 	import {
@@ -37,12 +48,32 @@ hover and keyboard scrubbing.
 		type ChartMode,
 		type Range
 	} from './performance.js';
+	import {
+		clampTop,
+		isDefaultSelection,
+		MAX_TOP,
+		MIN_TOP,
+		parseTop,
+		shownTwrAt,
+		sliceColors,
+		sliceLabel,
+		toChartSeries,
+		TOP_PRESETS,
+		type PerfBreakdown
+	} from './portfolioPerformance.js';
 
 	interface Props {
-		performance: PerformanceReport;
+		report: PortfolioPerformanceReport;
 		range: Range;
 		ranges: readonly { value: string; label: string }[];
 		selectedRange: string;
+		mode: ChartMode;
+		onmode: (mode: ChartMode) => void;
+		by: PerfBreakdown;
+		onby: (by: PerfBreakdown) => void;
+		top: number;
+		ontop: (top: number) => void;
+		onaccounts: (accountsParam: string | null) => void;
 		compareSelected: readonly string[];
 		owner: string | null;
 		peopleCount: number;
@@ -52,31 +83,53 @@ hover and keyboard scrubbing.
 		oncompare: (next: string | null) => void;
 		/** Called after prices are fetched so the page reloads its figures. */
 		onfetched?: () => Promise<void> | void;
+		loading?: boolean;
 	}
 
 	let {
-		performance,
+		report,
 		range,
 		ranges,
 		selectedRange,
+		mode,
+		onmode,
+		by,
+		onby,
+		top,
+		ontop,
+		onaccounts,
 		compareSelected,
 		owner,
 		peopleCount,
 		token = null,
 		onrange,
 		oncompare,
-		onfetched
+		onfetched,
+		loading = false
 	}: Props = $props();
 
-	let mode = $state<ChartMode>('twr');
 	const modeOptions = $derived([
 		{ value: 'twr' as const, label: t('investments.chartModeTwr') },
-		{ value: 'absolute' as const, label: t('investments.chartModeAbsolute') }
+		{ value: 'absolute' as const, label: t('investments.chartModeAbsolute') },
+		{ value: 'attribution' as const, label: t('investments.chartModeAttribution') }
 	]);
 
-	const currency = $derived(performance.currency);
+	const attrBreakdowns = $derived([
+		{ value: 'holding' as const, label: t('investments.perfByHolding') },
+		{ value: 'account' as const, label: t('investments.perfByAccount') },
+		{ value: 'total' as const, label: t('overview.total') }
+	]);
+
+	const currency = $derived(report.currency);
 	const unit = $derived(currencySymbol(currency));
-	const totals = $derived(performance.totals);
+	const totals = $derived(report.totals);
+	const choices = $derived(report.accounts);
+	const multiplePeople = $derived(peopleCount > 1 && !owner);
+	const hasIncludedAccounts = $derived(choices.some((choice) => choice.included));
+	const isDefaultAccounts = $derived(isDefaultSelection(choices));
+	const series = $derived(report.series);
+	const baselines = $derived(report.baselines);
+
 	const heroTitle = $derived(
 		peopleCount < 2
 			? t('investments.portfolioTitle')
@@ -84,13 +137,104 @@ hover and keyboard scrubbing.
 				? t('investments.ownerPortfolioTitle', { owner })
 				: t('investments.householdPortfolioTitle')
 	);
-	const span = $derived(
-		totals && performance.first && performance.last
-			? over(range, performance.first, performance.last, totals.twr_since)
-			: ''
+
+	// Attribution mode state & derived series
+	let attrHidden = $state<ReadonlySet<string>>(new Set());
+	let attrHovered = $state<ChartDay | null>(null);
+	let pinnedSlice = $state<string | null>(null);
+	let activeSlice = $state<string | null>(null);
+	let legendHovered = $state<string | null>(null);
+	let topOpen = $state(false);
+	let notesOpen = $state(false);
+
+	$effect.pre(() => {
+		void by;
+		void top;
+		void report;
+		void range;
+		void mode;
+		attrHidden = new Set();
+		attrHovered = null;
+		pinnedSlice = null;
+		activeSlice = null;
+		legendHovered = null;
+	});
+
+	const attrData = $derived(toChartSeries(report, by, top));
+	const attrSlices = $derived(attrData.slices);
+	const attrSeries = $derived(attrData.series);
+	const attrColors = $derived(sliceColors(attrSlices));
+	const attrByKey = $derived(new Map(attrSlices.map((slice) => [slice.key, slice])));
+	const attrNameOf = $derived((key: string) => {
+		const found = attrByKey.get(key);
+		return found ? sliceLabel(found, attrSlices, multiplePeople) : key;
+	});
+	const attrVisibleSlices = $derived(attrSlices.filter((slice) => !attrHidden.has(slice.key)));
+	const attrLastIndex = $derived(Math.max(0, attrSeries.total.length - 1));
+	const attrAt = $derived(attrHovered?.index ?? attrLastIndex);
+	const attrHeadlineGain = $derived.by(() => {
+		if (!attrSeries.total.length) return null;
+		if (!attrHidden.size) return attrSeries.total[attrAt];
+		return sum(attrVisibleSlices.map((slice) => slice.values[attrAt]));
+	});
+	const attrActiveReturn = $derived(
+		shownTwrAt(report, attrSlices, attrHidden, attrHovered ? attrHovered.index : null)
 	);
-	const sinceNote = $derived(totals ? twrSinceNote(performance.first, totals.twr_since) : null);
-	const missingNote = $derived(missingBenchmarksNote(performance.missing_benchmarks));
+	const attrActiveTotalReturns = $derived.by((): readonly (string | null)[] => {
+		if (attrHidden.size === 0) return report.returns;
+		if (attrVisibleSlices.length === 1) return attrVisibleSlices[0].returns;
+		return [];
+	});
+	const attrSliceReturns = $derived(new Map(attrSlices.map((slice) => [slice.key, slice.returns])));
+	const attrOverlays = $derived(
+		baselines.map((baseline, index) => ({
+			key: baseline.key,
+			label: baselineLabel(baseline.key),
+			color: benchmarkColor(index),
+			values: baseline.values,
+			returns: baseline.returns
+		}))
+	);
+	const attrLegendItems = $derived(
+		attrSlices.map((slice) => ({
+			key: slice.key,
+			label: attrNameOf(slice.key),
+			color: attrColors.get(slice.key) ?? 'var(--data-other)',
+			value: shortSigned(slice.values[attrAt]),
+			kind: 'line' as const
+		}))
+	);
+
+	const shownTitle = $derived(
+		mode === 'attribution' && attrHidden.size > 0
+			? attrHidden.size <= attrVisibleSlices.length
+				? t('overview.without', {
+						title: heroTitle,
+						excluded: joinList([...attrHidden].map(attrNameOf))
+					})
+				: joinList(attrVisibleSlices.map((slice) => attrNameOf(slice.key)))
+			: heroTitle
+	);
+
+	const attrChartLabel = $derived(
+		netWorthChartLabel(
+			shownTitle,
+			by,
+			attrVisibleSlices.length > 0 && attrHidden.size <= attrVisibleSlices.length,
+			report.first,
+			report.last
+		)
+	);
+
+	const activeSince = $derived(
+		mode === 'attribution' ? attrActiveReturn.twrSince : (totals?.twr_since ?? null)
+	);
+	const span = $derived(
+		totals && report.first && report.last ? over(range, report.first, report.last, activeSince) : ''
+	);
+	const sinceNote = $derived(totals ? twrSinceNote(report.first, activeSince) : null);
+	const infoNotes = $derived([...(sinceNote ? [sinceNote] : []), ...report.notes]);
+	const missingNote = $derived(missingBenchmarksNote(report.missing_baselines));
 
 	let fetching = $state(false);
 	let fetchErrors = $state<string[]>([]);
@@ -105,9 +249,7 @@ hover and keyboard scrubbing.
 		fetching = true;
 		fetchErrors = [];
 		try {
-			const payload = performance.missing_benchmarks.length
-				? { compare: performance.missing_benchmarks }
-				: {};
+			const payload = report.missing_baselines.length ? { compare: report.missing_baselines } : {};
 			const answer = await send<PricesFetched>('/api/prices', payload, token);
 			const problem = errorMessage(answer);
 			if (problem !== null) {
@@ -133,41 +275,83 @@ hover and keyboard scrubbing.
 		bottom: 26,
 		left: width < 480 ? 48 : 56
 	});
-	const twrDrawn = $derived(mode === 'twr' ? twrPlot(performance.series, frame) : null);
-	const absDrawn = $derived(mode === 'absolute' ? absolutePlot(performance.series, frame) : null);
+	const twrDrawn = $derived(mode === 'twr' ? twrPlot(series, frame) : null);
+	const absDrawn = $derived(mode === 'absolute' ? absolutePlot(series, frame) : null);
 	const activeXs = $derived(
-		mode === 'twr' ? (twrDrawn?.hasReturns ? twrDrawn.xs : null) : (absDrawn?.xs ?? null)
+		mode === 'twr'
+			? twrDrawn?.hasReturns
+				? twrDrawn.xs
+				: null
+			: mode === 'absolute'
+				? (absDrawn?.xs ?? null)
+				: null
 	);
 
 	let pointed = $state<number | null>(null);
 	$effect.pre(() => {
-		void performance.series;
+		void series;
 		void mode;
 		pointed = null;
 	});
 
-	const active = $derived(
-		performance.series.length > 0
-			? performance.series[pointed ?? performance.series.length - 1]
+	const active = $derived(series.length > 0 ? series[pointed ?? series.length - 1] : null);
+	const hovering = $derived(mode !== 'attribution' && pointed !== null && active !== null);
+	const attrHovering = $derived(mode === 'attribution' && attrHovered !== null);
+	const anyHovering = $derived(hovering || attrHovering);
+	const seriesByDay = $derived(new Map(series.map((item) => [item.day, item])));
+	const attrDayPoint = $derived(
+		attrHovering && attrHovered && attrHidden.size === 0
+			? (seriesByDay.get(attrHovered.day) ?? null)
 			: null
 	);
-	const hovering = $derived(pointed !== null && active !== null);
 
-	const activeValue = $derived(hovering && active ? active.value : (totals?.end ?? '0'));
-	const activeTwr = $derived(hovering && active ? active.twr : (totals?.twr ?? null));
-	const activeGain = $derived(hovering && active ? cumulativeGain(active) : (totals?.gain ?? '0'));
+	const activeValue = $derived(
+		hovering && active ? active.value : attrDayPoint ? attrDayPoint.value : (totals?.end ?? null)
+	);
+	const activeTwr = $derived(
+		mode === 'attribution'
+			? attrActiveReturn.twr
+			: hovering && active
+				? active.twr
+				: (totals?.twr ?? null)
+	);
+	const activeGain = $derived(
+		mode === 'attribution'
+			? attrHeadlineGain
+			: hovering && active
+				? cumulativeGain(active)
+				: (totals?.gain ?? null)
+	);
 	const activeNetFlows = $derived(
-		hovering && active && totals ? netFlowsToDate(active, totals.start) : (totals?.net_flows ?? '0')
+		hovering && active && totals
+			? netFlowsToDate(active, totals.start)
+			: attrDayPoint && totals
+				? netFlowsToDate(attrDayPoint, totals.start)
+				: (totals?.net_flows ?? null)
+	);
+	const activeInvestedOrStart = $derived(
+		hovering && active
+			? active.invested
+			: attrDayPoint
+				? attrDayPoint.invested
+				: (totals?.start ?? null)
+	);
+	const hoveredDay = $derived(
+		hovering && active ? active.day : attrHovering && attrHovered ? attrHovered.day : null
+	);
+	const sublineText = $derived(
+		hoveredDay
+			? t('investments.asOfDate', { date: day(hoveredDay) })
+			: totals && span
+				? `${t('overview.twrSpan', { span })}${sinceNote ? ` · ${sinceNote}` : ''}`
+				: ''
 	);
 
-	const weekly = $derived(
-		performance.series.length > 2 &&
-			daysBetween(performance.series[1].day, performance.series[2].day) > 1
-	);
+	const weekly = $derived(series.length > 2 && daysBetween(series[1].day, series[2].day) > 1);
 
 	const readoutPlacement = $derived.by(() => {
 		const idx = pointed;
-		if (idx === null) return null;
+		if (idx === null || mode === 'attribution') return null;
 		const midY = frame.top + (HEIGHT - frame.top - frame.bottom) / 2;
 		let anchorX: number;
 		let anchorY: number;
@@ -182,7 +366,7 @@ hover and keyboard scrubbing.
 					.map((ys) => ys[idx])
 					.filter((y): y is number => y !== null && Number.isFinite(y));
 				anchorY =
-					benchYs.length > 0 ? benchYs.reduce((sum, y) => sum + y, 0) / benchYs.length : midY;
+					benchYs.length > 0 ? benchYs.reduce((acc, y) => acc + y, 0) / benchYs.length : midY;
 			}
 		} else {
 			if (!absDrawn) return null;
@@ -192,7 +376,7 @@ hover and keyboard scrubbing.
 			);
 			anchorY =
 				candidates.length > 0
-					? candidates.reduce((sum, y) => sum + y, 0) / candidates.length
+					? candidates.reduce((acc, y) => acc + y, 0) / candidates.length
 					: midY;
 		}
 		return placeHoverReadout({
@@ -217,7 +401,7 @@ hover and keyboard scrubbing.
 
 	function handleKey(event: KeyboardEvent) {
 		if (!activeXs) return;
-		const next = resolvePointIndex(event.key, pointed, performance.series.length);
+		const next = resolvePointIndex(event.key, pointed, series.length);
 		if (next === undefined) return;
 		event.preventDefault();
 		pointed = next;
@@ -242,10 +426,10 @@ hover and keyboard scrubbing.
 				day(active.day),
 				active.twr !== null ? `${t('investments.returnLegend')} ${signedPercent(active.twr)}` : ''
 			];
-			for (let i = 0; i < performance.benchmarks.length; i++) {
+			for (let i = 0; i < baselines.length; i++) {
 				const br = active.benchmark_returns[i] ?? null;
 				if (br !== null) {
-					parts.push(`${baselineLabel(performance.benchmarks[i].symbol)} ${signedPercent(br)}`);
+					parts.push(`${baselineLabel(baselines[i].key)} ${signedPercent(br)}`);
 				}
 			}
 			parts.push(
@@ -268,19 +452,26 @@ hover and keyboard scrubbing.
 	aria-labelledby="portfolio-performance"
 	data-chart-mode={mode}
 >
-	<header class="flex flex-wrap items-center justify-between gap-3">
-		<h1 id="portfolio-performance" class="text-small font-medium text-ink-secondary">
-			{heroTitle}
+	<header
+		class="flex flex-wrap items-center justify-between gap-2 lg:h-9 lg:flex-nowrap"
+		data-hero-header
+	>
+		<h1
+			id="portfolio-performance"
+			class="min-w-0 truncate text-small font-medium text-ink-secondary"
+		>
+			{shownTitle}
 		</h1>
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center justify-end gap-2 lg:shrink-0 lg:flex-nowrap">
 			<Segmented
 				label={t('investments.chartModeAria')}
 				value={mode}
 				options={modeOptions}
-				onchange={(next) => (mode = next)}
+				onchange={onmode}
 			/>
+			<AccountsPicker {choices} {multiplePeople} onchange={onaccounts} />
 			<BaselinePicker
-				options={performance.available_baselines}
+				options={report.available_baselines}
 				selected={compareSelected}
 				disabled={mode === 'absolute'}
 				disabledTitle={t('investments.benchmarksDisabledHint')}
@@ -297,171 +488,349 @@ hover and keyboard scrubbing.
 		</div>
 	</header>
 
-	{#if !totals}
-		<div class="mt-5 rounded-panel border border-line bg-sunken/60 px-4 py-8 text-center">
-			<p class="text-title font-medium text-ink">{t('investments.noRangeDataHeading')}</p>
-			<p class="mt-1 text-body text-ink-secondary">{t('investments.noRangeDataBody')}</p>
-		</div>
-	{:else}
-		<!-- Merged headline summary: portfolio value + TWR % return -->
-		<div class="mt-3">
-			<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-				<p class="text-hero font-medium tracking-tight text-ink tabular-nums">
-					<Amount value={activeValue} {currency} places={0} />
+	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+		<!-- Merged headline summary: portfolio value + TWR % return (fixed desktop height) -->
+		<div class="mt-3 sm:h-[4.25rem]">
+			<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 sm:flex-nowrap">
+				<p class="truncate text-hero font-medium tracking-tight text-ink tabular-nums">
+					{#if activeValue !== null}
+						<Amount value={activeValue} {currency} places={0} />
+					{:else}
+						–
+					{/if}
 				</p>
 				{#if activeTwr !== null}
-					<p class={cn('text-figure font-medium tracking-tight tabular-nums', tone(activeTwr, 1))}>
+					<p
+						class={cn(
+							'shrink-0 text-figure font-medium tracking-tight tabular-nums',
+							tone(activeTwr, 1)
+						)}
+					>
 						{signedPercent(activeTwr)}
 					</p>
-				{:else if !hovering}
-					<p class="text-body text-ink-muted">{t('investments.notInvested')}</p>
+				{:else if !anyHovering && totals && (mode !== 'attribution' || attrHidden.size === 0)}
+					<p class="truncate text-body text-ink-muted">{t('investments.notInvested')}</p>
 				{:else}
-					<p class="text-figure text-ink-muted tabular-nums">–</p>
+					<p class="shrink-0 text-figure text-ink-muted tabular-nums">–</p>
 				{/if}
 			</div>
-			<p class="mt-1 text-small text-ink-muted">
-				{#if hovering && active}
-					<span class="font-medium text-ink-secondary">
-						{t('investments.asOfDate', { date: day(active.day) })}
-					</span>
+			<p class="mt-1 truncate text-small text-ink-muted" title={sublineText || undefined}>
+				{#if hoveredDay}
+					<span class="font-medium text-ink-secondary">{sublineText}</span>
+				{:else if sublineText}
+					{sublineText}
 				{:else}
-					{t('overview.twrSpan', { span })}
-					{#if sinceNote}
-						· {sinceNote}
-					{/if}
+					<span aria-hidden="true">&nbsp;</span>
 				{/if}
 			</p>
 		</div>
 
-		<!-- KPI strip: Gain, Net flows, MWR, At the start / Invested -->
-		<dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-4">
+		<!-- KPI strip: Gain, Net flows, MWR, At the start / Invested (fixed desktop height) -->
+		<dl
+			class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:h-[3.75rem] sm:grid-cols-4"
+		>
 			<div>
 				<dt class="text-caption text-ink-secondary">{t('overview.gain')}</dt>
-				<dd class={cn('mt-0.5 text-title font-medium tabular-nums', tone(activeGain, 0))}>
-					<Amount value={activeGain} {currency} places={0} sign />
+				<dd
+					class={cn(
+						'mt-0.5 text-title font-medium tabular-nums',
+						activeGain === null ? 'text-ink-muted' : tone(activeGain, 0)
+					)}
+				>
+					{#if activeGain !== null}
+						<Amount value={activeGain} {currency} places={0} sign />
+					{:else}
+						–
+					{/if}
 				</dd>
 			</div>
 			<div>
 				<dt class="text-caption text-ink-secondary">{t('investments.netFlows')}</dt>
 				<dd class="mt-0.5 text-title font-medium text-ink tabular-nums">
-					<Amount value={activeNetFlows} {currency} places={0} sign />
+					{#if activeNetFlows !== null}
+						<Amount value={activeNetFlows} {currency} places={0} sign />
+					{:else}
+						<span class="text-ink-muted">–</span>
+					{/if}
 				</dd>
 			</div>
 			<div>
 				<dt class="text-caption text-ink-secondary">{t('investments.colMwr')}</dt>
-				<dd class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
-					<span class={cn('text-title font-medium tabular-nums', tone(totals.mwr, 1))}>
-						{totals.mwr === null ? '–' : signedPercent(totals.mwr)}
+				<dd class="mt-0.5 flex flex-nowrap items-baseline gap-x-1.5">
+					<span
+						class={cn(
+							'shrink-0 text-title font-medium tabular-nums',
+							totals?.mwr == null ? 'text-ink-muted' : tone(totals.mwr, 1)
+						)}
+					>
+						{totals?.mwr == null ? '–' : signedPercent(totals.mwr)}
 					</span>
-					{#if totals.mwr !== null}
-						<span class="text-caption text-ink-muted">{mwrPer(totals)}</span>
+					{#if totals?.mwr != null}
+						<span class="truncate text-caption text-ink-muted">{mwrPer(totals)}</span>
 					{/if}
 				</dd>
 			</div>
 			<div>
 				<dt class="text-caption text-ink-secondary">
-					{hovering ? t('investments.investedLabel') : t('investments.atTheStart')}
+					{hovering || attrDayPoint ? t('investments.investedLabel') : t('investments.atTheStart')}
 				</dt>
 				<dd class="mt-0.5 text-title font-medium text-ink tabular-nums">
-					<Amount
-						value={hovering && active ? active.invested : totals.start}
-						{currency}
-						places={0}
-					/>
+					{#if activeInvestedOrStart !== null}
+						<Amount value={activeInvestedOrStart} {currency} places={0} />
+					{:else}
+						<span class="text-ink-muted">–</span>
+					{/if}
 				</dd>
 			</div>
 		</dl>
 
-		<!-- Selected benchmark returns & deltas (TWR % mode) or subtle saved indicator (Absolute mode) -->
-		{#if mode === 'twr'}
-			{#if performance.benchmarks.length > 0 || missingNote || fetchErrors.length > 0}
-				<div class="mt-3 flex flex-col gap-1.5 border-t border-line pt-3">
-					{#if performance.benchmarks.length > 0}
-						<ul class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-small">
-							{#each performance.benchmarks as bench, index (bench.symbol)}
-								{@const benchRet =
-									hovering && active ? (active.benchmark_returns[index] ?? null) : bench.return}
-								{@const delta = benchmarkDelta(activeTwr, benchRet)}
-								{@const deltaText = deltaLabel(delta)}
-								<li class="flex flex-wrap items-baseline gap-x-1.5">
-									<span
-										class="inline-block h-0 w-3 shrink-0 self-center border-t-2 border-dashed"
-										style:border-color={benchmarkColor(index)}
-										aria-hidden="true"
-									></span>
-									<span class="text-ink-secondary">{baselineLabel(bench.symbol)}</span>
-									<span class="font-medium text-ink tabular-nums">
-										{benchRet === null ? '–' : signedPercent(benchRet)}
+		<!-- Fixed-height secondary toolbar / benchmark bar shared across all 3 modes -->
+		<div
+			class="mt-3 flex flex-col gap-1.5 border-t border-line pt-3 sm:h-16 sm:overflow-y-auto"
+			data-hero-toolbar
+		>
+			{#if mode === 'twr'}
+				{#if totals && baselines.length > 0}
+					<ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-small">
+						{#each baselines as bench, index (bench.key)}
+							{@const benchRet =
+								hovering && active ? (active.benchmark_returns[index] ?? null) : bench.return}
+							{@const delta = benchmarkDelta(activeTwr, benchRet)}
+							{@const deltaText = deltaLabel(delta)}
+							<li class="flex flex-wrap items-baseline gap-x-1.5">
+								<span
+									class="inline-block h-0 w-3 shrink-0 self-center border-t-2 border-dashed"
+									style:border-color={benchmarkColor(index)}
+									aria-hidden="true"
+								></span>
+								<span class="text-ink-secondary">{baselineLabel(bench.key)}</span>
+								<span class="font-medium text-ink tabular-nums">
+									{benchRet === null ? '–' : signedPercent(benchRet)}
+								</span>
+								{#if deltaText}
+									<span class={cn('text-caption tabular-nums', tone(delta, 1))}>
+										({deltaText})
 									</span>
-									{#if deltaText}
-										<span class={cn('text-caption tabular-nums', tone(delta, 1))}>
-											({deltaText})
-										</span>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-
-					{#if missingNote}
-						<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-caption text-ink-muted">
-							<span>{missingNote}</span>
-							{#if token}
-								<button
-									type="button"
-									class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
-									disabled={fetching}
-									onclick={fetchPrices}
-								>
-									{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
-								</button>
-							{/if}
-						</p>
-					{/if}
-
-					{#if fetchErrors.length > 0}
-						<div class="grid gap-0.5 text-caption text-loss" role="alert">
-							{#each fetchErrors as problem (problem)}
-								<p>{problem}</p>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			{/if}
-		{:else if compareSelected.length > 0}
-			<div
-				class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-caption text-ink-muted"
-				data-saved-benchmarks-notice
-			>
-				<span>
-					{t(
-						compareSelected.length === 1
-							? 'investments.benchmarksSavedOne'
-							: 'investments.benchmarksSavedMany',
-						{ benchmarks: joinList(compareSelected.map(baselineLabel)) }
-					)}
-				</span>
-				<button
-					type="button"
-					class="font-medium text-brand hover:text-brand-hover"
-					onclick={() => (mode = 'twr')}
-				>
-					{t('investments.switchToTwr')}
-				</button>
-			</div>
-		{/if}
-
-		<!-- Single-axis chart -->
-		{#if mode === 'twr' && twrDrawn}
-			<div class="mt-4 border-t border-line pt-4">
-				{#if !twrDrawn.hasReturns}
-					<div class="rounded-panel border border-line bg-sunken/60 px-4 py-8 text-center">
-						<p class="text-body font-medium text-ink">{t('investments.noTwrReturnsHeading')}</p>
-						<p class="mt-1 text-small text-ink-secondary">{t('investments.noTwrReturnsBody')}</p>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if missingNote}
+					<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+						<span>{missingNote}</span>
+						{#if token}
+							<button
+								type="button"
+								class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+								disabled={fetching}
+								onclick={fetchPrices}
+							>
+								{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+							</button>
+						{/if}
+					</p>
+				{/if}
+				{#if fetchErrors.length > 0}
+					<div class="grid gap-0.5 text-caption text-loss" role="alert">
+						{#each fetchErrors as problem (problem)}
+							<p>{problem}</p>
+						{/each}
+					</div>
+				{/if}
+			{:else if mode === 'absolute'}
+				{#if compareSelected.length > 0}
+					<div
+						class="flex flex-wrap items-center justify-between gap-2 text-caption text-ink-muted"
+						data-saved-benchmarks-notice
+					>
+						<span>
+							{t(
+								compareSelected.length === 1
+									? 'investments.benchmarksSavedOne'
+									: 'investments.benchmarksSavedMany',
+								{ benchmarks: joinList(compareSelected.map(baselineLabel)) }
+							)}
+						</span>
 						<button
 							type="button"
-							class="mt-3 inline-flex items-center rounded-control border border-line bg-raised px-3 py-1.5 text-small font-medium text-brand transition-colors hover:border-line-strong hover:text-brand-hover"
-							onclick={() => (mode = 'absolute')}
+							class="font-medium text-brand hover:text-brand-hover"
+							onclick={() => onmode('twr')}
+						>
+							{t('investments.switchToTwr')}
+						</button>
+					</div>
+				{/if}
+			{:else}
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<Segmented
+						label={t('overview.cutChartByAria')}
+						value={by}
+						options={attrBreakdowns}
+						onchange={onby}
+					/>
+					<div class="flex shrink-0 items-center gap-1.5">
+						{#if infoNotes.length > 0}
+							<Popover.Root bind:open={notesOpen}>
+								<Popover.Trigger
+									aria-label={t('investments.perfNotesAria')}
+									title={t('investments.perfNotesAria')}
+									class="inline-flex size-9 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink sm:size-7"
+								>
+									<Info class="size-3.5" aria-hidden="true" />
+								</Popover.Trigger>
+								<Popover.Portal>
+									<Popover.Content
+										sideOffset={6}
+										align="end"
+										class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+									>
+										<div class="grid gap-1.5 text-caption text-ink-secondary">
+											{#each infoNotes as note (note)}
+												<p>{note}</p>
+											{/each}
+										</div>
+									</Popover.Content>
+								</Popover.Portal>
+							</Popover.Root>
+						{/if}
+						{#if by !== 'total'}
+							<Popover.Root bind:open={topOpen}>
+								<Popover.Trigger
+									aria-label={t('investments.perfTopAria')}
+									class="inline-flex h-9 items-center gap-1 rounded-control border border-line bg-sunken px-2 text-small text-ink hover:border-line-strong sm:h-7"
+								>
+									<span class="tabular-nums">{t('investments.perfTopButton', { count: top })}</span>
+									<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
+								</Popover.Trigger>
+								<Popover.Portal>
+									<Popover.Content
+										sideOffset={6}
+										align="end"
+										class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
+									>
+										<div class="grid grid-cols-4 gap-1">
+											{#each TOP_PRESETS as preset (preset)}
+												<button
+													type="button"
+													onclick={() => {
+														ontop(preset);
+														topOpen = false;
+													}}
+													class={cn(
+														'min-h-9 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
+														top === preset
+															? 'bg-brand text-on-brand'
+															: 'bg-sunken text-ink-secondary hover:text-ink'
+													)}
+												>
+													{preset}
+												</button>
+											{/each}
+										</div>
+										<div
+											class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"
+										>
+											<label for="perf-top-custom" class="text-small text-ink-secondary">
+												{t('investments.perfTopCustomLabel')}
+											</label>
+											<div
+												class="inline-flex items-center rounded-control border border-line bg-sunken"
+											>
+												<button
+													type="button"
+													aria-label={t('investments.perfDecreaseTopAria')}
+													disabled={top <= MIN_TOP}
+													onclick={() => ontop(clampTop(top - 1))}
+													class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+												>
+													<Minus class="size-3.5" aria-hidden="true" />
+												</button>
+												<input
+													id="perf-top-custom"
+													type="number"
+													min={MIN_TOP}
+													max={MAX_TOP}
+													value={top}
+													onchange={(event) =>
+														ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
+													class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
+												/>
+												<button
+													type="button"
+													aria-label={t('investments.perfIncreaseTopAria')}
+													disabled={top >= MAX_TOP}
+													onclick={() => ontop(clampTop(top + 1))}
+													class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+												>
+													<Plus class="size-3.5" aria-hidden="true" />
+												</button>
+											</div>
+										</div>
+									</Popover.Content>
+								</Popover.Portal>
+							</Popover.Root>
+						{/if}
+					</div>
+				</div>
+				{#if missingNote}
+					<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+						<span>{missingNote}</span>
+						{#if token}
+							<button
+								type="button"
+								class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+								disabled={fetching}
+								onclick={fetchPrices}
+							>
+								{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+							</button>
+						{/if}
+					</p>
+				{/if}
+				{#if fetchErrors.length > 0}
+					<div class="grid gap-0.5 text-caption text-loss" role="alert">
+						{#each fetchErrors as problem (problem)}
+							<p>{problem}</p>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+		</div>
+
+		<!-- Fixed-height bordered graph box containing all 3 modes and empty/no-TWR states -->
+		<div class="mt-4 h-[312px] rounded-panel border border-line bg-sunken/25 p-3" data-chart-box>
+			{#if !totals}
+				<div class="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+					{#if !hasIncludedAccounts}
+						<p class="max-w-md text-body text-ink-muted">
+							{t('investments.perfNoAccountsSelected')}
+						</p>
+						{#if choices.length > 0 && !isDefaultAccounts}
+							<button
+								type="button"
+								onclick={() => onaccounts(null)}
+								class="mt-1 rounded-control bg-brand px-3 py-1.5 text-small font-medium text-on-brand hover:bg-brand-hover"
+							>
+								{t('investments.perfUseDefaultAccounts')}
+							</button>
+						{/if}
+					{:else}
+						<p class="text-title font-medium text-ink">{t('investments.noRangeDataHeading')}</p>
+						<p class="max-w-md text-body text-ink-secondary">{t('investments.noRangeDataBody')}</p>
+					{/if}
+				</div>
+			{:else if mode === 'twr' && twrDrawn}
+				{#if !twrDrawn.hasReturns}
+					<div class="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+						<p class="text-body font-medium text-ink">{t('investments.noTwrReturnsHeading')}</p>
+						<p class="max-w-md text-small text-ink-secondary">
+							{t('investments.noTwrReturnsBody')}
+						</p>
+						<button
+							type="button"
+							class="mt-2 inline-flex items-center rounded-control border border-line bg-raised px-3 py-1.5 text-small font-medium text-brand transition-colors hover:border-line-strong hover:text-brand-hover"
+							onclick={() => onmode('absolute')}
 						>
 							{t('investments.switchToAbsolute')}
 						</button>
@@ -479,8 +848,8 @@ hover and keyboard scrubbing.
 							tabindex="0"
 							aria-label={t('investments.twrChartAria')}
 							aria-valuemin={0}
-							aria-valuemax={Math.max(0, performance.series.length - 1)}
-							aria-valuenow={pointed ?? Math.max(0, performance.series.length - 1)}
+							aria-valuemax={Math.max(0, series.length - 1)}
+							aria-valuenow={pointed ?? Math.max(0, series.length - 1)}
 							aria-valuetext={liveAnnouncement || undefined}
 							onpointermove={point}
 							onpointerdown={point}
@@ -523,7 +892,7 @@ hover and keyboard scrubbing.
 							{#if twrDrawn.twrArea}
 								<path d={twrDrawn.twrArea} style:fill="var(--brand-soft)" />
 							{/if}
-							{#each twrDrawn.benchmarkReturns as line, index (performance.benchmarks[index]?.symbol ?? index)}
+							{#each twrDrawn.benchmarkReturns as line, index (baselines[index]?.key ?? index)}
 								{#if line}
 									<path
 										d={line}
@@ -548,7 +917,7 @@ hover and keyboard scrubbing.
 									class="stroke-ink-muted"
 									stroke-dasharray="2 2"
 								/>
-								{#each twrDrawn.benchmarkReturnYs as ys, index (performance.benchmarks[index]?.symbol ?? index)}
+								{#each twrDrawn.benchmarkReturnYs as ys, index (baselines[index]?.key ?? index)}
 									{#if ys[pointed] !== null}
 										<circle
 											cx={twrDrawn.xs[pointed]}
@@ -603,7 +972,7 @@ hover and keyboard scrubbing.
 											{active.twr === null ? '–' : signedPercent(active.twr)}
 										</span>
 									</li>
-									{#each performance.benchmarks as bench, index (bench.symbol)}
+									{#each baselines as bench, index (bench.key)}
 										{@const benchRet = active.benchmark_returns[index] ?? null}
 										<li class="flex items-center justify-between gap-3">
 											<span class="flex min-w-0 items-center gap-1.5 text-ink-secondary">
@@ -612,7 +981,7 @@ hover and keyboard scrubbing.
 													style:border-color={benchmarkColor(index)}
 													aria-hidden="true"
 												></span>
-												<span class="truncate">{baselineLabel(bench.symbol)}</span>
+												<span class="truncate">{baselineLabel(bench.key)}</span>
 											</span>
 											<span class="shrink-0 text-ink">
 												{benchRet === null ? '–' : signedPercent(benchRet)}
@@ -646,39 +1015,8 @@ hover and keyboard scrubbing.
 					</div>
 
 					<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
-
-					<!-- Legend & caption -->
-					<div
-						class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary"
-					>
-						<span class="flex items-center gap-1.5">
-							<span class="h-0.5 w-3 bg-brand" aria-hidden="true"></span>
-							{t('investments.returnLegend')}
-						</span>
-						{#each performance.benchmarks as bench, index (bench.symbol)}
-							<span class="flex items-center gap-1.5">
-								<span
-									class="h-0 w-3 border-t-[1.5px] border-dashed"
-									style:border-color={benchmarkColor(index)}
-									aria-hidden="true"
-								></span>
-								{baselineLabel(bench.symbol)}
-							</span>
-						{/each}
-					</div>
-
-					<p class="mt-1.5 text-caption text-ink-muted">
-						{t('investments.twrChartNote', {
-							weekly: weekly ? t('investments.weeklyNote') : ''
-						})}
-						{#if performance.benchmarks.length > 0}
-							{' '}{t('investments.benchmarkPriceNote', { currency: unit })}
-						{/if}
-					</p>
 				{/if}
-			</div>
-		{:else if mode === 'absolute' && absDrawn}
-			<div class="mt-4 border-t border-line pt-4">
+			{:else if mode === 'absolute' && absDrawn}
 				<div class="mb-1 flex items-center justify-between text-caption text-ink-muted">
 					<span>{t('investments.valueAxisLabel', { currency: unit })}</span>
 				</div>
@@ -691,8 +1029,8 @@ hover and keyboard scrubbing.
 						tabindex="0"
 						aria-label={t('investments.absoluteChartAria', { currency: unit })}
 						aria-valuemin={0}
-						aria-valuemax={Math.max(0, performance.series.length - 1)}
-						aria-valuenow={pointed ?? Math.max(0, performance.series.length - 1)}
+						aria-valuemax={Math.max(0, series.length - 1)}
+						aria-valuenow={pointed ?? Math.max(0, series.length - 1)}
 						aria-valuetext={liveAnnouncement || undefined}
 						onpointermove={point}
 						onpointerdown={point}
@@ -833,11 +1171,61 @@ hover and keyboard scrubbing.
 				</div>
 
 				<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
+			{:else if mode === 'attribution' && attrSeries.total.length >= 2}
+				<PerformanceChart
+					series={attrSeries}
+					colors={attrColors}
+					nameOf={attrNameOf}
+					back={null}
+					hidden={attrHidden}
+					overlays={attrOverlays}
+					totalReturns={attrActiveTotalReturns}
+					sliceReturns={attrSliceReturns}
+					{currency}
+					totalLabel={t('investments.viewPerformance')}
+					highlighted={legendHovered}
+					bind:pinned={pinnedSlice}
+					bind:activeSlice
+					label={attrChartLabel}
+					bind:hovered={attrHovered}
+					class="h-full w-full"
+				/>
+			{:else}
+				<div class="flex h-full items-center justify-center px-4 text-center">
+					<p class="text-body text-ink-muted">{t('investments.perfLoading')}</p>
+				</div>
+			{/if}
+		</div>
 
-				<!-- Legend & caption -->
-				<div
-					class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary"
-				>
+		<!-- Fixed-height legend & caption slot with generous spacing below the graph frame -->
+		<div class="mt-4 h-20 overflow-y-auto" data-legend-box>
+			{#if totals && mode === 'twr' && twrDrawn?.hasReturns}
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
+					<span class="flex items-center gap-1.5">
+						<span class="h-0.5 w-3 bg-brand" aria-hidden="true"></span>
+						{t('investments.returnLegend')}
+					</span>
+					{#each baselines as bench, index (bench.key)}
+						<span class="flex items-center gap-1.5">
+							<span
+								class="h-0 w-3 border-t-[1.5px] border-dashed"
+								style:border-color={benchmarkColor(index)}
+								aria-hidden="true"
+							></span>
+							{baselineLabel(bench.key)}
+						</span>
+					{/each}
+				</div>
+				<p class="mt-1.5 text-caption text-ink-muted">
+					{t('investments.twrChartNote', {
+						weekly: weekly ? t('investments.weeklyNote') : ''
+					})}
+					{#if baselines.length > 0}
+						{' '}{t('investments.benchmarkPriceNote', { currency: unit })}
+					{/if}
+				</p>
+			{:else if totals && mode === 'absolute' && absDrawn}
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
 					<span class="flex items-center gap-1.5">
 						<span class="h-0.5 w-3 bg-brand" aria-hidden="true"></span>
 						{t('investments.portfolioValueLegend')}
@@ -850,13 +1238,57 @@ hover and keyboard scrubbing.
 						{t('investments.netInvestedLegend')}
 					</span>
 				</div>
-
 				<p class="mt-1.5 text-caption text-ink-muted">
 					{t('investments.absoluteChartNote', {
 						weekly: weekly ? t('investments.weeklyNote') : ''
 					})}
 				</p>
-			</div>
-		{/if}
-	{/if}
+			{:else if totals && mode === 'attribution' && attrSeries.total.length >= 2}
+				<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<SeriesLegend
+						items={attrLegendItems}
+						hidden={attrHidden}
+						highlighted={activeSlice}
+						pinned={pinnedSlice !== null}
+						onhover={(key) => (legendHovered = key)}
+						onchange={(next) => (attrHidden = next)}
+						label={t('overview.partsShownAria')}
+					/>
+					{#if baselines.length > 0}
+						<ul
+							class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small"
+							aria-label={t('baselines.legendAria')}
+						>
+							{#each baselines as baseline, index (baseline.key)}
+								{@const baselineReturn = attrHovering
+									? (baseline.returns[attrAt] ?? null)
+									: baseline.return}
+								<li class="flex items-center gap-1.5 py-1">
+									<span
+										class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
+										style:border-color={benchmarkColor(index)}
+										aria-hidden="true"
+									></span>
+									<span
+										class="max-w-36 truncate text-ink-secondary"
+										title={baselineLabel(baseline.key)}
+									>
+										{baselineLabel(baseline.key)}
+									</span>
+									<span class="text-ink tabular-nums">
+										{shortSigned(baseline.values[attrAt] ?? baseline.gain)}
+									</span>
+									{#if baselineReturn !== null}
+										<span class="text-caption text-ink-muted tabular-nums">
+											({signedPercent(baselineReturn)})
+										</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	</div>
 </section>

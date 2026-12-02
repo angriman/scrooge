@@ -217,7 +217,8 @@ export interface XTick {
 	anchor: 'start' | 'middle' | 'end';
 }
 
-export type ChartMode = 'twr' | 'absolute';
+export const CHART_MODES = ['twr', 'absolute', 'attribution'] as const;
+export type ChartMode = (typeof CHART_MODES)[number];
 
 export interface TwrPlot {
 	/** Whether at least one non-null percentage return exists across the series. */

@@ -80,9 +80,9 @@ export function isTableOpen(url: Address): boolean {
 }
 
 /** Where opening or closing the secondary data-table dialog goes; null when already in that state.
- * Opening sets `?table=1` while preserving other query parameters (such as `?view=performance`);
- * closing removes `table` and clears any legacy `view=table`, always pushing so Back/Forward
- * reopens or closes the dialog cleanly. */
+ * Opening sets `?table=1` while preserving other query parameters; closing removes `table` and
+ * clears any legacy `view=table`, always pushing so Back/Forward reopens or closes the dialog
+ * cleanly. */
 export function tableNavigation(
 	url: Address,
 	open: boolean
