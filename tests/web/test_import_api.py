@@ -4,18 +4,21 @@ committed."""
 import hashlib
 import io
 import zipfile
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories
+from scrooge import categories, classification
 from scrooge.web import app as webapp
 from scrooge.web import uploads as uploads_
+from tests.conftest import INSTRUMENTS_YAML, MATURED
 from tests.fakes import FakeMaturities
 from tests.storage.helpers import PEOPLE
-from tests.web.builders import Site
+from tests.web.builders import CLICKED, Site
 from tests.web.test_maturity_lookup import BILL, MATURES, undated
 
 
@@ -377,3 +380,283 @@ def test_a_rule_is_added_only_for_someone_the_config_names_and_never_on_a_copy(
     copy = site.app(imports=site.setup, rules=rules, read_only=True)
     sent = {"owner": "Lukas", "id": "x"}
     assert copy.post("/api/import/rules", json=sent, headers=_headers(site)).status_code == 403
+
+
+def _tasty_with_extra_trade(site: Site, symbol: str, instrument_type: str = "Equity") -> None:
+    tasty = site.folder / "tastytrade.csv"
+    extra = (
+        f"2026-09-05T14:00:00+0200,Trade,Buy to Open,BUY_TO_OPEN,{symbol},{instrument_type},"
+        f'Bought 5 {symbol} @ 10.00,"-50.00",5,-10.00,0.00,0.00,,,,,,,900000099,"-50.00",USD\n'
+    )
+    tasty.write_text(tasty.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+
+def test_unknown_instrument_tabs_are_resolved_inline_and_restaged(site: Site) -> None:
+    # Existing entry for WIDG has price_symbol but no tab; BETA is completely unlisted.
+    site.setup.instruments.write_text(
+        "# Keep comment\n"
+        "instruments:\n"
+        "  WIDG: {price_symbol: WIDG.DE}\n"
+        f"  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    _tasty_with_extra_trade(site, "BETA")
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG", "BETA"]
+    assert stopped["bills"] == []
+    assert "undated" not in stopped
+    key = stopped["held"]
+    assert isinstance(key, str)
+    assert key
+
+    # Attempting TreasuryDirect lookup on a tab-only held batch returns 409 and keeps the token.
+    with_lookup = site.app(imports=site.setup, maturities=FakeMaturities({BILL: MATURES}))
+    stopped2 = with_lookup.post(
+        "/api/import",
+        data={"owner": "Lukas"},
+        files=site.uploads("tastytrade.csv"),
+        headers=_headers(site),
+    ).json()
+    no_bills = with_lookup.post(
+        "/api/import/maturities", json={"held": stopped2["held"]}, headers=_headers(site)
+    )
+    assert no_bills.status_code == 409
+    assert no_bills.json()["held"] == stopped2["held"]
+
+    resolved = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs", "BETA": "Stocks"}},
+        headers=_headers(site),
+    )
+    assert resolved.status_code == 200
+    body = resolved.json()
+    assert body["errors"] == []
+    assert "WIDG (ETFs)" in body["notice"]
+    assert "BETA (Stocks)" in body["notice"]
+    assert body["imported"]["files"][0]["staged"] is True
+    assert site.count("statement_files") == 1
+
+    # Merged without clobbering existing price_symbol or header comment.
+    loaded = classification.load_instruments(site.setup.instruments)
+    assert loaded["WIDG"] == classification.Instrument(tab="ETFs", price_symbol="WIDG.DE")
+    assert loaded["BETA"] == classification.Instrument(tab="Stocks")
+    assert "# Keep comment\n" in site.setup.instruments.read_text(encoding="utf-8")
+
+    # Token is consumed after successful resolution.
+    again = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert again.status_code == 409
+    assert again.json()["held"] is None
+    assert "no longer kept" in again.json()["errors"][0]
+
+
+def test_ticker_classified_as_bonds_triggers_maturity_prompt_then_manual_resolve(
+    site: Site,
+) -> None:
+    site.setup.instruments.write_text(
+        f"instruments:\n  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG"]
+    first_key = stopped["held"]
+
+    # Classify WIDG as Bonds: saving succeeds, re-staging hits UnknownMaturityError for WIDG.
+    next_step = site.client.post(
+        "/api/import/resolve",
+        json={"held": first_key, "instruments": {"WIDG": "Bonds"}},
+        headers=_headers(site),
+    )
+    assert next_step.status_code == 409
+    body = next_step.json()
+    assert "WIDG (Bonds)" in body["notice"]
+    assert body["instruments"] == []
+    assert body["bills"] == ["WIDG"]
+    assert body["undated"] == {"bills": ["WIDG"], "held": None}
+    second_key = body["held"]
+    assert isinstance(second_key, str)
+    assert second_key != first_key
+
+    # Now supply the maturity inline; merges into {tab: Bonds} and stages cleanly.
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": second_key, "maturities": {"WIDG": "2027-06-15"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+    assert classification.load_instruments(site.setup.instruments)["WIDG"] == (
+        classification.Instrument(tab="Bonds", maturity=date(2027, 6, 15))
+    )
+
+
+def test_partial_treasurydirect_lookup_saves_found_and_falls_back_to_manual_maturity(
+    site: Site,
+) -> None:
+    bill2 = "912797XX3"
+    _tasty_with_extra_trade(site, bill2, instrument_type="Fixed Income Security")
+    # Only BILL is known to TreasuryDirect; bill2 is unknown.
+    undated(site, FakeMaturities({BILL: MATURES}))
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["bills"] == [BILL, bill2]
+    key = stopped["held"]
+    assert stopped["undated"] == {"bills": [BILL, bill2], "held": key}
+
+    partial = site.client.post("/api/import/maturities", json={"held": key}, headers=_headers(site))
+    assert partial.status_code == 409
+    body = partial.json()
+    assert body["held"] == key
+    assert body["bills"] == [bill2]
+    assert body["undated"] == {"bills": [bill2], "held": key}
+    assert body["lookup_failed"] is True
+    assert f"{BILL} matures on 2026-12-24" in body["notice"]
+    assert classification.load_instruments(site.setup.instruments)[BILL].maturity == MATURES
+
+    # Enter the remaining unknown bill's maturity manually without re-uploading.
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "maturities": {bill2: "2027-03-18"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+    assert classification.load_instruments(site.setup.instruments)[bill2].maturity == date(
+        2027, 3, 18
+    )
+
+
+def test_manual_maturity_works_when_treasurydirect_is_disabled(site: Site) -> None:
+    undated(site, None)
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["undated"] == {"bills": [BILL], "held": None}
+    key = stopped["held"]
+    assert isinstance(key, str)
+    assert key
+
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+
+
+def test_resolve_validation_config_and_expiry_errors_preserve_or_clear_held(site: Site) -> None:
+    site.setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG"]
+    assert stopped["bills"] == [BILL]
+    key = stopped["held"]
+
+    # Bad JSON shapes return 400 and leave held intact.
+    for bad in (
+        {"held": key, "extra": 1},
+        {"held": ""},
+        {"held": key, "instruments": "ETFs"},
+        {"held": key, "maturities": ["2026-12-24"]},
+    ):
+        resp = site.client.post("/api/import/resolve", json=bad, headers=_headers(site))
+        assert resp.status_code == 400
+    resp_list = site.client.post("/api/import/resolve", json=["nope"], headers=_headers(site))
+    assert resp_list.status_code == 400
+
+    # Domain validation errors return 400 with held prompt still attached.
+    for invalid in (
+        {"held": key, "instruments": {}, "maturities": {}},
+        {"held": key, "instruments": {"OTHER": "Stocks"}},
+        {"held": key, "instruments": {"WIDG": "Crypto"}},
+        {"held": key, "maturities": {"OTHER": "2026-12-24"}},
+        {"held": key, "maturities": {BILL: "2026-02-30"}},
+    ):
+        resp = site.client.post("/api/import/resolve", json=invalid, headers=_headers(site))
+        assert resp.status_code == 400
+        assert resp.json()["held"] == key
+        assert resp.json()["instruments"] == ["WIDG"]
+        assert resp.json()["bills"] == [BILL]
+
+    # Malformed instruments.yaml returns 409 while preserving held so fixing & retrying works.
+    site.setup.instruments.write_text("instruments: [\n", encoding="utf-8")
+    broken = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert broken.status_code == 409
+    assert broken.json()["held"] == key
+
+    # Restore valid instruments.yaml and retry with the same held key -> succeeds.
+    site.setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    ok = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert ok.status_code == 200
+    assert site.count("statement_files") == 1
+
+    # Expired held token returns 409 with held=None.
+    site.setup.instruments.write_text(
+        INSTRUMENTS_YAML.replace("  WIDG: {tab: ETFs}\n", "") + MATURED, encoding="utf-8"
+    )
+    stopped2 = _upload(site, "tastytrade.csv")
+    key2 = stopped2["held"]
+    kept = site.client.app.state.held  # type: ignore[attr-defined]
+    kept[key2] = replace(kept[key2], until=CLICKED)
+    expired = site.client.post(
+        "/api/import/resolve",
+        json={"held": key2, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert expired.status_code == 409
+    assert expired.json()["held"] is None
+    assert "no longer kept" in expired.json()["errors"][0]
+    assert key2 not in kept
+
+
+def test_resolve_enforces_token_origin_and_configuration(site: Site) -> None:
+    # Missing X-Token -> 403.
+    assert site.client.post("/api/import/resolve", json={"held": "x"}).status_code == 403
+    # Wrong Origin -> 403.
+    assert (
+        site.client.post(
+            "/api/import/resolve",
+            json={"held": "x"},
+            headers={**_headers(site), "Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+    # App without imports -> 404.
+    no_imports = site.app()
+    assert (
+        no_imports.post(
+            "/api/import/resolve", json={"held": "x"}, headers=_headers(site)
+        ).status_code
+        == 404
+    )
+    # App with imports but instruments_path=None -> 404 and upload emits held=None.
+    no_inst = site.app(imports=site.setup)
+    no_inst.app.state.instruments_path = None  # type: ignore[attr-defined]
+    site.setup.instruments.write_text(
+        INSTRUMENTS_YAML.replace("  WIDG: {tab: ETFs}\n", "") + MATURED, encoding="utf-8"
+    )
+    stopped = no_inst.post(
+        "/api/import",
+        data={"owner": "Lukas"},
+        files=site.uploads("tastytrade.csv"),
+        headers=_headers(site),
+    )
+    assert stopped.status_code == 409
+    assert stopped.json()["held"] is None
+    assert (
+        no_inst.post("/api/import/resolve", json={"held": "x"}, headers=_headers(site)).status_code
+        == 404
+    )

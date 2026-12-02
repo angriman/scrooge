@@ -16,8 +16,10 @@ from scrooge.classification import (
     classify,
     load_instruments,
     load_rules,
+    merge_instruments,
     normalize_instrument,
     normalize_instrument_symbol,
+    parse_maturity,
     personal_file,
     problems,
     read_instruments,
@@ -658,3 +660,82 @@ def test_instrument_validation_errors_and_rollback(
     with pytest.raises(OSError, match="disk full"):
         upsert_instrument(fresh, "NEW", Instrument(tab="Stocks"))
     assert not fresh.exists()
+
+
+def test_resolve_instruments_collects_every_missing_tab_and_undated_bill_together() -> None:
+    trades = [
+        _trade("ALFA"),
+        _trade("BETA"),
+        _trade("ALFA"),
+        _trade("912797ZZ1", "Bonds"),
+        _trade("912797XX3", "Bonds"),
+        _trade("912797ZZ1", "Bonds"),
+    ]
+    with pytest.raises(UnknownInstrumentError) as error:
+        resolve_instruments(trades, {})
+    assert not isinstance(error.value, UnknownMaturityError)
+    assert error.value.tickers == ("ALFA", "BETA")
+    assert error.value.bills == ("912797ZZ1", "912797XX3")
+    assert "ALFA, BETA: no asset tab" in str(error.value)
+    assert "912797ZZ1, 912797XX3: no maturity date" in str(error.value)
+
+
+def test_merge_instruments_merges_fields_preserves_comments_and_validates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "instruments.yaml"
+    # Creates a new file cleanly when absent, with unquoted ISO dates.
+    created = merge_instruments(
+        path,
+        tabs={" ALFA ": "Stocks"},
+        maturities={"912797ZZ1": "2026-12-24"},
+    )
+    assert created == {
+        "ALFA": Instrument(tab="Stocks"),
+        "912797ZZ1": Instrument(maturity=date(2026, 12, 24)),
+    }
+    assert "maturity: 2026-12-24\n" in path.read_text(encoding="utf-8")
+
+    # Merges into existing entries without wiping existing ticker/price_symbol/tab fields.
+    path.write_text(
+        "# Header comment\n"
+        "instruments:\n"
+        "  ALFA: {ticker: ALFA_X, price_symbol: ALFA.DE}\n"
+        "  912797ZZ1: {tab: Bonds}\n"
+        "# Footer comment\n",
+        encoding="utf-8",
+    )
+    merged = merge_instruments(
+        path,
+        tabs={"ALFA": "ETFs", "BETA": "Bonds"},
+        maturities={"912797ZZ1": date(2026, 12, 24), "BETA": "2027-03-15"},
+    )
+    assert merged["ALFA"] == Instrument(tab="ETFs", ticker="ALFA_X", price_symbol="ALFA.DE")
+    assert merged["912797ZZ1"] == Instrument(tab="Bonds", maturity=date(2026, 12, 24))
+    assert merged["BETA"] == Instrument(tab="Bonds", maturity=date(2027, 3, 15))
+    text = path.read_text(encoding="utf-8")
+    assert "# Header comment\n" in text
+    assert "# Footer comment\n" in text
+
+    # Validation failures never touch disk.
+    before = text
+    with pytest.raises(ConfigError, match="no instrument tabs or maturities"):
+        merge_instruments(path)
+    with pytest.raises(ConfigError, match="tab must be one of"):
+        merge_instruments(path, tabs={"ALFA": "Crypto"})
+    with pytest.raises(ConfigError, match="maturity must be a date"):
+        merge_instruments(path, maturities={"912797ZZ1": ""})
+    with pytest.raises(ConfigError, match="maturity must be a date"):
+        parse_maturity("2026-02-30", "912797ZZ1")
+    assert path.read_text(encoding="utf-8") == before
+
+    # Rollback on write error.
+    def fail_write(target: Path, _text: str) -> None:
+        target.write_text("broken", encoding="utf-8")
+        msg = "disk full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(yamlfiles, "write", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        merge_instruments(path, tabs={"GAMMA": "Stocks"})
+    assert path.read_text(encoding="utf-8") == before

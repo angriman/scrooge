@@ -961,6 +961,23 @@ export const it: Messages = {
 		'Aggiungi la scadenza di {bills} in instruments.yaml, poi importa nuovamente i file.',
 	'import.addMaturitiesHintMany':
 		'Aggiungi le scadenze di {bills} in instruments.yaml, poi importa nuovamente i file.',
+	'import.addInstrumentsHintOne':
+		'Aggiungi {symbols} in instruments.yaml, poi importa nuovamente i file.',
+	'import.addInstrumentsHintMany':
+		'Aggiungi {symbols} in instruments.yaml, poi importa nuovamente i file.',
+	'import.resolveInstrumentsTitle': 'Scegli la classe di attività per ogni strumento sconosciuto',
+	'import.resolveInstrumentsNote':
+		'Salvato in instruments.yaml prima di reimportare gli stessi file.',
+	'import.resolveTabForAria': 'Classe di attività per {symbol}',
+	'import.resolveMaturitiesTitle': 'Inserisci le date di scadenza dei T-bill',
+	'import.resolveMaturitiesNote':
+		'Salvato in instruments.yaml (AAAA-MM-GG) prima di reimportare gli stessi file.',
+	'import.resolveMaturityForAria': 'Data di scadenza per {bill}',
+	'import.resolveSaveCta': 'Salva e reimporta',
+	'import.resolveSaving': 'Salvataggio e reimportazione…',
+	'import.resolveMissingTabsError': 'Scegli una classe di attività per: {symbols}.',
+	'import.resolveInvalidMaturitiesError':
+		'Inserisci una data di scadenza valida (AAAA-MM-GG) per: {bills}.',
 	'import.notImported': 'Non importato: {problem}',
 	'import.notAStatement': 'Non è un estratto, ignorato',
 	'import.notRead': 'Impossibile leggere il file',

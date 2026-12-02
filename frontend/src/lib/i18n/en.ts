@@ -944,6 +944,21 @@ export const en = {
 		'Add when {bills} matures to instruments.yaml, then import the files again.',
 	'import.addMaturitiesHintMany':
 		'Add when {bills} mature to instruments.yaml, then import the files again.',
+	'import.addInstrumentsHintOne': 'Add {symbols} to instruments.yaml, then import the files again.',
+	'import.addInstrumentsHintMany':
+		'Add {symbols} to instruments.yaml, then import the files again.',
+	'import.resolveInstrumentsTitle': 'Choose an asset class for each unknown instrument',
+	'import.resolveInstrumentsNote':
+		'Saved to instruments.yaml before importing the same files again.',
+	'import.resolveTabForAria': 'Asset class for {symbol}',
+	'import.resolveMaturitiesTitle': 'Enter T-bill maturity dates',
+	'import.resolveMaturitiesNote':
+		'Saved to instruments.yaml (YYYY-MM-DD) before importing the same files again.',
+	'import.resolveMaturityForAria': 'Maturity date for {bill}',
+	'import.resolveSaveCta': 'Save & re-import',
+	'import.resolveSaving': 'Saving and re-importing…',
+	'import.resolveMissingTabsError': 'Choose an asset class for: {symbols}.',
+	'import.resolveInvalidMaturitiesError': 'Enter a valid maturity date (YYYY-MM-DD) for: {bills}.',
 	'import.notImported': 'Not imported: {problem}',
 	'import.notAStatement': 'Not a statement, left out',
 	'import.notRead': 'Could not be read',

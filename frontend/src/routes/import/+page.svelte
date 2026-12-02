@@ -14,6 +14,7 @@
 	import UploadResult from '#lib/import/UploadResult.svelte';
 	import Waiting from '#lib/import/Waiting.svelte';
 	import { fresh, toSend, type GroupChoice } from '#lib/import/choices.js';
+	import type { ResolvePayload } from '#lib/import/resolve.js';
 	import type { CategorizeResult, RuleSuggestion, Staged, Upload } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -53,6 +54,9 @@
 	let answer = $state<Upload | null>(null);
 	let uploading = $state(false);
 	let looking = $state(false);
+	let resolving = $state(false);
+	let lookupFailed = $state(false);
+	let resolveError = $state<string | null>(null);
 	let removing = $state<number | null>(null);
 	let saving = $state<'save' | 'commit' | null>(null);
 	let problems = $state<string[]>([]);
@@ -78,6 +82,8 @@
 		void owner;
 		untrack(() => {
 			answer = null;
+			lookupFailed = false;
+			resolveError = null;
 			committed = null;
 			problems = [];
 			clearOffers();
@@ -89,6 +95,8 @@
 		form.set('owner', staged.owner);
 		for (const file of files) form.append('file', file);
 		uploading = true;
+		lookupFailed = false;
+		resolveError = null;
 		committed = null;
 		clearOffers();
 		answer = (await send<Upload>('/api/import', form, token)).sent;
@@ -98,8 +106,42 @@
 
 	async function lookUp(held: string) {
 		looking = true;
-		answer = (await send<Upload>('/api/import/maturities', { held }, token)).sent;
+		resolveError = null;
+		const done = await send<Upload>('/api/import/maturities', { held }, token);
 		looking = false;
+		if (!done.ok && done.sent.held === undefined && !done.sent.undated && answer?.held) {
+			lookupFailed = true;
+			resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+			return;
+		}
+		answer = done.sent;
+		lookupFailed = Boolean(done.sent.lookup_failed);
+		await invalidate('api:import');
+	}
+
+	async function resolveMetadata(payload: ResolvePayload) {
+		resolving = true;
+		resolveError = null;
+		const done = await send<Upload>('/api/import/resolve', payload, token);
+		resolving = false;
+		if (!done.ok) {
+			if (done.sent.held === null) {
+				answer = done.sent;
+				lookupFailed = false;
+			} else if (done.sent.held && done.sent.held !== payload.held) {
+				answer = done.sent;
+				lookupFailed = Boolean(done.sent.lookup_failed);
+			} else if (done.sent.held) {
+				answer = done.sent;
+				if (done.sent.lookup_failed) lookupFailed = true;
+			} else {
+				resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+			}
+			await invalidate('api:import');
+			return;
+		}
+		answer = done.sent;
+		lookupFailed = false;
 		await invalidate('api:import');
 	}
 
@@ -225,7 +267,16 @@
 
 {#if answer}
 	<div class="mt-4">
-		<UploadResult {answer} owner={staged.owner} {looking} onlookup={lookUp} />
+		<UploadResult
+			{answer}
+			owner={staged.owner}
+			{looking}
+			{resolving}
+			{lookupFailed}
+			{resolveError}
+			onlookup={lookUp}
+			onresolve={resolveMetadata}
+		/>
 	</div>
 {/if}
 
