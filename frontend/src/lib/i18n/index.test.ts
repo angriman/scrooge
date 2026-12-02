@@ -7,12 +7,18 @@ describe('i18n', () => {
 	test('switches between English and Italian and formats placeholders', () => {
 		setLanguage('en');
 		expect(getLanguage()).toBe('en');
-		expect(t('nav.overview')).toBe('Overview');
+		expect(t('nav.overview')).toBe('Home');
+		expect(t('overview.pageTitle')).toBe('Home · scrooge');
+		expect(t('nav.cashflow')).toBe('Cash flow');
+		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Overview, 1Y');
 		expect(t('nav.completeUpTo', { date: '30 Sep 2026' })).toBe('Complete up to 30 Sep 2026');
 
 		setLanguage('it');
 		expect(getLanguage()).toBe('it');
-		expect(t('nav.overview')).toBe('Panoramica');
+		expect(t('nav.overview')).toBe('Home');
+		expect(t('overview.pageTitle')).toBe('Home · scrooge');
+		expect(t('nav.cashflow')).toBe('Flussi di cassa');
+		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Panoramica, 1Y');
 		expect(t('nav.completeUpTo', { date: '30 Set 2026' })).toBe('Completo fino al 30 Set 2026');
 
 		setLanguage('en');
