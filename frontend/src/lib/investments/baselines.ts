@@ -1,5 +1,9 @@
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { BaselineKind, BaselineOption } from '#lib/types.js';
+import type { BaselineKind, BaselineOption, UIPreferences } from '#lib/types.js';
+
+export const COMPARE_STORAGE_KEY = 'scrooge-investments-compare';
+
+let memoryCompare: string[] | null = null;
 
 const PRESET_NAME_KEYS: Readonly<Record<string, MessageKey>> = {
 	sp500: 'baselines.name.sp500',
@@ -44,11 +48,10 @@ export function baselineSubtitle(option: BaselineOption): string {
 	return lower in PRESET_SUB_KEYS ? t(PRESET_SUB_KEYS[lower]) : option.symbols.join(' · ');
 }
 
-export function parseCompareParam(raw: string | null): string[] {
-	if (!raw) return [];
+export function normalizeCompareList(values: readonly string[]): string[] {
 	const seen = new Set<string>();
 	const result: string[] = [];
-	for (const part of raw.split(/[|,]/)) {
+	for (const part of values) {
 		const normalized = normalizeBaselineKey(part);
 		if (normalized && !seen.has(normalized)) {
 			seen.add(normalized);
@@ -56,6 +59,107 @@ export function parseCompareParam(raw: string | null): string[] {
 		}
 	}
 	return result;
+}
+
+export function parseCompareParam(raw: string | null): string[] {
+	if (!raw) return [];
+	return normalizeCompareList(raw.split(/[|,]/));
+}
+
+function defaultStorage(): Storage | null {
+	try {
+		return typeof localStorage !== 'undefined' ? localStorage : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Read the persisted Investments benchmark list from `localStorage`.
+ * Returns `null` when unset or corrupt so callers can fall back to `ui.investments_compare`;
+ * returns `[]` when explicitly cleared (`'[]'`). Falls back to an in-memory session copy when
+ * storage is unavailable or throws (`SecurityError`). */
+export function readStoredCompare(
+	storage: Pick<Storage, 'getItem'> | null | undefined = defaultStorage()
+): string[] | null {
+	if (!storage) {
+		return memoryCompare === null ? null : [...memoryCompare];
+	}
+	let raw: string | null;
+	try {
+		raw = storage.getItem(COMPARE_STORAGE_KEY);
+	} catch {
+		return memoryCompare === null ? null : [...memoryCompare];
+	}
+	if (raw === null) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (
+			!Array.isArray(parsed) ||
+			!parsed.every((item): item is string => typeof item === 'string')
+		) {
+			return null;
+		}
+		return normalizeCompareList(parsed);
+	} catch {
+		return null;
+	}
+}
+
+/** Persist the chosen Investments benchmark list to `localStorage` (storing `'[]'` when cleared).
+ * Falls back to an in-memory session copy when storage is unavailable or throws. */
+export function writeStoredCompare(
+	next: readonly string[],
+	storage: Pick<Storage, 'setItem'> | null | undefined = defaultStorage()
+): void {
+	const normalized = normalizeCompareList(next);
+	if (!storage) {
+		memoryCompare = [...normalized];
+		return;
+	}
+	try {
+		storage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(normalized));
+		memoryCompare = null;
+	} catch {
+		// Ignore blocked or full storage; keep the selection for this session.
+		memoryCompare = [...normalized];
+	}
+}
+
+/** Clear the in-memory blocked-storage fallback (intended for tests). */
+export function resetStoredCompareFallback(): void {
+	memoryCompare = null;
+}
+
+export interface ResolvedCompare {
+	selected: string[];
+	explicit: boolean;
+}
+
+/** Resolve the Investments benchmark selection with precedence:
+ * 1. Explicit `?compare=...` URL parameter (including empty `?compare=`)
+ * 2. Browser `localStorage` when `!ui.editable` (read-only mode or no `scrooge.yaml`)
+ * 3. `ui.investments_compare` from `scrooge.yaml`. */
+export function resolveCompareSelection(
+	searchParams: Pick<URLSearchParams, 'has' | 'get'>,
+	ui: Pick<UIPreferences, 'editable' | 'investments_compare'>,
+	storage?: Pick<Storage, 'getItem'> | null
+): ResolvedCompare {
+	if (searchParams.has('compare')) {
+		return {
+			selected: parseCompareParam(searchParams.get('compare')),
+			explicit: true
+		};
+	}
+	if (!ui.editable) {
+		const stored = storage === undefined ? readStoredCompare() : readStoredCompare(storage);
+		if (stored !== null) {
+			return { selected: stored, explicit: false };
+		}
+	}
+	return {
+		selected: normalizeCompareList(ui.investments_compare),
+		explicit: false
+	};
 }
 
 export function sanitizeCompareParam(raw: string | null): string | null {

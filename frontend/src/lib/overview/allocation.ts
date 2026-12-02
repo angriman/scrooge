@@ -1,6 +1,7 @@
-// Helpers for the overview allocation card: breakdown modes and screen-reader labels.
+// Helpers for the overview allocation card: breakdown modes, zero-balance cash filtering,
+// negative-cash detection, and screen-reader labels.
 
-import { percent } from '#lib/format/number.js';
+import { money, percent } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { CashPart, Part } from '#lib/types.js';
 
@@ -37,7 +38,24 @@ export function allocationChartLabel(
 	return t(keys.parts, { parts });
 }
 
+/** Screen-reader label for the diverging horizontal cash bar chart (including negative balances). */
+export function cashDivergingChartLabel(parts: readonly CashPart[]): string {
+	if (!parts.length) return t('overview.allocationCashDivergingAria');
+	const items = parts.map((part) => `${part.name} ${money(part.native, 0)}`).join(', ');
+	return t('overview.allocationCashDivergingWithPartsAria', { parts: items });
+}
+
 /** Whether `part` is a native-currency cash row rather than a net-worth `Part`. */
 export function isCashPart(part: AllocationSlice): part is CashPart {
 	return 'native' in part;
+}
+
+/** Filter out cash currencies whose native balance rounds to zero at display precision (`places=0`). */
+export function visibleCashParts(parts: readonly CashPart[]): CashPart[] {
+	return parts.filter((part) => money(part.native, 0) !== '0');
+}
+
+/** Whether any visible cash currency has a negative native balance. */
+export function hasNegativeCash(parts: readonly CashPart[]): boolean {
+	return visibleCashParts(parts).some((part) => part.native.trim().startsWith('-'));
 }

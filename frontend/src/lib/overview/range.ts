@@ -78,6 +78,25 @@ export function rangeLabel(range: Range, first: Day | null): string {
 	}
 }
 
+/** Inline lowercase timeframe phrasing shown directly after a delta or gain:
+ * `past month`, `past 6 months`, `this year`, `past year`, `in 2025`, `since 1 Aug 2026`. */
+export function rangePhrase(range: Range, first: Day | null): string {
+	switch (range) {
+		case '1m':
+			return t('range.phrasePastMonth');
+		case '6m':
+			return t('range.phrasePast6Months');
+		case '1y':
+			return t('range.phrasePastYear');
+		case 'ytd':
+			return t('range.phraseThisYear');
+		case 'all':
+			return first ? t('range.phraseSinceDay', { date: day(first) }) : t('range.phraseSinceStart');
+		default:
+			return isYearRange(range) ? t('range.phraseInYear', { year: range }) : range;
+	}
+}
+
 export interface Moved {
 	before: Amount;
 	/** How much moved, less what came into view within the range. */

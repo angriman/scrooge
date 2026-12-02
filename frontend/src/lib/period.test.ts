@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
+	BASE_RANGES,
 	choose,
 	chosen,
 	isRange,
 	parseRange,
+	resolveRange,
 	standardRangeOptions,
 	type Preset
 } from './period.js';
@@ -12,8 +14,8 @@ import {
 const OFFERED: Preset[] = [
 	{ key: '1m', from: '2026-09', to: '', range: '1m' },
 	{ key: '6m', from: '2026-04', to: '', range: '6m' },
-	{ key: '1y', from: '2025-10', to: '', range: '1y' },
 	{ key: 'ytd', from: '2026', to: '', range: 'ytd' },
+	{ key: '1y', from: '2025-10', to: '', range: '1y' },
 	{ key: '2025', from: '2025', to: '2025', range: '2025' },
 	{ key: 'all', from: '2024', to: '', range: 'all' }
 ];
@@ -21,13 +23,15 @@ const at = (query: string) => new URL(`http://scrooge.test/app/cashflow${query}`
 
 describe('isRange and parseRange', () => {
 	it('accepts standardized presets and four-digit years, rejecting deprecated or invalid values', () => {
-		for (const valid of ['1m', '6m', '1y', 'ytd', '2025', '2024', 'all']) {
+		expect(BASE_RANGES).toEqual(['1m', '6m', 'ytd', '1y', 'all']);
+		for (const valid of ['1m', '6m', 'ytd', '1y', '2025', '2024', 'all']) {
 			expect(isRange(valid)).toBe(true);
 		}
 		for (const invalid of ['3m', '3y', '5y', '12m', '0000', '999', '20250', 'abc', '']) {
 			expect(isRange(invalid)).toBe(false);
 		}
 		expect(parseRange('6M', 'ytd')).toBe('6m');
+		expect(parseRange('ALL', '1y')).toBe('all');
 		expect(parseRange('2025', 'ytd')).toBe('2025');
 		expect(parseRange('3y', '1y')).toBe('1y');
 		expect(parseRange(null, 'ytd')).toBe('ytd');
@@ -35,32 +39,29 @@ describe('isRange and parseRange', () => {
 });
 
 describe('standardRangeOptions', () => {
-	it('omits prior calendar years and All when history starts in the current year', () => {
+	it('omits All when history starts in the current year or bounds are missing', () => {
 		expect(standardRangeOptions('2026-01-15', '2026-09-30')).toEqual([
 			{ value: '1m', label: '1M' },
 			{ value: '6m', label: '6M' },
-			{ value: '1y', label: '1Y' },
-			{ value: 'ytd', label: 'YTD' }
+			{ value: 'ytd', label: 'YTD' },
+			{ value: '1y', label: '1Y' }
 		]);
-		expect(standardRangeOptions(null, null).map((o) => o.value)).toEqual(['1m', '6m', '1y', 'ytd']);
+		expect(standardRangeOptions(null, null).map((o) => o.value)).toEqual(['1m', '6m', 'ytd', '1y']);
 	});
 
-	it('includes up to two prior calendar years reached by history plus All', () => {
+	it('orders presets 1M, 6M, YTD, 1Y, All on multi-year history without prior calendar years', () => {
 		expect(standardRangeOptions('2025-07-01', '2026-09-30').map((o) => o.value)).toEqual([
 			'1m',
 			'6m',
-			'1y',
 			'ytd',
-			'2025',
+			'1y',
 			'all'
 		]);
 		expect(standardRangeOptions('2022-03-01', '2026-09-30').map((o) => o.value)).toEqual([
 			'1m',
 			'6m',
-			'1y',
 			'ytd',
-			'2025',
-			'2024',
+			'1y',
 			'all'
 		]);
 	});
@@ -71,15 +72,37 @@ describe('standardRangeOptions', () => {
 			expect(standardRangeOptions('2024-01-01', '2026-09-30')).toEqual([
 				{ value: '1m', label: '1M' },
 				{ value: '6m', label: '6M' },
-				{ value: '1y', label: '1A' },
 				{ value: 'ytd', label: 'YTD' },
-				{ value: '2025', label: '2025' },
-				{ value: '2024', label: '2024' },
+				{ value: '1y', label: '1A' },
 				{ value: 'all', label: 'Tutto' }
 			]);
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('resolveRange', () => {
+	it('accepts offered presets and in-history calendar years, falling back otherwise', () => {
+		const multiYear = standardRangeOptions('2024-03-01', '2026-09-30');
+		expect(resolveRange('ytd', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('ytd');
+		expect(resolveRange('all', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('all');
+		expect(resolveRange('2025', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('2025');
+		expect(resolveRange('2024', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('2024');
+		expect(resolveRange('2026', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('2026');
+		// Out-of-history years fall back so charts never plot an empty/unbounded window.
+		expect(resolveRange('2020', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('1y');
+		expect(resolveRange('2027', multiYear, '1y', '2024-03-01', '2026-09-30')).toBe('1y');
+
+		// Single-year history rejects unoffered `all` and prior years, while keeping current year.
+		const singleYear = standardRangeOptions('2026-01-15', '2026-09-30');
+		expect(resolveRange('all', singleYear, '1y', '2026-01-15', '2026-09-30')).toBe('1y');
+		expect(resolveRange('2025', singleYear, '1y', '2026-01-15', '2026-09-30')).toBe('1y');
+		expect(resolveRange('2026', singleYear, '1y', '2026-01-15', '2026-09-30')).toBe('2026');
+
+		// Missing history bounds reject calendar years.
+		expect(resolveRange('2025', singleYear, '1y', null, '2026-09-30')).toBe('1y');
+		expect(resolveRange('2025', singleYear, '1y', '2024-03-01', null)).toBe('1y');
 	});
 });
 

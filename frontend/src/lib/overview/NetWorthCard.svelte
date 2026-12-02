@@ -23,7 +23,7 @@ dialog.
 	import { pruneHidden } from '#lib/charts/seriesFilter.js';
 	import { downloadCsv } from '#lib/format/csv.js';
 	import { addDays, day } from '#lib/format/date.js';
-	import { currencySymbol, money, short, sum } from '#lib/format/number.js';
+	import { short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths, Series } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -39,6 +39,7 @@ dialog.
 		change as moveOf,
 		rangeLabel,
 		rangeOptions,
+		rangePhrase,
 		rangeWindow,
 		type Range
 	} from './range.js';
@@ -151,15 +152,6 @@ dialog.
 			arrivedBetween(arrivals, activeWindow.base, activeWindow.end)
 		);
 	});
-	const leftOut = $derived(change && change.arrived !== '0' ? change.arrived : null);
-	const leftOutText = $derived(
-		leftOut
-			? t('overview.leavesOutArrived', {
-					amount: money(leftOut, 0),
-					currency: currencySymbol(currency)
-				})
-			: ''
-	);
 	const whenText = $derived(
 		hovered
 			? t('overview.onDay', { date: day(hovered.day) })
@@ -197,6 +189,9 @@ dialog.
 		{ value: 'performance' as const, label: t('overview.viewPerformance') }
 	]);
 	const ranges = $derived(rangeOptions(series.first, lastDay));
+	const selectedRange = $derived<Range | ''>(
+		ranges.some((option) => option.value === range) ? range : ''
+	);
 	const legendItems = $derived(
 		series.parts.map((part) => ({
 			key: part.name,
@@ -242,10 +237,8 @@ dialog.
 	{#if view === 'performance' && performanceHeader}
 		{@render performanceHeader()}
 	{:else}
-		<!-- Net worth and how it moved, side by side: their names on one line, their figures on one
-		     baseline. On a phone, the one under the other. -->
 		<div
-			class="grid grid-cols-1 gap-x-10 px-5 pt-5 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']"
+			class="grid grid-cols-1 gap-x-6 px-5 pt-5 [grid-template-areas:'title'_'figure'_'moved'_'when'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']"
 		>
 			<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
 				{shownTitle}
@@ -256,39 +249,26 @@ dialog.
 			>
 				<Amount value={headline} {currency} />
 			</p>
-			<p class="mt-1 text-small text-ink-muted [grid-area:when] sm:truncate" title={whenText}>
-				{whenText}
-			</p>
-			<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
-				{rangeLabel(range, series.first)}
-			</p>
 			<Performance
 				amount={change?.amount ?? null}
 				percent={change?.percent ?? null}
-				class="mt-1 min-h-9 [grid-area:moved] sm:min-h-0 sm:justify-end sm:text-right"
+				size="compact"
+				suffix={rangePhrase(range, series.first)}
+				class="mt-1.5 min-h-6 [grid-area:moved]"
 			/>
-			{#if leftOut}
-				<p
-					class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:max-w-64 sm:justify-self-end sm:truncate sm:text-right md:max-w-88 lg:max-w-lg"
-					title={leftOutText}
-				>
-					{leftOutText}
-				</p>
-			{:else}
-				<p
-					class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right"
-					aria-hidden="true"
-				>
-					&nbsp;
-				</p>
-			{/if}
+			<p
+				class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
+				title={whenText}
+			>
+				{whenText}
+			</p>
 		</div>
 	{/if}
 
 	<div
-		class="mt-4 flex flex-col items-end gap-2 px-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-end lg:gap-1.5 xl:gap-2"
+		class="mt-4 flex flex-col gap-2 px-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-1.5 xl:gap-2"
 	>
-		<div class="flex max-w-full flex-wrap items-center justify-end gap-2 lg:contents">
+		<div class="max-w-full self-start lg:self-auto">
 			<Segmented
 				label={t('overview.showAria')}
 				value={view}
@@ -302,6 +282,10 @@ dialog.
 					onview(chosen);
 				}}
 			/>
+		</div>
+		<div
+			class="flex max-w-full flex-wrap items-center justify-end gap-2 self-end lg:ml-auto lg:self-auto lg:gap-1.5 xl:gap-2"
+		>
 			{#if view === 'chart' && breakdowns.length > 1}
 				<Segmented
 					label={t('overview.cutChartByAria')}
@@ -312,23 +296,25 @@ dialog.
 			{:else if view === 'performance' && performanceBreakdown}
 				{@render performanceBreakdown()}
 			{/if}
-		</div>
-		<div class="flex max-w-full flex-wrap items-center justify-end gap-2 lg:contents">
 			{#if view === 'performance' && performanceControls}
 				{@render performanceControls()}
 			{/if}
-			<Segmented
-				label={t('overview.rangeAria')}
-				value={range}
-				options={ranges}
-				onchange={onrange}
-			/>
-			<TableButton
-				bind:ref={tableButton}
-				label={t('overview.openTableAria')}
-				open={tableOpen}
-				onclick={() => ontableopen(!tableOpen)}
-			/>
+			<div class="flex max-w-full items-center gap-2 lg:gap-1.5 xl:gap-2">
+				<Segmented
+					label={t('overview.rangeAria')}
+					value={selectedRange}
+					options={ranges}
+					onchange={(chosen) => {
+						if (chosen) onrange(chosen);
+					}}
+				/>
+				<TableButton
+					bind:ref={tableButton}
+					label={t('overview.openTableAria')}
+					open={tableOpen}
+					onclick={() => ontableopen(!tableOpen)}
+				/>
+			</div>
 		</div>
 	</div>
 

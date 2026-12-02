@@ -7,7 +7,6 @@ year. Choosing a row opens its details in the side panel.
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { HeldInstrument } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -75,7 +74,7 @@ year. Choosing a row opens its details in the side panel.
 		aria-hidden="true"
 	>
 		<span>{t('investments.colHolding')}</span>
-		<span>{t('holdings.colShare')}</span>
+		<span class="text-right">{t('holdings.colShare')}</span>
 		<span class="text-right">{t('holdings.colValue')}</span>
 		<span class="text-right">{t(returnHeaderKey(sort))}</span>
 		<span class="size-4"></span>
@@ -138,30 +137,27 @@ year. Choosing a row opens its details in the side panel.
 							</span>
 						</span>
 					</span>
-					<span class="hidden items-center gap-2 sm:flex">
-						<Share share={holding.share} {color} class="w-14" />
-						<span class="text-small text-ink-secondary tabular-nums">{percent(holding.share)}</span>
-					</span>
-					<span class="text-right">
+					<Share
+						share={holding.share}
+						{color}
+						showLabel
+						class="hidden justify-end sm:inline-flex"
+					/>
+					<span class="flex items-center justify-end text-right">
 						<Amount value={holding.value} {currency} places={0} />
 					</span>
-					<span class="hidden text-right sm:block">
+					<span class="hidden items-center justify-end text-right text-small leading-tight sm:flex">
 						{#if sort === 'year'}
 							{@const year = yearOf(holding.returns)}
 							{#if year === null}
-								<span class="text-small text-ink-muted">{t('holdings.notHeldAllYear')}</span>
+								<span class="text-ink-muted">{t('holdings.notHeldAllYear')}</span>
 							{:else}
-								<Change
-									amount={year.amount}
-									percent={year.percent}
-									label={t('range.1y')}
-									class="text-small"
-								/>
+								<Change amount={year.amount} percent={year.percent} label={t('range.1y')} />
 							{/if}
 						{:else if holding.gain === null}
-							<span class="text-small text-ink-muted">{t('holdings.costNotKnown')}</span>
+							<span class="text-ink-muted">{t('holdings.costNotKnown')}</span>
 						{:else}
-							<Change amount={holding.gain} percent={holding.return_percent} class="text-small" />
+							<Change amount={holding.gain} percent={holding.return_percent} />
 						{/if}
 					</span>
 					<ChevronRight

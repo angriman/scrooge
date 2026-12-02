@@ -163,7 +163,7 @@ describe('semantic colour tokens and WCAG contrast', () => {
 				}
 			});
 
-			it('assigns distinct hex colours to every non-card asset class and keeps Liquid distinct from all assets', () => {
+			it('assigns distinct hex colours to every non-card asset class and maps Liquid to orange and Frozen to slate', () => {
 				const assetHexes = ASSET_TOKENS.map((token) => hex(token));
 				expect(new Set(assetHexes).size).toBe(ASSET_TOKENS.length);
 
@@ -171,6 +171,9 @@ describe('semantic colour tokens and WCAG contrast', () => {
 				const frozenHex = hex('--liquidity-frozen');
 				expect(liquidHex).not.toBe(frozenHex);
 				expect(assetHexes).not.toContain(liquidHex);
+				expect(assetHexes).not.toContain(frozenHex);
+				expect(theme.vars.get('--liquidity-liquid')).toMatch(/^var\(--orange-/);
+				expect(theme.vars.get('--liquidity-frozen')).toMatch(/^var\(--slate-/);
 			});
 		});
 	}

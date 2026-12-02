@@ -168,12 +168,12 @@ def test_performance_is_over_the_year_to_date_unless_another_range_is_asked() ->
         wrong = forms.performance_view({"range": bad})
         assert (wrong.range, wrong.errors) == (
             "ytd",
-            (f"'{bad}' is not one of 1m, 6m, 1y, ytd, all or a year.",),
+            (f"'{bad}' is not one of 1m, 6m, ytd, 1y, all or a year.",),
         )
         bad_analysis = forms.analysis_view({"range": bad})
         assert (bad_analysis.range, bad_analysis.errors) == (
             None,
-            (f"'{bad}' is not one of 1m, 6m, 1y, ytd, all or a year.",),
+            (f"'{bad}' is not one of 1m, 6m, ytd, 1y, all or a year.",),
         )
     assert forms.analysis_view({"range": "2025"}).range == "2025"
     assert forms.analysis_view({"range": "6M"}).range == "6m"

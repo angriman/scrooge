@@ -14,6 +14,7 @@ import {
 	sanitizeAccountsParam,
 	selectedLeafKeys,
 	shownTwr,
+	shownTwrAt,
 	sliceColors,
 	sliceLabel,
 	toChartSeries,
@@ -34,6 +35,7 @@ function makeSlice(
 		twr: null,
 		twr_since: null,
 		values: ['0.00', '0.00'],
+		returns: [],
 		...overrides
 	};
 }
@@ -238,6 +240,7 @@ describe('portfolioPerformance helpers', () => {
 		expect(cut.map((s) => s.key)).toEqual(['a', 't', 'others']);
 		expect(cut[2].values).toEqual(['0.00', '8.10', '35.20']);
 		expect(cut[2].gain).toBe('35.20');
+		expect(cut[2].returns).toEqual([]);
 
 		const colors = sliceColors(cut);
 		expect(colors.get('others')).toBe('var(--data-other)');
@@ -251,15 +254,27 @@ describe('portfolioPerformance helpers', () => {
 			symbol: 'CH0000000011',
 			name: 'Alpha World',
 			twr: '12.40',
-			values: ['0.00', '200.00'],
+			values: ['0.00', '100.00', '200.00'],
+			returns: [null, '6.00', '12.40'],
 			gain: '200.00'
+		});
+		const secondHolding = makeSlice({
+			key: 'h2',
+			kind: 'holding',
+			symbol: 'ACME',
+			name: 'Acme ETF',
+			twr: '5.00',
+			values: ['0.00', '20.00', '50.00'],
+			returns: ['0.00', '2.00', '5.00'],
+			gain: '50.00'
 		});
 		const trading = makeSlice({
 			key: 'trading',
 			kind: 'trading',
 			name: 'Trading',
 			twr: null,
-			values: ['0.00', '80.00'],
+			values: ['0.00', '40.00', '80.00'],
+			returns: [],
 			gain: '80.00'
 		});
 		expect(sliceLabel(isinFund, [isinFund, trading], true)).toBe('Alpha World');
@@ -275,17 +290,18 @@ describe('portfolioPerformance helpers', () => {
 			accounts: CHOICES,
 			totals: {
 				start: '1000.00',
-				end: '1280.00',
+				end: '1330.00',
 				net_flows: '0.00',
-				gain: '280.00',
+				gain: '330.00',
 				twr: '28.00',
 				mwr: '28.00',
 				mwr_a_year: false,
 				twr_since: null
 			},
-			values: ['0.00', '280.00'],
+			values: ['0.00', '160.00', '330.00'],
+			returns: ['0.00', '14.50', '28.00'],
 			by_account: [],
-			by_holding: [isinFund, trading],
+			by_holding: [isinFund, secondHolding, trading],
 			baselines: [],
 			missing_baselines: [],
 			available_baselines: [],
@@ -293,9 +309,16 @@ describe('portfolioPerformance helpers', () => {
 		};
 
 		const built = toChartSeries(report, 'holding', 5);
-		expect(built.series.parts).toHaveLength(2);
+		expect(built.series.parts).toHaveLength(3);
 		expect(shownTwr(report, built.slices, new Set()).twr).toBe('28.00');
-		expect(shownTwr(report, built.slices, new Set(['trading'])).twr).toBe('12.40');
-		expect(shownTwr(report, built.slices, new Set(['h1'])).twr).toBeNull();
+		expect(shownTwrAt(report, built.slices, new Set(), 1).twr).toBe('14.50');
+		expect(shownTwr(report, built.slices, new Set(['trading', 'h2'])).twr).toBe('12.40');
+		expect(shownTwrAt(report, built.slices, new Set(['trading', 'h2']), 0).twr).toBeNull();
+		expect(shownTwrAt(report, built.slices, new Set(['trading', 'h2']), 1).twr).toBe('6.00');
+		// Multi-slice partial filtering has no combined TWR.
+		expect(shownTwrAt(report, built.slices, new Set(['trading']), 1).twr).toBeNull();
+		// Single slice without TWR returns (e.g. Trading) resolves to null.
+		expect(shownTwr(report, built.slices, new Set(['h1', 'h2'])).twr).toBeNull();
+		expect(shownTwrAt(report, built.slices, new Set(['h1', 'h2']), 1).twr).toBeNull();
 	});
 });

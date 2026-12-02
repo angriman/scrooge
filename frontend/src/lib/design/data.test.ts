@@ -21,7 +21,7 @@ describe('shared semantic asset class colour map', () => {
 });
 
 describe('shared semantic liquidity colour map', () => {
-	it('assigns distinct --liquidity-* tokens for Liquid and Frozen, with Liquid distinct from all assets', () => {
+	it('assigns distinct --liquidity-* tokens for Liquid and Frozen, distinct from all assets', () => {
 		const liquid = liquidityColor('Liquid');
 		const frozen = liquidityColor('Frozen');
 		expect(liquid).toBe(LIQUIDITY_COLORS.Liquid);
@@ -30,7 +30,9 @@ describe('shared semantic liquidity colour map', () => {
 		expect(frozen).toMatch(/^var\(--liquidity-[a-z0-9-]+\)$/);
 		expect(liquid).not.toBe(frozen);
 		expect(Object.values(ASSET_COLORS)).not.toContain(liquid);
+		expect(Object.values(ASSET_COLORS)).not.toContain(frozen);
 		expect(liquid).not.toBe(assetColor('Card'));
+		expect(frozen).not.toBe(assetColor('Card'));
 	});
 
 	it('uses fallback token for unknown liquidity buckets', () => {

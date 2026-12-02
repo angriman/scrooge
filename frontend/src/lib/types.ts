@@ -183,6 +183,8 @@ export interface MonthRecap {
 	ytd: boolean;
 	/** Calendar months covered (1 for a month; 1–12 for YTD). */
 	months: number;
+	/** Day `before` is measured on: eve of the period, or first day of history in mid-year YTD. */
+	before_day: Day | null;
 	before: Amount | null;
 	after: Amount;
 	moved: Amount | null;
@@ -881,6 +883,7 @@ export interface PortfolioBaseline {
 	gain: Amount;
 	end: Amount;
 	values: Amount[];
+	returns: (Amount | null)[];
 }
 
 /** What holding a baseline returned in percent, over the days the time-weighted return
@@ -959,6 +962,7 @@ export interface PortfolioSlice {
 	twr: Amount | null;
 	twr_since: Day | null;
 	values: Amount[];
+	returns: (Amount | null)[];
 }
 
 export interface PortfolioPerformanceReport {
@@ -971,6 +975,7 @@ export interface PortfolioPerformanceReport {
 	accounts: PortfolioAccountChoice[];
 	totals: Measured | null;
 	values: Amount[];
+	returns: (Amount | null)[];
 	by_account: PortfolioSlice[];
 	by_holding: PortfolioSlice[];
 	baselines: PortfolioBaseline[];

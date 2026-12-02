@@ -10,7 +10,7 @@ over each range, its latest committed transactions, and its logo.
 	import { resolve } from '$app/paths';
 	import { assetColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
-	import { currencySymbol, exact, money, percent } from '#lib/format/number.js';
+	import { currencySymbol, exact, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { kindName } from '#lib/transactions/filter.js';
 	import type {
@@ -162,9 +162,8 @@ over each range, its latest committed transactions, and its logo.
 		<p class="text-figure font-medium tracking-tight text-ink">
 			<Amount value={holding.value} {currency} places={0} />
 		</p>
-		<p class="mt-1 flex items-center gap-2 text-small text-ink-secondary tabular-nums">
-			<Share share={holding.share} {color} class="w-16" />
-			<span>{percent(holding.share)}</span>
+		<p class="mt-1">
+			<Share share={holding.share} {color} showLabel labelClass="min-w-0 text-left" />
 		</p>
 	</div>
 	<div class="text-left sm:text-right">

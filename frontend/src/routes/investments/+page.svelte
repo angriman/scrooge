@@ -3,6 +3,7 @@
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { errorMessage, send } from '#lib/api.js';
 	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
@@ -22,7 +23,7 @@
 	import { findHolding, holdingKey, holdingParam } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import AccountsBreakdown from '#lib/investments/AccountsBreakdown.svelte';
-	import { parseCompareParam } from '#lib/investments/baselines.js';
+	import { parseCompareParam, writeStoredCompare } from '#lib/investments/baselines.js';
 	import Costs from '#lib/investments/Costs.svelte';
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
@@ -31,7 +32,7 @@
 	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
 	import * as returns from '#lib/investments/performance.js';
 	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
-	import type { HeldInstrument } from '#lib/types.js';
+	import type { HeldInstrument, UIPreferences } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Performance from '#lib/ui/Performance.svelte';
@@ -47,13 +48,28 @@
 	const held = $derived(data.held?.holdings ?? null);
 	const pensions = $derived(data.pensions?.pensions ?? null);
 	const perfReport = $derived(data.performance?.performance ?? null);
+	let pendingCompare = $state<string[] | null>(null);
+	let compareError = $state<string | null>(null);
+	let compareSaveInFlight = false;
+	let queuedCompare: string[] | null = null;
+	let compareGeneration = 0;
+
+	$effect.pre(() => {
+		void page.url.search;
+		if (!compareSaveInFlight && queuedCompare === null) {
+			pendingCompare = null;
+			compareError = null;
+		}
+	});
+
 	const errors = $derived([
 		...new Set([
 			...(data.held?.errors ?? []),
 			...(data.pensions?.errors ?? []),
 			...(data.performance?.errors ?? []),
 			...(data.income?.errors ?? []),
-			...(data.costs?.sent?.errors ?? [])
+			...(data.costs?.sent?.errors ?? []),
+			...(compareError ? [compareError] : [])
 		])
 	]);
 
@@ -101,7 +117,56 @@
 	const perfSelectedRange = $derived(
 		perfRanges.some((option) => option.value === range) ? range : ''
 	);
-	const compareSelected = $derived(parseCompareParam(page.url.searchParams.get('compare')));
+	const compareSelected = $derived(pendingCompare ?? data.compareSelected);
+
+	function handleCompare(next: string | null) {
+		const nextList = parseCompareParam(next);
+		pendingCompare = nextList;
+		compareError = null;
+		queuedCompare = nextList;
+		if (!compareSaveInFlight) {
+			void flushCompareQueue();
+		}
+	}
+
+	async function flushCompareQueue() {
+		compareSaveInFlight = true;
+		const generation = ++compareGeneration;
+		try {
+			while (queuedCompare !== null) {
+				const target = queuedCompare;
+				queuedCompare = null;
+				if (data.session.ui.editable) {
+					const done = await send<{ ui: UIPreferences }>(
+						'/api/settings/preferences',
+						{ investments_compare: target },
+						data.session.token
+					);
+					if (!done.ok) {
+						compareError = errorMessage(done);
+						pendingCompare = null;
+						queuedCompare = null;
+						return;
+					}
+				} else {
+					writeStoredCompare(target);
+				}
+			}
+			if (generation !== compareGeneration) return;
+			if (here().searchParams.get('compare') !== null) {
+				await show(here(), { compare: null }, { replace: true });
+			}
+			await invalidateAll();
+			if (queuedCompare === null) {
+				pendingCompare = null;
+			}
+		} finally {
+			compareSaveInFlight = false;
+			if (queuedCompare !== null) {
+				void flushCompareQueue();
+			}
+		}
+	}
 
 	const ranges = $derived(data.income?.ranges ?? []);
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
@@ -228,7 +293,7 @@
 		<h1 class="sr-only">{t('nav.investments')}</h1>
 	{/if}
 {:else}
-	<!-- 1. IBKR-style dual-axis Performance & Value hero card -->
+	<!-- 1. Single-axis Performance & Value hero card (TWR % / Absolute toggle) -->
 	{#if showHero && perfReport}
 		<PerformanceHero
 			performance={perfReport}
@@ -240,7 +305,7 @@
 			peopleCount={data.session.people.length}
 			token={data.session.prices ? data.session.token : null}
 			onrange={(value) => show(here(), { range: value })}
-			oncompare={(next) => show(here(), { compare: next })}
+			oncompare={handleCompare}
 			onfetched={() => invalidateAll()}
 		/>
 	{/if}
@@ -381,7 +446,17 @@
 		{/if}
 	{/if}
 
-	<!-- 4. Accounts performance breakdown table -->
+	<!-- 4. Asset allocation (Spread) & T-bills ladder -->
+	{#if hasSecurities && held}
+		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
+			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
+			{#if showBills && held.ladder_day}
+				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
+			{/if}
+		</div>
+	{/if}
+
+	<!-- 5. Accounts performance breakdown table -->
 	{#if perfReport?.totals && perfReport.accounts.length > 0}
 		<AccountsBreakdown
 			accounts={perfReport.accounts}
@@ -391,22 +466,13 @@
 		/>
 	{/if}
 
-	<!-- 5. Pensions, Spread & T-bills ladder -->
+	<!-- 6. Pensions -->
 	{@render pensionGroup()}
 
-	{#if hasSecurities && held}
-		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
-			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
-			{#if showBills && held.ladder_day}
-				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
-			{/if}
+	{#if hasSecurities && held && held.notes.length}
+		<div class="mt-8 grid gap-1 text-small text-ink-muted">
+			{#each held.notes as note (note)}<p>{note}</p>{/each}
 		</div>
-
-		{#if held.notes.length}
-			<div class="mt-8 grid gap-1 text-small text-ink-muted">
-				{#each held.notes as note (note)}<p>{note}</p>{/each}
-			</div>
-		{/if}
 	{/if}
 {/if}
 

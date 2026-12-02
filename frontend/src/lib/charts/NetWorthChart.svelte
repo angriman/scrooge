@@ -46,6 +46,7 @@ together with its legend item.
 		label: string;
 		color: string;
 		values: readonly string[];
+		returns?: readonly (string | null)[];
 	}
 
 	interface Props {
@@ -162,12 +163,6 @@ together with its legend item.
 						}
 					]
 	);
-
-	// A change of range moves the chart to its new days instead of redrawing it, unless the
-	// reader asked for less motion.
-	const motion = matchMedia('(prefers-reduced-motion: reduce)').matches
-		? ('none' as const)
-		: { type: 'tween' as const, duration: 320 };
 
 	// LayerChart's state: what is under the pointer.
 	let context = $state<ChartState<Day>>();
@@ -438,7 +433,7 @@ together with its legend item.
 		tooltipContext={{ mode: 'bisect-x' }}
 		{yDomain}
 		padding={{ left: 28, right: 60, bottom: 24, top: 8 }}
-		{motion}
+		motion="none"
 		grid={{ x: false, y: true }}
 		rule={false}
 		props={{

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { daysBack, moved, movedBetween, rangeLabel, rangeOptions, rangeWindow } from './range.js';
+import {
+	daysBack,
+	moved,
+	movedBetween,
+	rangeLabel,
+	rangeOptions,
+	rangePhrase,
+	rangeWindow
+} from './range.js';
 
 describe('ranges', () => {
 	it('start a month, 6 months, a year or the year to date before the last day', () => {
@@ -30,12 +38,54 @@ describe('ranges', () => {
 		expect(rangeLabel('all', '2026-08-31')).toBe('Since 31 Aug 2026');
 	});
 
+	it('formats inline timeframe phrases in English and Italian', () => {
+		expect(rangePhrase('1m', '2026-08-31')).toBe('past month');
+		expect(rangePhrase('6m', '2026-08-31')).toBe('past 6 months');
+		expect(rangePhrase('ytd', '2026-08-31')).toBe('this year');
+		expect(rangePhrase('1y', '2026-08-31')).toBe('past year');
+		expect(rangePhrase('2025', '2024-01-01')).toBe('in 2025');
+		expect(rangePhrase('all', '2026-08-31')).toBe('since 31 Aug 2026');
+		expect(rangePhrase('all', null)).toBe('since the start');
+
+		setLanguage('it');
+		try {
+			expect(rangePhrase('1m', '2026-08-31')).toBe('nell’ultimo mese');
+			expect(rangePhrase('6m', '2026-08-31')).toBe('negli ultimi 6 mesi');
+			expect(rangePhrase('ytd', '2026-08-31')).toBe('quest’anno');
+			expect(rangePhrase('1y', '2026-08-31')).toBe('nell’ultimo anno');
+			expect(rangePhrase('2025', '2024-01-01')).toBe('nel 2025');
+			expect(rangePhrase('all', '2026-08-31')).toBe('dal 31 Ago 2026');
+			expect(rangePhrase('all', null)).toBe('dall’inizio');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('orders range options chronologically without calendar year pills', () => {
+		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y'
+		]);
+		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
+			'1m',
+			'6m',
+			'ytd',
+			'1y',
+			'all'
+		]);
+	});
 	it('localizes range labels and pills in Italian', () => {
 		setLanguage('it');
 		try {
-			expect(rangeOptions('2024-01-01', '2026-09-30').find((o) => o.value === 'all')?.label).toBe(
+			expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.label)).toEqual([
+				'1M',
+				'6M',
+				'YTD',
+				'1A',
 				'Tutto'
-			);
+			]);
 			expect(rangeLabel('6m', null)).toBe('Ultimi 6 mesi');
 			expect(rangeLabel('1y', null)).toBe('Ultimo anno');
 			expect(rangeLabel('2025', '2024-01-01')).toBe('2025');
