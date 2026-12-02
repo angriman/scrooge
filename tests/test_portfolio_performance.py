@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import categories, portfolio_performance, query, staging
+from scrooge import categories, networth, portfolio_performance, query, staging
 from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
 from scrooge.portfolio_performance import (
     ALL_ACCOUNTS,
@@ -785,3 +785,134 @@ def test_series_and_history_bounds_cover_normal_delayed_sampled_empty_and_out_of
     assert none_selected.series == ()
     assert none_selected.history_first == date(2024, 12, 31)
     assert none_selected.history_last == date(2026, 9, 30)
+
+
+def test_portfolio_performance_edge_cases_and_fallbacks(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. top_slices returns input unchanged when len(slices) <= limit.
+    s1 = portfolio_performance.Slice("k1", "holding", "K1", D("10"), (D("0"), D("10")))
+    assert portfolio_performance.top_slices([s1], top=5) == (s1,)
+
+    # 2. _finalize_slices drops zero-valued cash slices when drop_zero_cash=True.
+    zero_cash = portfolio_performance._ExactSlice(
+        key="cash",
+        kind=portfolio_performance.SLICE_CASH,
+        name="Cash",
+        exact=[D("0"), D("0")],
+    )
+    assert (
+        portfolio_performance._finalize_slices([zero_cash], [D("0"), D("0")], drop_zero_cash=True)
+        == ()
+    )
+
+    # 3. _raw_stem / _conflicting_stems handle source=None and duplicate raw stem names.
+    a_no_src = portfolio_performance._AccountRow(1, OWNER, "IBKR USD", "broker", "USD", None)
+    a_stem = portfolio_performance._AccountRow(2, OWNER, "IBKR", "broker", "CHF", "ibkr")
+    a_suffixed = portfolio_performance._AccountRow(3, OWNER, "IBKR USD", "broker", "USD", "ibkr")
+    raw_names = {(OWNER, "IBKR"), (OWNER, "IBKR USD")}
+    assert portfolio_performance._raw_stem(a_no_src, raw_names) is None
+    assert portfolio_performance._raw_stem(a_suffixed, raw_names) is None
+    assert portfolio_performance._raw_stem(a_stem, raw_names) is None
+
+    # 4. _external_flows returns {} when active_groups has no member IDs.
+    assert portfolio_performance._external_flows(conn, [], [day(1)]) == {}
+
+    # 5. Missing FX rate for every active account yields totals=None and left_out populated.
+    close(
+        conn,
+        ibkr(
+            deposit("1000", day(5)),
+            bought("WIDG", "10", "-1000", day(5)),
+            opening="0",
+            month=SEPTEMBER,
+        ),
+        month=SEPTEMBER,
+    )
+    price(conn, "WIDG", day(5), "100")
+    price(conn, "WIDG", day(30), "110")
+    no_fx = portfolio_performance.run(conn, currency="EUR", range_="1m")
+    assert no_fx.totals is None
+    assert no_fx.missing
+    assert no_fx.left_out
+
+    # 6. Empty grouped accounts returns empty PortfolioPerformance even when networth is set.
+    monkeypatch.setattr(portfolio_performance, "_group_accounts", lambda *_a: [])
+    empty_grouped = portfolio_performance.run(conn, currency="USD", range_="1m")
+    assert empty_grouped.totals is None
+    assert empty_grouped.accounts == ()
+    monkeypatch.undo()
+
+    # 7. _daily_worth marks instrument arrivals on or after days[0] as late flows.
+    span_days = (day(1), day(2))
+    valued = networth.Valued(
+        days=span_days,
+        series=(),
+        notes=(),
+        security_notes=(),
+        through={OWNER: day(2)},
+    )
+    span = portfolio_performance._Span(
+        valued=valued,
+        accounts={},
+        rates={},
+        currency="USD",
+        start=0,
+        stop=2,
+        first=day(1),
+        last=day(2),
+        floor=[D("100"), D("100")],
+    )
+    inst_series = networth.Series(
+        owner=OWNER,
+        account_id=1,
+        asset="Stocks",
+        currency="USD",
+        values=[D("0"), D("100")],
+        instrument_id=42,
+        arrival=(day(2), D("100")),
+    )
+    daily = portfolio_performance._daily_worth([1], {1: [inst_series]}, {}, span)
+    assert daily.late == [D("0"), D("100")]
+
+    # 8. _holding_lookup handles multiple accounts of the same holder and flow-only holdings.
+    span_with_accts = portfolio_performance._Span(
+        valued=valued,
+        accounts={1: a_suffixed, 2: a_stem},
+        rates={},
+        currency="USD",
+        start=0,
+        stop=2,
+        first=day(1),
+        last=day(2),
+        floor=[D("100"), D("100")],
+    )
+    h_key1 = ("WIDG", "USD", "Stocks")
+    h_key2 = ("FLOW", "USD", "Stocks")
+    buckets = portfolio_performance._SecurityBuckets(
+        instruments={},
+        holding_series={
+            h_key1: [
+                inst_series,
+                networth.Series(OWNER, 2, "Stocks", "USD", [D("0"), D("0")]),
+            ],
+            h_key2: [],
+        },
+        holding_flows={h_key2: [portfolio_performance._Flow(day(1), "USD", D("10"))]},
+        bill_flows=[],
+    )
+    by_acct, by_holder = portfolio_performance._holding_lookup(
+        span_with_accts, {(OWNER, "IBKR"), (OWNER, "IBKR USD")}, buckets, {1, 2}
+    )
+    assert by_acct[1, "WIDG"] == [h_key1]
+    assert (OWNER, "IBKR USD") in {h for h, _ in by_holder}
+
+    # 9. _build_holding_slices skips inactive holdings and inactive bill series.
+    inactive_res = portfolio_performance._build_holding_slices(
+        conn,
+        span_with_accts,
+        kept_ids=set(),
+        exact_total=[D("0"), D("0")],
+        rounded_total=[D("0"), D("0")],
+    )
+    assert inactive_res == ()

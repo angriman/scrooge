@@ -650,3 +650,57 @@ class TestAccountLabelsFrozenBenchmarks:
         assert loaded["account_labels"] == {"U1": "IBKR 2"}
         assert loaded["frozen"] == ["Deposit"]
         assert loaded["benchmarks"] == ["VT", "^GSPC"]
+
+    def test_section_splice_and_owner_edge_cases(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("database: scrooge.db\ncurrency: CHF\n", encoding="utf-8")
+
+        # _compose on invalid YAML, _find_section on non-mapping and inline key.
+        with pytest.raises(ConfigError):
+            configfile._compose("[unclosed", cfg)
+        with pytest.raises(ConfigError, match="expected a YAML mapping"):
+            configfile._find_section(
+                "- item\n", yaml.compose("- item\n"), "k", cfg, action="replace"
+            )
+        inline = "? currency\n: CHF\n"
+        with pytest.raises(ConfigError, match="cannot replace inline key"):
+            configfile._find_section(
+                inline, yaml.compose(inline), "currency", cfg, action="replace"
+            )
+
+        # _splice_section preserves indentation on indented top-level key.
+        indented = "  currency: EUR\n"
+        assert (
+            configfile._splice_section(
+                indented, yaml.compose(indented), "currency", "currency: CHF\n", cfg
+            )
+            == "  currency: CHF\n"
+        )
+
+        # update_sections rejects round-trip mismatch without touching disk.
+        before = cfg.read_text(encoding="utf-8")
+        calls = 0
+        real_load = configfile._load_yaml
+
+        def mismatch_on_second(text: str, path: Path) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                return {"database": "other.db"}
+            return real_load(text, path)
+
+        monkeypatch.setattr(configfile, "_load_yaml", mismatch_on_second)
+        with pytest.raises(ConfigError, match="round-trip check failed"):
+            configfile.update_sections(cfg, {"currency": "USD"})
+        assert cfg.read_text(encoding="utf-8") == before
+        monkeypatch.undo()
+
+        # update_currencies with both arguments UNSET is a no-op returning current settings.
+        assert configfile.update_currencies(cfg) == ("CHF", ("CHF", "USD", "EUR"))
+
+        # parse_owner rejects non-string or blank owner.
+        for bad_owner in ("", "   ", 123):
+            with pytest.raises(ConfigError, match="must be a non-empty person name"):
+                configfile.parse_owner({"owner": bad_owner}, cfg)
