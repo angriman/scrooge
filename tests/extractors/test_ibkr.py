@@ -274,6 +274,55 @@ def test_zero_cash_corporate_actions_are_skipped(result: Extraction) -> None:
     assert not any("Split" in t.description for t in result.transactions)
 
 
+def test_rights_issue_and_delisted_corporate_actions_update_holdings() -> None:
+    content = CSV.replace(
+        "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+        'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+        '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+        '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+        '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",-20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-25,"2026-09-24, 20:25:00",'
+        '"ACME(US0000000001) Split 2 for 1 (ACME, ACME CORP, US0000000001)",20,0,0,0,\n'
+        'Corporate Actions,Data,Stocks,USD,2026-09-25,"2026-09-24, 20:25:00",'
+        '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",0,0,0,0,\n'
+        "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+    ).replace(
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,",
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,\n"
+        "Financial Instrument Information,Data,Stocks,ACME.RTS,ACME CORP - RIGHTS,1009,"
+        "US000RGT0001,,CORPACT,1,RIGHT,",
+    )
+    extracted = ibkr.extract(content, "rights.csv")
+    check_balances(extracted)
+    actions = [
+        t for t in extracted.transactions if isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS"
+    ]
+    assert [
+        (t.date, t.quantity, t.amount, t.price, t.cost, t.asset_tab, t.description) for t in actions
+    ] == [
+        (
+            date(2026, 9, 18),
+            Decimal(20),
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+            "Stocks",
+            "Subscribable Rights Issue: 20 ACME.RTS",
+        ),
+        (
+            date(2026, 9, 24),
+            Decimal(-20),
+            Decimal(0),
+            Decimal(0),
+            Decimal(0),
+            "Stocks",
+            "Delisted: 20 ACME.RTS",
+        ),
+    ]
+    assert not any("Split" in t.description for t in extracted.transactions)
+
+
 def test_shares_moved_in_change_the_quantity_held_and_no_cash(result: Extraction) -> None:
     [moved] = [t for t in result.transactions if t.source_ref.startswith("Transfers:")]
     assert isinstance(moved, SecurityTrade)
