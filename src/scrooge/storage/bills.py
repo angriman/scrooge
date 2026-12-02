@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -22,6 +22,7 @@ from itertools import groupby
 from typing import TypeVar
 
 from scrooge.categories import INTEREST
+from scrooge.storage import store
 from scrooge.validation import MissingLotsError
 
 _T = TypeVar("_T")
@@ -190,34 +191,45 @@ def _fifo(
     return costs, lots
 
 
-def split(conn: sqlite3.Connection, owner: int) -> list[MissingLotsError]:
-    """Redo the interest split of every bill disposal of `owner`; returns those it could not do."""
-    _undo(conn, owner)
+def split(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> list[MissingLotsError]:
+    """Redo the interest split of every bill disposal of `owner` (or only committed statements and
+    `file_ids` when given); returns those it could not do."""
+    _undo(conn, owner, file_ids=file_ids)
     interest = conn.execute(
         "SELECT id FROM categories WHERE side = 'income' AND key = ?", (INTEREST,)
     ).fetchone()[0]
-    missing: list[MissingLotsError] = []
-    for row, cost in _disposals(conn, owner):
+    missing_lots: list[MissingLotsError] = []
+    for row, cost in _disposals(conn, owner, file_ids=file_ids):
         if cost is None:
-            missing.append(_missing(row))
+            missing_lots.append(_missing(row))
         elif cost != row["amount_nano"]:
             _split_off(conn, row["id"], cost, row["amount_nano"] - cost, interest)
-    return missing
+    return missing_lots
 
 
-def missing(conn: sqlite3.Connection, owner: int) -> list[MissingLotsError]:
+def missing(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> list[MissingLotsError]:
     """The bill disposals of `owner` that `split` cannot do. Changes nothing."""
-    return [_missing(row) for row, cost in _disposals(conn, owner) if cost is None]
+    return [
+        _missing(row) for row, cost in _disposals(conn, owner, file_ids=file_ids) if cost is None
+    ]
 
 
 def _missing(row: sqlite3.Row) -> MissingLotsError:
     return MissingLotsError(row["account"], row["symbol"], date.fromisoformat(row["date"]))
 
 
-def _disposals(conn: sqlite3.Connection, owner: int) -> list[tuple[sqlite3.Row, int | None]]:
+def _disposals(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> list[tuple[sqlite3.Row, int | None]]:
     """Every bill disposal of the owner with what its lots cost; None where lots are missing."""
     found: list[tuple[sqlite3.Row, int | None]] = []
-    for _, rows in groupby(_bill_trades(conn, owner), key=lambda r: (r["account"], r["symbol"])):
+    for _, rows in groupby(
+        _bill_trades(conn, owner, file_ids=file_ids), key=lambda r: (r["account"], r["symbol"])
+    ):
         history = list(rows)
         costs = fifo_costs(
             Event(r["id"], Decimal(r["quantity"]), int(r["cost_nano"])) for r in history
@@ -226,40 +238,45 @@ def _disposals(conn: sqlite3.Connection, owner: int) -> list[tuple[sqlite3.Row, 
     return found
 
 
-def _undo(conn: sqlite3.Connection, owner: int) -> None:
+def _undo(conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None) -> None:
+    scope, args = store.file_scope("part.statement_file_id", file_ids, include_null=True)
     parts = (
         "FROM transactions part JOIN accounts a ON a.id = part.account_id "
-        "WHERE a.owner_id = ? AND part.split_of"
+        f"WHERE a.owner_id = ? {scope}AND part.split_of"
     )
     conn.execute(
-        "UPDATE transactions SET amount_nano = amount_nano + "  # noqa: S608  # `parts` is the literal above
+        "UPDATE transactions SET amount_nano = amount_nano + "  # noqa: S608  # `parts` contains fixed SQL and "?" marks
         f"(SELECT part.amount_nano {parts} = transactions.id) "
         f"WHERE id IN (SELECT part.split_of {parts} IS NOT NULL)",
-        (owner, owner),
+        (owner, *args, owner, *args),
     )
+    del_scope, del_args = store.file_scope("statement_file_id", file_ids, include_null=True)
     conn.execute(
-        "DELETE FROM transactions WHERE split_of IS NOT NULL AND account_id IN "
-        "(SELECT id FROM accounts WHERE owner_id = ?)",
-        (owner,),
+        "DELETE FROM transactions WHERE split_of IS NOT NULL "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
+        f"{del_scope}AND account_id IN (SELECT id FROM accounts WHERE owner_id = ?)",
+        (*del_args, owner),
     )
 
 
-def _bill_trades(conn: sqlite3.Connection, owner: int) -> Sequence[sqlite3.Row]:
+def _bill_trades(
+    conn: sqlite3.Connection, owner: int, *, file_ids: Collection[int] | None = None
+) -> Sequence[sqlite3.Row]:
     """Every bill trade of the owner, in the order lots open and close.
 
     `whole` is false for a maturity its statement has already split into cost and interest.
     """
+    scope, args = store.file_scope("t.statement_file_id", file_ids, include_null=True)
     return conn.execute(
-        "SELECT t.id, a.name AS account, i.symbol, t.date, t.amount_nano, "
+        "SELECT t.id, a.name AS account, i.symbol, t.date, t.amount_nano, "  # noqa: S608  # only fixed SQL and "?" marks are interpolated
         "tr.quantity, tr.cost_nano, "
         "NOT (t.kind = 'income' AND coalesce(f.source, '') = 'ibkr') AS whole "
         "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN accounts a ON a.id = t.account_id JOIN instruments i ON i.id = tr.instrument_id "
         "LEFT JOIN statement_files f ON f.id = t.statement_file_id "
-        "WHERE a.owner_id = ? AND i.type = 'bill' "
+        f"WHERE a.owner_id = ? AND i.type = 'bill' {scope}"
         # on one day, purchases come before disposals
         "ORDER BY a.name, i.symbol, t.date, tr.quantity LIKE '-%', t.id",
-        (owner,),
+        (owner, *args),
     ).fetchall()
 
 

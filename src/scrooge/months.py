@@ -154,6 +154,7 @@ class Draft:
     totals: tuple[CategoryTotal, ...]  # by category and currency, the waiting rows apart
     # What only another statement can settle, anywhere in the person's history.
     gaps: tuple[str, ...]
+    readiness: tuple[staging.FileReadiness, ...] = ()
 
     @property
     def uncategorized(self) -> tuple[Pending, ...]:
@@ -267,6 +268,7 @@ def draft(conn: sqlite3.Connection, owner: str) -> Draft:
         rows=pending,
         totals=_totals(conn, pending),
         gaps=_gaps(conn, owner_id),
+        readiness=staging.readiness(conn, owner_id),
     )
 
 

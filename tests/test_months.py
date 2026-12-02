@@ -369,3 +369,60 @@ def test_a_closed_account_is_never_behind_and_holds_nothing_back() -> None:
     # nor is it the newest its person's other accounts are measured against
     later = Coverage("Anna", "Gone", "migros", date(2026, 12, 31), None, date(2026, 12, 31))
     assert months.behind((lines[0], later)) == (False, False)
+
+
+def test_draft_exposes_per_file_readiness_without_tainting_unrelated_clean_files(
+    conn: sqlite3.Connection,
+) -> None:
+    # Lukas already has Migros Sep staged (with 2 uncategorized rows) and Aug committed.
+    # Add a clean Revolut Sep and a blocked Revolut Nov (missing Oct) for Lukas.
+    rev_sep = statement(
+        "revolut",
+        [
+            txn(
+                "-10",
+                date=date(2026, 9, 5),
+                source_ref="1",
+                **(EUR | {"source_file": "rev_sep.tsv"}),
+            )
+        ],
+        [CashBalance("Revolut EUR", "EUR", Decimal(-30), Decimal(-40))],
+        filename="rev_sep.tsv",
+        month=SEPTEMBER,
+    )
+    rev_nov = statement(
+        "revolut",
+        [
+            txn(
+                "-5",
+                date=date(2026, 11, 5),
+                source_ref="1",
+                **(EUR | {"source_file": "rev_nov.tsv"}),
+            )
+        ],
+        [CashBalance("Revolut EUR", "EUR", Decimal(-100), Decimal(-105))],
+        filename="rev_nov.tsv",
+        month=date(2026, 11, 1),
+    )
+    staging.stage(conn, batch(rev_sep, month=SEPTEMBER), CLOSED_AT)
+    staging.stage(conn, batch(rev_nov, month=date(2026, 11, 1)), CLOSED_AT)
+
+    draft = months.draft(conn, OWNER)
+    by_name = {f.filename: f.id for f in draft.files}
+    readiness = {r.file_id: r for r in draft.readiness}
+
+    # Migros Sep has no structural gap (only uncategorized rows, tracked on draft.uncategorized)
+    assert readiness[by_name["migros sep.csv"]] == staging.FileReadiness(
+        by_name["migros sep.csv"], (), ()
+    )
+    # Revolut Sep is structurally clean; Revolut Nov requires Revolut Sep and carries the gap
+    assert readiness[by_name["rev_sep.tsv"]] == staging.FileReadiness(
+        by_name["rev_sep.tsv"], (), ()
+    )
+    nov_info = readiness[by_name["rev_nov.tsv"]]
+    assert nov_info.requires == (by_name["rev_sep.tsv"],)
+    assert len(nov_info.reasons) == 1
+    assert "Revolut EUR" in nov_info.reasons[0]
+    # Existing Draft.gaps and blocked_by remain intact
+    assert len(draft.gaps) == 1
+    assert len(draft.blocked_by) == 2

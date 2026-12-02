@@ -377,3 +377,82 @@ def test_a_rule_is_added_only_for_someone_the_config_names_and_never_on_a_copy(
     copy = site.app(imports=site.setup, rules=rules, read_only=True)
     sent = {"owner": "Lukas", "id": "x"}
     assert copy.post("/api/import/rules", json=sent, headers=_headers(site)).status_code == 403
+
+
+def test_draft_reports_per_file_readiness_and_selective_commit_commits_subset(site: Site) -> None:
+    _unruled(site)
+    _upload(site, "Migros.csv", "Revolut Savings.tsv")
+    draft = _draft(site)
+    by_name = {f["filename"]: f for f in draft["files"]}
+    migros_file = by_name["Migros.csv"]
+    revolut_file = by_name["Revolut Savings.tsv"]
+
+    # Revolut Savings has only interest (auto-categorized) -> ready; Migros has waiting rows.
+    assert revolut_file["ready"] is True
+    assert revolut_file["reasons"] == []
+    assert revolut_file["requires"] == []
+    assert revolut_file["uncategorized"] == 0
+
+    assert migros_file["ready"] is False
+    assert migros_file["reasons"] == []
+    assert migros_file["uncategorized"] > 0
+
+    # Malformed file_ids payloads are refused with 409 without mutating anything
+    for bad_ids in ("not-a-list", [True], ["1"]):
+        bad = site.client.post(
+            "/api/import/categories",
+            json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": bad_ids},
+            headers=_headers(site),
+        )
+        assert bad.status_code == 409
+        assert "file_ids" in bad.json()["errors"][0]
+
+    # Attempting to commit the blocked file returns 409 with "Not committed: ..."
+    blocked = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [migros_file["id"]]},
+        headers=_headers(site),
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["errors"][0].startswith("Not committed:")
+
+    # Attempting to commit an unknown statement id returns 409 with "Not committed: ..."
+    unknown = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [999999]},
+        headers=_headers(site),
+    )
+    assert unknown.status_code == 409
+    assert unknown.json()["errors"][0].startswith("Not committed:")
+
+    # Selective commit of only Revolut Savings succeeds while Migros remains staged
+    partial = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [revolut_file["id"]]},
+        headers=_headers(site),
+    )
+    assert partial.status_code == 200
+    assert partial.json()["committed"] == 1
+    assert [f["filename"] for f in _draft(site)["files"]] == ["Migros.csv"]
+    assert site.count("committed_transactions") > 0
+
+    # Attempting to re-commit already committed file_id returns 409 "Not committed: ..."
+    again = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [revolut_file["id"]]},
+        headers=_headers(site),
+    )
+    assert again.status_code == 409
+    assert again.json()["errors"][0].startswith("Not committed:")
+
+    # Read-only copy still returns 403 on POST and 404 on GET /api/import
+    copy = site.app(imports=site.setup, read_only=True)
+    assert copy.get("/api/import").status_code == 404
+    assert (
+        copy.post(
+            "/api/import/categories",
+            json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [migros_file["id"]]},
+            headers=_headers(site),
+        ).status_code
+        == 403
+    )
