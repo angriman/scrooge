@@ -697,6 +697,13 @@ def test_sales_tax_comes_from_the_cash_report_without_a_vat_section(result: Extr
     [
         # FX executed after IBKR's 17:00 ET roll belongs to the next trade date
         ('"2026-09-12, 09:42:07"', '"2026-08-31, 20:41:16"', "Trades:6:base", "2026-08-31"),
+        # Late dividend payouts and reclassifications keep the original payment date
+        (
+            "Dividends,Data,USD,2026-09-25,ACME(US0000000001)",
+            "Dividends,Data,USD,2026-08-31,ACME(US0000000001)",
+            "Dividends:1",
+            "2026-08-31",
+        ),
         # Withholding tax corrections keep the original payment date
         (
             "USD,2026-09-26,WIDG(US0000000002) Payment in Lieu of Dividend - US Tax",
@@ -706,7 +713,7 @@ def test_sales_tax_comes_from_the_cash_report_without_a_vat_section(result: Extr
         ),
     ],
 )
-def test_backdated_fx_and_withholding_tax_are_booked_on_the_first_day(
+def test_backdated_fx_dividends_and_withholding_tax_are_booked_on_the_first_day(
     old: str, new: str, ref: str, original: str
 ) -> None:
     content = CSV.replace(old, new)
@@ -721,7 +728,16 @@ def test_backdated_fx_and_withholding_tax_are_booked_on_the_first_day(
 
 def test_backdated_rows_in_other_sections_still_raise() -> None:
     content = CSV.replace("2026-09-15, 10:31:07", "2026-08-15, 10:31:07")
-    with pytest.raises(ExtractionError, match="outside"):
+    with pytest.raises(ExtractionError, match=r"Trades:1: .*outside"):
+        ibkr.extract(content, source_file="activity.csv")
+
+
+def test_dividends_after_the_period_still_raise() -> None:
+    content = CSV.replace(
+        "Dividends,Data,USD,2026-09-25,ACME(US0000000001)",
+        "Dividends,Data,USD,2026-10-01,ACME(US0000000001)",
+    )
+    with pytest.raises(ExtractionError, match=r"Dividends:1: .*outside"):
         ibkr.extract(content, source_file="activity.csv")
 
 

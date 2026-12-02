@@ -495,7 +495,7 @@ class _Parser:
         counterparty: str = "",
         backdated: bool = False,
     ) -> Transaction:
-        booked = self._in_period(day, backdated=backdated)
+        booked = self._in_period(day, ref, backdated=backdated)
         if booked != day:
             description = f"{description} (dated {day})"
         return Transaction(
@@ -512,13 +512,13 @@ class _Parser:
             booking_date=booked,
         )
 
-    def _in_period(self, day: date, *, backdated: bool = False) -> date:
+    def _in_period(self, day: date, ref: str, *, backdated: bool = False) -> date:
         # Some rows IBKR books in this period still carry an earlier date: those are booked
         # on the first day of the period when the caller allows it.
         if backdated and day < self._start:
             return self._start
         if not self._start <= day <= self._end:
-            msg = f"{day} is outside the statement period {self._start} to {self._end}"
+            msg = f"{ref}: {day} is outside the statement period {self._start} to {self._end}"
             raise ExtractionError(msg)
         return day
 
@@ -663,10 +663,11 @@ class _Parser:
             symbol = row["Symbol"]
             quantity = parse_decimal(row["Quantity"], "Grant Activity quantity")
             price = parse_decimal(row["Price"], "Grant Activity price")
+            ref = f"Grant Activity:{n}"
             # The statement says nowhere which currency the award is in: the broker's own.
             out.append(
                 SecurityTrade(
-                    date=self._in_period(parse_iso_date(row["Report Date"], "Grant Activity")),
+                    date=self._in_period(parse_iso_date(row["Report Date"], "Grant Activity"), ref),
                     account=_account("USD"),
                     amount=Decimal(0),
                     currency="USD",
@@ -674,7 +675,7 @@ class _Parser:
                     f"@ {format(price, 'f')}",
                     kind=Kind.SECURITY_TRADE,
                     source_file=self._source_file,
-                    source_ref=f"Grant Activity:{n}",
+                    source_ref=ref,
                     category=INVESTMENTS,
                     ticker=symbol,
                     quantity=quantity,
@@ -753,9 +754,10 @@ class _Parser:
                 raise UnsupportedStatementError(msg)
             value = parse_decimal(row["Market Value"], "Transfers market value")
             currency = row["Currency"]
+            ref = f"Transfers:{n}"
             out.append(
                 SecurityTrade(
-                    date=self._in_period(parse_iso_date(row["Date"], "Transfers")),
+                    date=self._in_period(parse_iso_date(row["Date"], "Transfers"), ref),
                     account=_account(currency),
                     amount=Decimal(0),
                     currency=currency,
@@ -763,7 +765,7 @@ class _Parser:
                     f"{format(abs(quantity), 'f')} {symbol}",
                     kind=Kind.TRANSFER,
                     source_file=self._source_file,
-                    source_ref=f"Transfers:{n}",
+                    source_ref=ref,
                     counterparty=row["Xfer Account"],
                     category=OWN_TRANSFER,
                     ticker=symbol,
@@ -777,8 +779,9 @@ class _Parser:
         return out
 
     def dividends(self, rows: list[_Row]) -> list[Transaction]:
-        # Payments in lieu of dividends are booked as dividends too.
-        return self.cash_items("Dividends", rows, Kind.DIVIDEND, DIVIDENDS)
+        # Payments in lieu of dividends are booked as dividends too; late payouts and
+        # reclassifications keep the original payment date.
+        return self.cash_items("Dividends", rows, Kind.DIVIDEND, DIVIDENDS, backdated=True)
 
     def trades(self, rows: list[_Row]) -> list[Transaction]:
         out: list[Transaction] = []
@@ -846,7 +849,7 @@ class _Parser:
         price = parse_decimal(row["T. Price"], "Trades price")
         proceeds = parse_decimal(row["Proceeds"], "Trades proceeds")
         return SecurityTrade(
-            date=self._in_period(parse_iso_date(row["Date/Time"], "Trades")),
+            date=self._in_period(parse_iso_date(row["Date/Time"], "Trades"), ref),
             account=_account(row["Currency"]),
             amount=proceeds,
             currency=row["Currency"],
@@ -910,7 +913,7 @@ class _Parser:
         )
         return [
             SecurityTrade(
-                date=self._in_period(parse_iso_date(row["Date/Time"], "Trades")),
+                date=self._in_period(parse_iso_date(row["Date/Time"], "Trades"), ref),
                 account=_account(row["Currency"]),
                 amount=proceeds,
                 currency=row["Currency"],
