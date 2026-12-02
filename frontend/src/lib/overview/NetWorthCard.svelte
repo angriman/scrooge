@@ -6,16 +6,8 @@ become what the parts still shown add up to. Pointing at a day writes that day's
 headline and the legend. A secondary action opens the month-end data table and CSV export in a
 dialog.
 -->
-<script lang="ts" module>
-	export const VIEWS = [
-		{ value: 'chart', label: 'Net worth' },
-		{ value: 'performance', label: 'Performance' }
-	] as const;
-	export type View = (typeof VIEWS)[number]['value'];
-</script>
-
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
@@ -66,18 +58,11 @@ dialog.
 		loading?: boolean;
 		/** Inline error message when a lazy breakdown fetch failed. */
 		error?: string | null;
-		/** Net worth chart or portfolio performance chart. */
-		view: View;
-		onview: (view: View) => void;
 		/** Whether the month-ends table dialog is open. */
 		tableOpen: boolean;
 		ontableopen: (open: boolean) => void;
 		/** The month-ends, asked for once the table dialog is opened. */
 		months: Promise<NetWorthMonths> | null;
-		performanceHeader?: Snippet;
-		performanceBreakdown?: Snippet;
-		performanceControls?: Snippet;
-		performanceBody?: Snippet;
 	}
 
 	let {
@@ -95,15 +80,9 @@ dialog.
 		onby,
 		loading = false,
 		error = null,
-		view,
-		onview,
 		tableOpen,
 		ontableopen,
-		months,
-		performanceHeader,
-		performanceBreakdown,
-		performanceControls,
-		performanceBody
+		months
 	}: Props = $props();
 
 	const activeSeriesBy = $derived(seriesBy ?? by);
@@ -184,10 +163,6 @@ dialog.
 		)
 	);
 
-	const views = $derived([
-		{ value: 'chart' as const, label: t('overview.viewNetWorth') },
-		{ value: 'performance' as const, label: t('overview.viewPerformance') }
-	]);
 	const ranges = $derived(rangeOptions(series.first, lastDay));
 	const selectedRange = $derived<Range | ''>(
 		ranges.some((option) => option.value === range) ? range : ''
@@ -230,135 +205,113 @@ dialog.
 	const canDownload = $derived(Boolean(filteredMonths && filteredMonths.months.length > 0));
 </script>
 
-<section
-	class="rounded-lead border border-line bg-panel"
-	aria-labelledby={view === 'performance' ? 'portfolio-performance' : 'net-worth'}
->
-	{#if view === 'performance' && performanceHeader}
-		{@render performanceHeader()}
-	{:else}
-		<div
-			class="grid grid-cols-1 gap-x-6 px-5 pt-5 [grid-template-areas:'title'_'figure'_'moved'_'when'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']"
+<section class="rounded-lead border border-line bg-panel" aria-labelledby="net-worth">
+	<div
+		class="grid grid-cols-1 content-start gap-x-6 px-5 pt-5 [grid-template-areas:'title'_'figure'_'moved'_'when'] sm:h-[7.75rem] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']"
+		data-hero-header
+	>
+		<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
+			{shownTitle}
+		</h1>
+		<p
+			class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]"
+			aria-live="polite"
 		>
-			<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
-				{shownTitle}
-			</h1>
-			<p
-				class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]"
-				aria-live="polite"
-			>
-				<Amount value={headline} {currency} />
-			</p>
-			<Performance
-				amount={change?.amount ?? null}
-				percent={change?.percent ?? null}
-				size="compact"
-				suffix={rangePhrase(range, series.first)}
-				class="mt-1.5 min-h-6 [grid-area:moved]"
-			/>
-			<p
-				class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
-				title={whenText}
-			>
-				{whenText}
-			</p>
-		</div>
-	{/if}
+			<Amount value={headline} {currency} />
+		</p>
+		<Performance
+			amount={change?.amount ?? null}
+			percent={change?.percent ?? null}
+			size="compact"
+			suffix={rangePhrase(range, series.first)}
+			class="mt-1.5 min-h-6 [grid-area:moved]"
+		/>
+		<p
+			class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
+			title={whenText}
+		>
+			{whenText}
+		</p>
+	</div>
 
 	<div
-		class="mt-4 flex flex-col gap-2 px-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-1.5 xl:gap-2"
+		class="mt-4 flex flex-col gap-2 px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:h-9 lg:flex-nowrap"
 	>
-		<div class="max-w-full self-start lg:self-auto">
-			<Segmented
-				label={t('overview.showAria')}
-				value={view}
-				options={views}
-				onchange={(chosen) => {
-					hidden = new Set();
-					hovered = null;
-					pinnedSlice = null;
-					activeSlice = null;
-					legendHovered = null;
-					onview(chosen);
-				}}
-			/>
-		</div>
-		<div
-			class="flex max-w-full flex-wrap items-center justify-end gap-2 self-end lg:ml-auto lg:self-auto lg:gap-1.5 xl:gap-2"
-		>
-			{#if view === 'chart' && breakdowns.length > 1}
+		{#if breakdowns.length > 1}
+			<div class="max-w-full self-start sm:self-auto">
 				<Segmented
 					label={t('overview.cutChartByAria')}
 					value={by}
 					options={breakdowns}
 					onchange={onby}
 				/>
-			{:else if view === 'performance' && performanceBreakdown}
-				{@render performanceBreakdown()}
-			{/if}
-			{#if view === 'performance' && performanceControls}
-				{@render performanceControls()}
-			{/if}
-			<div class="flex max-w-full items-center gap-2 lg:gap-1.5 xl:gap-2">
-				<Segmented
-					label={t('overview.rangeAria')}
-					value={selectedRange}
-					options={ranges}
-					onchange={(chosen) => {
-						if (chosen) onrange(chosen);
-					}}
-				/>
-				<TableButton
-					bind:ref={tableButton}
-					label={t('overview.openTableAria')}
-					open={tableOpen}
-					onclick={() => ontableopen(!tableOpen)}
-				/>
 			</div>
+		{/if}
+		<div class="flex max-w-full items-center gap-2 self-end sm:ml-auto sm:self-auto">
+			<Segmented
+				label={t('overview.rangeAria')}
+				value={selectedRange}
+				options={ranges}
+				onchange={(chosen) => {
+					if (chosen) onrange(chosen);
+				}}
+			/>
+			<TableButton
+				bind:ref={tableButton}
+				label={t('overview.openTableAria')}
+				open={tableOpen}
+				onclick={() => ontableopen(!tableOpen)}
+			/>
 		</div>
 	</div>
 
-	{#if view === 'performance' && performanceBody}
-		{@render performanceBody()}
-	{:else}
-		{#if error}
-			<p
-				class="mx-5 mt-3 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-3 py-2 text-small text-ink"
-				role="alert"
+	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+		<div class="mt-4 px-5">
+			<div
+				class="h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2"
+				data-chart-box
 			>
-				<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-				{error}
-			</p>
-		{/if}
-		<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
-			<NetWorthChart
-				{series}
-				{colors}
-				{nameOf}
-				window={activeWindow}
-				{hidden}
-				{currency}
-				highlighted={legendHovered}
-				bind:pinned={pinnedSlice}
-				bind:activeSlice
-				label={chartLabel}
-				bind:hovered
-				class="h-[clamp(220px,38vh,380px)] px-2 pt-2 pb-1"
-			/>
-			<!-- Reserve 2 rows of text-small/py-1 pills (2 * 1.625rem) + gap-y-1 (0.25rem) + pb-3 (0.75rem) = 4.25rem (min-h-17) so switching breakdowns or toggling pills does not jump the layout. -->
-			<div class="min-h-17 px-5 pb-3">
-				<SeriesLegend
-					items={legendItems}
-					{hidden}
-					highlighted={activeSlice}
-					pinned={pinnedSlice !== null}
-					onhover={(key) => (legendHovered = key)}
-					onchange={(next) => (hidden = next)}
-					label={t('overview.partsShownAria')}
-				/>
+				{#if error}
+					<div class="flex h-full items-center justify-center px-4">
+						<p
+							class="flex max-w-md items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-3 py-2 text-small text-ink"
+							role="alert"
+						>
+							<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+							{error}
+						</p>
+					</div>
+				{:else}
+					<NetWorthChart
+						{series}
+						{colors}
+						{nameOf}
+						window={activeWindow}
+						{hidden}
+						{currency}
+						highlighted={legendHovered}
+						bind:pinned={pinnedSlice}
+						bind:activeSlice
+						label={chartLabel}
+						bind:hovered
+						class="h-full w-full"
+					/>
+				{/if}
 			</div>
 		</div>
-	{/if}
+		<!-- Reserve a fixed 2-row legend slot with clear spacing below the graph frame so switching breakdowns or toggling pills never shifts card height. -->
+		<div class="mt-4 h-20 overflow-y-auto px-5 pb-4" data-legend-box>
+			<SeriesLegend
+				items={legendItems}
+				{hidden}
+				highlighted={activeSlice}
+				pinned={pinnedSlice !== null}
+				onhover={(key) => (legendHovered = key)}
+				onchange={(next) => (hidden = next)}
+				label={t('overview.partsShownAria')}
+			/>
+		</div>
+	</div>
 </section>
 
 <TableDialog

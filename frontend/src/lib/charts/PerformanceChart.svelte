@@ -83,9 +83,9 @@ pins it together with its legend item.
 		highlighted = null,
 		pinned = $bindable(null),
 		activeSlice = $bindable(null),
-		totalLabel = t('overview.viewPerformance'),
+		totalLabel = t('investments.viewPerformance'),
 		currency,
-		label = t('overview.viewPerformance'),
+		label = t('investments.viewPerformance'),
 		class: className
 	}: Props = $props();
 

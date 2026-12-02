@@ -32,10 +32,12 @@ from scrooge.networth import (
 from scrooge.performance import (
     DEFAULT_RANGE,
     Days,
+    Point,
     floors,
     measure,
     on_day,
     range_bounds,
+    sampled,
     time_weighted_series,
 )
 from scrooge.storage.bills import Event, fifo_costs
@@ -156,6 +158,9 @@ class PortfolioPerformance:
     missing: tuple[str, ...] = ()
     left_out: tuple[str, ...] = ()
     returns: tuple[Decimal | None, ...] = ()
+    history_first: date | None = None
+    history_last: date | None = None
+    series: tuple[Point, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,6 +321,8 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
             by_account=(),
             by_holding=(),
             available_baselines=offered,
+            history_first=days[0],
+            history_last=days[-1],
         )
     base, last_day = bounds
     first = base + _ONE_DAY
@@ -600,6 +607,8 @@ def _compute(
             available_baselines=span.offered_baselines,
             missing=tuple(sorted(missing)),
             left_out=tuple(left_out),
+            history_first=days[0],
+            history_last=days[-1],
         )
     every = _sum_days([daily for _, _, daily in measured_accounts])
     exact_total = _cumulative_gains(every)
@@ -620,6 +629,7 @@ def _compute(
     )
     range_days = [base, *days[span.start + 1 : span.stop]]
     baselines, missing_baselines = _compute_baselines(conn, span, range_days, every, totals)
+    series = _build_series(range_days, every, daily_returns, baselines)
     account_slices = _build_account_slices(measured_accounts, span, rounded_total)
     kept_ids = {member for _, members, _ in measured_accounts for member in members}
     holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, rounded_total)
@@ -643,7 +653,35 @@ def _compute(
         missing=tuple(sorted(missing)),
         left_out=tuple(left_out),
         returns=daily_returns,
+        history_first=days[0],
+        history_last=days[-1],
+        series=series,
     )
+
+
+def _build_series(
+    range_days: Sequence[date],
+    every: Days,
+    daily_returns: Sequence[Decimal | None],
+    baselines: Sequence[Baseline],
+) -> tuple[Point, ...]:
+    invested = every.values[0]
+    points: list[Point] = []
+    for at, day in enumerate(range_days):
+        if at:
+            invested += every.flows[at]
+        bench_returns = tuple(item.returns[at] for item in baselines)
+        points.append(
+            Point(
+                day=day,
+                value=every.values[at].quantize(_CENT) + 0,
+                invested=invested.quantize(_CENT) + 0,
+                benchmarks=(),
+                twr=daily_returns[at],
+                benchmark_returns=bench_returns,
+            )
+        )
+    return sampled(points)
 
 
 def _compute_baselines(

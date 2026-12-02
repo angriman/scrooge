@@ -1,6 +1,6 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
@@ -31,8 +31,19 @@
 	import { DEFAULT_PERIOD, periodOf } from '#lib/investments/pensions.js';
 	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
 	import * as returns from '#lib/investments/performance.js';
+	import {
+		DEFAULT_PERF_BREAKDOWN,
+		parseTop,
+		PERF_BREAKDOWNS,
+		perfCacheKey,
+		sanitizeAccountsParam,
+		topParam,
+		type PerfBreakdown,
+		type PortfolioPerfLoader
+	} from '#lib/investments/portfolioPerformance.js';
+	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
 	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
-	import type { HeldInstrument, UIPreferences } from '#lib/types.js';
+	import type { HeldInstrument, PortfolioPerformanceResponse, UIPreferences } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Performance from '#lib/ui/Performance.svelte';
@@ -40,7 +51,7 @@
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { detailOf, here, setDetail, show } from '#lib/view.js';
+	import { detailOf, here, oneOf, setDetail, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -61,17 +72,6 @@
 			compareError = null;
 		}
 	});
-
-	const errors = $derived([
-		...new Set([
-			...(data.held?.errors ?? []),
-			...(data.pensions?.errors ?? []),
-			...(data.performance?.errors ?? []),
-			...(data.income?.errors ?? []),
-			...(data.costs?.sent?.errors ?? []),
-			...(compareError ? [compareError] : [])
-		])
-	]);
 
 	// The period the pensions' change is over: only the address changes, the figures of both
 	// are there.
@@ -110,14 +110,132 @@
 		view === 'payouts' ? t('investments.pageTitlePayouts') : t('investments.pageTitleHoldings')
 	);
 
-	const perfRanges = $derived(
-		returns.rangeOptions(perfReport?.history_first ?? null, perfReport?.history_last ?? null)
+	const range = $derived(returns.rangeOf(here().searchParams.get('range')));
+	const compareSelected = $derived(pendingCompare ?? data.compareSelected);
+	const effectiveCompareParam = $derived(compareSelected.length ? compareSelected.join('|') : null);
+
+	// Hero shallow URL state: mode, Attribution breakdown, Top N, and Accounts filter.
+	const heroMode = $derived(oneOf(here(), 'mode', returns.CHART_MODES, 'twr'));
+	const perfBy = $derived(oneOf(here(), 'perf_by', PERF_BREAKDOWNS, DEFAULT_PERF_BREAKDOWN));
+	const perfTop = $derived(parseTop(here().searchParams.get('top')));
+	const perfAccounts = $derived(sanitizeAccountsParam(here().searchParams.get('accounts'), owner));
+	const currentPortfolioPerfKey = $derived(
+		perfCacheKey(range, perfAccounts, effectiveCompareParam)
 	);
-	const range = $derived(returns.rangeOf(page.url.searchParams.get('range')));
+
+	let portfolioPerfOverride = $state.raw<{
+		loader: PortfolioPerfLoader;
+		key: string;
+		response: PortfolioPerformanceResponse | null;
+		loading: boolean;
+		error: string | null;
+	} | null>(null);
+
+	const activePortfolioPerf = $derived(
+		portfolioPerfOverride?.loader === data.portfolioPerfLoader
+			? portfolioPerfOverride.response
+			: data.portfolioPerf
+	);
+	const portfolioPerfLoading = $derived(
+		portfolioPerfOverride?.loader === data.portfolioPerfLoader
+			? portfolioPerfOverride.loading
+			: false
+	);
+	const portfolioPerfInlineError = $derived(
+		portfolioPerfOverride?.loader === data.portfolioPerfLoader ? portfolioPerfOverride.error : null
+	);
+	const portfolioReport = $derived(activePortfolioPerf?.performance ?? null);
+
+	let portfolioPerfRunner: LatestRunner<string> | null = null;
+	$effect(() => {
+		const loader = data.portfolioPerfLoader;
+		if (!loader) {
+			portfolioPerfRunner = null;
+			return;
+		}
+		const fallbackKey = data.initialPortfolioPerfKey;
+		const fallbackResponse = data.portfolioPerf;
+		const currentPerf = () =>
+			portfolioPerfOverride?.loader === loader
+				? { key: portfolioPerfOverride.key, response: portfolioPerfOverride.response }
+				: { key: fallbackKey, response: fallbackResponse };
+		const runner = createLatestRunner<string, PortfolioPerformanceResponse>(loader, {
+			subject: () => t('investments.perfSubject'),
+			onImmediate(chosenKey, sent) {
+				portfolioPerfOverride = {
+					loader,
+					key: chosenKey,
+					response: sent,
+					loading: false,
+					error: null
+				};
+			},
+			onLoading() {
+				portfolioPerfOverride = { loader, ...currentPerf(), loading: true, error: null };
+			},
+			onSuccess(chosenKey, sent) {
+				portfolioPerfOverride = {
+					loader,
+					key: chosenKey,
+					response: sent,
+					loading: false,
+					error: null
+				};
+			},
+			onError(_chosenKey, message) {
+				portfolioPerfOverride = { loader, ...currentPerf(), loading: false, error: message };
+			},
+			onRedirect(target) {
+				location.assign(target);
+			}
+		});
+		portfolioPerfRunner = runner;
+		return () => {
+			runner.dispose();
+			if (portfolioPerfRunner === runner) portfolioPerfRunner = null;
+		};
+	});
+
+	$effect(() => {
+		const loader = data.portfolioPerfLoader;
+		const key = currentPortfolioPerfKey;
+		const initialKey = data.initialPortfolioPerfKey;
+		const initialResponse = data.portfolioPerf;
+		untrack(() => {
+			if (!loader || view === 'payouts') return;
+			if (
+				portfolioPerfOverride?.loader !== loader &&
+				initialResponse !== null &&
+				key === initialKey
+			) {
+				return;
+			}
+			portfolioPerfRunner?.run(key);
+		});
+	});
+
+	const errors = $derived([
+		...new Set([
+			...(data.held?.errors ?? []),
+			...(data.pensions?.errors ?? []),
+			...(data.performance?.errors ?? []),
+			...(activePortfolioPerf?.errors ?? []),
+			...(portfolioPerfInlineError ? [portfolioPerfInlineError] : []),
+			...(data.income?.errors ?? []),
+			...(data.costs?.sent?.errors ?? []),
+			...(compareError ? [compareError] : [])
+		])
+	]);
+
+	const perfRanges = $derived(
+		returns.rangeOptions(
+			portfolioReport?.history_first ?? perfReport?.history_first ?? null,
+			portfolioReport?.history_last ?? perfReport?.history_last ?? null
+		)
+	);
 	const perfSelectedRange = $derived(
 		perfRanges.some((option) => option.value === range) ? range : ''
 	);
-	const compareSelected = $derived(pendingCompare ?? data.compareSelected);
 
 	function handleCompare(next: string | null) {
 		const nextList = parseCompareParam(next);
@@ -156,6 +274,7 @@
 			if (here().searchParams.get('compare') !== null) {
 				await show(here(), { compare: null }, { replace: true });
 			}
+			data.portfolioPerfLoader?.clear();
 			await invalidateAll();
 			if (queuedCompare === null) {
 				pendingCompare = null;
@@ -170,7 +289,14 @@
 
 	const ranges = $derived(data.income?.ranges ?? []);
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
-	const showHero = $derived(Boolean(perfReport && (perfReport.totals || perfReport.history_first)));
+	const showHero = $derived(
+		Boolean(
+			portfolioReport &&
+			(portfolioReport.totals ||
+				portfolioReport.history_first ||
+				portfolioReport.accounts.length > 0)
+		)
+	);
 	const hasSecurities = $derived(Boolean(held && held.day && held.holdings.length > 0));
 	const hasPensions = $derived(Boolean(pensions?.day && pensions.pensions.length > 0));
 	const showBills = $derived(Boolean(held && held.ladder.length >= 2 && held.ladder_day));
@@ -232,7 +358,15 @@
 				here(),
 				value === 'holdings'
 					? { view: null, from: null, to: null }
-					: { view: 'payouts', pension: null, holding: null }
+					: {
+							view: 'payouts',
+							pension: null,
+							holding: null,
+							mode: null,
+							perf_by: null,
+							top: null,
+							accounts: null
+						}
 			)}
 	/>
 	{#if view === 'payouts' && ranges.length}
@@ -293,20 +427,42 @@
 		<h1 class="sr-only">{t('nav.investments')}</h1>
 	{/if}
 {:else}
-	<!-- 1. Single-axis Performance & Value hero card (TWR % / Absolute toggle) -->
-	{#if showHero && perfReport}
+	<!-- 1. Unified Performance & Value hero card (TWR % | Absolute | Attribution) -->
+	{#if showHero && portfolioReport}
 		<PerformanceHero
-			performance={perfReport}
+			report={portfolioReport}
 			{range}
 			ranges={perfRanges}
 			selectedRange={perfSelectedRange}
+			mode={heroMode}
+			onmode={(chosenMode) =>
+				show(here(), { mode: chosenMode === 'twr' ? null : chosenMode }, { shallow: true })}
+			by={perfBy}
+			onby={(chosenBy: PerfBreakdown) =>
+				show(
+					here(),
+					{ perf_by: chosenBy === DEFAULT_PERF_BREAKDOWN ? null : chosenBy },
+					{ shallow: true }
+				)}
+			top={perfTop}
+			ontop={(chosenTop: number) => show(here(), { top: topParam(chosenTop) }, { shallow: true })}
+			onaccounts={(chosenAccounts: string | null) =>
+				show(here(), { accounts: chosenAccounts }, { shallow: true })}
 			{compareSelected}
 			{owner}
 			peopleCount={data.session.people.length}
 			token={data.session.prices ? data.session.token : null}
 			onrange={(value) => show(here(), { range: value })}
 			oncompare={handleCompare}
-			onfetched={() => invalidateAll()}
+			onfetched={async () => {
+				data.portfolioPerfLoader?.clear();
+				const current = here();
+				if (current !== page.url) {
+					await show(current, {}, { replace: true });
+				}
+				await invalidateAll();
+			}}
+			loading={portfolioPerfLoading}
 		/>
 	{/if}
 

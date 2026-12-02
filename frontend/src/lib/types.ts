@@ -999,10 +999,13 @@ export interface PortfolioPerformanceReport {
 	base: Day | null;
 	last: Day | null;
 	through: Day | null;
+	history_first: Day | null;
+	history_last: Day | null;
 	accounts: PortfolioAccountChoice[];
 	totals: Measured | null;
 	values: Amount[];
 	returns: (Amount | null)[];
+	series: InvestedDay[];
 	by_account: PortfolioSlice[];
 	by_holding: PortfolioSlice[];
 	baselines: PortfolioBaseline[];

@@ -1475,6 +1475,27 @@ def test_portfolio_performance_serializes_baseline_daily_returns(tmp_path: Path)
     assert sp500["key"] == "sp500"
     assert len(sp500["returns"]) == len(perf["values"])
     assert sp500["returns"][-1] == sp500["return"]
+    assert perf["series"][-1]["benchmark_returns"] == [sp500["return"]]
+
+
+def test_portfolio_performance_serializes_series_and_history_bounds(client: TestClient) -> None:
+    perf = client.get("/api/portfolio-performance", params={"range": "all"}).json()["performance"]
+    assert perf["history_first"] is not None
+    assert perf["history_last"] is not None
+    assert perf["series"]
+    assert perf["series"][0]["day"] == perf["base"]
+    assert perf["series"][-1]["day"] == perf["last"]
+    assert perf["series"][-1]["value"] == perf["totals"]["end"]
+    assert perf["series"][-1]["twr"] == perf["totals"]["twr"]
+    assert perf["series"][-1]["benchmarks"] == []
+
+    none_accts = client.get(
+        "/api/portfolio-performance", params={"range": "all", "accounts": "none"}
+    ).json()["performance"]
+    assert none_accts["totals"] is None
+    assert none_accts["series"] == []
+    assert none_accts["history_first"] == perf["history_first"]
+    assert none_accts["history_last"] == perf["history_last"]
 
 
 def test_options_in_holdings_and_detail_api_and_excluded_from_logos(tmp_path: Path) -> None:

@@ -1,16 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { isRedirect } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
 import { load } from '../../routes/+page.js';
 import type { NetWorth, Session } from '#lib/types.js';
 import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
-import { perfCacheKey } from './portfolioPerformance.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
-const perfSource = readFileSync(
-	new URL('./PortfolioPerformanceCard.svelte', import.meta.url),
-	'utf8'
-);
 const chartSource = readFileSync(
 	new URL('../charts/NetWorthChart.svelte', import.meta.url),
 	'utf8'
@@ -23,21 +19,26 @@ const legendSource = readFileSync(
 	new URL('../charts/SeriesLegend.svelte', import.meta.url),
 	'utf8'
 );
-const baselinePickerSource = readFileSync(
-	new URL('../investments/BaselinePicker.svelte', import.meta.url),
-	'utf8'
-);
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
 
 describe('NetWorthCard layout stability', () => {
-	it('uses the symmetric 3-row header grid with date on the right and omits the arrived footnote', () => {
+	it('displays Net Worth only without a Performance tab switcher', () => {
+		expect(source).not.toContain('VIEWS');
+		expect(source).not.toContain('viewPerformance');
+		expect(source).not.toContain('performanceHeader');
+		expect(pageSource).not.toContain('PortfolioPerformanceCard');
+		expect(pageSource).not.toContain('portfolio-performance');
+		expect(pageLoadSource).not.toContain('/api/portfolio-performance');
+	});
+
+	it('uses a fixed-height symmetric 3-row header grid with date on the right and omits the arrived footnote', () => {
 		const mobileGrid = "[grid-template-areas:'title'_'figure'_'moved'_'when']";
 		const desktopGrid = "sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']";
 		expect(source).toContain(mobileGrid);
 		expect(source).toContain(desktopGrid);
-		expect(perfSource).toContain(mobileGrid);
-		expect(perfSource).toContain(desktopGrid);
+		expect(source).toContain('sm:h-[7.75rem]');
+		expect(source).toContain('content-start');
 		expect(source).not.toContain('leavesOutArrived');
 		expect(source).not.toContain('[grid-area:arrived]');
 		expect(source).toMatch(
@@ -45,11 +46,17 @@ describe('NetWorthCard layout stability', () => {
 		);
 	});
 
-	it('anchors the Net worth / Performance toggle on the left of the controls bar', () => {
-		expect(source).toContain('lg:justify-between');
-		expect(source).toContain('self-start lg:self-auto');
-		expect(source).toMatch(
-			/self-start lg:self-auto[\s\S]*?<Segmented[\s\S]*?overview\.showAria[\s\S]*?lg:ml-auto/
+	it('wraps NetWorthChart in a fixed-height bordered graph box with clear spacing above a fixed-height legend', () => {
+		expect(source).toContain('data-chart-box');
+		expect(source).toContain(
+			'h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2'
+		);
+		expect(source).toContain('mt-4 h-20 overflow-y-auto px-5 pb-4');
+		expect(source).not.toContain('min-h-17');
+		expect(source).not.toContain('min-h-10');
+		expect(source).toContain('<SeriesLegend');
+		expect(legendSource).toMatch(
+			/onclick=\{\(\) => interaction\.reset\(\)\}\s*class="[^"]*\bflex\b[^"]*\bitems-center\b[^"]*"/
 		);
 	});
 
@@ -62,16 +69,7 @@ describe('NetWorthCard layout stability', () => {
 		expect(perfChartSource).toContain('transition-opacity duration-150');
 	});
 
-	it('reserves 2-row legend height and aligns the Show all button box with legend pills', () => {
-		expect(source).toContain('min-h-17 px-5 pb-3');
-		expect(source).not.toContain('min-h-10');
-		expect(source).toContain('<SeriesLegend');
-		expect(legendSource).toMatch(
-			/onclick=\{\(\) => interaction\.reset\(\)\}\s*class="[^"]*\bflex\b[^"]*\bitems-center\b[^"]*"/
-		);
-	});
-
-	it('tucks the month-ends table and CSV export behind TableButton and TableDialog rather than VIEWS', () => {
+	it('tucks the month-ends table and CSV export behind TableButton and TableDialog', () => {
 		expect(source).not.toContain("value: 'table'");
 		expect(source).toContain('<TableButton');
 		expect(source).toContain('<TableDialog');
@@ -99,55 +97,16 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain("event.key === 'Escape'");
 	});
 
-	it('synchronizes slice hover and pinning with SeriesLegend in both Overview cards', () => {
+	it('synchronizes slice hover and pinning with SeriesLegend', () => {
 		expect(source).toContain('bind:pinned={pinnedSlice}');
 		expect(source).toContain('bind:activeSlice');
 		expect(source).toContain('highlighted={activeSlice}');
-		expect(perfSource).toContain('bind:pinned={pinnedSlice}');
-		expect(perfSource).toContain('bind:activeSlice');
-		expect(perfSource).toContain('highlighted={activeSlice}');
 		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40');
 		expect(legendSource).toContain('data-highlighted');
-	});
-});
-
-describe('Overview vertical jump stability and PerformanceChart contracts', () => {
-	it('keeps symmetric headers, wires Performance TWR hero and daily % readout overlays', () => {
-		expect(perfSource).toContain('aria-hidden="true"');
-		expect(perfSource).toContain('min-h-17 px-5 pb-3');
-		expect(perfSource).toContain("part === 'breakdown'");
-		expect(perfSource).toContain("kind: 'line'");
-		expect(perfSource).toContain('shownTwrAt(');
-		expect(perfSource).toContain('totalReturns={activeTotalReturns}');
-		expect(perfSource).toContain('{sliceReturns}');
-		expect(perfSource).toContain('returns: baseline.returns');
-		expect(perfSource).toContain('rangePhrase(range, report?.first ?? null)');
-		expect(perfSource).not.toContain('baselines.rebalanceNote');
-		expect(baselinePickerSource).toContain('baselines.rebalanceNote');
 		expect(legendSource).toContain('max-w-44 truncate');
-		expect(perfChartSource).toContain('totalReturns = []');
-		expect(perfChartSource).toContain('sliceReturns');
-		expect(perfChartSource).toContain('signedPercent(row.rawReturn)');
-		expect(perfChartSource).toContain('signedPercent(overlay.rawReturn)');
-		expect(perfChartSource).toContain('currencySymbol(currency)');
 	});
 
-	it('renders PortfolioPerformanceCard with unstacked PerformanceChart and two-pass total line', () => {
-		expect(perfSource).toContain('<PerformanceChart');
-		expect(perfSource).not.toContain('<NetWorthChart');
-		expect(perfChartSource).toContain('<LineChart');
-		expect(perfChartSource).not.toContain('stackDiverging');
-		expect(perfChartSource).toContain('stroke-panel stroke-[5]');
-		expect(perfChartSource).toContain('stroke-ink stroke-[2.5]');
-		expect(perfChartSource).toContain('<Rule y={0}');
-		expect(perfChartSource).toContain('y0={() => 0}');
-		expect(perfChartSource).toContain('strokeWidth={14}');
-		expect(perfChartSource).toContain('data-chart-slice={s.key}');
-		expect(perfChartSource).toContain("event.key === 'Escape'");
-		expect(perfChartSource).toContain("event.key !== 'Enter' && event.key !== ' '");
-	});
-
-	it('constrains tooltip lists to minmax(0,1fr) so long holding names truncate without horizontal overflow', () => {
+	it('constrains tooltip lists to minmax(0,1fr) so long names truncate without horizontal overflow', () => {
 		expect(perfChartSource).toContain('grid-cols-[minmax(0,1fr)]');
 		expect(chartSource).toContain('grid-cols-[minmax(0,1fr)]');
 	});
@@ -247,8 +206,7 @@ async function runOverviewLoad(href: string) {
 			'/api/networth': sampleWorth(),
 			'/api/month': { month: null, errors: [] },
 			'/api/attention': { attention: null, errors: [] },
-			'/api/networth/months': { months: [], errors: [] },
-			'/api/portfolio-performance': { performance: null, errors: [] }
+			'/api/networth/months': { months: [], errors: [] }
 		};
 		return new Response(JSON.stringify(payload[pathname] ?? {}), {
 			status: 200,
@@ -278,8 +236,44 @@ async function runOverviewLoad(href: string) {
 	return { result, requested, trackedParams, untrackedParams, fetchMock };
 }
 
-describe('Overview range isolation', () => {
-	it('omits range from sibling endpoints and reads range strictly inside untrack', async () => {
+describe('Overview range isolation & legacy performance redirect', () => {
+	it('redirects legacy /app?view=performance deep links to /app/investments in attribution mode without API calls', async () => {
+		let caught: unknown = null;
+		const fetchMock = vi.fn<typeof globalThis.fetch>();
+		const url = new URL(
+			'/app?view=performance&owner=Anna&currency=USD&range=1m&accounts=Anna:Broker&compare=sp500&perf_by=account&top=3&by=owner',
+			'http://127.0.0.1'
+		);
+		try {
+			await load({
+				fetch: fetchMock,
+				url,
+				parent: async () => ({ session: sampleSession() }),
+				untrack: <T>(fn: () => T) => fn()
+			} as unknown as Parameters<typeof load>[0]);
+		} catch (thrown: unknown) {
+			caught = thrown;
+		}
+		expect(isRedirect(caught)).toBe(true);
+		if (isRedirect(caught)) {
+			expect(caught.status).toBe(307);
+			const target = new URL(caught.location, 'http://127.0.0.1');
+			expect(target.pathname).toBe('/app/investments');
+			expect(target.searchParams.has('view')).toBe(false);
+			expect(target.searchParams.has('by')).toBe(false);
+			expect(target.searchParams.get('mode')).toBe('attribution');
+			expect(target.searchParams.get('owner')).toBe('Anna');
+			expect(target.searchParams.get('currency')).toBe('USD');
+			expect(target.searchParams.get('range')).toBe('1m');
+			expect(target.searchParams.get('accounts')).toBe('Anna:Broker');
+			expect(target.searchParams.get('compare')).toBe('sp500');
+			expect(target.searchParams.get('perf_by')).toBe('account');
+			expect(target.searchParams.get('top')).toBe('3');
+		}
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('omits range from sibling endpoints and never fetches /api/portfolio-performance', async () => {
 		for (const href of [
 			'/app?range=1m',
 			'/app?range=6m',
@@ -287,10 +281,9 @@ describe('Overview range isolation', () => {
 			'/app?range=2025',
 			'/app?owner=Anna&currency=USD&range=1y'
 		]) {
-			const { result, requested, trackedParams, untrackedParams } = await runOverviewLoad(href);
+			const { result, requested, trackedParams } = await runOverviewLoad(href);
 			expect(trackedParams).not.toContain('range');
 			expect(new Set(trackedParams)).toEqual(new Set(['owner', 'currency']));
-			expect(untrackedParams).toContain('range');
 
 			const paths = requested.map((item) => new URL(item, 'http://127.0.0.1').pathname);
 			expect(paths).toEqual(['/api/overview', '/api/networth', '/api/month', '/api/attention']);
@@ -298,7 +291,6 @@ describe('Overview range isolation', () => {
 			for (const item of requested) {
 				expect(new URL(item, 'http://127.0.0.1').searchParams.has('range')).toBe(false);
 			}
-			expect(result.initialPerf).toBeNull();
 
 			const firstMonths = result.monthEnds();
 			const secondMonths = result.monthEnds();
@@ -315,51 +307,6 @@ describe('Overview range isolation', () => {
 				expect(monthsUrl.searchParams.get('currency')).toBe('USD');
 			}
 		}
-	});
-
-	it('passes range only to /api/portfolio-performance when view=performance', async () => {
-		const { result, requested, trackedParams, untrackedParams } = await runOverviewLoad(
-			'/app?owner=Anna&currency=USD&range=1m&view=performance&accounts=Anna:Broker&compare=SPY'
-		);
-		expect(trackedParams).not.toContain('range');
-		expect(untrackedParams).toContain('range');
-
-		const perfCalls = requested.filter(
-			(item) => new URL(item, 'http://127.0.0.1').pathname === '/api/portfolio-performance'
-		);
-		expect(perfCalls).toHaveLength(1);
-		const perfUrl = new URL(perfCalls[0], 'http://127.0.0.1');
-		expect(perfUrl.searchParams.get('range')).toBe('1m');
-		expect(perfUrl.searchParams.get('owner')).toBe('Anna');
-		expect(perfUrl.searchParams.get('currency')).toBe('USD');
-		expect(perfUrl.searchParams.get('accounts')).toBe('Anna:Broker');
-		expect(perfUrl.searchParams.get('compare')).toBe('SPY');
-		expect(result.initialPerf).not.toBeNull();
-		expect(result.initialPerfKey).toBe(perfCacheKey('1m', 'Anna:Broker', 'SPY'));
-
-		const nonPerfCalls = requested.filter(
-			(item) => new URL(item, 'http://127.0.0.1').pathname !== '/api/portfolio-performance'
-		);
-		expect(nonPerfCalls.map((item) => new URL(item, 'http://127.0.0.1').pathname)).toEqual([
-			'/api/overview',
-			'/api/networth',
-			'/api/month',
-			'/api/attention'
-		]);
-		for (const item of nonPerfCalls) {
-			expect(new URL(item, 'http://127.0.0.1').searchParams.has('range')).toBe(false);
-		}
-
-		// Switching range inside Performance only fetches /api/portfolio-performance.
-		const beforeCount = requested.length;
-		const next = result.perfLoader.load(perfCacheKey('6m', 'Anna:Broker', 'SPY'));
-		expect(next.cached).toBe(false);
-		await next.promise;
-		const added = requested.slice(beforeCount);
-		expect(added).toHaveLength(1);
-		const addedUrl = new URL(added[0], 'http://127.0.0.1');
-		expect(addedUrl.pathname).toBe('/api/portfolio-performance');
-		expect(addedUrl.searchParams.get('range')).toBe('6m');
 	});
 
 	it('never attaches range when worthLoader or monthLoader lazily switch slices', async () => {
@@ -409,23 +356,16 @@ describe('Overview range isolation', () => {
 			'onrange={(chosen: Range) => show(here(), { range: chosen }, { shallow: true })}'
 		);
 
-		// `worthRunner` and `monthRunner` effects do not track `range`; `perfRunner` only runs in
-		// the PortfolioPerformanceCard view inside NetWorthCard.
 		const worthEffect = pageSource.match(
 			/\$effect\(\(\) => \{[\s\S]*?worthRunner\?\.run\(chosen\);[\s\S]*?\}\);/
 		)?.[0];
 		const monthEffect = pageSource.match(
 			/\$effect\(\(\) => \{[\s\S]*?monthRunner\?\.run\(chosen\);[\s\S]*?\}\);/
 		)?.[0];
-		const perfEffect = pageSource.match(
-			/\$effect\(\(\) => \{[\s\S]*?perfRunner\?\.run\(key\);[\s\S]*?\}\);/
-		)?.[0];
 		expect(worthEffect).toBeDefined();
 		expect(worthEffect).not.toContain('range');
 		expect(monthEffect).toBeDefined();
 		expect(monthEffect).not.toContain('range');
-		expect(perfEffect).toBeDefined();
-		expect(perfEffect).toContain("if (activeView !== 'performance') return;");
 
 		// Holdings links strip `range` even when `here()` carries `?range=`.
 		const with1m = new URL('http://127.0.0.1/app?owner=Anna&currency=USD&range=1m');
@@ -440,6 +380,7 @@ describe('Overview range isolation', () => {
 		);
 		expect(holdingHref('/app/investments', with1m, stock)).not.toContain('range=');
 	});
+
 	it('preserves calendar-year deep links via resolveRange without highlighting a range pill', () => {
 		expect(pageSource).toContain(
 			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'

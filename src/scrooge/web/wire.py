@@ -1256,6 +1256,17 @@ def baseline_spec(spec: benchmark.BaselineSpec) -> JSON:
     }
 
 
+def _point(point: performance.Point) -> JSON:
+    return {
+        "day": point.day.isoformat(),
+        "value": number(point.value),
+        "invested": number(point.invested),
+        "benchmarks": [number(value) for value in point.benchmarks],
+        "twr": number(point.twr),
+        "benchmark_returns": [number(value) for value in point.benchmark_returns],
+    }
+
+
 def performance_report(shown: performance.Performance) -> JSON:
     """What the investment accounts returned over a range, in one currency: in all and account
     by account, and day by day (week by week over a long range) what they were worth against
@@ -1273,17 +1284,7 @@ def performance_report(shown: performance.Performance) -> JSON:
         "history_first": day(shown.history_first),
         "history_last": day(shown.history_last),
         "totals": None if shown.totals is None else _measured(shown.totals),
-        "series": [
-            {
-                "day": point.day.isoformat(),
-                "value": number(point.value),
-                "invested": number(point.invested),
-                "benchmarks": [number(value) for value in point.benchmarks],
-                "twr": number(point.twr),
-                "benchmark_returns": [number(value) for value in point.benchmark_returns],
-            }
-            for point in shown.points
-        ],
+        "series": [_point(point) for point in shown.points],
         "accounts": [
             {
                 "owner": holder.owner,
@@ -1327,6 +1328,8 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
         "base": day(shown.base),
         "last": day(shown.last),
         "through": day(shown.through),
+        "history_first": day(shown.history_first),
+        "history_last": day(shown.history_last),
         "accounts": [
             {
                 "key": acct.key,
@@ -1362,6 +1365,7 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
         },
         "values": [number(value) for value in shown.values],
         "returns": [number(value) for value in shown.returns],
+        "series": [_point(point) for point in shown.series],
         "by_account": [_portfolio_slice(item) for item in shown.by_account],
         "by_holding": [_portfolio_slice(item) for item in shown.by_holding],
         "baselines": [

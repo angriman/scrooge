@@ -1,6 +1,8 @@
 import { color, type Slot } from '#lib/design/data.js';
 import { sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
+import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
+import type { Range } from '#lib/period.js';
 import type {
 	Amount,
 	Day,
@@ -11,8 +13,6 @@ import type {
 	PortfolioSlice,
 	Series
 } from '#lib/types.js';
-import { createLazyCache, type LazyResult } from './lazy.js';
-import type { Range } from './range.js';
 
 export const PERF_BREAKDOWNS = ['holding', 'account', 'total'] as const;
 export type PerfBreakdown = (typeof PERF_BREAKDOWNS)[number];
@@ -134,10 +134,10 @@ export function accountsButtonLabel(
 	choices: readonly PortfolioAccountChoice[],
 	multiplePeople: boolean
 ): string {
-	if (!choices.length) return t('overview.perfAccountsButton');
-	if (isDefaultSelection(choices)) return t('overview.perfAccountsButton');
+	if (!choices.length) return t('investments.perfAccountsButton');
+	if (isDefaultSelection(choices)) return t('investments.perfAccountsButton');
 	const active = choices.filter((choice) => choiceState(choice) !== 'unchecked');
-	if (active.length === 0) return t('overview.perfAccountsNone');
+	if (active.length === 0) return t('investments.perfAccountsNone');
 	if (active.length === 1) {
 		const only = active[0];
 		const subs = only.sub_accounts;
@@ -148,7 +148,7 @@ export function accountsButtonLabel(
 			}
 			if (picked.length < subs.length) {
 				const parentLabel = multiplePeople ? `${only.name} (${only.owner})` : only.name;
-				return t('overview.perfAccountPartial', {
+				return t('investments.perfAccountPartial', {
 					name: parentLabel,
 					selected: picked.length,
 					total: subs.length
@@ -157,21 +157,21 @@ export function accountsButtonLabel(
 		}
 		return multiplePeople ? `${only.name} (${only.owner})` : only.name;
 	}
-	return t('overview.perfAccountsCount', { selected: active.length, total: choices.length });
+	return t('investments.perfAccountsCount', { selected: active.length, total: choices.length });
 }
 
 export function accountKindLabel(kind: PortfolioAccountKind): string {
 	switch (kind) {
 		case 'investment':
-			return t('overview.perfKindInvestment');
+			return t('investments.perfKindInvestment');
 		case 'pillar3a':
-			return t('overview.perfKindPillar3a');
+			return t('investments.perfKindPillar3a');
 		case 'bank':
-			return t('overview.perfKindBank');
+			return t('investments.perfKindBank');
 		case 'pillar2':
-			return t('overview.perfKindPillar2');
+			return t('investments.perfKindPillar2');
 		case 'card':
-			return t('overview.perfKindCard');
+			return t('investments.perfKindCard');
 	}
 }
 
@@ -216,9 +216,9 @@ export function sliceLabel(
 		case 'bills':
 			return t('asset.Bills');
 		case 'trading':
-			return t('overview.perfTrading');
+			return t('investments.perfTrading');
 		case 'cash':
-			return t('overview.perfCash');
+			return t('investments.perfCash');
 		case 'others':
 			return t('cashflow.others');
 		case 'account': {
