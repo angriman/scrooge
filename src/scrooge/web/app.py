@@ -587,6 +587,9 @@ def _person_slots(people: Sequence[query.Person]) -> dict[str, int]:
 
 
 def _overview(request: Request) -> Response:
+    if request.app.state.shell is not None:
+        target = f"{_APP}?{request.url.query}" if request.url.query else _APP
+        return RedirectResponse(target, 303)
     asked = forms.networth_view(_viewed(request), forms.PAGE_BREAKDOWNS)
     errors = list(asked.errors)
     with db.reading(request.app.state.database) as conn:
@@ -1728,7 +1731,8 @@ def _login_form(request: Request, then: str, error: str = "", status: int = 200)
 
 
 def _login_page(request: Request) -> Response:
-    return _login_form(request, request.query_params.get("next", "/"))
+    default = _APP if request.app.state.shell is not None else "/"
+    return _login_form(request, request.query_params.get("next", default))
 
 
 async def _login(request: Request) -> Response:
