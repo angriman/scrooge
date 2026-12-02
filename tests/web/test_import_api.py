@@ -660,3 +660,50 @@ def test_resolve_enforces_token_origin_and_configuration(site: Site) -> None:
         no_inst.post("/api/import/resolve", json={"held": "x"}, headers=_headers(site)).status_code
         == 404
     )
+
+
+def test_post_resolve_and_post_lookup_staging_refusal_clears_held_and_keeps_notice(
+    site: Site,
+) -> None:
+    # 1. Post-resolve staging refusal (malformed categories.yaml) returns 409 with held=None,
+    # preserving the saved-metadata notice alongside the refusal error.
+    site.setup.instruments.write_text(
+        f"instruments:\n  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    key = stopped["held"]
+    assert isinstance(key, str)
+
+    (site.folder / "categories.yaml").write_text("categories: 5\n", encoding="utf-8")
+    refused = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert refused.status_code == 409
+    body = refused.json()
+    assert body["held"] is None
+    assert "WIDG (ETFs)" in body["notice"]
+    assert body["errors"][0].startswith("Nothing was imported:")
+    assert site.count("statement_files") == 0
+
+    # 2. Post-lookup staging refusal returns 409 with held=None, notice, and refusal error.
+    (site.folder / "categories.yaml").unlink()
+    undated(site, FakeMaturities({BILL: MATURES}))
+    stopped2 = _upload(site, "tastytrade.csv")
+    assert stopped2["status"] == 409
+    key2 = stopped2["held"]
+    assert isinstance(key2, str)
+
+    (site.folder / "categories.yaml").write_text("categories: 5\n", encoding="utf-8")
+    refused2 = site.client.post(
+        "/api/import/maturities", json={"held": key2}, headers=_headers(site)
+    )
+    assert refused2.status_code == 409
+    body2 = refused2.json()
+    assert body2["held"] is None
+    assert f"{BILL} matures on 2026-12-24" in body2["notice"]
+    assert body2["errors"][0].startswith("Nothing was imported:")
+    assert site.count("statement_files") == 0

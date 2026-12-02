@@ -705,9 +705,13 @@ async def _stage(
             409,
         )
     except uploads_.REFUSED as exc:
-        return JSONResponse(
-            {"errors": [f"Nothing was imported: {wire.sentence(exc)}"], "notice": notice}, 409
-        )
+        body: wire.JSON = {
+            "errors": [f"Nothing was imported: {wire.sentence(exc)}"],
+            "notice": notice,
+        }
+        if notice is not None:
+            body["held"] = None
+        return JSONResponse(body, 409)
     return JSONResponse({"imported": wire.imported(done), "notice": notice, "errors": []})
 
 
