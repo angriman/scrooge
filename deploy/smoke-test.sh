@@ -99,7 +99,7 @@ sign_in() {
 [ "$(sign_in "$password")" = 303 ] || fail "the password is refused"
 # After this one, the pages make whoever tries again wait.
 [ "$(sign_in 'not the password at all')" = 401 ] || fail "a wrong password is let in"
-[ "$(status -b "$jar" "$base/")" = 200 ] || fail "the overview, signed in"
+[ "$(status -L -b "$jar" "$base/")" = 200 ] || fail "the overview, signed in"
 
 step "import and commit"
 cp "$repo/tests/fixtures/migros/migros.csv" "$work/data/users/test/statements/"

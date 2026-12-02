@@ -649,10 +649,28 @@ def test_the_page_may_run_its_own_script_and_no_other(database: Path, spa: Path)
 
 
 def test_the_servers_own_pages_keep_the_strict_policy(database: Path, spa: Path) -> None:
-    client = TestClient(webapp.create_app(database, spa=spa), base_url=SITE)
+    client = TestClient(webapp.create_app(database, spa=spa), base_url=SITE, follow_redirects=False)
     strict = "default-src 'self'; frame-ancestors 'none'"
-    for address in ("/", "/api/session", "/apple"):
+    for address in ("/", "/months", "/api/session", "/apple"):
         assert client.get(address).headers["content-security-policy"] == strict
+
+
+def test_root_redirects_to_app_when_spa_is_built(database: Path, spa: Path) -> None:
+    client = TestClient(webapp.create_app(database, spa=spa), base_url=SITE, follow_redirects=False)
+    plain = client.get("/")
+    assert plain.status_code == 303
+    assert plain.headers["location"] == "/app"
+    filtered = client.get("/?owner=Anna&currency=USD")
+    assert filtered.status_code == 303
+    assert filtered.headers["location"] == "/app?owner=Anna&currency=USD"
+
+
+def test_login_defaults_next_to_app_when_spa_is_built(database: Path, spa: Path) -> None:
+    app = webapp.create_app(database, password=STORED, spa=spa)
+    client = TestClient(app, base_url=SITE, follow_redirects=False)
+    response = client.get("/login")
+    assert response.status_code == 200
+    assert 'name="next" value="/app"' in response.text
 
 
 def test_before_it_is_built_app_says_how_to_build_it(database: Path, tmp_path: Path) -> None:
