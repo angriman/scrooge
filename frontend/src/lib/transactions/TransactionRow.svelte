@@ -208,7 +208,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 				<a
 					href={row.original}
 					data-sveltekit-reload
-					class="-my-1 -mr-3 -ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-sunken hover:text-brand md:-my-1 md:-mr-1.5 md:-ml-1 md:size-7"
+					class="relative -mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-sunken hover:text-brand md:mr-0 md:size-7 md:after:hidden"
 					title={t('transactions.statementFileTitle')}
 					aria-label={t('transactions.statementFileAria', { account: row.account })}
 				>
