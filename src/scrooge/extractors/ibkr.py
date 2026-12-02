@@ -71,10 +71,17 @@ _OCC_OPTION = re.compile(r"^([A-Z0-9./]+?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$
 _CASH_SETTLE_SYMBOL = re.compile(r"\(\s*(.+?)\s*\)")
 # Shares promised and taken back before they vest never were in the account.
 _UNVESTED_GRANTS = ("Stock Award Grant", "Stock Award Return")
-_STOCK_TABS = {"ETF": "ETFs", "COMMON": "Stocks", "ADR": "Stocks", "REIT": "Stocks"}
+_STOCK_TABS = {
+    "ETF": "ETFs",
+    "COMMON": "Stocks",
+    "ADR": "Stocks",
+    "REIT": "Stocks",
+    "RIGHT": "Stocks",
+}
 _HELD_CATEGORIES = {"Stocks", "Treasury Bills", *_OPTION_CATEGORIES}  # what counts as an asset
 _PRICE_STEP = Decimal("0.000001")  # a transfer prints its value, not its price
 _T_BILL_MATURITY = re.compile(r"Treasury Bill Maturity \((\w+), B (\d\d)/(\d\d)/(\d\d),")
+_STOCK_CORP_ACTION = re.compile(r"(Subscribable Rights Issue|Delisted)\b.*\(([^,()]+),[^()]*\)\s*$")
 
 
 def extract(content: str, source_file: str) -> Extraction:
@@ -634,16 +641,51 @@ class _Parser:
         for n, row in enumerate(rows, start=1):
             if row.is_total():
                 continue
-            proceeds = parse_decimal(row["Proceeds"], "Corporate Actions proceeds")
-            if proceeds == 0:  # splits and the like: no cash moves
-                continue
             description = row["Description"]
+            proceeds = parse_decimal(row["Proceeds"], "Corporate Actions proceeds")
+            ref = f"Corporate Actions:{n}"
+            if proceeds == 0:
+                if action := self._stock_corporate_action(row, description, ref):
+                    out.append(action)
+                continue
             match = _T_BILL_MATURITY.search(description)
             if _asset_category(row) != "Treasury Bills" or not match:
                 msg = f"Corporate Actions row {n}: unsupported corporate action {description!r}"
                 raise UnsupportedStatementError(msg)
-            out += self._t_bill_maturity(row, match, proceeds, f"Corporate Actions:{n}")
+            out += self._t_bill_maturity(row, match, proceeds, ref)
         return out
+
+    def _stock_corporate_action(
+        self, row: _Row, description: str, ref: str
+    ) -> SecurityTrade | None:
+        # Splits are handled via market-data split factors; rights issues and delistings
+        # create or extinguish shares directly and must change the holding quantity.
+        if _asset_category(row) != "Stocks":
+            return None
+        found = _STOCK_CORP_ACTION.search(description)
+        if not found:
+            return None
+        quantity = parse_decimal(row["Quantity"], "Corporate Actions quantity")
+        if quantity == 0:
+            return None
+        kind_label, symbol = found[1], found[2].strip()
+        currency = row["Currency"]
+        return SecurityTrade(
+            date=self._in_period(parse_iso_date(row["Report Date"], "Corporate Actions"), ref),
+            account=_account(currency),
+            amount=Decimal(0),
+            currency=currency,
+            description=f"{kind_label}: {format(abs(quantity), 'f')} {symbol}",
+            kind=Kind.SECURITY_TRADE,
+            source_file=self._source_file,
+            source_ref=ref,
+            category=INVESTMENTS,
+            ticker=symbol,
+            quantity=quantity,
+            price=Decimal(0),
+            cost=Decimal(0),
+            asset_tab=self._asset_tabs.get(symbol, ""),
+        )
 
     def grants(self, rows: list[_Row]) -> list[Transaction]:
         """Shares the broker awards (for a deposit) come into the account the day they vest.
