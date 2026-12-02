@@ -609,7 +609,7 @@ def test_resolve_validation_config_and_expiry_errors_preserve_or_clear_held(site
     )
     stopped2 = _upload(site, "tastytrade.csv")
     key2 = stopped2["held"]
-    kept = site.client.app.state.held  # type: ignore[attr-defined]
+    kept = site.client.app.state.held  # type: ignore[attr-defined]  # Starlette app behind client
     kept[key2] = replace(kept[key2], until=CLICKED)
     expired = site.client.post(
         "/api/import/resolve",
@@ -644,7 +644,7 @@ def test_resolve_enforces_token_origin_and_configuration(site: Site) -> None:
     )
     # App with imports but instruments_path=None -> 404 and upload emits held=None.
     no_inst = site.app(imports=site.setup)
-    no_inst.app.state.instruments_path = None  # type: ignore[attr-defined]
+    no_inst.app.state.instruments_path = None  # type: ignore[attr-defined]  # Starlette app state
     site.setup.instruments.write_text(
         INSTRUMENTS_YAML.replace("  WIDG: {tab: ETFs}\n", "") + MATURED, encoding="utf-8"
     )
