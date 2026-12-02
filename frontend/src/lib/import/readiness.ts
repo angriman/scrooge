@@ -104,3 +104,17 @@ export function sameSelection(a: readonly number[], b: readonly number[]): boole
 	const setA = new Set(a);
 	return b.every((id) => setA.has(id));
 }
+
+/**
+ * Toggle selection across all staged files: deselects everything when every staged file is
+ * already selected, otherwise selects every staged file id.
+ */
+export function toggleAllSelection(
+	current: readonly number[],
+	files: readonly StagedFile[]
+): number[] {
+	if (files.length === 0) return [];
+	const selectedSet = new Set(current);
+	const allSelected = files.every((file) => selectedSet.has(file.id));
+	return allSelected ? [] : files.map((file) => file.id);
+}

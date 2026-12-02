@@ -456,3 +456,145 @@ def test_draft_reports_per_file_readiness_and_selective_commit_commits_subset(si
         ).status_code
         == 403
     )
+
+
+def test_bulk_discard_selected_and_all_keeps_originals(site: Site) -> None:
+    _upload(site, "Migros.csv", "Revolut Savings.tsv")
+    originals_dir = site.database.parent / "originals"
+    kept_before = sorted(p.name for p in originals_dir.iterdir())
+    assert len(kept_before) == 2
+
+    by_name = {f["filename"]: f["id"] for f in _draft(site)["files"]}
+    partial = site.client.post(
+        "/api/import/discard",
+        json={"owner": "Lukas", "ids": [by_name["Migros.csv"]]},
+        headers=_headers(site),
+    )
+    assert partial.status_code == 200
+    assert partial.json() == {"owner": "Lukas", "discarded": 1, "errors": []}
+    assert [f["filename"] for f in _draft(site)["files"]] == ["Revolut Savings.tsv"]
+    assert sorted(p.name for p in originals_dir.iterdir()) == kept_before
+
+    # Stage Migros again, then discard all staged statements at once
+    _upload(site, "Migros.csv")
+    assert len(_draft(site)["files"]) == 2
+    cleared = site.client.post(
+        "/api/import/discard",
+        json={"owner": "Lukas", "all": True},
+        headers=_headers(site),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {"owner": "Lukas", "discarded": 2, "errors": []}
+    assert _draft(site)["files"] == []
+    assert sorted(p.name for p in originals_dir.iterdir()) == kept_before
+
+    # Calling discard all again when nothing is staged succeeds idempotently with 0
+    empty = site.client.post(
+        "/api/import/discard",
+        json={"owner": "Lukas", "all": True},
+        headers=_headers(site),
+    )
+    assert empty.status_code == 200
+    assert empty.json() == {"owner": "Lukas", "discarded": 0, "errors": []}
+
+
+def test_bulk_discard_refuses_bad_payloads_committed_other_owner_csrf_and_readonly(
+    site: Site,
+) -> None:
+    _upload(site, "Revolut Savings.tsv")
+    [revolut_file] = _draft(site)["files"]
+    assert site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "file_ids": [revolut_file["id"]]},
+        headers=_headers(site),
+    ).is_success
+
+    _upload(site, "Migros.csv")
+    [migros_file] = _draft(site)["files"]
+    _upload(site, "Revolut Savings.tsv", owner="Anna")
+    [anna_file] = _draft(site, owner="Anna")["files"]
+
+    # Refuses committed, other owner's, and unknown IDs with 409 and zero partial deletion
+    for bad_batch in (
+        [migros_file["id"], revolut_file["id"]],
+        [migros_file["id"], anna_file["id"]],
+        [migros_file["id"], 999999],
+    ):
+        refused = site.client.post(
+            "/api/import/discard",
+            json={"owner": "Lukas", "ids": bad_batch},
+            headers=_headers(site),
+        )
+        assert refused.status_code == 409
+        assert refused.json()["errors"][0].startswith("Nothing was changed:")
+        assert [f["id"] for f in _draft(site)["files"]] == [migros_file["id"]]
+
+    # Refuses malformed payloads and unknown owners with 400
+    bad_payloads: list[Any] = [
+        {"owner": "Zoe", "all": True},
+        {"owner": 123, "all": True},
+        {"owner": "Lukas"},
+        {"owner": "Lukas", "all": "yes"},
+        {"owner": "Lukas", "all": True, "ids": [migros_file["id"]]},
+        {"owner": "Lukas", "all": False},
+        {"owner": "Lukas", "ids": []},
+        {"owner": "Lukas", "ids": [True]},
+        {"owner": "Lukas", "ids": ["1"]},
+        {"owner": "Lukas", "ids": "1"},
+        ["Lukas"],
+    ]
+    for payload in bad_payloads:
+        bad = site.client.post("/api/import/discard", json=payload, headers=_headers(site))
+        assert bad.status_code == 400
+    assert (
+        site.client.post(
+            "/api/import/discard",
+            content=b"not-json",
+            headers={**_headers(site), "content-type": "application/json"},
+        ).status_code
+        == 400
+    )
+
+    # CSRF protection: missing token, bad token, cross-site Origin -> 403
+    assert (
+        site.client.post("/api/import/discard", json={"owner": "Lukas", "all": True}).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/import/discard",
+            json={"owner": "Lukas", "all": True},
+            headers={"X-Token": "wrong"},
+        ).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/import/discard",
+            json={"owner": "Lukas", "all": True},
+            headers={**_headers(site), "Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+    # Read-only copy -> 403; writable app with imports=None -> 404
+    copy = site.app(imports=site.setup, read_only=True)
+    assert (
+        copy.post(
+            "/api/import/discard",
+            json={"owner": "Lukas", "all": True},
+            headers=_headers(site),
+        ).status_code
+        == 403
+    )
+    no_imports = site.app(imports=None)
+    assert (
+        no_imports.post(
+            "/api/import/discard",
+            json={"owner": "Lukas", "all": True},
+            headers=_headers(site),
+        ).status_code
+        == 404
+    )
+    # Migros is still staged after all refused requests
+    assert [f["id"] for f in _draft(site)["files"]] == [migros_file["id"]]

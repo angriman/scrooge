@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Sent } from './choices.js';
-import { evaluateReadiness, sameSelection, syncSelection } from './readiness.js';
+import {
+	evaluateReadiness,
+	sameSelection,
+	syncSelection,
+	toggleAllSelection
+} from './readiness.js';
 import type { StagedFile, StagedRow } from '#lib/types.js';
 
 function file(overrides: Partial<StagedFile> & { id: number; filename: string }): StagedFile {
@@ -140,5 +145,12 @@ describe('syncSelection & sameSelection', () => {
 		expect(sameSelection([1, 2], [2, 1])).toBe(true);
 		expect(sameSelection([1, 2], [1])).toBe(false);
 		expect(sameSelection([1, 2], [1, 3])).toBe(false);
+	});
+
+	it('toggles all staged file ids on and off', () => {
+		expect(toggleAllSelection([], [])).toEqual([]);
+		expect(toggleAllSelection([], [f1, f2, f3])).toEqual([1, 2, 3]);
+		expect(toggleAllSelection([1], [f1, f2, f3])).toEqual([1, 2, 3]);
+		expect(toggleAllSelection([1, 2, 3], [f1, f2, f3])).toEqual([]);
 	});
 });
