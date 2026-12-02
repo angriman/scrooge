@@ -394,6 +394,22 @@ def test_ytd_when_history_starts_on_jan_1_without_prior_year_dec_31(
     assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after
 
 
+def test_stock_vesting_is_included_in_recap_income_but_not_salary_denominator(
+    conn: sqlite3.Connection,
+) -> None:
+    rows = (
+        spent("5000", date(2026, 9, 25), **SALARY),
+        spent("3000", date(2026, 9, 26), kind=Kind.INCOME, category=categories.STOCK_VESTING),
+        spent("-1500", date(2026, 9, 10)),
+    )
+    close(conn, account("migros", "Migros", "CHF", "1000", *rows))
+    shown = recap.run(conn, currency="CHF")
+    assert shown is not None
+    # 6500 saved of 8000 income; cash salary denominator is 5000 (excluding 3000 vest).
+    assert (shown.income, shown.work, shown.saved) == (D("8000.00"), D("5000.00"), D("6500.00"))
+    assert (shown.rate, shown.rate_salary) == (D("0.8125"), D("1.3"))
+
+
 def test_ytd_single_day_history_reconciles_zero_move(conn: sqlite3.Connection) -> None:
     staging.type_balance(
         conn, owner=OWNER, account="Vault", day=date(2026, 10, 15), amount=D("2500"), currency="CHF"

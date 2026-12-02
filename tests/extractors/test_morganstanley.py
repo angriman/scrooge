@@ -64,13 +64,16 @@ def test_the_shares_held_and_the_statement_s_own_figures(result: Extraction) -> 
     )
 
 
-def test_a_release_is_salary_paid_in_shares_at_the_printed_price(result: Extraction) -> None:
-    salary, purchase = result.transactions[:2]
-    assert (salary.kind, salary.category, salary.amount) == (
+def test_a_release_is_stock_vesting_income_paid_in_shares_at_the_printed_price(
+    result: Extraction,
+) -> None:
+    vest, purchase = result.transactions[:2]
+    assert (vest.kind, vest.category, vest.amount) == (
         Kind.INCOME,
-        categories.SALARY,
+        categories.STOCK_VESTING,
         Decimal("631.50"),
     )
+    assert vest.description.endswith(": salary in shares")
     assert isinstance(purchase, SecurityTrade)
     assert (purchase.kind, purchase.category, purchase.amount) == (
         Kind.SECURITY_TRADE,

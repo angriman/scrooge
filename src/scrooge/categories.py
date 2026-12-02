@@ -6,9 +6,9 @@ language or a label written better is a change of that table, never of the store
 
 A small set of built-in categories (`SYSTEM`) power investment, payout and cost tracking and
 stay fixed (`Banking: [Fees, Withholding tax]`, `Investments: [Trading, Investments]`, and
-income `Salary`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`). Every other
-category starts from the default seed below and lives in `categories.yaml`, where each setup
-can add, rename, move, merge or remove expenses, income and transfers freely:
+income `Salary`, `RSU / Stock vesting`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`).
+Every other category starts from the default seed below and lives in `categories.yaml`, where each
+setup can add, rename, move, merge or remove expenses, income and transfers freely:
 
     categories:
       expenses:
@@ -109,6 +109,7 @@ GROUP_INVESTMENTS = INVESTMENTS  # of the leaves INVESTMENTS and TRADING
 
 # The leaves of the income, besides those of both sides.
 SALARY = "salary"
+STOCK_VESTING = "stock_vesting"
 DIVIDENDS = "dividends"
 INTEREST = "interest"
 CASHBACK = "cashback"
@@ -154,6 +155,7 @@ EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
 }
 INCOME_LEAVES: tuple[str, ...] = (
     SALARY,
+    STOCK_VESTING,
     DIVIDENDS,
     INTEREST,
     CASHBACK,
@@ -223,6 +225,7 @@ LABELS_EN: dict[str, str] = {
     TRADING: "Trading",
     INVESTMENTS: "Investments",
     SALARY: "Salary",
+    STOCK_VESTING: "RSU / Stock vesting",
     DIVIDENDS: "Dividends",
     INTEREST: "Interest",
     CASHBACK: "Cashback",
@@ -287,6 +290,7 @@ LABELS_IT: dict[str, str] = {
     TRADING: "Trading",
     INVESTMENTS: "Investimenti",
     SALARY: "Stipendio",
+    STOCK_VESTING: "Vesting RSU / azioni",
     DIVIDENDS: "Dividendi",
     INTEREST: "Interessi",
     CASHBACK: "Cashback",
@@ -378,6 +382,7 @@ SYSTEM_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
 }
 SYSTEM_INCOME_LEAVES: tuple[str, ...] = (
     SALARY,
+    STOCK_VESTING,
     DIVIDENDS,
     INTEREST,
     TRADING,
@@ -496,6 +501,7 @@ def taxonomy(extras: Iterable[Extra] | None = None) -> Taxonomy:
         dict.fromkeys(
             [
                 SALARY,
+                STOCK_VESTING,
                 DIVIDENDS,
                 INTEREST,
                 *before_unsorted,

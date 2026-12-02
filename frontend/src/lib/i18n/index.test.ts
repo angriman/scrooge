@@ -86,6 +86,30 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('clarifies cash salary vs RSU / Stock vesting copy in English and Italian', () => {
+		setLanguage('en');
+		expect(t('cashflow.salaryTitle')).toContain('Cash salary');
+		expect(t('cashflow.salaryTitle')).toContain('RSU / Stock vesting');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('cash salary');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('RSU / Stock vesting');
+		expect(t('cashflow.tableNote')).toContain('cash salary');
+		expect(t('cashflow.tableNote')).toContain('Work');
+		expect(t('settings.cashflowSalaryHint')).toContain('cash salary');
+		expect(t('settings.cashflowSalaryHint')).toContain('RSU / Stock vesting');
+
+		setLanguage('it');
+		expect(t('cashflow.salaryTitle')).toContain('Stipendio in contanti');
+		expect(t('cashflow.salaryTitle')).toContain('Vesting RSU / azioni');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('stipendio in contanti');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('Vesting RSU / azioni');
+		expect(t('cashflow.tableNote')).toContain('stipendio in contanti');
+		expect(t('cashflow.tableNote')).toContain('Lavoro');
+		expect(t('settings.cashflowSalaryHint')).toContain('stipendio in contanti');
+		expect(t('settings.cashflowSalaryHint')).toContain('Vesting RSU / azioni');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

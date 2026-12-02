@@ -30,6 +30,7 @@ def _rows(month: int) -> list[Transaction]:
         on("-25", "3", category=categories.UTILITIES),
         on("-25", "4", category=categories.HOUSEHOLD),
         on("100", "5", kind=Kind.INCOME, category=categories.SALARY),
+        on("100", "5b", kind=Kind.INCOME, category=categories.STOCK_VESTING),
         on("10", "6", kind=Kind.INCOME, category=categories.REFUNDS),
         on("10", "7", kind=Kind.INCOME, category=categories.GIFTS_RECEIVED),
         on("-5", "8", kind=Kind.TRADING, category=categories.TRADING),
@@ -43,7 +44,7 @@ def conn() -> Iterator[sqlite3.Connection]:
     db.migrate(connection, CLOSED_AT)
     close(connection, OWNER, JANUARY, JANUARY[1], ("migros", _rows(1)))
     close(connection, PARTNER, JANUARY, JANUARY[1], ("migros", _rows(1)))
-    stage_rows(connection, OWNER, FEBRUARY, ("migros", _rows(2)), opening="-40")
+    stage_rows(connection, OWNER, FEBRUARY, ("migros", _rows(2)), opening="60")
     yield connection
     connection.close()
 
@@ -56,6 +57,7 @@ def _january_lines(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 def test_cash_flow_lines_follow_the_taxonomy(conn: sqlite3.Connection) -> None:
     assert _january_lines(conn) == [
         ("income", categories.SALARY),
+        ("income", categories.STOCK_VESTING),
         ("income", categories.REFUNDS),
         ("income", categories.GIFTS_RECEIVED),
         ("investing", categories.TRADING),
@@ -110,6 +112,7 @@ def test_income_source_ties_follow_the_taxonomy(conn: sqlite3.Connection) -> Non
     leaves = [source.leaf for source in shown.sources]
     assert leaves == [
         categories.SALARY,
+        categories.STOCK_VESTING,
         categories.TRADING,
         categories.REFUNDS,
         categories.GIFTS_RECEIVED,
@@ -123,6 +126,7 @@ def test_transaction_totals_by_category_tie_in_the_taxonomy_order(
     found = query.by_category(rows, store.category_ranks(conn))
     assert [each.name for each in found] == [
         categories.SALARY,
+        categories.STOCK_VESTING,
         categories.GROUP_HOME,
         categories.GROUP_FOOD,
         categories.EATING_OUT,
@@ -148,7 +152,12 @@ def test_staged_and_committed_totals_follow_the_taxonomy(conn: sqlite3.Connectio
         categories.TRADING,
         categories.INVESTMENTS,
     ]
-    incomes = [categories.SALARY, categories.REFUNDS, categories.GIFTS_RECEIVED]
+    incomes = [
+        categories.SALARY,
+        categories.STOCK_VESTING,
+        categories.REFUNDS,
+        categories.GIFTS_RECEIVED,
+    ]
     staged = months.draft(conn, OWNER).totals
     assert [total.category for total in staged] == [*order, *incomes]
     committed = months.checklist(conn, OWNER, JANUARY[0]).totals

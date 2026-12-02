@@ -493,6 +493,8 @@ def test_categories_list_the_taxonomy_then_what_is_added(
     assert listed[categories.GROCERIES, "expenses"].name == "Groceries"  # its label
     assert listed[categories.FEES, "expenses"].built_in
     assert listed[categories.SALARY, "income"].built_in
+    assert listed[categories.STOCK_VESTING, "income"].built_in
+    assert listed[categories.STOCK_VESTING, "income"].name == "RSU / Stock vesting"
     assert not listed[categories.OWN_TRANSFER, "transfer"].built_in
     assert listed["shipping", "expenses"] == settings.ListedCategory(
         "shipping", "Shipping", "expenses", "Transport", False, 1
@@ -553,6 +555,8 @@ def test_seeded_expense_and_transfer_categories_can_be_renamed_moved_merged_and_
     [
         (categories.FEES, "Commissioni", "is built in"),
         (categories.SALARY, "Pay", "is built in"),
+        (categories.STOCK_VESTING, "RSU", "is built in"),
+        ("RSU / Stock vesting", "RSU", "is built in"),
         ("Nothing", "Cibo", "no category 'Nothing'"),
         ("Prestiti", categories.GROCERIES, "already a category 'Groceries'"),
         ("Prestiti", "  ", "needs a name"),
@@ -615,6 +619,7 @@ def test_a_seeded_category_merged_is_removed_and_system_category_can_be_merged_i
         ("Nothing", categories.GROCERIES, "no category 'Nothing'"),
         (categories.GROCERIES, categories.GROCERIES, "into another one"),
         (categories.SALARY, categories.GROCERIES, "is built in"),
+        (categories.STOCK_VESTING, categories.SALARY, "is built in"),
         (categories.TRADING, categories.GROCERIES, "is built in"),
         (
             categories.GROCERIES,

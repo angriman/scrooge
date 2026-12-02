@@ -369,6 +369,48 @@ def test_an_unknown_person_is_refused(conn: sqlite3.Connection) -> None:
         his(conn, owner="Nobody")
 
 
+def test_stock_vesting_is_grouped_under_work_as_a_separate_source() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    vest = {"kind": Kind.INCOME, "category": categories.STOCK_VESTING}
+    rows = [
+        *salaries("5000", date(2025, 1, 1), 12),
+        txn("2500", date=date(2025, 12, 15), source_ref="v1", **vest),
+        txn(
+            "500",
+            date=date(2025, 12, 20),
+            source_ref="d1",
+            kind=Kind.DIVIDEND,
+            category=categories.DIVIDENDS,
+        ),
+    ]
+    close(
+        connection,
+        OWNER,
+        (date(2025, 1, 1), date(2025, 12, 31)),
+        date(2025, 12, 31),
+        ("migros", rows),
+    )
+    shown = income.run(
+        connection,
+        first=date(2025, 12, 1),
+        last=date(2025, 12, 31),
+        owner=OWNER,
+        currency="CHF",
+    )
+    # Period.groups sums Salary + RSU / Stock vesting into Work.
+    assert shown.periods[0].groups == groups("7500", "500")
+    # 12-month employer share includes both Salary (60000) and Stock vesting (2500) over 63000.
+    assert shown.periods[0].employer == Decimal(62500) / 63000
+    # Sources list Salary and RSU / Stock vesting as separate rows under Work.
+    assert [(s.group, s.leaf, s.total) for s in shown.sources] == [
+        (income.WORK, categories.SALARY, Decimal("5000.00")),
+        (income.WORK, categories.STOCK_VESTING, Decimal("2500.00")),
+        (income.INVESTMENTS, categories.DIVIDENDS, Decimal("500.00")),
+    ]
+    connection.close()
+
+
 @given(
     first=st.dates(date(2024, 6, 1), date(2026, 12, 31)),
     days=st.integers(0, 700),

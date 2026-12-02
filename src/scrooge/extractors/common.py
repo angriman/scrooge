@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from decimal import Decimal
 
-from scrooge.categories import BUY_CURRENCIES, INVESTMENTS, OWN_TRANSFER, SALARY, buy
+from scrooge.categories import BUY_CURRENCIES, INVESTMENTS, OWN_TRANSFER, STOCK_VESTING, buy
 from scrooge.errors import ExtractionError
 from scrooge.models import Kind, SecurityTrade, Transaction
 
@@ -172,14 +172,14 @@ def share_vest(  # noqa: PLR0913  # what differs between the plans: all of it is
     description: str,
     asset_tab: str,
 ) -> list[Transaction]:
-    """Shares that vest: salary in shares at the vest price and, the same day, their purchase.
+    """Shares that vest: stock vesting income at the vest price and, the same day, their purchase.
 
     No cash moves, and what the shares cost is what they were worth. The purchase has
-    `description` and `source_ref` as given, the salary the same followed by what says it is
-    salary in shares.
+    `description` and `source_ref` as given, the income leg keeps `": salary in shares"` and
+    `":salary"` unchanged so SHA-256 transaction IDs and manual overrides survive re-imports.
     """
     worth = quantity * price
-    salary = Transaction(
+    vest = Transaction(
         date=day,
         account=account,
         amount=worth,
@@ -188,7 +188,7 @@ def share_vest(  # noqa: PLR0913  # what differs between the plans: all of it is
         kind=Kind.INCOME,
         source_file=source_file,
         source_ref=f"{source_ref}:salary",
-        category=SALARY,
+        category=STOCK_VESTING,
     )
     purchase = SecurityTrade(
         date=day,
@@ -206,7 +206,7 @@ def share_vest(  # noqa: PLR0913  # what differs between the plans: all of it is
         cost=worth,
         asset_tab=asset_tab,
     )
-    return [salary, purchase]
+    return [vest, purchase]
 
 
 _HOME_CURRENCY = "CHF"  # converting back into it is a move between one's own accounts

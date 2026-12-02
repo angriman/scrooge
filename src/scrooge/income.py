@@ -32,6 +32,7 @@ GROUPS = (WORK, INVESTMENTS, OTHER)  # as they are stacked and listed
 # The group of each income leaf; every other leaf is OTHER.
 _GROUP_OF = {
     categories.SALARY: WORK,
+    categories.STOCK_VESTING: WORK,
     categories.DIVIDENDS: INVESTMENTS,
     categories.INTEREST: INVESTMENTS,
     categories.TRADING: INVESTMENTS,  # a leaf on both sides: what was won and what was lost

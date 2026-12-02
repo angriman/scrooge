@@ -33,21 +33,22 @@ def test_the_export_covers_its_first_to_its_last_row_and_checks_nothing(
     check_balances(result)  # an unreconciled account needs no balance
 
 
-def test_a_deposit_is_salary_in_shares_bought_at_the_vest_price(result: Extraction) -> None:
-    salary, purchase = result.transactions[:2]
-    assert (salary.kind, salary.category, salary.amount) == (
+def test_a_deposit_is_stock_vesting_in_shares_bought_at_the_vest_price(result: Extraction) -> None:
+    vest, purchase = result.transactions[:2]
+    assert (vest.kind, vest.category, vest.amount) == (
         Kind.INCOME,
-        categories.SALARY,
+        categories.STOCK_VESTING,
         Decimal("596.36880"),
     )
+    assert vest.description.endswith(": salary in shares")
     assert isinstance(purchase, SecurityTrade)
     assert (purchase.ticker, purchase.quantity, purchase.price) == (
         "ACME",
         Decimal("5.085"),
         Decimal("117.28"),
     )
-    assert purchase.amount == -salary.amount  # no cash moves
-    assert purchase.cost == salary.amount  # what they cost is what they were worth
+    assert purchase.amount == -vest.amount  # no cash moves
+    assert purchase.cost == vest.amount  # what they cost is what they were worth
     assert purchase.asset_tab == "Stocks"
     assert (
         purchase.description == "Deposit of 5.085 ACME @ 117.28 (award C0000001, vested 2026-10-25)"

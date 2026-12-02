@@ -9,7 +9,7 @@
     "source_file": "statement.txt",
     "source_ref": "Release:1:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-07-25"
   },
@@ -46,7 +46,7 @@
     "source_file": "statement.txt",
     "source_ref": "Release:2:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-07-25"
   },
@@ -106,7 +106,7 @@
     "source_file": "statement.txt",
     "source_ref": "Release:4:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-08-25"
   },
@@ -236,7 +236,7 @@
     "source_file": "statement.txt",
     "source_ref": "Release:11:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-09-25"
   },

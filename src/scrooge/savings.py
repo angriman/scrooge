@@ -8,9 +8,10 @@ is counted as it arrives.
 
 The savings rate of a period is that of the twelve months ending with it, on the same terms
 as the employer's share of income. Beside the rate on income there is the rate on salary,
-the income from work alone: what was saved as a part of what work paid. A period where next
-to nothing came in (less than `FLOOR` francs, converted into the currency asked for) has no
-rate: dividing a month's spending by a few francs of interest gives thousands of percent.
+cash salary alone (excluding RSU / stock vesting): what was saved as a part of cash salary. A
+period where next to nothing came in (less than `FLOOR` francs, converted into the currency
+asked for) has no rate: dividing a month's spending by a few francs of interest gives thousands
+of percent.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from scrooge import analysis, income, spending
+from scrooge import analysis, categories, income, spending
 from scrooge.analysis import CENT, Converted
 from scrooge.cashflow import Counted, Grouping
 from scrooge.networth import BASE, DEFAULT_CURRENCY, rates_on
@@ -37,7 +38,7 @@ FLOOR = Decimal(100)
 class Totals:
     income: Decimal
     spent: Decimal  # money out, less what came back
-    work: Decimal  # the income from work
+    work: Decimal  # cash salary (excluding RSU / stock vesting)
     floor: Decimal = FLOOR  # least income (or salary) for a rate; in the same currency
 
     @property
@@ -51,8 +52,8 @@ class Totals:
 
     @property
     def rate_salary(self) -> Decimal | None:
-        """What was saved, as a part of the salary (the income from work); None when less than
-        `floor` came from work."""
+        """What was saved, as a part of cash salary (excluding RSU / stock vesting); None when
+        less than `floor` came from salary."""
         return analysis.share(self.saved, self.work) if self.work >= self.floor else None
 
     @property
@@ -90,7 +91,7 @@ def _totals(rows: Sequence[Converted], floor: Decimal = FLOOR) -> Totals:
     for each in rows:
         if income.is_income(each.row):
             earned += each.amount
-            if income.group(each.row) == income.WORK:
+            if each.row.leaf == categories.SALARY:
                 work += each.amount
         else:
             spent -= each.amount
