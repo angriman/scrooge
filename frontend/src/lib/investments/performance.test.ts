@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount } from '#lib/types.js';
 import {
@@ -450,15 +451,23 @@ describe('dual-axis plot and hero metrics', () => {
 	});
 
 	it('formats ticks with currency symbols and exact percentage signs', () => {
-		expect(niceTicks(0, 17550, 4)).toEqual([0, 5000, 10000, 15000, 20000]);
-		expect(niceTicks(-4.2, 12.8, 4)).toEqual([-5, 0, 5, 10, 15]);
-		expect(formatCurrencyTick(15000, 'USD')).toBe('$15k');
-		expect(formatCurrencyTick(20000, 'EUR')).toBe('€20k');
-		expect(formatCurrencyTick(-5000, 'GBP')).toBe('−£5k');
-		expect(formatCurrencyTick(15000, 'CHF')).toBe('15k');
-		expect(formatReturnTick(0)).toBe('0%');
-		expect(formatReturnTick(5)).toBe('+5%');
-		expect(formatReturnTick(-2.5)).toBe('−2.5%');
+		try {
+			expect(niceTicks(0, 17550, 4)).toEqual([0, 5000, 10000, 15000, 20000]);
+			expect(niceTicks(-4.2, 12.8, 4)).toEqual([-5, 0, 5, 10, 15]);
+			expect(formatCurrencyTick(15000, 'USD')).toBe('$15k');
+			expect(formatCurrencyTick(20000, 'EUR')).toBe('€20k');
+			expect(formatCurrencyTick(-5000, 'GBP')).toBe('−£5k');
+			expect(formatCurrencyTick(15000, 'JPY')).toBe('¥15k');
+			expect(formatCurrencyTick(15000, 'CHF')).toBe('15k');
+			setCurrencyDisplay('code');
+			expect(formatCurrencyTick(15000, 'USD')).toBe('15k');
+			expect(formatCurrencyTick(15000, 'JPY')).toBe('15k');
+			expect(formatReturnTick(0)).toBe('0%');
+			expect(formatReturnTick(5)).toBe('+5%');
+			expect(formatReturnTick(-2.5)).toBe('−2.5%');
+		} finally {
+			setCurrencyDisplay('symbol');
+		}
 	});
 
 	it('computes exact cumulative gain, net flows to date, and benchmark deltas', () => {

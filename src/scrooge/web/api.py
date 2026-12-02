@@ -127,6 +127,10 @@ def _session(request: Request) -> Response:
             "typing": [] if state.imports is None else list(state.imports.people),
             "token": state.token,
             "build": wire.build(state.build),
+            "ui": wire.ui_preferences(
+                state.ui,
+                editable=state.config_path is not None and not state.read_only,
+            ),
         }
     )
 

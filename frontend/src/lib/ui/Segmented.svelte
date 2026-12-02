@@ -15,17 +15,28 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		onchange: (value: T) => void;
 		/** Stretch across the full container width with equal-width options. */
 		fullWidth?: boolean;
+		disabled?: boolean;
 		class?: string;
 	}
 
-	let { value, options, label, onchange, fullWidth = false, class: className }: Props = $props();
+	let {
+		value,
+		options,
+		label,
+		onchange,
+		fullWidth = false,
+		disabled = false,
+		class: className
+	}: Props = $props();
 </script>
 
 <ToggleGroup.Root
 	type="single"
+	{disabled}
 	bind:value={
 		() => encodeSegment(value),
 		(chosen) => {
+			if (disabled) return;
 			// Choosing the chosen one again leaves it chosen: one is always.
 			const next = nextSegment(value, chosen);
 			if (next !== null) onchange(next);
@@ -35,6 +46,7 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 	class={cn(
 		fullWidth ? 'flex w-full' : 'inline-flex',
 		'max-w-full [scrollbar-width:none] overflow-x-auto rounded-control border border-line bg-sunken p-0.5',
+		disabled && 'opacity-60',
 		className
 	)}
 >
@@ -42,7 +54,7 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		<ToggleGroup.Item
 			value={encodeSegment(option.value)}
 			class={cn(
-				'inline-flex min-h-11 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1',
+				'inline-flex min-h-11 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink disabled:cursor-not-allowed disabled:hover:text-ink-secondary data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1',
 				fullWidth ? 'min-w-0 flex-1' : 'shrink-0'
 			)}
 		>

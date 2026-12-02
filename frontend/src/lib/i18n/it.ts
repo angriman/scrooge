@@ -1008,6 +1008,29 @@ export const it: Messages = {
 	'settings.themeLight': 'Chiaro',
 	'settings.themeHint':
 		'Salvato in questo browser. Sistema segue l’aspetto chiaro o scuro del dispositivo.',
+	'settings.preferencesTitle': 'Preferenze di visualizzazione',
+	'settings.preferencesNote':
+		'Condivise tra browser e dispositivi tramite scrooge.yaml. Le modifiche si applicano subito.',
+	'settings.currencyDisplayLabel': 'Formato valuta',
+	'settings.currencyDisplayHint':
+		'Mostra simboli di valuta (€, $, Fr., £, ¥) o codici ISO (EUR, USD, CHF, GBP, JPY) accanto agli importi.',
+	'settings.currencyDisplaySymbol': 'Simboli (€, $, Fr.)',
+	'settings.currencyDisplayCode': 'Codici ISO (EUR, USD, CHF)',
+	'settings.topBarSelectorsLabel': 'Selettori valuta e lingua nell’intestazione',
+	'settings.topBarSelectorsHint':
+		'Mostra i menu rapidi di valuta e lingua nella barra di navigazione in alto.',
+	'settings.prefHidden': 'Nascosti',
+	'settings.prefShown': 'Visibili',
+	'settings.cashflowSalaryLabel': 'Metriche % dello stipendio in Flusso di cassa',
+	'settings.cashflowSalaryHint':
+		'Mostra la quota di stipendio e le righe % dello stipendio nel riepilogo Flusso di cassa quando è presente reddito da lavoro.',
+	'settings.prefOn': 'Attivo',
+	'settings.prefOff': 'Disattivo',
+	'settings.preferencesHint': 'Salvate in scrooge.yaml nella sezione ui.',
+	'settings.preferencesReadOnlyHint':
+		'Modalità sola lettura: le preferenze sono lette da scrooge.yaml e non possono essere modificate qui.',
+	'settings.preferencesNoConfigHint':
+		'Nessun file scrooge.yaml in uso: impossibile salvare le preferenze da qui.',
 	'settings.peopleTitle': 'Persone',
 	'settings.peopleNote':
 		'Nomi e pattern controparte da scrooge.yaml, e a chi appartiene ciascun conto.',

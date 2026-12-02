@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Attention, RecurringChange } from '#lib/types.js';
 import { changeText, folded, noticeLines, type NoticeLinks } from './notices.js';
+
+afterEach(() => {
+	setCurrencyDisplay('symbol');
+	setLanguage('en');
+});
 
 const links: NoticeLinks = {
 	importing: (owner) => `/import?owner=${owner}`,
@@ -70,8 +76,8 @@ describe('what needs a look', () => {
 			],
 			['differ', 'caution', '1 balance differs from what the statements say.'],
 			['uncategorised', 'waiting', '3 rows of Anna are still in Uncategorized.'],
-			['up', 'caution', 'Lukas’s Streamio costs 2.00 CHF more a month since 3 Sep.'],
-			['new', 'waiting', 'Lukas’s Gymly is a new payment: 50.00 CHF a month since 3 Sep.']
+			['up', 'caution', 'Lukas’s Streamio costs 2.00 Fr. more a month since 3 Sep.'],
+			['new', 'waiting', 'Lukas’s Gymly is a new payment: 50.00 Fr. a month since 3 Sep.']
 		]);
 		expect(new Set(lines.map((line) => line.key)).size).toBe(lines.length);
 	});
@@ -95,7 +101,7 @@ describe('what needs a look', () => {
 				}
 			],
 			[
-				'Streamio costs 2.00 CHF more a month since 3 Sep.',
+				'Streamio costs 2.00 Fr. more a month since 3 Sep.',
 				{
 					label: 'See payments',
 					href: '/transactions?merchant=Streamio&account=Migros&owner=Lukas'
@@ -127,6 +133,17 @@ describe('what needs a look', () => {
 		expect(changeText(payment({ every: 'monthly', change: '9.99' }), 'GBP', true)).toBe(
 			'Streamio costs 9.99 £ more a month since 3 Sep.'
 		);
+		expect(changeText(payment({ every: 'monthly', change: '500' }), 'JPY', true)).toBe(
+			'Streamio costs 500.00 ¥ more a month since 3 Sep.'
+		);
+		setCurrencyDisplay('code');
+		expect(changeText(payment({ every: 'monthly', change: '15' }), 'USD', true)).toBe(
+			'Streamio costs 15.00 USD more a month since 3 Sep.'
+		);
+		expect(changeText(payment({ every: 'monthly', change: '2' }), 'CHF', true)).toBe(
+			'Streamio costs 2.00 CHF more a month since 3 Sep.'
+		);
+		setCurrencyDisplay('symbol');
 		expect(changeText(payment({ change: null }), 'EUR', true)).toBe(
 			'Streamio costs more since 3 Sep.'
 		);
@@ -196,7 +213,7 @@ describe('what needs a look', () => {
 			expect(lines.map((line) => line.text)).toEqual([
 				'2 estratti di Anna sono in attesa e non ancora conteggiati.',
 				'Gli estratti di Swisscard di Lukas terminano il 30 Set 2026, oltre un mese prima degli altri.',
-				'Streamio di Lukas costa 2.00 CHF in più al mese dal 3 Set.'
+				'Streamio di Lukas costa 2.00 Fr. in più al mese dal 3 Set.'
 			]);
 			expect(changeText(payment({ every: 'yearly', change: '1200' }), 'EUR', true)).toBe(
 				'Streamio costa 1’200.00 € in più all’anno dal 3 Set.'
