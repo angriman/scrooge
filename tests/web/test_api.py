@@ -369,6 +369,29 @@ def test_overview_cash_held_excludes_negative_currencies(tmp_path: Path) -> None
     ]
 
 
+def test_overview_cash_omits_sub_cent_native_balances(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        account("migros", "Migros CHF", "CHF", "500"),
+        account("revolut", "Revolut EUR", "EUR", "0.004"),
+        account("revolut", "Revolut USD", "USD", "-0.004"),
+    )
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "USD", day(1), "0.8")
+    conn.close()
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    ov = client.get("/api/overview").json()["overview"]
+    assert ov["cash"] == [
+        {"name": "CHF", "native": "500.00", "value": "500.00", "share": "100.0"},
+    ]
+    assert ov["cash_held"] == [
+        {"name": "CHF", "native": "500.00", "value": "500.00", "share": "100.0"},
+    ]
+
+
 def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
     path = tmp_path / "scrooge.db"
     conn = db.connect(path)

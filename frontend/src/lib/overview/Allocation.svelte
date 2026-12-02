@@ -1,12 +1,14 @@
 <!--
 @component
 The allocation of net worth, switched between asset type, liquidity, and cash by native currency:
-a ring of positive slices over a table of every row with its value and share. Hovering a slice or
-a sliceable row highlights only that slice and shows its name, share, and absolute value in the
-center of the ring. The investments page has the allocation of securities alone.
+a ring of positive slices (or a diverging horizontal bar chart when cash includes negative
+balances) over a grid list of every row with its value and standardized share bar. Hovering a
+chart mark or row highlights both in sync and updates the readout. The investments page has the
+allocation of securities alone.
 -->
 <script lang="ts">
 	import { Arc, PieChart } from 'layerchart';
+	import CashDivergingChart from '#lib/charts/CashDivergingChart.svelte';
 	import {
 		assetColor,
 		assetName,
@@ -24,7 +26,10 @@ center of the ring. The investments page has the allocation of securities alone.
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import {
 		allocationChartLabel,
+		cashDivergingChartLabel,
+		hasNegativeCash,
 		isCashPart,
+		visibleCashParts,
 		type AllocationMode,
 		type AllocationSlice
 	} from './allocation.js';
@@ -43,18 +48,30 @@ center of the ring. The investments page has the allocation of securities alone.
 		/** Positive cash currencies, with their shares of positive cash. */
 		cashHeld: CashPart[];
 		currency: string;
+		mode?: AllocationMode;
+		hovered?: string | null;
 	}
 
-	let { assets, held, liquidity, liquidityHeld, cash, cashHeld, currency }: Props = $props();
-
-	let mode = $state<AllocationMode>('asset');
-	let hovered = $state<string | null>(null);
+	let {
+		assets,
+		held,
+		liquidity,
+		liquidityHeld,
+		cash,
+		cashHeld,
+		currency,
+		mode = $bindable<AllocationMode>('asset'),
+		hovered = $bindable<string | null>(null)
+	}: Props = $props();
 
 	$effect.pre(() => {
 		void mode;
 		void currency;
 		hovered = null;
 	});
+
+	const ROW_GRID =
+		'grid grid-cols-[minmax(0,1fr)_auto_minmax(4.5rem,auto)] items-center gap-x-3 px-2 sm:grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.85fr)_minmax(5rem,0.65fr)_5.25rem] sm:gap-x-4';
 
 	const modeOptions = $derived([
 		{ value: 'asset' as const, label: t('overview.allocationModeAsset') },
@@ -70,20 +87,31 @@ center of the ring. The investments page has the allocation of securities alone.
 				: t('overview.allocationNote')
 	);
 
+	const visibleCash = $derived(visibleCashParts(cash));
+	const visibleCashHeld = $derived(visibleCashParts(cashHeld));
+	const isDivergingCash = $derived(mode === 'cash' && hasNegativeCash(visibleCash));
+
 	const rows = $derived<readonly AllocationSlice[]>(
-		mode === 'liquidity' ? liquidity : mode === 'cash' ? cash : assets
+		mode === 'liquidity' ? liquidity : mode === 'cash' ? visibleCash : assets
 	);
 	const currentHeld = $derived<readonly AllocationSlice[]>(
-		mode === 'liquidity' ? liquidityHeld : mode === 'cash' ? cashHeld : held
+		mode === 'liquidity' ? liquidityHeld : mode === 'cash' ? visibleCashHeld : held
 	);
 
-	const cashColors = $derived(inOrder(cash.map((part) => part.name)));
-	const colorOf = (name: string) =>
-		mode === 'liquidity'
-			? liquidityColor(name)
-			: mode === 'cash'
-				? (cashColors.get(name) ?? 'var(--data-other)')
-				: assetColor(name);
+	const positiveCashColors = $derived(
+		inOrder(
+			visibleCash.filter((part) => !part.native.trim().startsWith('-')).map((part) => part.name)
+		)
+	);
+	const colorOf = (part: AllocationSlice) => {
+		if (mode === 'liquidity') return liquidityColor(part.name);
+		if (mode === 'cash') {
+			return isCashPart(part) && part.native.trim().startsWith('-')
+				? 'var(--loss)'
+				: (positiveCashColors.get(part.name) ?? 'var(--data-other)');
+		}
+		return assetColor(part.name);
+	};
 
 	const named = (part: AllocationSlice) => {
 		if (mode === 'liquidity') return liquidityName(part.name);
@@ -95,14 +123,51 @@ center of the ring. The investments page has the allocation of securities alone.
 	};
 
 	const heldTotal = $derived(sum(currentHeld.map((part) => part.value)));
-	const heldNames = $derived(new Set(currentHeld.map((part) => part.name)));
-	const pointed = $derived(
-		hovered === null ? null : (currentHeld.find((part) => part.name === hovered) ?? null)
+	const chartRows = $derived<readonly AllocationSlice[]>(
+		isDivergingCash ? visibleCash : currentHeld
 	);
-	const chartLabel = $derived(allocationChartLabel(currentHeld, named, mode));
+	const chartNames = $derived(new Set(chartRows.map((part) => part.name)));
+	const pointed = $derived(
+		hovered === null ? null : (chartRows.find((part) => part.name === hovered) ?? null)
+	);
+	const chartLabel = $derived(
+		isDivergingCash
+			? cashDivergingChartLabel(visibleCash)
+			: allocationChartLabel(currentHeld, named, mode)
+	);
 </script>
 
-<Panel title={t('overview.allocationTitle')} {note}>
+{#snippet rowContent(part: AllocationSlice)}
+	<span class="flex min-w-0 items-center gap-2">
+		<Swatch color={colorOf(part)} />
+		<span class="truncate">{named(part)}</span>
+	</span>
+	<span class="flex flex-col items-end justify-self-end text-right">
+		{#if isCashPart(part)}
+			<Amount value={part.native} currency={part.name} places={0} class="font-medium text-ink" />
+			{#if part.name !== currency}
+				<Amount value={part.value} {currency} places={0} class="text-caption text-ink-muted" />
+			{/if}
+		{:else}
+			<Amount value={part.value} {currency} places={0} />
+		{/if}
+	</span>
+	{#if part.share !== null}
+		<Share
+			share={part.share}
+			color={colorOf(part)}
+			showLabel
+			class="contents"
+			barClass="hidden justify-self-end sm:block"
+			labelClass="min-w-0 justify-self-end"
+		/>
+	{:else}
+		<span class="hidden sm:block" aria-hidden="true"></span>
+		<span aria-hidden="true"></span>
+	{/if}
+{/snippet}
+
+<Panel title={t('overview.allocationTitle')} {note} class="flex flex-col lg:h-160">
 	{#snippet actions()}
 		<Segmented
 			value={mode}
@@ -113,18 +178,29 @@ center of the ring. The investments page has the allocation of securities alone.
 	{/snippet}
 
 	{#if rows.length === 0}
-		<p class="py-8 text-center text-body text-ink-muted">{t('overview.noCash')}</p>
+		<div class="flex flex-1 items-center justify-center">
+			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noCash')}</p>
+		</div>
 	{:else}
-		<div class="grid grid-cols-1 gap-5">
-			{#if currentHeld.length > 0}
-				<div class="relative mx-auto size-48 overflow-visible">
+		<div class="flex min-h-0 flex-1 flex-col gap-4">
+			{#if isDivergingCash}
+				<CashDivergingChart
+					parts={visibleCash}
+					{currency}
+					{colorOf}
+					{hovered}
+					onhover={(name) => (hovered = name)}
+					ariaLabel={chartLabel}
+				/>
+			{:else if currentHeld.length > 0}
+				<div class="relative mx-auto size-48 shrink-0 overflow-visible">
 					<PieChart
 						data={currentHeld}
 						key="name"
 						value={(part: AllocationSlice) => approximate(part.value)}
 						c="name"
 						cDomain={currentHeld.map((part) => part.name)}
-						cRange={currentHeld.map((part) => colorOf(part.name))}
+						cRange={currentHeld.map((part) => colorOf(part))}
 						innerRadius={0.72}
 						outerRadius={-6}
 						padAngle={currentHeld.length > 1 ? 0.015 : 0}
@@ -156,19 +232,41 @@ center of the ring. The investments page has the allocation of securities alone.
 						{/snippet}
 					</PieChart>
 					<div
-						class="pointer-events-none absolute inset-0 grid place-content-center px-9 text-center"
+						class="pointer-events-none absolute inset-0 grid place-content-center px-6 text-center"
 					>
 						{#if pointed}
 							<span class="truncate text-caption text-ink-secondary">{named(pointed)}</span>
-							<span class="text-title font-medium text-ink tabular-nums"
-								>{pointed.share === null ? '' : percent(pointed.share)}</span
-							>
-							<Amount
-								value={pointed.value}
-								{currency}
-								places={0}
-								class="text-caption font-medium text-ink-secondary"
-							/>
+							{#if isCashPart(pointed)}
+								<Amount
+									value={pointed.native}
+									currency={pointed.name}
+									places={0}
+									class="text-body font-medium text-ink"
+								/>
+								{#if pointed.name !== currency}
+									<Amount
+										value={pointed.value}
+										{currency}
+										places={0}
+										class="text-caption text-ink-muted"
+									/>
+								{/if}
+								{#if pointed.share !== null}
+									<span class="text-caption text-ink-secondary tabular-nums"
+										>{percent(pointed.share)}</span
+									>
+								{/if}
+							{:else}
+								<span class="text-title font-medium text-ink tabular-nums"
+									>{pointed.share === null ? '' : percent(pointed.share)}</span
+								>
+								<Amount
+									value={pointed.value}
+									{currency}
+									places={0}
+									class="text-caption font-medium text-ink-secondary"
+								/>
+							{/if}
 						{:else}
 							<span class="text-caption text-ink-secondary"
 								>{mode === 'cash' ? t('overview.cashHeld') : t('overview.owned')}</span
@@ -181,74 +279,58 @@ center of the ring. The investments page has the allocation of securities alone.
 				</div>
 			{/if}
 
-			<table class="w-full text-body">
-				<thead class="text-caption text-ink-muted">
-					<tr>
-						<th class="pb-2 pl-2 text-left font-normal"
-							><span class="sr-only"
-								>{mode === 'cash' ? t('overview.currencySr') : t('overview.typeSr')}</span
-							></th
-						>
-						<th class="pb-2 text-right font-normal"
-							><span class="sr-only">{t('overview.valueSr')}</span></th
-						>
-						<th class="pb-2 pr-2 pl-4 text-right font-normal"
-							>{mode === 'cash' ? t('overview.ofCash') : t('overview.ofNetWorth')}</th
-						>
-					</tr>
-				</thead>
-				<tbody>
+			<div class="flex min-h-0 flex-1 flex-col">
+				<div class="{ROW_GRID} shrink-0 pb-2 text-caption text-ink-muted">
+					<span class="text-left"
+						><span class="sr-only"
+							>{mode === 'cash' ? t('overview.currencySr') : t('overview.typeSr')}</span
+						></span
+					>
+					<span class="text-right"><span class="sr-only">{t('overview.valueSr')}</span></span>
+					<span class="hidden sm:block" aria-hidden="true"></span>
+					<span class="justify-self-end whitespace-nowrap text-right"
+						>{mode === 'cash' ? t('overview.ofCash') : t('overview.ofNetWorth')}</span
+					>
+				</div>
+				<ul
+					class="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-t border-line text-body"
+				>
 					{#each rows as part (part.name)}
-						{@const sliceable = heldNames.has(part.name)}
+						{@const sliceable = chartNames.has(part.name)}
 						{@const active = sliceable && pointed?.name === part.name}
-						<tr
-							class="border-t border-line transition-colors {sliceable
-								? 'cursor-pointer'
-								: ''} {active ? 'bg-sunken dark:bg-raised' : ''}"
-							onpointerenter={(event) => {
-								if (sliceable && event.pointerType !== 'touch') hovered = part.name;
-							}}
-							onpointerleave={(event) => {
-								if (sliceable && event.pointerType !== 'touch' && hovered === part.name)
-									hovered = null;
-							}}
-							onclick={() => {
-								if (sliceable) hovered = hovered === part.name ? null : part.name;
-							}}
-						>
-							<td class="py-2.5 pl-2">
-								<span class="flex items-center gap-2">
-									<Swatch color={colorOf(part.name)} />
-									{named(part)}
-								</span>
-							</td>
-							<td class="py-2.5 text-right">
-								<div class="flex flex-col items-end">
-									<Amount value={part.value} {currency} places={0} />
-									{#if isCashPart(part) && part.name !== currency}
-										<Amount
-											value={part.native}
-											currency={part.name}
-											places={0}
-											class="text-caption text-ink-muted"
-										/>
-									{/if}
+						<li data-allocation-row={part.name}>
+							{#if sliceable}
+								<button
+									type="button"
+									aria-pressed={active}
+									class="{ROW_GRID} w-full cursor-pointer py-2 text-left transition-colors {active
+										? 'bg-sunken dark:bg-raised'
+										: 'hover:bg-sunken/60 dark:hover:bg-raised/60'}"
+									onpointerenter={(event) => {
+										if (event.pointerType !== 'touch') hovered = part.name;
+									}}
+									onpointerleave={(event) => {
+										if (event.pointerType !== 'touch' && hovered === part.name) hovered = null;
+									}}
+									onfocus={() => (hovered = part.name)}
+									onblur={() => {
+										if (hovered === part.name) hovered = null;
+									}}
+									onclick={() => {
+										hovered = hovered === part.name ? null : part.name;
+									}}
+								>
+									{@render rowContent(part)}
+								</button>
+							{:else}
+								<div class="{ROW_GRID} w-full py-2 text-left">
+									{@render rowContent(part)}
 								</div>
-							</td>
-							<td class="py-2.5 pr-2 pl-4 text-right">
-								{#if part.share !== null}
-									<Share
-										share={part.share}
-										color={colorOf(part.name)}
-										showLabel
-										barClass="hidden sm:block"
-									/>
-								{/if}
-							</td>
-						</tr>
+							{/if}
+						</li>
 					{/each}
-				</tbody>
-			</table>
+				</ul>
+			</div>
 		</div>
 	{/if}
 </Panel>

@@ -393,3 +393,31 @@ def test_cash_handles_negative_and_empty_cash_balances(conn: sqlite3.Connection)
         CashPart("EUR", D("100.00"), D("90.00"), None),
         CashPart("USD", D("-500.00"), D("-400.00"), None),
     )
+
+
+def test_cash_omits_sub_cent_native_balances(conn: sqlite3.Connection) -> None:
+    close(
+        conn,
+        account("migros", "Migros CHF", "CHF", "1000"),
+        account("revolut", "Revolut EUR", "EUR", "0.004"),
+        account("revolut", "Revolut USD", "USD", "-0.004"),
+    )
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "USD", day(1), "0.8")
+    shown = overview.run(conn, currency="CHF")
+    assert shown.cash == (CashPart("CHF", D("1000.00"), D("1000.00"), HUNDRED),)
+
+
+def test_cash_handles_all_negative_balances(conn: sqlite3.Connection) -> None:
+    close(
+        conn,
+        account("revolut", "Revolut EUR", "EUR", "-50"),
+        account("revolut", "Revolut USD", "USD", "-200"),
+    )
+    rate(conn, "EUR", day(1), "0.9")
+    rate(conn, "USD", day(1), "0.8")
+    shown = overview.run(conn, currency="CHF")
+    assert shown.cash == (
+        CashPart("EUR", D("-50.00"), D("-45.00"), None),
+        CashPart("USD", D("-200.00"), D("-160.00"), None),
+    )
