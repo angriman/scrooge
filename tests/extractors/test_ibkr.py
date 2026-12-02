@@ -955,3 +955,37 @@ def test_ibkr_monthly_futures_option_symbol_uses_instrument_expiry_and_multiplie
     assert fallback.option == OptionContract(
         "XX", date(2026, 12, 1), Decimal(100), "put", Decimal(1000)
     )
+
+
+def test_ibkr_option_split_closes_pre_split_and_opens_post_split_contracts() -> None:
+    trades = (
+        "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,"
+        "T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,MTM P/L,Code\n"
+        "Trades,Data,Order,Equity and Index Options,USD,WIDG 16AUG24 1000 C,"
+        '"2026-09-10, 10:00:00",-1,15,15,1500,-1,-1499,0,0,0,O\n'
+        "Trades,Data,Order,Equity and Index Options,USD,WIDG 16AUG24 100 C,"
+        '"2026-09-20, 10:00:00",10,1,1,-1000,-5,1499,494,32.9,0,C\n'
+    )
+    corp = (
+        "Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,"
+        "Quantity,Proceeds,Value,Realized P/L,Code\n"
+        "Corporate Actions,Data,Equity and Index Options,USD,2026-09-15,"
+        '"2026-09-12, 20:25:00","WIDG(US0000000001) Split 10 for 1 '
+        '(WIDG  240816C00100000, WIDG 16AUG24 100 C, )",-9,0,0,0,\n'
+    )
+    extracted = ibkr.extract(CSV + trades + corp, "split.csv")
+    split_legs = [
+        t
+        for t in extracted.transactions
+        if isinstance(t, SecurityTrade) and t.description.startswith("Split 10 for 1:")
+    ]
+    assert [(t.ticker, t.quantity, t.position_effect) for t in split_legs] == [
+        ("WIDG 16AUG24 1000 C", Decimal(1), "close"),
+        ("WIDG 16AUG24 100 C", Decimal(-10), "open"),
+    ]
+    assert split_legs[0].option == OptionContract(
+        "WIDG", date(2024, 8, 16), Decimal(1000), "call", Decimal(100)
+    )
+    assert split_legs[1].option == OptionContract(
+        "WIDG", date(2024, 8, 16), Decimal(100), "call", Decimal(100)
+    )

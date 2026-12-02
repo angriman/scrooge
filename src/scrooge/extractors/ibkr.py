@@ -68,6 +68,9 @@ _MONTH_ABBR = {name.upper(): number for number, name in enumerate(calendar.month
 _OPTION_CATEGORIES = {"Options On Futures", "Equity and Index Options"}
 _IBKR_OPTION = re.compile(r"^(.+?)\s+(?:(\d{1,2}))?([A-Z]{3})(\d{2})\s+(\d+(?:\.\d+)?)\s+([CP])$")
 _OCC_OPTION = re.compile(r"^([A-Z0-9./]+?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$")
+_OPTION_SPLIT = re.compile(
+    r"Split\s+(\d+(?:\.\d+)?)\s+for\s+(\d+(?:\.\d+)?)\s+\([^,]+,\s*([^,]+?),"
+)
 _CASH_SETTLE_SYMBOL = re.compile(r"\(\s*(.+?)\s*\)")
 # Shares promised and taken back before they vest never were in the account.
 _UNVESTED_GRANTS = ("Stock Award Grant", "Stock Award Return")
@@ -668,7 +671,9 @@ class _Parser:
             proceeds = parse_decimal(row["Proceeds"], "Corporate Actions proceeds")
             ref = f"Corporate Actions:{n}"
             if proceeds == 0:
-                if action := self._stock_corporate_action(row, description, ref):
+                if _asset_category(row) in _OPTION_CATEGORIES:
+                    out += self._option_split(row, description, ref)
+                elif action := self._stock_corporate_action(row, description, ref):
                     out.append(action)
                 continue
             match = _T_BILL_MATURITY.search(description)
@@ -709,6 +714,57 @@ class _Parser:
             cost=Decimal(0),
             asset_tab=self._asset_tabs.get(symbol, ""),
         )
+
+    def _option_split(self, row: _Row, description: str, ref: str) -> list[SecurityTrade]:
+        match = _OPTION_SPLIT.search(description)
+        if not match:
+            return []
+        delta = parse_decimal(row["Quantity"], "Corporate Actions quantity")
+        new_ratio, old_ratio = Decimal(match[1]), Decimal(match[2])
+        if delta == 0 or new_ratio == old_ratio:
+            return []
+        post_symbol = match[3].strip()
+        found = _IBKR_OPTION.fullmatch(post_symbol)
+        if found is None:
+            return []
+        pre_strike = (Decimal(found[5]) * new_ratio / old_ratio).normalize() + Decimal(0)
+        pre_symbol = (
+            f"{found[1].strip()} {found[2] or ''}{found[3]}{found[4]}"
+            f" {format(pre_strike, 'f')} {found[6]}"
+        )
+        known = self._instruments.opt_by_symbol
+        if pre_symbol not in known and post_symbol not in known:
+            return []
+        pre_qty = delta / (new_ratio / old_ratio - 1)
+        post_qty = pre_qty + delta
+        day = self._in_period(parse_iso_date(row["Report Date"], "Corporate Actions"), ref)
+        category = _asset_category(row)
+        currency = row["Currency"]
+        legs: tuple[tuple[str, str, Decimal, Literal["open", "close"]], ...] = (
+            ("pre", pre_symbol, -pre_qty, "close"),
+            ("post", post_symbol, post_qty, "open"),
+        )
+        return [
+            SecurityTrade(
+                date=day,
+                account=_account(currency),
+                amount=Decimal(0),
+                currency=currency,
+                description=f"Split {match[1]} for {match[2]}: {pre_symbol} -> {post_symbol}",
+                kind=Kind.SECURITY_TRADE,
+                source_file=self._source_file,
+                source_ref=f"{ref}:{leg}",
+                category=INVESTMENTS,
+                ticker=ticker,
+                quantity=qty,
+                price=Decimal(0),
+                cost=Decimal(0),
+                asset_tab="Options",
+                option=_option_contract(ticker, category, None, self._instruments),
+                position_effect=effect,
+            )
+            for leg, ticker, qty, effect in legs
+        ]
 
     def grants(self, rows: list[_Row]) -> list[Transaction]:
         """Shares the broker awards (for a deposit) come into the account the day they vest.
