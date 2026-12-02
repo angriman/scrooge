@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "pr_review.py"
 
 
@@ -114,3 +116,61 @@ def test_select_model_adapts_to_pr_size_and_scope() -> None:
 
     large_logic = [{"path": "frontend/src/routes/+page.svelte", "additions": 220, "deletions": 50}]
     assert PR_REVIEW.select_model(large_logic)[0] == PR_REVIEW.LARGE_MODEL
+
+
+def test_list_open_prs_parses_rest_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = [
+        {
+            "number": 10,
+            "title": "Same repo PR",
+            "user": {"login": "Widar91"},
+            "author_association": "COLLABORATOR",
+            "draft": False,
+            "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
+            "head": {
+                "ref": "feat/x",
+                "sha": "1" * 40,
+                "repo": {"full_name": "owner/repo"},
+            },
+        },
+        {
+            "number": 11,
+            "title": "Fork PR",
+            "user": {"login": "stranger"},
+            "author_association": "NONE",
+            "draft": True,
+            "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
+            "head": {
+                "ref": "patch-1",
+                "sha": "2" * 40,
+                "repo": {"full_name": "stranger/repo"},
+            },
+        },
+        {
+            "number": 12,
+            "title": "Deleted fork PR",
+            "user": {"login": "gone"},
+            "author_association": "CONTRIBUTOR",
+            "draft": False,
+            "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
+            "head": {"ref": "old", "sha": "3" * 40, "repo": None},
+        },
+    ]
+
+    seen_args: list[list[str]] = []
+
+    def fake_gh_json_list(args: list[str]) -> list[dict[str, object]]:
+        seen_args.append(args)
+        return payload
+
+    monkeypatch.setattr(PR_REVIEW, "_gh_json_list", fake_gh_json_list)
+    prs = PR_REVIEW.list_open_prs("owner/repo")
+    assert seen_args == [["api", "repos/owner/repo/pulls?state=open&per_page=100"]]
+    assert [p.number for p in prs] == [10, 11, 12]
+    assert prs[0].author == "Widar91"
+    assert prs[0].author_association == "COLLABORATOR"
+    assert not prs[0].is_cross_repo
+    assert not prs[0].is_draft
+    assert prs[1].is_cross_repo
+    assert prs[1].is_draft
+    assert prs[2].is_cross_repo

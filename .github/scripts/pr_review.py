@@ -245,37 +245,26 @@ def _gh_json_list(args: list[str]) -> list[dict[str, Any]]:
 
 def list_open_prs(repo: str) -> list[PullRequest]:
     """Fetch open pull requests from GitHub."""
-    raw = _gh_json_list(
-        [
-            "pr",
-            "list",
-            "--repo",
-            repo,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            (
-                "number,title,author,authorAssociation,isCrossRepository,"
-                "isDraft,baseRefName,headRefName,headRefOid"
-            ),
-        ]
-    )
+    raw = _gh_json_list(["api", f"repos/{repo}/pulls?state=open&per_page=100"])
     prs: list[PullRequest] = []
     for item in raw:
-        author_obj = item.get("author") or {}
+        user_obj = item.get("user") or {}
+        head_obj = item.get("head") or {}
+        base_obj = item.get("base") or {}
+        head_repo = (head_obj.get("repo") or {}).get("full_name")
+        base_repo = (base_obj.get("repo") or {}).get("full_name")
+        is_cross_repo = not head_repo or not base_repo or head_repo != base_repo
         prs.append(
             PullRequest(
                 number=int(item["number"]),
                 title=str(item["title"]),
-                author=str(author_obj.get("login", "")),
-                author_association=str(item.get("authorAssociation", "")),
-                is_cross_repo=bool(item.get("isCrossRepository", True)),
-                is_draft=bool(item.get("isDraft", False)),
-                base_ref=str(item["baseRefName"]),
-                head_ref=str(item["headRefName"]),
-                head_oid=str(item["headRefOid"]),
+                author=str(user_obj.get("login", "")),
+                author_association=str(item.get("author_association", "")),
+                is_cross_repo=is_cross_repo,
+                is_draft=bool(item.get("draft", False)),
+                base_ref=str(base_obj["ref"]),
+                head_ref=str(head_obj["ref"]),
+                head_oid=str(head_obj["sha"]),
             )
         )
     return prs
