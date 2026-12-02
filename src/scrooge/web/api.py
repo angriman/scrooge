@@ -114,6 +114,8 @@ def _session(request: Request) -> Response:
             ],
             "currencies": list(networth.CURRENCIES),
             "currency": state.currency,
+            "table_currencies": list(state.currencies),
+            "default_owner": state.default_owner or None,
             "languages": list(categories.LANGUAGES),
             "language": language_of(request),
             "read_only": state.read_only,
@@ -622,7 +624,8 @@ def _staged(request: Request) -> Response:
     can be given, and what this app can do about it."""
     state = request.app.state
     owners = _importable(request)
-    owner = request.query_params.get("owner") or next(iter(owners), "")
+    fallback = state.default_owner if state.default_owner in owners else next(iter(owners), "")
+    owner = request.query_params.get("owner") or fallback
     if owner not in owners:
         return _refused((f"{owner} is nobody the config names.",))
     with db.reading(state.database) as conn:

@@ -71,6 +71,11 @@ def matching(
     put((len(texts), found))
 
 
+def matches_sample(put: Put[bool], match: str, sample: str) -> None:
+    """Hand back whether `match` searches `sample` (case-insensitive)."""
+    put(bool(re.search(match, sample, re.IGNORECASE)))
+
+
 def counting(
     put: Put[tuple[int, int | None]],
     specs: Sequence[Spec],

@@ -51,6 +51,8 @@ function sampleSession(overrides: Partial<Session['ui']> = {}): Session {
 		people: [],
 		currencies: ['CHF', 'USD', 'EUR'],
 		currency: 'CHF',
+		table_currencies: ['CHF', 'USD', 'EUR'],
+		default_owner: null,
 		languages: ['en', 'it'],
 		language: 'en',
 		read_only: overrides.editable === false,

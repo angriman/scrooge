@@ -36,6 +36,8 @@ export interface Session {
 	people: Person[];
 	currencies: string[];
 	currency: string;
+	table_currencies: string[];
+	default_owner: string | null;
 	languages: Language[];
 	language: Language;
 	read_only: boolean;
@@ -1168,6 +1170,11 @@ export interface PatternTest {
 	errors: string[];
 }
 
+/** Counterparty regex test result against committed rows and optional sample text. */
+export interface CounterpartyPatternTest extends PatternTest {
+	sample_matched: boolean | null;
+}
+
 export interface ListedCategory {
 	name: string;
 	side: 'expenses' | 'income' | 'transfer';
@@ -1185,6 +1192,7 @@ export interface SettingsCategories {
 	/** What the config gives rows no rule matches: it is not renamed, merged away or removed. */
 	unmatched: string | null;
 	editable: boolean;
+	unmatched_editable: boolean;
 	errors: string[];
 }
 
@@ -1201,11 +1209,14 @@ export interface ListedPerson {
 	patterns: string[];
 	committed: number;
 	staged: number;
+	configured: boolean;
 	accounts: ListedAccount[];
 }
 
 export interface SettingsPeople {
 	people: ListedPerson[];
+	default_owner: string | null;
+	editable: boolean;
 	errors: string[];
 }
 
@@ -1215,6 +1226,7 @@ export interface SettingsCurrencies {
 	table_currencies: string[];
 	language: Language;
 	languages: Language[];
+	editable: boolean;
 	errors: string[];
 }
 

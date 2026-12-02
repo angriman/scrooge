@@ -114,6 +114,7 @@ class ListedPerson:
     accounts: tuple[ListedAccount, ...]
     committed: int
     staged: int
+    configured: bool = True
 
 
 _ASSET_BY_TYPE = {"etf": "ETFs", "stock": "Stocks", "fund": "Funds"}
@@ -256,6 +257,32 @@ def try_pattern(
     reached = next((n for n, row in enumerate(rows) if order[_text(row)] >= decided), len(rows))
     hits = [row for row in rows[:reached] if order[_text(row)] in matched]
     return Tried(len(hits), hits[:SHOWN], reached, reached == len(rows))
+
+
+@dataclass(frozen=True, slots=True)
+class CounterpartyTest:
+    """Result of testing a counterparty regex against committed rows and optional sample text."""
+
+    tried: Tried
+    sample_matched: bool | None  # None when no sample text was sent or matching timed out
+    sample_complete: bool = True
+
+
+def try_counterparty_pattern(
+    conn: sqlite3.Connection,
+    match: str,
+    *,
+    sample: str = "",
+    budget: float = BUDGET,
+) -> CounterpartyTest:
+    """Test a counterparty regex against committed rows and an optional sample string inside
+    the bounded worker subprocess."""
+    tried = try_pattern(conn, match, budget=budget)
+    if not sample:
+        return CounterpartyTest(tried, None, True)
+    got, complete = patterns.bounded(patterns.matches_sample, (match, sample), budget)
+    matched = got[0] if (complete and got) else None
+    return CounterpartyTest(tried, matched, complete)
 
 
 class _UnrestoredError(SettingsError):
@@ -701,9 +728,23 @@ def listed_people(
                 accounts=tuple(accounts),
                 committed=person.committed if person else 0,
                 staged=person.staged if person else 0,
+                configured=name in configured,
             )
         )
     return listed
+
+
+def owner_usage(conn: sqlite3.Connection, name: str) -> tuple[int, int, int]:
+    """Return `(committed_statements, staged_statements, accounts_count)` stored for `name`."""
+    person = next((item for item in query.people(conn) if item.name == name), None)
+    committed = person.committed if person else 0
+    staged = person.staged if person else 0
+    row = conn.execute(
+        "SELECT COUNT(*) FROM accounts a JOIN owners o ON o.id = a.owner_id WHERE o.name = ?",
+        (name,),
+    ).fetchone()
+    accounts = int(row[0]) if row is not None else 0
+    return committed, staged, accounts
 
 
 def listed_logos(conn: sqlite3.Connection) -> list[ListedLogo]:

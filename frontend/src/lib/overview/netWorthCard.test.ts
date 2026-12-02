@@ -177,6 +177,8 @@ function sampleSession(): Session {
 		],
 		currencies: ['CHF', 'USD', 'EUR'],
 		currency: 'CHF',
+		table_currencies: ['CHF', 'USD', 'EUR'],
+		default_owner: 'Lukas',
 		languages: ['en', 'it'],
 		language: 'en',
 		read_only: false,

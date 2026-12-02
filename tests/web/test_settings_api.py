@@ -411,6 +411,7 @@ def test_settings_people_currencies_and_logos_endpoints(site: Site) -> None:
         "table_currencies": ["EUR", "CHF"],
         "language": "en",
         "languages": list(categories.LANGUAGES),
+        "editable": False,
         "errors": [],
     }
 
@@ -597,4 +598,374 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             headers={"x-token": no_cfg_token},
         ).status_code
         == 404
+    )
+
+
+def test_settings_currencies_update_live_reload_and_guards(site: Site) -> None:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(
+        f"# currency config\ndatabase: {site.database}\ncurrency: EUR\ncurrencies: [EUR, CHF]\n",
+        encoding="utf-8",
+    )
+    client = _app(site, currency="EUR", currencies=("EUR", "CHF"), config_path=cfg)
+    token = client.get("/api/session").json()["token"]
+
+    assert client.get("/api/settings/currencies").json()["editable"] is True
+
+    # Update default currency and reorder/expand month-end table currencies.
+    updated = client.post(
+        "/api/settings/currencies",
+        json={"currency": "chf", "table_currencies": ["USD", "CHF", "EUR", "USD"]},
+        headers={"x-token": token},
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {
+        "currency": "CHF",
+        "currencies": list(networth.CURRENCIES),
+        "table_currencies": ["USD", "CHF", "EUR"],
+        "editable": True,
+        "errors": [],
+    }
+
+    # In-memory state, /api/session, and /api/networth/months reflect changes immediately.
+    session = client.get("/api/session").json()
+    assert session["currency"] == "CHF"
+    assert session["table_currencies"] == ["USD", "CHF", "EUR"]
+    assert client.get("/api/networth/months").json()["currencies"] == ["USD", "CHF", "EUR"]
+
+    text = cfg.read_text(encoding="utf-8")
+    assert text.startswith("# currency config\n")
+    loaded = yaml.safe_load(text)
+    assert loaded["currency"] == "CHF"
+    assert loaded["currencies"] == ["USD", "CHF", "EUR"]
+
+    # Validation errors return 400 without modifying scrooge.yaml.
+    before_bytes = cfg.read_bytes()
+    bad_payloads: tuple[dict[str, object], ...] = (
+        {},
+        {"other": "CHF"},
+        {"currency": "BTC"},
+        {"currency": 123},
+        {"table_currencies": []},
+        {"table_currencies": ["BTC"]},
+        {"table_currencies": "CHF"},
+    )
+    for bad in bad_payloads:
+        refused = client.post("/api/settings/currencies", json=bad, headers={"x-token": token})
+        assert refused.status_code == 400, bad
+        assert refused.json()["errors"]
+    assert (
+        client.post(
+            "/api/settings/currencies",
+            content="not json",
+            headers={"x-token": token, "content-type": "application/json"},
+        ).status_code
+        == 400
+    )
+    assert cfg.read_bytes() == before_bytes
+
+    # CSRF check returns 403.
+    assert client.post("/api/settings/currencies", json={"currency": "EUR"}).status_code == 403
+
+    # Broken YAML returns 409.
+    cfg.write_text("currencies: [\n", encoding="utf-8")
+    assert (
+        client.post(
+            "/api/settings/currencies", json={"currency": "EUR"}, headers={"x-token": token}
+        ).status_code
+        == 409
+    )
+
+    # Without config_path, POST returns 404.
+    no_cfg = _app(site, config_path=None)
+    no_cfg_token = no_cfg.get("/api/session").json()["token"]
+    assert (
+        no_cfg.post(
+            "/api/settings/currencies", json={"currency": "CHF"}, headers={"x-token": no_cfg_token}
+        ).status_code
+        == 404
+    )
+
+
+def _write_people_config(site: Site) -> Path:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(
+        f"database: {site.database}\n"
+        f"owner: {OWNER}\n"
+        "owners:\n"
+        f"  {OWNER}: {{match: ['LUKAS MEIER']}}\n"
+        f"  {PARTNER}: {{match: ['ANNA MEIER']}}\n",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def test_settings_people_crud_and_pattern_test(site: Site) -> None:
+    cfg = _write_people_config(site)
+    client = _app(site, config_path=cfg, default_owner=OWNER)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/people").json()
+    assert initial["default_owner"] == OWNER
+    assert initial["editable"] is True
+    assert [p["name"] for p in initial["people"]] == [OWNER, PARTNER]
+    assert all(p["configured"] is True for p in initial["people"])
+
+    # Add a new person and verify live reload on /api/session (typing) and /api/settings/people.
+    added = client.post(
+        "/api/settings/people/add",
+        json={"name": "Clara", "patterns": ["CLARA MEIER", "CH930076"]},
+        headers={"x-token": token},
+    )
+    assert added.status_code == 200
+    assert added.json() == {"name": "Clara", "patterns": ["CLARA MEIER", "CH930076"], "errors": []}
+    assert "Clara" in client.get("/api/session").json()["typing"]
+
+    # Case-insensitive duplicate returns 409; invalid name or regex returns 400.
+    assert (
+        client.post(
+            "/api/settings/people/add",
+            json={"name": "clara", "patterns": []},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+    for bad_add in (
+        {"name": "", "patterns": []},
+        {"name": "bad/name", "patterns": []},
+        {"name": "Marco", "patterns": ["("]},
+        {"name": "Marco", "patterns": [""]},
+    ):
+        assert (
+            client.post(
+                "/api/settings/people/add", json=bad_add, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    # Update patterns for Clara.
+    updated = client.post(
+        "/api/settings/people/update",
+        json={"name": "Clara", "patterns": ["(?m)^CLARA$", "CLARA MEIER"]},
+        headers={"x-token": token},
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {
+        "name": "Clara",
+        "patterns": ["(?m)^CLARA$", "CLARA MEIER"],
+        "errors": [],
+    }
+    assert (
+        client.post(
+            "/api/settings/people/update",
+            json={"name": "Clara"},
+            headers={"x-token": token},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/settings/people/update",
+            json={"name": "Ghost", "patterns": ["GHOST"]},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+
+    # Pattern testing checks committed rows and optional sample text, requires X-Token.
+    assert client.get("/api/settings/people/test", params={"match": "ANNA"}).status_code == 403
+    tested = client.get(
+        "/api/settings/people/test",
+        params={"match": "ANNA MEIER", "sample": "Transfer to Anna Meier"},
+        headers={"x-token": token},
+    )
+    assert tested.status_code == 200
+    body = tested.json()
+    assert body["count"] == 1
+    assert len(body["rows"]) == 1
+    assert body["sample_matched"] is True
+    assert body["errors"] == []
+
+    no_match = client.get(
+        "/api/settings/people/test",
+        params={"match": "ANNA MEIER", "sample": "Grocery store"},
+        headers={"x-token": token},
+    ).json()
+    assert no_match["sample_matched"] is False
+
+    bad_rx = client.get(
+        "/api/settings/people/test",
+        params={"match": "("},
+        headers={"x-token": token},
+    )
+    assert bad_rx.status_code == 400
+    assert bad_rx.json()["errors"]
+
+
+def test_settings_people_default_owner_and_remove_safeguards(site: Site) -> None:
+    cfg = _write_people_config(site)
+    client = _app(site, config_path=cfg, default_owner=OWNER)
+    token = client.get("/api/session").json()["token"]
+
+    assert (
+        client.post(
+            "/api/settings/people/add",
+            json={"name": "Clara", "patterns": ["CLARA MEIER"]},
+            headers={"x-token": token},
+        ).status_code
+        == 200
+    )
+
+    # Switch default owner to Clara and verify /api/session and /api/import default to Clara.
+    switched = client.post(
+        "/api/settings/people/default",
+        json={"owner": "Clara"},
+        headers={"x-token": token},
+    )
+    assert switched.status_code == 200
+    assert switched.json() == {"default_owner": "Clara", "errors": []}
+    assert client.get("/api/session").json()["default_owner"] == "Clara"
+    assert client.get("/api/import").json()["owner"] == "Clara"
+
+    # Cannot remove current default owner while other owners remain (409).
+    refused_default = client.post(
+        "/api/settings/people/remove",
+        json={"name": "Clara"},
+        headers={"x-token": token},
+    )
+    assert refused_default.status_code == 409
+    assert "default owner" in refused_default.json()["errors"][0].lower()
+
+    # Cannot remove owner with committed statements (409).
+    refused_committed = client.post(
+        "/api/settings/people/remove",
+        json={"name": OWNER},
+        headers={"x-token": token},
+    )
+    assert refused_committed.status_code == 409
+    assert "committed" in refused_committed.json()["errors"][0].lower()
+
+    # Cannot remove owner with a typed account (409).
+    conn = db.connect(site.database)
+    staging.type_balance(
+        conn,
+        owner=PARTNER,
+        account="Cashbox",
+        day=date(2026, 8, 31),
+        amount=Decimal(100),
+        currency="CHF",
+    )
+    conn.close()
+    refused_account = client.post(
+        "/api/settings/people/remove",
+        json={"name": PARTNER},
+        headers={"x-token": token},
+    )
+    assert refused_account.status_code == 409
+    assert "account" in refused_account.json()["errors"][0].lower()
+
+    # Switch default owner back to OWNER, then remove Clara cleanly.
+    assert (
+        client.post(
+            "/api/settings/people/default",
+            json={"owner": OWNER},
+            headers={"x-token": token},
+        ).status_code
+        == 200
+    )
+    removed = client.post(
+        "/api/settings/people/remove",
+        json={"name": "Clara"},
+        headers={"x-token": token},
+    )
+    assert removed.status_code == 200
+    assert removed.json() == {"name": "Clara", "default_owner": OWNER, "errors": []}
+    assert "Clara" not in client.get("/api/session").json()["typing"]
+    assert "Clara" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))["owners"]
+
+    # When state.rules is None but config_path is set, GET /api/settings/people still reads owners.
+    no_rules = site.app(config_path=cfg, default_owner=OWNER)
+    listed = no_rules.get("/api/settings/people").json()
+    assert [p["name"] for p in listed["people"]] == [OWNER, PARTNER]
+    assert listed["people"][0]["patterns"] == ["LUKAS MEIER"]
+
+
+def test_settings_categories_unmatched_update_and_clear(site: Site) -> None:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(
+        f"# categories\ndatabase: {site.database}\nunmatched: Uncategorized\n",
+        encoding="utf-8",
+    )
+    setup = dataclasses.replace(site.setup, unmatched=categories.UNSORTED)
+    rules = webapp.Rules(site.folder / "rules.yaml", PEOPLE)
+    client = site.app(imports=setup, rules=rules, config_path=cfg)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/categories").json()
+    assert initial["unmatched"] == categories.label(categories.UNSORTED)
+    assert initial["unmatched_editable"] is True
+
+    # Set to custom category "Prestiti", verify it becomes protected from rename/remove.
+    set_custom = client.post(
+        "/api/settings/categories/unmatched",
+        json={"unmatched": "Prestiti"},
+        headers={"x-token": token},
+    )
+    assert set_custom.status_code == 200
+    assert set_custom.json() == {"unmatched": "Prestiti", "errors": []}
+    assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["unmatched"] == "Prestiti"
+    assert client.get("/api/attention").json()["unmatched"] == "Prestiti"
+    assert (
+        client.post(
+            "/api/settings/categories/rename",
+            json={"name": "Prestiti", "to": "Loans"},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+
+    # Italian UI label resolves to canonical English in scrooge.yaml and localized label in JSON.
+    lang_res = client.post("/api/language", json={"language": "it"}, headers={"x-token": token})
+    assert lang_res.status_code == 200
+    set_it = client.post(
+        "/api/settings/categories/unmatched",
+        json={"unmatched": categories.LABELS_IT[categories.UNSORTED]},
+        headers={"x-token": token},
+    )
+    assert set_it.status_code == 200
+    assert set_it.json() == {
+        "unmatched": categories.LABELS_IT[categories.UNSORTED],
+        "errors": [],
+    }
+    assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["unmatched"] == "Uncategorized"
+
+    # Unknown category or invalid types return 400.
+    for bad in ({}, {"unmatched": "NoSuchCategory"}, {"unmatched": 42}):
+        assert (
+            client.post(
+                "/api/settings/categories/unmatched", json=bad, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    # Clear unmatched to null: removes key from scrooge.yaml and updates live state + attention.
+    cleared = client.post(
+        "/api/settings/categories/unmatched",
+        json={"unmatched": None},
+        headers={"x-token": token},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {"unmatched": None, "errors": []}
+    assert "unmatched" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert client.get("/api/settings/categories").json()["unmatched"] is None
+    assert client.get("/api/attention").json()["unmatched"] is None
+
+    # Clearing unmatched unblocks renaming "Prestiti".
+    assert (
+        client.post(
+            "/api/settings/categories/rename",
+            json={"name": "Prestiti", "to": "Loans"},
+            headers={"x-token": token},
+        ).status_code
+        == 200
     )

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scrooge import configfile, yamlfiles
+from scrooge import categories, classification, configfile, yamlfiles
 from scrooge.errors import ConfigError
 
 
@@ -323,3 +323,180 @@ class TestUpdateSectionAndUI:
             cashflow_salary_metrics=False,
             investments_compare=(),
         )
+
+
+class TestCurrenciesOwnerPeopleUnmatched:
+    def test_currency_and_currencies_parse_normalize_and_update(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text(
+            "# header\ndatabase: scrooge.db\ncurrency: eur\ncurrencies: [EUR, CHF]\n# footer\n",
+            encoding="utf-8",
+        )
+        assert configfile.parse_currency({}, cfg) == "EUR"
+        assert configfile.parse_currencies({}, cfg) == ("CHF", "USD", "EUR")
+
+        assert configfile.update_currency(cfg, " chf ") == "CHF"
+        assert configfile.update_currencies(cfg, currencies=["usd", "EUR", "USD", "gbp"]) == (
+            "CHF",
+            ("USD", "EUR", "GBP"),
+        )
+        text = cfg.read_text(encoding="utf-8")
+        assert "# header\n" in text
+        assert "# footer\n" in text
+        loaded = yaml.safe_load(text)
+        assert loaded["currency"] == "CHF"
+        assert loaded["currencies"] == ["USD", "EUR", "GBP"]
+
+        for bad_currency in ("", "BTC", 123, None):
+            with pytest.raises(ConfigError, match="'currency'"):
+                configfile.normalize_currency(bad_currency, where="test")
+        for bad_list in ([], "EUR", ["BTC"], [123], None):
+            with pytest.raises(ConfigError, match="'currencies'"):
+                configfile.normalize_currencies(bad_list, where="test")
+
+    def test_owners_add_update_remove_and_default_owner(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text(
+            "# people config\ndatabase: scrooge.db\nowner: Lukas\nowners:\n  Lukas:\n  Anna: {}\n",
+            encoding="utf-8",
+        )
+        loaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert configfile.parse_owner(loaded, cfg) == "Lukas"
+        assert list(configfile.parse_owners(loaded, cfg)) == ["Lukas", "Anna"]
+        assert configfile.parse_owners({"owners": None}, cfg) == {}
+
+        # Add person with regex patterns and reject case-insensitive duplicates / invalid names.
+        added = configfile.add_owner(cfg, " Clara ", ["CLARA MEIER", "CH930076"])
+        assert list(added) == ["Lukas", "Anna", "Clara"]
+        assert [p.pattern for p in added["Clara"]] == ["CLARA MEIER", "CH930076"]
+        with pytest.raises(ConfigError, match="already exists"):
+            configfile.add_owner(cfg, "clara", [])
+        for bad_name in ("", "  ", "../evil", "a/b", "a\\b", 42):
+            with pytest.raises(ConfigError):
+                configfile.validate_owner_name(bad_name, where="test")
+
+        # Update patterns validates syntax, non-empty, and max length.
+        updated = configfile.update_owner_patterns(cfg, "Anna", ["ANNA MEIER", "(?m)^ANNA$"])
+        assert [p.pattern for p in updated["Anna"]] == ["ANNA MEIER", "(?m)^ANNA$"]
+        with pytest.raises(ConfigError, match="no person"):
+            configfile.update_owner_patterns(cfg, "Ghost", ["GHOST"])
+        for bad_patterns in (
+            "not-a-list",
+            [""],
+            ["   "],
+            [123],
+            ["("],
+            ["a" * (classification.LONGEST + 1)],
+        ):
+            with pytest.raises(ConfigError):
+                configfile.normalize_patterns(bad_patterns, where="test")
+
+        # Default owner update requires membership when owners is non-empty.
+        assert configfile.update_owner(cfg, "Anna") == "Anna"
+        with pytest.raises(ConfigError, match="not one of the configured people"):
+            configfile.update_owner(cfg, "Unknown")
+
+        # Cannot remove current default owner while others exist.
+        with pytest.raises(ConfigError, match="default owner"):
+            configfile.remove_owner(cfg, "Anna")
+        remaining, default_owner = configfile.remove_owner(cfg, "Clara")
+        assert list(remaining) == ["Lukas", "Anna"]
+        assert default_owner == "Anna"
+        remaining, default_owner = configfile.remove_owner(cfg, "Lukas")
+        assert list(remaining) == ["Anna"]
+        assert default_owner == "Anna"
+
+        # Removing the sole remaining owner atomically clears `owner` too.
+        remaining, default_owner = configfile.remove_owner(cfg, "Anna")
+        assert remaining == {}
+        assert default_owner == ""
+        after = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert "owner" not in after
+        assert after["owners"] == {}
+        assert "# people config\n" in cfg.read_text(encoding="utf-8")
+
+        with pytest.raises(ConfigError, match="no person"):
+            configfile.remove_owner(cfg, "Anna")
+
+    def test_unmatched_set_italian_custom_and_remove_section(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text(
+            "# top\ndatabase: scrooge.db\nunmatched: Uncategorized\n# bottom\n",
+            encoding="utf-8",
+        )
+        extras = (categories.Extra("Side Hustle", "income"),)
+
+        # Italian label resolves and writes canonical English label.
+        key = configfile.update_unmatched(cfg, "Non classificato", extras=extras)
+        assert key == "uncategorized"
+        assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["unmatched"] == "Uncategorized"
+
+        # Custom category works.
+        assert configfile.update_unmatched(cfg, "Side Hustle", extras=extras) == "side_hustle"
+        assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["unmatched"] == "Side Hustle"
+
+        # Unknown category is rejected without modifying the file.
+        before = cfg.read_text(encoding="utf-8")
+        with pytest.raises(ConfigError, match="no category"):
+            configfile.update_unmatched(cfg, "Nonexistent", extras=extras)
+        assert cfg.read_text(encoding="utf-8") == before
+
+        # Clearing removes the key rather than writing `unmatched: null`.
+        assert configfile.update_unmatched(cfg, None, extras=extras) == ""
+        text = cfg.read_text(encoding="utf-8")
+        assert "unmatched" not in text
+        assert "# top\n" in text
+        assert "# bottom\n" in text
+        loaded = yaml.safe_load(text)
+        assert configfile.parse_unmatched(loaded, cfg) == ""
+
+        # Removing an already-absent section is a clean no-op.
+        assert configfile.update_unmatched(cfg, "", extras=extras) == ""
+
+        # Overlapping update/remove keys are refused.
+        with pytest.raises(ConfigError, match="both update and remove"):
+            configfile.update_sections(cfg, {"currency": "CHF"}, removals=("currency",))
+
+    def test_concurrent_mixed_config_updates_under_lock(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text(
+            "database: scrooge.db\nowner: Lukas\nowners:\n  Lukas: {match: [LUKAS]}\n",
+            encoding="utf-8",
+        )
+        errors: list[BaseException] = []
+        barrier = threading.Barrier(4)
+
+        def run(fn: object) -> None:
+            try:
+                barrier.wait()
+                assert callable(fn)
+                fn()
+            except BaseException as exc:  # noqa: BLE001  # test thread error capture
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(
+                target=run, args=(lambda: configfile.update_currencies(cfg, currency="CHF"),)
+            ),
+            threading.Thread(
+                target=run,
+                args=(lambda: configfile.update_currencies(cfg, currencies=["CHF", "EUR"]),),
+            ),
+            threading.Thread(
+                target=run, args=(lambda: configfile.add_owner(cfg, "Anna", ["ANNA"]),)
+            ),
+            threading.Thread(
+                target=run, args=(lambda: configfile.update_unmatched(cfg, "Uncategorized"),)
+            ),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert errors == []
+        loaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        assert loaded["currency"] == "CHF"
+        assert loaded["currencies"] == ["CHF", "EUR"]
+        assert set(loaded["owners"]) == {"Lukas", "Anna"}
+        assert loaded["unmatched"] == "Uncategorized"

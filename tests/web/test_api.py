@@ -57,6 +57,8 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     sent = client.get("/api/session").json()
     assert [person["name"] for person in sent["people"]] == sorted([OWNER, PARTNER])
     assert sent["currency"] == "CHF"
+    assert sent["table_currencies"] == list(networth.DEFAULT_COLUMNS)
+    assert sent["default_owner"] is None
     assert "EUR" in sent["currencies"]
     assert sent["language"] == "en"
     assert sent["languages"] == ["en", "it"]

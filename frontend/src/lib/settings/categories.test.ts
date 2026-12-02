@@ -9,7 +9,8 @@ import {
 	removable,
 	renamable,
 	rowsName,
-	sections
+	sections,
+	unmatchedOptions
 } from './categories.js';
 
 const category = (
@@ -94,5 +95,15 @@ describe('what can be done', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('deduplicates dual-side categories for the unmatched fallback picker', () => {
+		expect(unmatchedOptions(LISTED)).toEqual([
+			{ heading: 'Food', names: ['Groceries'] },
+			{ heading: 'Investments', names: ['Trading'] },
+			{ heading: 'Prestiti', names: ['Prestiti'] },
+			{ heading: 'Income', names: ['Salary'] },
+			{ heading: 'Between accounts', names: ['Own transfer', 'Revolut top-up'] }
+		]);
 	});
 });

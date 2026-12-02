@@ -7,6 +7,7 @@ atomic replacement (`yamlfiles.write`), rolling back with `yamlfiles.put_back` i
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Literal
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
-from scrooge import benchmark, yamlfiles
+from scrooge import benchmark, categories, classification, networth, yamlfiles
 from scrooge.errors import ConfigError
 
 CurrencyDisplay = Literal["symbol", "code"]
@@ -182,9 +183,12 @@ def _append_section(text: str, rendered: str) -> str:
     return f"{text}\n\n{rendered}"
 
 
-def _splice_section(text: str, root: Node | None, key: str, rendered: str, path: Path) -> str:
+def _find_section(
+    text: str, root: Node | None, key: str, path: Path, *, action: str
+) -> tuple[int, int, str] | None:
+    """Return `(line_start, end, indent_prefix)` for top-level `key`, or `None` when absent."""
     if root is None:
-        return _append_section(text, rendered)
+        return None
     if not isinstance(root, MappingNode):
         msg = f"{path}: expected a YAML mapping"
         raise ConfigError(msg)
@@ -197,7 +201,7 @@ def _splice_section(text: str, root: Node | None, key: str, rendered: str, path:
         if isinstance(key_node, ScalarNode) and key_node.value == key
     ]
     if not matches:
-        return _append_section(text, rendered)
+        return None
     if len(matches) > 1:
         msg = f"{path}: duplicate top-level key {key!r}"
         raise ConfigError(msg)
@@ -205,44 +209,77 @@ def _splice_section(text: str, root: Node | None, key: str, rendered: str, path:
     line_start = text.rfind("\n", 0, int(key_node.start_mark.index)) + 1
     prefix = text[line_start : int(key_node.start_mark.index)]
     if prefix and prefix.strip():
-        msg = f"{path}: cannot replace inline key {key!r}"
+        msg = f"{path}: cannot {action} inline key {key!r}"
         raise ConfigError(msg)
+    end = _line_end(text, max(int(key_node.end_mark.index), _content_end(val_node)))
+    return line_start, end, prefix
+
+
+def _splice_section(text: str, root: Node | None, key: str, rendered: str, path: Path) -> str:
+    found = _find_section(text, root, key, path, action="replace")
+    if found is None:
+        return _append_section(text, rendered)
+    line_start, end, prefix = found
     if prefix:
         rendered = "".join(f"{prefix}{line}" for line in rendered.splitlines(keepends=True))
-    end = _line_end(text, max(int(key_node.end_mark.index), _content_end(val_node)))
     return text[:line_start] + rendered + text[end:]
 
 
-def update_section(
+def _delete_section(text: str, root: Node | None, key: str, path: Path) -> str:
+    found = _find_section(text, root, key, path, action="remove")
+    if found is None:
+        return text
+    line_start, end, _ = found
+    return text[:line_start] + text[end:]
+
+
+def _read_config_text(path: Path) -> tuple[bytes, str]:
+    before = yamlfiles.snapshot(path)
+    if before is None:
+        msg = f"{path}: no such config file"
+        raise ConfigError(msg)
+    try:
+        text = before.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        msg = f"{path}: {exc}"
+        raise ConfigError(msg) from None
+    return before, text
+
+
+def update_sections(
     path: Path,
-    key: str,
-    value: object,
+    updates: Mapping[str, object] | None = None,
     *,
+    removals: Sequence[str] = (),
     validate: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object]:
-    """Atomically replace (or append) top-level `key` in `path` while preserving all other
-    sections and comments. Holds `yamlfiles.LOCK` throughout."""
+    """Atomically replace/append `updates` and delete `removals` among top-level keys of `path`
+    while preserving all other sections and comments. Holds `yamlfiles.LOCK` throughout."""
+    to_update = dict(updates or {})
+    to_remove = tuple(dict.fromkeys(removals))
+    overlap = sorted(set(to_update) & set(to_remove))
+    if overlap:
+        msg = f"{path}: cannot both update and remove {', '.join(overlap)}"
+        raise ConfigError(msg)
     with yamlfiles.LOCK:
-        before = yamlfiles.snapshot(path)
-        if before is None:
-            msg = f"{path}: no such config file"
-            raise ConfigError(msg)
-        try:
-            text = before.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            msg = f"{path}: {exc}"
-            raise ConfigError(msg) from None
-
+        before, text = _read_config_text(path)
         old_data = _load_yaml(text, path)
-        root = _compose(text, path)
-        rendered = yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
-        new_text = _splice_section(text, root, key, rendered, path)
+        new_text = text
+        for key in to_remove:
+            new_text = _delete_section(new_text, _compose(new_text, path), key, path)
+        for key, value in to_update.items():
+            rendered = yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
+            new_text = _splice_section(new_text, _compose(new_text, path), key, rendered, path)
 
         new_data = _load_yaml(new_text, path)
-        expected_others = {k: v for k, v in old_data.items() if k != key}
-        actual_others = {k: v for k, v in new_data.items() if k != key}
-        if actual_others != expected_others or new_data.get(key) != value:
-            msg = f"{path}: refusing to update {key!r}: round-trip check failed"
+        touched = set(to_update) | set(to_remove)
+        expected_others = {k: v for k, v in old_data.items() if k not in touched}
+        actual_others = {k: v for k, v in new_data.items() if k not in touched}
+        updated_ok = all(key in new_data and new_data[key] == val for key, val in to_update.items())
+        removed_ok = all(key not in new_data for key in to_remove)
+        if actual_others != expected_others or not updated_ok or not removed_ok:
+            keys = ", ".join(repr(k) for k in (*to_update, *to_remove))
+            msg = f"{path}: refusing to update {keys}: round-trip check failed"
             raise ConfigError(msg)
         if validate is not None:
             validate(new_data)
@@ -255,6 +292,29 @@ def update_section(
         return new_data
 
 
+def update_section(
+    path: Path,
+    key: str,
+    value: object,
+    *,
+    validate: Callable[[dict[str, object]], None] | None = None,
+) -> dict[str, object]:
+    """Atomically replace (or append) top-level `key` in `path` while preserving all other
+    sections and comments. Holds `yamlfiles.LOCK` throughout."""
+    return update_sections(path, {key: value}, validate=validate)
+
+
+def remove_section(
+    path: Path,
+    key: str,
+    *,
+    validate: Callable[[dict[str, object]], None] | None = None,
+) -> dict[str, object]:
+    """Atomically delete top-level `key` from `path` (no-op if absent) while preserving all
+    other sections and comments. Holds `yamlfiles.LOCK` throughout."""
+    return update_sections(path, removals=(key,), validate=validate)
+
+
 def update_ui(
     path: Path,
     *,
@@ -265,16 +325,7 @@ def update_ui(
 ) -> UIPreferences:
     """Merge partial updates into the `ui` section of `path` and persist atomically."""
     with yamlfiles.LOCK:
-        before = yamlfiles.snapshot(path)
-        if before is None:
-            msg = f"{path}: no such config file"
-            raise ConfigError(msg)
-        try:
-            text = before.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            msg = f"{path}: {exc}"
-            raise ConfigError(msg) from None
-
+        _, text = _read_config_text(path)
         current = parse_ui(_load_yaml(text, path), path)
         merged: dict[str, object] = {
             "currency_display": (
@@ -310,3 +361,321 @@ def update_ui(
 
 def _validate_ui_section(config: dict[str, object], path: Path) -> None:
     parse_ui(config, path)
+
+
+def normalize_currency(raw: object, *, where: str) -> str:
+    """Validate and uppercase a single currency code against `networth.CURRENCIES`."""
+    if not isinstance(raw, str) or raw.strip().upper() not in networth.CURRENCIES:
+        msg = f"{where}: 'currency' must be one of {', '.join(networth.CURRENCIES)}"
+        raise ConfigError(msg)
+    return raw.strip().upper()
+
+
+def parse_currency(config: Mapping[str, object], path: Path) -> str:
+    """Parse and validate `currency` from `scrooge.yaml`."""
+    named = config.get("currency", networth.DEFAULT_CURRENCY)
+    return normalize_currency(named, where=str(path))
+
+
+def normalize_currencies(raw: object, *, where: str) -> tuple[str, ...]:
+    """Validate, uppercase, and deduplicate (preserving order) month-end table currencies."""
+    if not isinstance(raw, list | tuple) or not raw:
+        msg = f"{where}: 'currencies' must be a list of {', '.join(networth.CURRENCIES)}"
+        raise ConfigError(msg)
+    codes: list[str] = []
+    for item in raw:
+        code = item.strip().upper() if isinstance(item, str) else ""
+        if code not in networth.CURRENCIES:
+            msg = f"{where}: 'currencies' must be a list of {', '.join(networth.CURRENCIES)}"
+            raise ConfigError(msg)
+        codes.append(code)
+    return tuple(dict.fromkeys(codes))
+
+
+def parse_currencies(config: Mapping[str, object], path: Path) -> tuple[str, ...]:
+    """Parse and validate `currencies` from `scrooge.yaml`."""
+    named = config.get("currencies", list(networth.DEFAULT_COLUMNS))
+    return normalize_currencies(named, where=str(path))
+
+
+def update_currency(path: Path, currency: str) -> str:
+    """Persist `currency` in `path` atomically."""
+    return update_currencies(path, currency=currency)[0]
+
+
+def update_currencies(
+    path: Path,
+    *,
+    currency: str | UnsetType = UNSET,
+    currencies: Sequence[str] | UnsetType = UNSET,
+) -> tuple[str, tuple[str, ...]]:
+    """Atomically update `currency` and/or `currencies` in `path`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        current = _load_yaml(text, path)
+        next_currency = (
+            parse_currency(current, path)
+            if isinstance(currency, UnsetType)
+            else normalize_currency(currency, where=str(path))
+        )
+        next_currencies = (
+            parse_currencies(current, path)
+            if isinstance(currencies, UnsetType)
+            else normalize_currencies(list(currencies), where=str(path))
+        )
+        updates: dict[str, object] = {}
+        if not isinstance(currency, UnsetType):
+            updates["currency"] = next_currency
+        if not isinstance(currencies, UnsetType):
+            updates["currencies"] = list(next_currencies)
+        if updates:
+            update_sections(
+                path,
+                updates,
+                validate=lambda cfg: _validate_currencies_sections(cfg, path),
+            )
+        return next_currency, next_currencies
+
+
+def _validate_currencies_sections(config: dict[str, object], path: Path) -> None:
+    parse_currency(config, path)
+    parse_currencies(config, path)
+
+
+def validate_owner_name(raw: object, *, where: str) -> str:
+    """Validate a person/owner name for `scrooge.yaml` and personal rule filenames."""
+    if not isinstance(raw, str) or not raw.strip():
+        msg = f"{where}: person name must be a non-empty string"
+        raise ConfigError(msg)
+    cleaned = raw.strip()
+    if any(ch in cleaned for ch in "/\\\x00") or cleaned in {".", ".."} or ".." in cleaned:
+        msg = f"{where}: person name {cleaned!r} cannot contain path separators"
+        raise ConfigError(msg)
+    return cleaned
+
+
+def parse_owner(config: Mapping[str, object], path: Path) -> str:
+    """Parse and validate the optional default `owner` from `scrooge.yaml`."""
+    raw = config.get("owner")
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or not raw.strip():
+        msg = f"{path}: 'owner' must be a non-empty person name"
+        raise ConfigError(msg)
+    return raw.strip()
+
+
+def normalize_patterns(raw: object, *, where: str) -> tuple[str, ...]:
+    """Validate a list of counterparty regex patterns (Python `re`, case-insensitive)."""
+    if not isinstance(raw, list | tuple):
+        msg = f"{where}: expected a list of regex patterns"
+        raise ConfigError(msg)
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            msg = f"{where}: each pattern must be non-empty text"
+            raise ConfigError(msg)
+        if len(item) > classification.LONGEST:
+            msg = f"{where}: a pattern is at most {classification.LONGEST} characters long"
+            raise ConfigError(msg)
+        try:
+            re.compile(item, re.IGNORECASE)
+        except re.error as exc:
+            msg = f"{where}: {item!r} is no pattern: {exc}"
+            raise ConfigError(msg) from None
+        cleaned.append(item)
+    return tuple(dict.fromkeys(cleaned))
+
+
+def parse_owners(config: Mapping[str, object], path: Path) -> dict[str, list[re.Pattern[str]]]:
+    """Parse `owners: {Name: {match: [regex, ...]}}` into compiled patterns per person."""
+    owners = config.get("owners", {})
+    if owners is None:
+        return {}
+    if not isinstance(owners, dict):
+        msg = f"{path}: 'owners' must map each person to their 'match' list"
+        raise ConfigError(msg)
+    people: dict[str, list[re.Pattern[str]]] = {}
+    for name, raw_entry in owners.items():
+        entry = {} if raw_entry is None else raw_entry
+        if not isinstance(entry, dict):
+            msg = f"{path}: owners: {name}: expected 'match' with a list of names or IBANs"
+            raise ConfigError(msg)
+        matches = entry.get("match", [])
+        if not isinstance(matches, list):
+            msg = f"{path}: owners: {name}: expected 'match' with a list of names or IBANs"
+            raise ConfigError(msg)
+        try:
+            people[str(name)] = [re.compile(str(match), re.IGNORECASE) for match in matches]
+        except re.error as exc:
+            msg = f"{path}: owners: {name}: {exc}"
+            raise ConfigError(msg) from None
+    return people
+
+
+def read_owners(path: Path) -> dict[str, list[re.Pattern[str]]]:
+    """Read and parse `owners` from `path` under `yamlfiles.LOCK`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        return parse_owners(_load_yaml(text, path), path)
+
+
+def _owners_yaml(
+    people: Mapping[str, Sequence[re.Pattern[str]]],
+) -> dict[str, dict[str, list[str]]]:
+    return {
+        name: {"match": [pattern.pattern for pattern in patterns]}
+        for name, patterns in people.items()
+    }
+
+
+def _validate_owners_sections(config: dict[str, object], path: Path) -> None:
+    parse_owners(config, path)
+    parse_owner(config, path)
+
+
+def update_owner(path: Path, owner: str) -> str:
+    """Atomically set the default import `owner` in `path`."""
+    cleaned = validate_owner_name(owner, where=str(path))
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        data = _load_yaml(text, path)
+        people = parse_owners(data, path)
+        if people and cleaned not in people:
+            msg = f"{path}: default owner {cleaned!r} is not one of the configured people"
+            raise ConfigError(msg)
+        update_section(
+            path,
+            "owner",
+            cleaned,
+            validate=lambda cfg: _validate_owners_sections(cfg, path),
+        )
+        return cleaned
+
+
+def add_owner(
+    path: Path, name: str, patterns: Sequence[str] = ()
+) -> dict[str, list[re.Pattern[str]]]:
+    """Atomically add a new person with optional counterparty regex patterns to `owners`."""
+    cleaned = validate_owner_name(name, where=str(path))
+    normalized = normalize_patterns(list(patterns), where=f"{path}: owners: {cleaned}")
+    compiled = [re.compile(pattern, re.IGNORECASE) for pattern in normalized]
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        people = parse_owners(_load_yaml(text, path), path)
+        if any(existing.casefold() == cleaned.casefold() for existing in people):
+            msg = f"a person named {cleaned!r} already exists"
+            raise ConfigError(msg)
+        updated = {**people, cleaned: compiled}
+        update_section(
+            path,
+            "owners",
+            _owners_yaml(updated),
+            validate=lambda cfg: _validate_owners_sections(cfg, path),
+        )
+        return updated
+
+
+def update_owner_patterns(
+    path: Path, name: str, patterns: Sequence[str]
+) -> dict[str, list[re.Pattern[str]]]:
+    """Atomically replace counterparty regex patterns for an existing person in `owners`."""
+    cleaned = validate_owner_name(name, where=str(path))
+    normalized = normalize_patterns(list(patterns), where=f"{path}: owners: {cleaned}")
+    compiled = [re.compile(pattern, re.IGNORECASE) for pattern in normalized]
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        people = parse_owners(_load_yaml(text, path), path)
+        if cleaned not in people:
+            msg = f"there is no person {cleaned!r} in {path.name}"
+            raise ConfigError(msg)
+        updated = {key: (compiled if key == cleaned else value) for key, value in people.items()}
+        update_section(
+            path,
+            "owners",
+            _owners_yaml(updated),
+            validate=lambda cfg: _validate_owners_sections(cfg, path),
+        )
+        return updated
+
+
+def remove_owner(path: Path, name: str) -> tuple[dict[str, list[re.Pattern[str]]], str]:
+    """Atomically remove `name` from `owners`.
+
+    Refuses removing the current default `owner` while other people remain; clears `owner`
+    atomically if removing the sole remaining person. Returns `(updated_people, default_owner)`.
+    """
+    cleaned = validate_owner_name(name, where=str(path))
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        data = _load_yaml(text, path)
+        people = parse_owners(data, path)
+        default_owner = parse_owner(data, path)
+        if cleaned not in people:
+            msg = f"there is no person {cleaned!r} in {path.name}"
+            raise ConfigError(msg)
+        remaining = {key: value for key, value in people.items() if key != cleaned}
+        if default_owner == cleaned:
+            if remaining:
+                msg = f"{cleaned} is the default owner: choose another default owner first"
+                raise ConfigError(msg)
+            update_sections(
+                path,
+                {"owners": _owners_yaml(remaining)},
+                removals=("owner",),
+                validate=lambda cfg: _validate_owners_sections(cfg, path),
+            )
+            return remaining, ""
+        update_section(
+            path,
+            "owners",
+            _owners_yaml(remaining),
+            validate=lambda cfg: _validate_owners_sections(cfg, path),
+        )
+        return remaining, default_owner
+
+
+def parse_unmatched(config: Mapping[str, object], path: Path) -> str:
+    """Parse and validate `unmatched` from `scrooge.yaml` (returning category key or `""`)."""
+    named = config.get("unmatched", "")
+    if not isinstance(named, str):
+        msg = f"{path}: 'unmatched' must be the name of a category"
+        raise ConfigError(msg)
+    return categories.key(named)
+
+
+def update_unmatched(
+    path: Path,
+    category: str | None,
+    *,
+    extras: Sequence[categories.Extra] = (),
+) -> str:
+    """Atomically set `unmatched` to a valid category label or remove it when cleared.
+
+    Returns the normalized category key, or `""` when cleared.
+    """
+    with yamlfiles.LOCK:
+        if category is None or not category.strip():
+            remove_section(
+                path,
+                "unmatched",
+                validate=lambda cfg: _validate_unmatched_section(cfg, path),
+            )
+            return ""
+        extra_tuple = tuple(extras)
+        key = categories.key(category)
+        if key not in categories.names(extra_tuple):
+            msg = f"there is no category {category!r}"
+            raise ConfigError(msg)
+        written = categories.Labels.of(extra_tuple).written(key)
+        update_section(
+            path,
+            "unmatched",
+            written,
+            validate=lambda cfg: _validate_unmatched_section(cfg, path),
+        )
+        return key
+
+
+def _validate_unmatched_section(config: dict[str, object], path: Path) -> None:
+    parse_unmatched(config, path)
