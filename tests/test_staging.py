@@ -3222,3 +3222,100 @@ def test_readiness_handles_empty_state_and_multi_account_diamond_dependencies(
     assert by_id[id1] == staging.FileReadiness(id1, (), ())
     assert by_id[id2] == staging.FileReadiness(id2, (), (id1,))
     assert by_id[id3] == staging.FileReadiness(id3, (), (id1, id2))
+
+
+def test_selective_commit_orders_multi_account_file_spanning_committed_c_max(
+    conn: sqlite3.Connection,
+) -> None:
+    # IBKR USD is committed through 2026-10-15; IBKR CHF has nothing committed yet.
+    usd_early = txn(
+        "-10",
+        account="IBKR USD",
+        currency="USD",
+        date=date(2026, 10, 5),
+        source_file="usd_half.csv",
+        source_ref="1",
+    )
+    half_end = date(2026, 10, 15)
+    half = statement(
+        "ibkr",
+        [usd_early],
+        [CashBalance("IBKR USD", "USD", Decimal(100), Decimal(90))],
+        filename="usd_half.csv",
+        month=OCTOBER,
+        end=half_end,
+    )
+    staging.stage(conn, batch(half, month=OCTOBER, end=half_end), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Multi-account October file covers IBKR CHF from Oct 1 (not committed) and IBKR USD
+    # through Oct 31 (already committed through Oct 15): its stored period_start is 2026-10-01
+    # (<= c_max = 2026-10-15) while period_end is 2026-10-31 (> c_max).
+    oct_rows = [
+        txn(
+            "-5",
+            account="IBKR CHF",
+            currency="CHF",
+            date=date(2026, 10, 10),
+            source_file="oct_full.csv",
+            source_ref="chf1",
+        ),
+        replace(usd_early, source_file="oct_full.csv"),
+        txn(
+            "-20",
+            account="IBKR USD",
+            currency="USD",
+            date=date(2026, 10, 20),
+            source_file="oct_full.csv",
+            source_ref="2",
+        ),
+    ]
+    oct_full = statement(
+        "ibkr",
+        oct_rows,
+        [
+            CashBalance("IBKR CHF", "CHF", Decimal(50), Decimal(45)),
+            CashBalance("IBKR USD", "USD", Decimal(100), Decimal(70)),
+        ],
+        filename="oct_full.csv",
+        month=OCTOBER,
+    )
+    staging.stage(conn, batch(oct_full, month=OCTOBER), NOW)
+
+    nov = statement(
+        "ibkr",
+        [
+            txn(
+                "-10",
+                account="IBKR USD",
+                currency="USD",
+                date=date(2026, 11, 5),
+                source_file="nov.csv",
+                source_ref="3",
+            )
+        ],
+        [CashBalance("IBKR USD", "USD", Decimal(70), Decimal(60))],
+        filename="nov.csv",
+        month=NOVEMBER,
+    )
+    staging.stage(conn, batch(nov, month=NOVEMBER), NOW)
+
+    oct_id = _file_id(conn, "oct_full.csv")
+    nov_id = _file_id(conn, "nov.csv")
+    assert rows(
+        conn, "SELECT period_start, period_end FROM statement_files WHERE id = ?", oct_id
+    ) == [("2026-10-01", "2026-10-31")]
+
+    owner_id = store.owner_id(conn, OWNER)
+    assert owner_id is not None
+    by_id = {item.file_id: item for item in staging.readiness(conn, owner_id)}
+    assert by_id[oct_id] == staging.FileReadiness(oct_id, (), ())
+    assert by_id[nov_id] == staging.FileReadiness(nov_id, (), (oct_id,))
+
+    # Committing nov alone would leave IBKR USD 2026-10-16..2026-10-31 staged (a hole) -> refused
+    with pytest.raises(staging.StagingError, match=r"nov\.csv needs oct_full\.csv"):
+        staging.commit(conn, owner=OWNER, now=NOW, file_ids=[nov_id])
+
+    # Committing both together succeeds cleanly
+    done = staging.commit(conn, owner=OWNER, now=LATER, file_ids=[oct_id, nov_id])
+    assert [f.filename for f in done] == ["oct_full.csv", "nov.csv"]

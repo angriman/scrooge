@@ -1197,7 +1197,7 @@ def _track_rules(conn: sqlite3.Connection, owner_id: int) -> _TrackRules:
             continue
         c_min = min(item.period[0] for item in committed)
         c_max = max(item.period[1] for item in committed)
-        after = [item for item in staged if item.period[0] > c_max]
+        after = [item for item in staged if item.period[1] > c_max]
         before = sorted(
             (item for item in staged if item.period[1] < c_min),
             key=lambda item: (
