@@ -128,6 +128,7 @@ export interface Check {
 	printed: Amount;
 	derived: Amount | null;
 	difference: Amount | null;
+	explained: boolean;
 }
 
 export interface Overview {

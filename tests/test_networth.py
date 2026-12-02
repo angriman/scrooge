@@ -1214,18 +1214,64 @@ def test_a_statement_s_own_valuation_is_set_against_what_is_derived(
     )
     rate(conn, "USD", day(30), "0.8")
     found = networth.checks(conn)
-    assert [(c.label, c.printed, c.derived, c.difference) for c in found] == [
-        ("Bonds", D(7900), D(7898), D(-2)),  # 9872.5 dollars in a straight line
-        ("Cash", D(7720), D(7720), D(0)),  # the broker's cash only, not the bank's
-        ("Interest Accruals", D(12), None, None),  # not counted here
-        ("Options", D(-644), D(-644), D(0)),  # -1 * 20 * 40.25 USD * 0.8 CHF/USD
-        ("Stock", D(440), D(440), D(0)),  # at the close the statement prints
-        ("Total", D(15428), D(15414), D(-14)),  # -2 on the bill and -12 uncounted accruals
+    assert [(c.label, c.printed, c.derived, c.difference, c.explained) for c in found] == [
+        ("Bonds", D(7900), D(7898), D(-2), True),  # 9872.5 dollars in a straight line
+        ("Cash", D(7720), D(7720), D(0), False),  # the broker's cash only, not the bank's
+        ("Interest Accruals", D(12), None, None, False),  # not counted here
+        ("Options", D(-644), D(-644), D(0), False),  # -1 * 20 * 40.25 USD * 0.8 CHF/USD
+        ("Stock", D(440), D(440), D(0), False),  # at the close the statement prints
+        ("Total", D(15428), D(15414), D(-14), True),  # -2 on the bill and -12 uncounted accruals
     ]
     assert {(c.owner, c.accounts, c.day, c.currency) for c in found} == {
         (OWNER, "IBKR USD", day(30), "CHF")
     }
     assert networth.checks(conn, owner=PARTNER) == ()
+
+
+def test_checks_distinguish_explained_and_unexplained_differences(conn: sqlite3.Connection) -> None:
+    awarded = Holding("IBKR USD", "AWARD", "USD", D(2), D(50), D(100), "Stocks", unvested=True)
+    vested = Holding("IBKR USD", "WIDG", "USD", D(10), D(55), D(550), "ETFs")
+    values = (
+        PrintedValue("Cash", "CHF", D(8000)),
+        PrintedValue("Stock", "CHF", D("520.01")),
+        PrintedValue("Total", "CHF", D("8520.01")),
+    )
+    base = ibkr()
+    close(
+        conn,
+        replace(
+            base,
+            extraction=replace(base.extraction, values=values, holdings=(vested, awarded)),
+        ),
+    )
+    rate(conn, "USD", day(30), "0.8")
+    explained = networth.checks(conn)
+    assert [(c.label, c.difference, c.explained) for c in explained] == [
+        ("Cash", D(0), False),
+        ("Stock", D("-80.01"), True),
+        ("Total", D("-80.01"), True),
+    ]
+
+    migros = account("migros", "Migros", "CHF", "1000")
+    close(
+        conn,
+        replace(
+            migros,
+            extraction=replace(
+                migros.extraction,
+                values=(
+                    PrintedValue("Cash", "CHF", D(1500)),
+                    PrintedValue("Total", "CHF", D(1500)),
+                ),
+            ),
+        ),
+        owner=PARTNER,
+    )
+    unexplained = networth.checks(conn, owner=PARTNER)
+    assert [(c.label, c.difference, c.explained) for c in unexplained] == [
+        ("Cash", D(-500), False),
+        ("Total", D(-500), False),
+    ]
 
 
 def test_one_person_s_checks_leave_out_the_other_s_statements(conn: sqlite3.Connection) -> None:

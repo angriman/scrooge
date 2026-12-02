@@ -183,6 +183,7 @@ class Check:
     currency: str
     printed: Decimal
     derived: Decimal | None  # None: something these pages do not count (options, accruals)
+    explained: bool = False
 
     @property
     def difference(self) -> Decimal | None:
@@ -1078,6 +1079,81 @@ _PRINTED = {
 _PRINTED["Total"] = tuple(asset for assets in _PRINTED.values() for asset in assets)
 
 
+_ROUNDING = Decimal("0.05")
+
+
+def _unvested_on(
+    conn: sqlite3.Connection,
+    account_ids: Collection[int],
+    day: date,
+    currency: str,
+    that_day: Mapping[str, Sequence[Decimal]],
+) -> Decimal:
+    """Value of unvested positions printed for `account_ids` on `day`, in `currency`."""
+    placeholders = ",".join("?" for _ in account_ids)
+    rows = conn.execute(
+        f"SELECT p.value_nano, i.currency FROM positions p "  # noqa: S608  # placeholders only
+        "JOIN instruments i ON i.id = p.instrument_id "
+        f"WHERE p.account_id IN ({placeholders}) AND p.date = ? AND p.unvested = 1",
+        (*account_ids, day.isoformat()),
+    ).fetchall()
+    total = Decimal(0)
+    for nano, pos_currency in rows:
+        total += convert([from_nano(nano)], str(pos_currency), currency, that_day)[0]
+    return total.quantize(_CENT)
+
+
+def _is_explained_part(check: Check, unvested: Decimal) -> bool:
+    """Whether a non-total difference is expected from rounding, bills, or unvested shares."""
+    diff = check.difference
+    if diff is None or diff == 0:
+        return False
+    if abs(diff) <= _ROUNDING:
+        return True
+    if check.label == "Bonds" and check.derived is not None and check.derived > 0:
+        return True
+    return check.label == "Stock" and -unvested - _ROUNDING <= diff <= _ROUNDING
+
+
+def _mark_explained(
+    conn: sqlite3.Connection,
+    file_checks: list[Check],
+    account_ids: Collection[int],
+    day: date,
+    that_day: Mapping[str, Sequence[Decimal]],
+) -> list[Check]:
+    """Mark checks whose difference is explained by rounding, bills, unvested, or uncounted."""
+    if not any(c.difference for c in file_checks):
+        return file_checks
+    unvested = (
+        _unvested_on(conn, account_ids, day, file_checks[0].currency, that_day)
+        if account_ids and any(c.label == "Stock" and c.difference for c in file_checks)
+        else Decimal(0)
+    )
+    marked = [
+        replace(c, explained=_is_explained_part(c, unvested)) if c.label != "Total" else c
+        for c in file_checks
+    ]
+    explained_parts = sum(
+        (
+            c.difference
+            for c in marked
+            if c.label != "Total" and c.difference is not None and c.explained
+        ),
+        Decimal(0),
+    )
+    uncounted = sum((c.printed for c in marked if c.derived is None), Decimal(0))
+    return [
+        replace(
+            c,
+            explained=abs(c.difference - explained_parts + uncounted) <= _ROUNDING,
+        )
+        if c.label == "Total" and c.difference is not None and c.difference != 0
+        else c
+        for c in marked
+    ]
+
+
 def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check, ...]:
     """Each statement's own valuation against what is derived for its accounts that day.
 
@@ -1091,7 +1167,7 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
     rates = rates_on(conn, valued.days)
     index = {day: n for n, day in enumerate(valued.days)}
     accounts: dict[int, dict[int, str]] = {}
-    found: list[Check] = []
+    by_file: dict[int, tuple[date, dict[str, list[Decimal]], list[Check]]] = {}
     rows = conn.execute(
         "SELECT f.id, o.name, f.period_end, v.label, v.currency, v.value_nano "
         "FROM statement_values v JOIN statement_files f ON f.id = v.statement_file_id "
@@ -1113,9 +1189,9 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
                 )
             }
         of_file, at = accounts[file_id], index[day]
+        that_day = {code: values[at : at + 1] for code, values in rates.items()}
         derived = None
         if label in _PRINTED:
-            that_day = {code: values[at : at + 1] for code, values in rates.items()}
             derived = sum(
                 (
                     convert(s.values[at : at + 1], s.currency, currency, that_day)[0]
@@ -1124,15 +1200,19 @@ def checks(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Check
                 ),
                 Decimal(0),
             ).quantize(_CENT)
-        found.append(
-            Check(
-                owner_name,
-                ", ".join(of_file.values()),
-                day,
-                label,
-                currency,
-                from_nano(nano).quantize(_CENT),
-                derived,
-            )
+        item = Check(
+            owner_name,
+            ", ".join(of_file.values()),
+            day,
+            label,
+            currency,
+            from_nano(nano).quantize(_CENT),
+            derived,
         )
+        if file_id not in by_file:
+            by_file[file_id] = (day, that_day, [])
+        by_file[file_id][2].append(item)
+    found: list[Check] = []
+    for file_id, (day, that_day, file_checks) in by_file.items():
+        found.extend(_mark_explained(conn, file_checks, accounts[file_id], day, that_day))
     return tuple(found)
