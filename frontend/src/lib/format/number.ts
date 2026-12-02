@@ -3,21 +3,30 @@
 // through a float, so a cent is never lost on the way. Each function writes as its namesake
 // filter of the pages does (src/scrooge/web/app.py), in the Swiss way.
 
+import { getCurrencyDisplay, type CurrencyDisplay } from './currency.svelte.js';
+
 /** Between thousands: an apostrophe, as Swiss statements write them. */
 export const GROUP = '’';
 /** Before a negative figure: a minus, as wide as a plus, not a hyphen. */
 export const MINUS = '−';
 
 const CURRENCY_SYMBOLS: ReadonlyMap<string, string> = new Map([
-	['USD', '$'],
 	['EUR', '€'],
-	['GBP', '£']
+	['USD', '$'],
+	['CHF', 'Fr.'],
+	['GBP', '£'],
+	['JPY', '¥']
 ]);
 
-/** Display symbol for an unambiguous currency (`USD` → `$`, `EUR` → `€`, `GBP` → `£`), keeping
- * `CHF` and ambiguous or unmapped codes (`CAD`, `AUD`, `JPY`, …) as their uppercase ISO code. */
-export function currencySymbol(currency: string): string {
+/** Display unit for a currency: standard symbol (`€`, `$`, `Fr.`, `£`, `¥`) in `'symbol'` mode
+ * (falling back to the uppercase ISO code for unmapped currencies), or the uppercase ISO code
+ * (`EUR`, `USD`, `CHF`, `GBP`, `JPY`, …) in `'code'` mode. */
+export function currencySymbol(
+	currency: string,
+	display: CurrencyDisplay = getCurrencyDisplay()
+): string {
 	const code = currency.trim().toUpperCase();
+	if (display === 'code') return code;
 	return CURRENCY_SYMBOLS.get(code) ?? code;
 }
 

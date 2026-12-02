@@ -36,13 +36,13 @@ its arrow says it again for whoever does not see the colour.
 	{:else}
 		<span
 			class={cn(
-				'inline-flex items-center gap-0.5 self-center font-medium',
+				'inline-flex items-baseline gap-0.5 font-medium',
 				way === 'up' && 'text-gain',
 				way === 'down' && 'text-loss'
 			)}
 		>
-			{#if way === 'up'}<ArrowUpRight class="size-3.5" aria-hidden="true" />
-			{:else}<ArrowDownRight class="size-3.5" aria-hidden="true" />{/if}
+			{#if way === 'up'}<ArrowUpRight class="size-3.5 shrink-0 self-center" aria-hidden="true" />
+			{:else}<ArrowDownRight class="size-3.5 shrink-0 self-center" aria-hidden="true" />{/if}
 			{shortSigned(amount)}
 		</span>
 		{#if percent !== null}

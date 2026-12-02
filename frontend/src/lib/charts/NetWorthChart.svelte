@@ -11,6 +11,7 @@ together with its legend item.
 	import { Area, AreaChart, Rule, Spline, type ChartState } from 'layerchart';
 	import {
 		approximate,
+		currencySymbol,
 		money,
 		short,
 		shortSigned,
@@ -255,7 +256,7 @@ together with its legend item.
 
 	const formatTotalValue = (raw: string) => {
 		if (currency) {
-			return `${signedTicks ? signed(raw, 0) : money(raw, 0)} ${currency}`;
+			return `${signedTicks ? signed(raw, 0) : money(raw, 0)} ${currencySymbol(currency)}`;
 		}
 		return signedTicks ? shortSigned(raw) : short(raw);
 	};

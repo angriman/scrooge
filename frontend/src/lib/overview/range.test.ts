@@ -76,7 +76,6 @@ describe('ranges', () => {
 			'all'
 		]);
 	});
-
 	it('localizes range labels and pills in Italian', () => {
 		setLanguage('it');
 		try {

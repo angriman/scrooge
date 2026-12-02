@@ -19,13 +19,17 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 		/** What the range is called, for the heading: `this year so far`, `2025`. */
 		range: string;
 		paidBack: string;
+		/** Whether `% of salary` lines and the salary toggle are enabled (from `scrooge.yaml`). */
+		salaryMetrics?: boolean;
 	}
 
-	let { totals, yearBefore, currency, range, paidBack }: Props = $props();
+	let { totals, yearBefore, currency, range, paidBack, salaryMetrics = true }: Props = $props();
 
 	let showSalary = $state(true);
 
 	const summary = $derived(summarizeLead(totals, yearBefore));
+	const salaryEnabled = $derived(salaryMetrics && summary.hasSalary);
+	const showSalaryLines = $derived(salaryEnabled && showSalary);
 	const hasPaidBack = $derived(approximate(paidBack) > 0);
 	const unit = $derived(currencySymbol(currency));
 	const formatMoney = (value: string) => `${money(value, 0)} ${unit}`;
@@ -52,7 +56,7 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 		<h2 id="cashflow-overview" class="text-small font-medium text-ink-secondary">
 			{t('cashflow.overviewTitle', { range })}
 		</h2>
-		{#if summary.hasSalary}
+		{#if salaryEnabled}
 			<button
 				type="button"
 				aria-pressed={showSalary}
@@ -81,7 +85,7 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 				<Amount value={totals.income} {currency} places={0} />
 			</p>
 			<div class="mt-2 space-y-1 text-small text-ink-secondary">
-				{#if summary.hasSalary && showSalary}
+				{#if showSalaryLines}
 					<p class="flex flex-wrap items-baseline gap-x-1.5">
 						<span title={t('cashflow.salaryTitle')}>{t('cashflow.salary')}</span>
 						<Amount value={totals.work} {currency} places={0} class="font-medium text-ink" />
@@ -111,7 +115,7 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 				<Amount value={totals.spent} {currency} places={0} />
 			</p>
 			<div class="mt-2 space-y-1 text-small text-ink-secondary">
-				{#if summary.hasSalary && showSalary && summary.spentOfSalary !== null}
+				{#if showSalaryLines && summary.spentOfSalary !== null}
 					<p class="flex flex-wrap items-baseline gap-x-1.5">
 						<span class="font-medium text-brand tabular-nums">
 							{percent(summary.spentOfSalary)}
@@ -186,7 +190,7 @@ Cash Flow overview card: prominently surfaces Money in, Spent, and Saved (or Def
 						{/if}
 					</p>
 				{/if}
-				{#if summary.hasSalary && showSalary && summary.savedOfSalary !== null}
+				{#if showSalaryLines && summary.savedOfSalary !== null}
 					<p class="flex flex-wrap items-baseline gap-x-1.5">
 						<span
 							class={cn('font-medium tabular-nums', summary.deficit ? 'text-loss' : 'text-ink')}

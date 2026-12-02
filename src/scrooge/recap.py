@@ -53,7 +53,7 @@ class Recap:
     currency: str
     month: date  # its first day
     last: date  # its last day, or the last day there is while it is not over
-    before: Decimal | None  # net worth on the eve of the month; None: before the history
+    before: Decimal | None  # net worth on `before_day`; None: before the history
     after: Decimal  # net worth on `last`
     income: Decimal
     work: Decimal  # the income from work, the salary
@@ -69,6 +69,7 @@ class Recap:
     later: date | None  # the month after, when there is one (None for YTD)
     ytd: bool = False  # True for year-to-date recap instead of a single month
     months: int = 1  # calendar months covered (1 for a month; 1..12 for YTD)
+    before_day: date | None = None  # eve of the period, or first day of history in mid-year YTD
 
     @property
     def over(self) -> bool:
@@ -189,11 +190,20 @@ def run(
         conn, first=shown, last=last, owner=owner, grouping=Grouping.MONTH, currency=currency
     )
     totals = saved.totals or savings.Totals(Decimal(0), Decimal(0), Decimal(0))
+    eve = shown - timedelta(days=1)
+    before = _on(worth, eve)
+    before_day: date | None = eve if before is not None else None
+    if ytd and before is None:
+        # History starts within the current year (even on Jan 1 without prior-year Dec 31):
+        # start the YTD bridge from the first recorded day so the waterfall still reconciles
+        # (`worth.arrived[0]` is 0, and later arrivals within the year remain in `arrived`).
+        before_day = worth.days[0]
+        before = worth.total[0]
     return Recap(
         currency=currency,
         month=shown,
         last=last,
-        before=_on(worth, shown - timedelta(days=1)),
+        before=before,
         after=worth.total[(last - worth.days[0]).days],
         income=totals.income,
         work=totals.work,
@@ -212,4 +222,5 @@ def run(
         later=later,
         ytd=ytd,
         months=month_count,
+        before_day=before_day,
     )

@@ -171,3 +171,40 @@ def test_a_copy_replaced_while_the_app_runs_is_what_the_next_page_shows(
     after = client.get("/months").text
     assert "Lukas" not in after
     assert "Nothing is committed yet" in after
+
+
+def test_a_copy_refuses_settings_preferences_updates_and_leaves_config_untouched(
+    database: Path, tmp_path: Path
+) -> None:
+    # Even without a config_path, read_only enforces 403 before 404.
+    no_cfg = TestClient(webapp.create_app(database, read_only=True), base_url=SITE)
+    no_cfg_token = no_cfg.get("/api/session").json()["token"]
+    assert (
+        no_cfg.post(
+            "/api/settings/preferences",
+            json={"currency_display": "code"},
+            headers={"x-token": no_cfg_token},
+        ).status_code
+        == 403
+    )
+
+    # With a config_path, read_only reports editable=False, returns 403, and never writes disk.
+    cfg = tmp_path / "scrooge.yaml"
+    original = f"database: {database}\nui:\n  currency_display: symbol\n"
+    cfg.write_text(original, encoding="utf-8")
+    with_cfg = TestClient(
+        webapp.create_app(database, config_path=cfg, read_only=True),
+        base_url=SITE,
+    )
+    session = with_cfg.get("/api/session").json()
+    assert session["ui"]["editable"] is False
+    assert with_cfg.get("/api/settings/preferences").json()["ui"]["editable"] is False
+    assert (
+        with_cfg.post(
+            "/api/settings/preferences",
+            json={"currency_display": "code"},
+            headers={"x-token": session["token"]},
+        ).status_code
+        == 403
+    )
+    assert cfg.read_text(encoding="utf-8") == original

@@ -1,6 +1,9 @@
+import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { allHoldingsHref, holdingHref, restSummary } from './holdings.js';
+import type { Holding } from '#lib/types.js';
+import Holdings from './Holdings.svelte';
+import { allHoldingsHref, holdingHref } from './holdings.js';
 
 const address = (search = '') => new URL(`http://127.0.0.1/app${search}`);
 
@@ -50,43 +53,49 @@ describe('holdingHref', () => {
 	});
 });
 
-describe('restSummary', () => {
-	it('formats singular and plural rest copy with currency symbols in English', () => {
-		setLanguage('en');
-		expect(restSummary({ count: 1, value: '1800.40', share: '5.8' }, 'USD')).toBe(
-			'The other one is worth 1’800 $, 5.8% of net worth'
-		);
-		expect(restSummary({ count: 4, value: '12345.00', share: '12.3' }, 'EUR')).toBe(
-			'The other 4 are worth 12’345 €, 12.3% of net worth'
-		);
-		expect(restSummary({ count: 2, value: '500.00', share: '1.2' }, 'CHF')).toBe(
-			'The other 2 are worth 500 CHF, 1.2% of net worth'
-		);
-	});
+describe('Holdings.svelte rendering', () => {
+	const top: Holding[] = [
+		{
+			symbol: 'ACME',
+			name: 'Acme Corp',
+			asset: 'Stocks',
+			type: 'stock',
+			currency: 'USD',
+			maturity: null,
+			value: '3888.00',
+			share: '11.0'
+		},
+		{
+			symbol: 'OPT1',
+			name: 'Short Option',
+			asset: 'Options',
+			type: 'option',
+			currency: 'USD',
+			maturity: null,
+			value: '-360.00',
+			share: '-1.0'
+		}
+	];
 
-	it('omits the net-worth share suffix when share is null', () => {
-		setLanguage('en');
-		expect(restSummary({ count: 1, value: '100.00', share: null }, 'USD')).toBe(
-			'The other one is worth 100 $'
-		);
-		expect(restSummary({ count: 3, value: '950.00', share: null }, 'CHF')).toBe(
-			'The other 3 are worth 950 CHF'
-		);
-	});
-
-	it('formats singular and plural rest copy in Italian with and without share', () => {
-		setLanguage('it');
-		expect(restSummary({ count: 1, value: '1800.00', share: '5.8' }, 'EUR')).toBe(
-			'L’altra posizione vale 1’800 €, 5.8% del patrimonio netto'
-		);
-		expect(restSummary({ count: 1, value: '1800.00', share: null }, 'USD')).toBe(
-			'L’altra posizione vale 1’800 $'
-		);
-		expect(restSummary({ count: 4, value: '12345.00', share: '12.3' }, 'CHF')).toBe(
-			'Le altre 4 posizioni valgono 12’345 CHF, 12.3% del patrimonio netto'
-		);
-		expect(restSummary({ count: 4, value: '12345.00', share: null }, 'GBP')).toBe(
-			'Le altre 4 posizioni valgono 12’345 £'
-		);
+	it('omits the restSummary footer when rest is present while keeping title, count, Share bar, and lg:h-160', () => {
+		const { body } = render(Holdings, {
+			props: {
+				top,
+				rest: { count: 1, value: '-685.00', share: '-1.9' },
+				logos: {},
+				currency: 'EUR',
+				url: address()
+			}
+		});
+		expect(body).toContain('lg:h-160');
+		expect(body).toContain('Largest holdings');
+		expect(body).toContain('2 of 3');
+		expect(body).toContain('11.0%');
+		expect(body).toContain('−1.0%');
+		expect(body).toContain('w-20');
+		expect(body).toContain('bg-loss');
+		expect(body).not.toContain('The other');
+		expect(body).not.toContain('−685');
+		expect(body).not.toContain('−1.9%');
 	});
 });

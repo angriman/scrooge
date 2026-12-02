@@ -363,7 +363,13 @@ describe('Lead.svelte contract', () => {
 	it('uses a responsive 3-column KPI grid and a salary-gated aria-pressed toggle', () => {
 		expect(source).toContain('grid-cols-1');
 		expect(source).toContain('md:grid-cols-3');
-		expect(source).toMatch(/\{#if summary\.hasSalary\}[\s\S]*?aria-pressed=\{showSalary\}/);
+		expect(source).toContain('salaryMetrics = true');
+		expect(source).toContain('const salaryEnabled = $derived(salaryMetrics && summary.hasSalary)');
+		expect(source).toContain('const showSalaryLines = $derived(salaryEnabled && showSalary)');
+		expect(source).toMatch(/\{#if salaryEnabled\}[\s\S]*?aria-pressed=\{showSalary\}/);
+		expect(source).toContain('{#if showSalaryLines}');
+		expect(source).toContain('{#if showSalaryLines && summary.spentOfSalary !== null}');
+		expect(source).toContain('{#if showSalaryLines && summary.savedOfSalary !== null}');
 		expect(source).toContain('min-h-11');
 		expect(source).toContain('sm:min-h-0');
 	});

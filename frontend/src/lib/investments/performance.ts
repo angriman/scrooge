@@ -1,7 +1,6 @@
 // What the investments returned, as the investments page hero chart and accounts table show it:
-// view resolution, range naming, dual-axis chart geometry (portfolio value & invested on the left
-// currency axis, cumulative TWR & benchmark % returns on the right axis), keyboard scrubbing, and
-// exact decimal metric helpers.
+// view resolution, range naming, single-axis chart geometry (TWR % + benchmarks or Absolute
+// portfolio value & net invested), keyboard scrubbing, and exact decimal metric helpers.
 
 import {
 	addDays,
@@ -218,20 +217,14 @@ export interface XTick {
 	anchor: 'start' | 'middle' | 'end';
 }
 
-export interface DualPlot {
-	/** Left Y-axis paths (display currency). */
-	value: string;
-	invested: string;
-	area: string;
-	valueLow: number;
-	valueHigh: number;
-	valueTicks: number[];
-	yValue: (amount: number) => number;
-	valueYs: number[];
-	investedYs: number[];
-	/** Right Y-axis paths (cumulative % return). */
+export type ChartMode = 'twr' | 'absolute';
+
+export interface TwrPlot {
+	/** Whether at least one non-null percentage return exists across the series. */
 	hasReturns: boolean;
 	twr: string;
+	/** Contiguous non-null TWR segments closed to the 0% baseline. */
+	twrArea: string;
 	benchmarkReturns: string[];
 	returnLow: number;
 	returnHigh: number;
@@ -240,7 +233,21 @@ export interface DualPlot {
 	yReturn: (pct: number) => number;
 	twrYs: (number | null)[];
 	benchmarkReturnYs: (number | null)[][];
-	/** Shared horizontal positions and date ticks. */
+	xs: number[];
+	xTicks: XTick[];
+}
+
+export interface AbsolutePlot {
+	value: string;
+	invested: string;
+	area: string;
+	valueLow: number;
+	valueHigh: number;
+	valueTicks: number[];
+	zeroValueY: number | null;
+	yValue: (amount: number) => number;
+	valueYs: number[];
+	investedYs: number[];
 	xs: number[];
 	xTicks: XTick[];
 }
@@ -294,6 +301,47 @@ function nullableLine(
 	return segments.join('');
 }
 
+function nullableArea(
+	xs: readonly number[],
+	ys: readonly (number | null)[],
+	yScale: (value: number) => number,
+	baselineY: number
+): string {
+	const paths: string[] = [];
+	const base = round(baselineY);
+	let start = -1;
+	const flush = (end: number) => {
+		if (start === -1 || end <= start) {
+			start = -1;
+			return;
+		}
+		const parts: string[] = [];
+		for (let i = start; i <= end; i++) {
+			const val = ys[i]!;
+			parts.push(`${i === start ? 'M' : 'L'}${round(xs[i])},${round(yScale(val))}`);
+		}
+		parts.push(`L${round(xs[end])},${base}`, `L${round(xs[start])},${base}`, 'Z');
+		paths.push(parts.join(''));
+		start = -1;
+	};
+	for (let index = 0; index < ys.length; index++) {
+		if (ys[index] === null) {
+			flush(index - 1);
+		} else if (start === -1) {
+			start = index;
+		}
+	}
+	flush(ys.length - 1);
+	return paths.join('');
+}
+
+function buildXs(series: readonly InvestedDay[], frame: Frame, across: number): number[] {
+	const daySpan = daysBetween(series[0].day, series.at(-1)!.day) || 1;
+	return series.map(
+		(point) => frame.left + (daysBetween(series[0].day, point.day) / daySpan) * across
+	);
+}
+
 function buildXTicks(
 	series: readonly InvestedDay[],
 	xs: readonly number[],
@@ -333,28 +381,13 @@ function buildXTicks(
 	});
 }
 
-/** Dual-axis plot geometry: currency (`value`, `invested`) on the left axis, cumulative % returns
- * (`twr`, `benchmark_returns`) on the right axis. Null without at least two days or positive area. */
-export function dualPlot(series: readonly InvestedDay[], frame: Frame): DualPlot | null {
+/** Single-axis TWR % plot geometry: cumulative portfolio TWR % (with area closed to 0%) and
+ * selected benchmark % returns on one percentage Y-axis. Null without at least two days or
+ * positive drawable area. */
+export function twrPlot(series: readonly InvestedDay[], frame: Frame): TwrPlot | null {
 	const across = frame.width - frame.left - frame.right;
 	const down = frame.height - frame.top - frame.bottom;
 	if (series.length < 2 || across <= 0 || down <= 0) return null;
-
-	const values = series.map((point) => approximate(point.value));
-	const invested = series.map((point) => approximate(point.invested));
-	const everyCurrency = [...values, ...invested];
-	let rawValLow = Math.min(...everyCurrency);
-	let rawValHigh = Math.max(...everyCurrency);
-	if (Math.abs(rawValHigh - rawValLow) < 1e-6) {
-		const pad = Math.abs(rawValHigh) * 0.1 || 100;
-		rawValLow = rawValLow >= 0 ? Math.max(0, rawValLow - pad) : rawValLow - pad;
-		rawValHigh += pad;
-	}
-	const valueTicks = niceTicks(rawValLow, rawValHigh, 4);
-	const valueLow = valueTicks[0];
-	const valueHigh = valueTicks[valueTicks.length - 1];
-	const valueSpan = valueHigh - valueLow || 1;
-	const yValue = (amount: number) => frame.top + ((valueHigh - amount) / valueSpan) * down;
 
 	const twrValues = series.map((point) => (point.twr === null ? null : approximate(point.twr)));
 	const benchCount = Math.max(0, ...series.map((point) => point.benchmark_returns.length));
@@ -385,11 +418,54 @@ export function dualPlot(series: readonly InvestedDay[], frame: Frame): DualPlot
 	const returnSpan = returnHigh - returnLow || 1;
 	const yReturn = (pct: number) => frame.top + ((returnHigh - pct) / returnSpan) * down;
 	const zeroReturnY = hasReturns && returnLow < 0 && returnHigh > 0 ? yReturn(0) : null;
+	const xs = buildXs(series, frame, across);
 
-	const daySpan = daysBetween(series[0].day, series.at(-1)!.day) || 1;
-	const xs = series.map(
-		(point) => frame.left + (daysBetween(series[0].day, point.day) / daySpan) * across
-	);
+	return {
+		hasReturns,
+		twr: hasReturns ? nullableLine(xs, twrValues, yReturn) : '',
+		twrArea: hasReturns ? nullableArea(xs, twrValues, yReturn, yReturn(0)) : '',
+		benchmarkReturns: benchReturnValues.map((line) =>
+			hasReturns ? nullableLine(xs, line, yReturn) : ''
+		),
+		returnLow,
+		returnHigh,
+		returnTicks,
+		zeroReturnY,
+		yReturn,
+		twrYs: twrValues.map((value) => (value === null ? null : yReturn(value))),
+		benchmarkReturnYs: benchReturnValues.map((line) =>
+			line.map((value) => (value === null ? null : yReturn(value)))
+		),
+		xs,
+		xTicks: buildXTicks(series, xs, frame.width)
+	};
+}
+
+/** Single-axis Absolute currency plot geometry: portfolio value (with area fill) and net invested
+ * capital on one currency Y-axis. Null without at least two days or positive drawable area. */
+export function absolutePlot(series: readonly InvestedDay[], frame: Frame): AbsolutePlot | null {
+	const across = frame.width - frame.left - frame.right;
+	const down = frame.height - frame.top - frame.bottom;
+	if (series.length < 2 || across <= 0 || down <= 0) return null;
+
+	const values = series.map((point) => approximate(point.value));
+	const invested = series.map((point) => approximate(point.invested));
+	const everyCurrency = [...values, ...invested];
+	let rawValLow = Math.min(...everyCurrency);
+	let rawValHigh = Math.max(...everyCurrency);
+	if (Math.abs(rawValHigh - rawValLow) < 1e-6) {
+		const pad = Math.abs(rawValHigh) * 0.1 || 100;
+		rawValLow = rawValLow >= 0 ? Math.max(0, rawValLow - pad) : rawValLow - pad;
+		rawValHigh += pad;
+	}
+	const valueTicks = niceTicks(rawValLow, rawValHigh, 4);
+	const valueLow = valueTicks[0];
+	const valueHigh = valueTicks[valueTicks.length - 1];
+	const valueSpan = valueHigh - valueLow || 1;
+	const yValue = (amount: number) => frame.top + ((valueHigh - amount) / valueSpan) * down;
+	const zeroValueY = valueLow < 0 && valueHigh > 0 ? yValue(0) : null;
+
+	const xs = buildXs(series, frame, across);
 	const lineValue = (amounts: readonly number[]) =>
 		amounts
 			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(yValue(amount))}`)
@@ -404,21 +480,10 @@ export function dualPlot(series: readonly InvestedDay[], frame: Frame): DualPlot
 		valueLow,
 		valueHigh,
 		valueTicks,
+		zeroValueY,
 		yValue,
 		valueYs: values.map(yValue),
 		investedYs: invested.map(yValue),
-		hasReturns,
-		twr: nullableLine(xs, twrValues, yReturn),
-		benchmarkReturns: benchReturnValues.map((line) => nullableLine(xs, line, yReturn)),
-		returnLow,
-		returnHigh,
-		returnTicks,
-		zeroReturnY,
-		yReturn,
-		twrYs: twrValues.map((value) => (value === null ? null : yReturn(value))),
-		benchmarkReturnYs: benchReturnValues.map((line) =>
-			line.map((value) => (value === null ? null : yReturn(value)))
-		),
 		xs,
 		xTicks: buildXTicks(series, xs, frame.width)
 	};
@@ -434,7 +499,7 @@ export function formatCurrencyTick(value: number, currency: string): string {
 	return unit.length === 1 ? `${sign}${unit}${text}` : `${sign}${text}`;
 }
 
-/** Right-axis cumulative % return tick: `0%`, `+5%`, `−2.5%`. */
+/** Cumulative % return axis tick: `0%`, `+5%`, `−2.5%`. */
 export function formatReturnTick(value: number): string {
 	if (Math.abs(value) < 1e-9) return '0%';
 	const places = Number.isInteger(value) ? 0 : 1;
@@ -457,7 +522,7 @@ export function benchmarkDelta(twr: Amount | null, benchmarkReturn: Amount | nul
 	return difference(twr, benchmarkReturn);
 }
 
-/** Next focused point index for keyboard scrubbing on the dual-axis chart. Returns `undefined`
+/** Next focused point index for keyboard scrubbing on the portfolio chart. Returns `undefined`
  * for keys the chart does not handle. */
 export function resolvePointIndex(
 	key: string,

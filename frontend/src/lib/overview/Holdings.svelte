@@ -7,7 +7,6 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { percent } from '#lib/format/number.js';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -16,8 +15,10 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import Panel from '#lib/ui/Panel.svelte';
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
+	import { cn } from '#lib/ui/cn.js';
+	import { computeShareMetrics } from '#lib/ui/share.js';
 	import type { Address } from '#lib/view.js';
-	import { allHoldingsHref, holdingHref, restSummary } from './holdings.js';
+	import { allHoldingsHref, holdingHref } from './holdings.js';
 
 	interface Props {
 		top: Holding[];
@@ -40,6 +41,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	note={rest
 		? t('overview.holdingsCount', { shown: top.length, total: top.length + rest.count })
 		: undefined}
+	class="flex flex-col lg:h-160"
 >
 	{#snippet actions()}
 		<a
@@ -51,17 +53,20 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	{/snippet}
 
 	{#if top.length === 0}
-		<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
+		<div class="flex flex-1 items-center justify-center">
+			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
+		</div>
 	{:else}
-		<ul>
+		<ul class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
 			{#each top as holding (holdingKey(holding))}
 				{@const color = assetColor(holding.asset)}
 				{@const display = holdingName(holding)}
 				{@const due = holdingDue(holding)}
+				{@const shareMetrics = computeShareMetrics(holding.share)}
 				<li class="border-t border-line first:border-t-0">
 					<a
 						href={holdingHref(investmentsBase, url, holding)}
-						class="-mx-2 flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised"
+						class="flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised"
 					>
 						{#if withLogos}
 							{#if logos[holding.symbol]}
@@ -88,24 +93,29 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 							</span>
 						</span>
 						{#if holding.share !== null}
-							<Share share={holding.share} {color} class="hidden w-20 sm:block" />
+							<Share
+								share={holding.share}
+								{color}
+								showLabel
+								class="hidden shrink-0 sm:inline-flex"
+							/>
 						{/if}
 						<span class="min-w-24 shrink-0 text-right">
 							<Amount value={holding.value} {currency} places={0} />
-							{#if holding.share !== null}
-								<span class="block text-caption text-ink-muted tabular-nums"
-									>{percent(holding.share)}</span
+							{#if shareMetrics.label !== null}
+								<span
+									class={cn(
+										'block text-caption tabular-nums sm:hidden',
+										shareMetrics.negative ? 'text-loss' : 'text-ink-muted'
+									)}
 								>
+									{shareMetrics.label}
+								</span>
 							{/if}
 						</span>
 					</a>
 				</li>
 			{/each}
 		</ul>
-		{#if rest}
-			<p class="mt-2 border-t border-line pt-2 text-small text-ink-secondary">
-				{restSummary(rest, currency)}
-			</p>
-		{/if}
 	{/if}
 </Panel>

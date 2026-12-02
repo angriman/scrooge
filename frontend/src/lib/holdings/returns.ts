@@ -10,7 +10,7 @@ import type { Amount, HeldInstrument, HoldingReturns, PeriodReturn } from '#lib/
 
 /** Fixed-width desktop grid shared by the column header bar and every holding row:
  * holding · share · value · gain/return · chevron. */
-export const HOLDINGS_GRID = 'sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]';
+export const HOLDINGS_GRID = 'sm:grid-cols-[minmax(0,1fr)_9rem_7.5rem_10rem_auto]';
 
 /** Unique key for one held instrument across currency and asset class. */
 export function holdingKey(holding: Pick<HeldInstrument, 'symbol' | 'currency' | 'asset'>): string {

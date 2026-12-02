@@ -19,7 +19,8 @@
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
-		RECAP_MODES,
+		recapQueryParam,
+		resolveRecapMode,
 		YTD_KEY,
 		type Breakdown,
 		type LatestRunner,
@@ -78,8 +79,8 @@
 	// only the slice needed and caches it for the current `(owner, currency)` load.
 	const askedBy = $derived(oneOf(here(), 'by', BREAKDOWNS, 'asset'));
 	const by = $derived<Breakdown>(askedBy === 'owner' && !data.people ? 'asset' : askedBy);
-	const monthParam = $derived(here().searchParams.get('month') ?? '');
-	const recapMode = $derived<RecapMode>(oneOf(here(), 'recap', RECAP_MODES, 'month'));
+	const monthParam = $derived((here().searchParams.get('month') ?? '').trim());
+	const recapMode = $derived<RecapMode>(resolveRecapMode(here()));
 	const recapKey = $derived(recapMode === 'ytd' ? YTD_KEY : monthParam);
 
 	// `$state.raw` keeps `loader` unproxied so `=== data.worthLoader` / `=== data.monthLoader`
@@ -255,7 +256,7 @@
 			monthRunner?.run(recapKey);
 			return;
 		}
-		void show(here(), { recap: chosen === 'month' ? null : chosen }, { shallow: true });
+		void show(here(), { recap: recapQueryParam(chosen, monthParam) }, { shallow: true });
 	}
 
 	// The range only changes the address: the page has every day already.
@@ -570,7 +571,7 @@
 			{/snippet}
 		</NetWorthCard>
 
-		<div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+		<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
 			<Allocation
 				assets={figures.assets}
 				held={figures.held}

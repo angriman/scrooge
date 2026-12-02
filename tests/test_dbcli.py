@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 from starlette.applications import Starlette
 
-from scrooge import benchmark, categories, cli, dbcli, networth, prices
+from scrooge import benchmark, categories, cli, configfile, dbcli, networth, prices
 from scrooge.extractors import ocr
 from scrooge.storage import db, holdings, store
 from scrooge.web import auth
@@ -1235,6 +1235,52 @@ def test_serve_brings_the_schema_up_to_date_and_listens_on_this_machine_only(
     with pytest.raises(SystemExit):
         run("serve", "--host", "0.0.0.0")  # noqa: S104  # the address that must be refused
     assert "unrecognized arguments: --host" in capsys.readouterr().err
+
+
+def test_serve_parses_ui_preferences_and_refuses_malformed_ui(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served: list[Starlette] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **_: served.append(app))
+
+    # Defaults when `ui` is omitted.
+    run.config.write_text(f"database: {run.database}\n", encoding="utf-8")
+    assert run("serve") == dbcli.OK
+    assert served[-1].state.config_path == run.config
+    assert served[-1].state.ui == configfile.UIPreferences()
+
+    # Configured `ui` section parsed into app state.
+    run.config.write_text(
+        f"database: {run.database}\n"
+        "ui:\n"
+        "  currency_display: code\n"
+        "  top_bar_selectors: true\n"
+        "  cashflow_salary_metrics: false\n"
+        "  investments_compare: [SP500, vti]\n",
+        encoding="utf-8",
+    )
+    assert run("serve") == dbcli.OK
+    assert served[-1].state.config_path == run.config
+    assert served[-1].state.ui == configfile.UIPreferences(
+        currency_display="code",
+        top_bar_selectors=True,
+        cashflow_salary_metrics=False,
+        investments_compare=("sp500", "VTI"),
+    )
+
+    # Without a config file (`--db`), `config_path` is None and defaults apply.
+    run.config.unlink()
+    assert run("serve", "--db", str(run.database)) == dbcli.OK
+    assert served[-1].state.config_path is None
+    assert served[-1].state.ui == configfile.UIPreferences()
+
+    # Malformed `ui` section is refused before starting uvicorn.
+    run.config.write_text(
+        f"database: {run.database}\nui:\n  currency_display: bogus\n",
+        encoding="utf-8",
+    )
+    assert run("serve") == dbcli.FAILED
+    assert "currency_display" in run.output
 
 
 def test_the_config_says_where_the_rules_and_the_instruments_are(

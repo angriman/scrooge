@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { money } from '#lib/format/number.js';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, HoldingReturns, Position } from '#lib/types.js';
+import HoldingsList from './HoldingsList.svelte';
 import {
 	HOLDINGS_GRID,
 	columnsOf,
@@ -260,7 +263,7 @@ describe('dashNotes', () => {
 
 describe('HOLDINGS_GRID and returnHeaderKey', () => {
 	it('exports the shared 5-column desktop grid template', () => {
-		expect(HOLDINGS_GRID).toBe('sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]');
+		expect(HOLDINGS_GRID).toBe('sm:grid-cols-[minmax(0,1fr)_9rem_7.5rem_10rem_auto]');
 	});
 
 	it('picks Gain / Return for value, gain and return sorts, and 1Y return for year sort', () => {
@@ -272,5 +275,84 @@ describe('HOLDINGS_GRID and returnHeaderKey', () => {
 		expect(t(returnHeaderKey('value'))).toBe('Gain / Return');
 		expect(t(returnHeaderKey('year'))).toBe('1Y return');
 		expect(t('holdings.colShare')).toBe('Share');
+	});
+});
+
+describe('HoldingsList rendering and Investments page section ordering', () => {
+	it('renders standardized Share bar and flex-aligned Value and Gain / Return cells across states', () => {
+		const list = [
+			holding('ACME', { value: '16961.00', share: '78.40', gain: '195.00', return_percent: '1.2' }),
+			holding('WIDG', {
+				value: '1062.00',
+				share: '4.90',
+				gain: '-649.00',
+				return_percent: '-38.0'
+			}),
+			holding('FLAT', { value: '869.00', share: '4.00', gain: '0.00', return_percent: '0.0' }),
+			holding('SHRT', {
+				asset: 'Options',
+				value: '-685.00',
+				share: '-3.20',
+				gain: null,
+				return_percent: null
+			})
+		];
+
+		const { body } = render(HoldingsList, {
+			props: { holdings: list, logos: {}, currency: 'EUR', onchoose: () => {} }
+		});
+
+		expect(body).toContain(HOLDINGS_GRID);
+		// Standardized Share bar from #243 (no narrow w-14 override).
+		expect(body).toContain('w-20');
+		expect(body).toContain('min-w-12');
+		expect(body).not.toContain('w-14');
+		expect(body).toContain('78.4%');
+		expect(body).toContain('−3.2%');
+		expect(body).toContain('bg-loss');
+		// Flex-aligned Value and Gain/Return cells so single-line Change and fallbacks center cleanly.
+		expect(body).toContain('flex items-center justify-end text-right');
+		expect(body).toContain(
+			'hidden items-center justify-end text-right text-small leading-tight sm:flex'
+		);
+		expect(body).toContain('no change');
+		expect(body).toContain('cost not known');
+	});
+
+	it('localizes fallback Gain / Return labels in Italian', () => {
+		setLanguage('it');
+		try {
+			const list = [
+				holding('FLAT', { gain: '0.00', return_percent: '0.0' }),
+				holding('UNK', { gain: null, return_percent: null })
+			];
+			const { body } = render(HoldingsList, {
+				props: { holdings: list, logos: {}, currency: 'EUR', onchoose: () => {} }
+			});
+			expect(body).toContain('nessuna variazione');
+			expect(body).toContain('costo non noto');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('places Allocation (Spread) and Bills by maturity above AccountsBreakdown and Pensions on Investments', () => {
+		const pageSource = readFileSync(
+			new URL('../../routes/investments/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		const holdingsIdx = pageSource.indexOf('<HoldingsList');
+		const spreadIdx = pageSource.indexOf('<Spread');
+		const billsIdx = pageSource.indexOf('<Bills');
+		const accountsIdx = pageSource.indexOf('<AccountsBreakdown');
+		const pensionsIdx = pageSource.indexOf('{@render pensionGroup()}');
+		const notesIdx = pageSource.indexOf('held.notes.length');
+
+		expect(holdingsIdx).toBeGreaterThan(-1);
+		expect(spreadIdx).toBeGreaterThan(holdingsIdx);
+		expect(billsIdx).toBeGreaterThan(spreadIdx);
+		expect(accountsIdx).toBeGreaterThan(billsIdx);
+		expect(pensionsIdx).toBeGreaterThan(accountsIdx);
+		expect(notesIdx).toBeGreaterThan(pensionsIdx);
 	});
 });
