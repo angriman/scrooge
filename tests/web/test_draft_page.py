@@ -480,6 +480,7 @@ def test_a_category_is_added_from_the_import_page_and_can_then_be_chosen(
     page = client.get("/import", params={"owner": "Lukas"}).text
     assert "<h2>Add a category</h2>" in page
     assert '<option value="expenses:Home">Expenses, Home</option>' in page
+    assert '<option value="transfer:">Between accounts</option>' in page
     assert '<option value="Pets"' not in page
     sent = form(client) | {"name": "Pets", "under": "expenses:Home"}
     response = client.post("/import/category", data=sent)
@@ -489,8 +490,9 @@ def test_a_category_is_added_from_the_import_page_and_can_then_be_chosen(
         '<option value="Pets" label="Home" data-side="expenses">'
         in client.get("/import", params={"owner": "Lukas"}).text
     )
-    added = (tmp_path / "categories.yaml").read_text(encoding="utf-8")
-    assert added == "categories:\n  expenses:\n    Home:\n    - Pets\n  income: []\n"
+    assert categories.Extra("Pets", "expenses", "Home") in categories.load(
+        tmp_path / "categories.yaml"
+    )
     again = client.post("/import/category", data=sent)
     assert again.status_code == 409
     assert "No category was added: there is already a category &#39;Pets&#39;." in again.text

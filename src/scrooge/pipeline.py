@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from scrooge import classification, router
+from scrooge import categories, classification, router
 from scrooge.classification import Instrument, Rule
 from scrooge.errors import ExtractionError
 from scrooge.extractors.common import month_end, month_start
@@ -182,11 +182,14 @@ def names(paths: Iterable[Path]) -> dict[Path, str]:
     return named
 
 
-def process(
+def process(  # noqa: PLR0913  # extractions, rules, instruments and optional taxonomy overrides
     extractions: Sequence[tuple[str, Extraction]],
     rules: Sequence[Rule],
     instruments: dict[str, Instrument],
     skipped: Iterable[Path] = (),
+    *,
+    transfers: Collection[str] = categories.TRANSFERS,
+    known: Collection[str] | None = None,
 ) -> Month:
     """Reconcile every statement, then classify. Any reconciliation failure raises.
 
@@ -206,7 +209,7 @@ def process(
         txn for _, extraction in extractions for txn in extraction.transactions
     )
     transactions = classification.resolve_instruments(
-        classification.classify(everything, rules), instruments
+        classification.classify(everything, rules, transfers=transfers, known=known), instruments
     )
     unreconciled = sorted({name for _, e in extractions for name in e.unreconciled})
     end = None if last == month_end(first) else last

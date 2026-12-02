@@ -648,7 +648,7 @@ def update_unmatched(
     path: Path,
     category: str | None,
     *,
-    extras: Sequence[categories.Extra] = (),
+    extras: Sequence[categories.Extra] | None = None,
 ) -> str:
     """Atomically set `unmatched` to a valid category label or remove it when cleared.
 
@@ -662,7 +662,7 @@ def update_unmatched(
                 validate=lambda cfg: _validate_unmatched_section(cfg, path),
             )
             return ""
-        extra_tuple = tuple(extras)
+        extra_tuple = categories.seed() if extras is None else tuple(extras)
         key = categories.key(category)
         if key not in categories.names(extra_tuple):
             msg = f"there is no category {category!r}"

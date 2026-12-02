@@ -308,7 +308,8 @@ def test_review_can_add_a_category_which_reaches_the_database(run: Run) -> None:
     run.answers = ["+Prestiti", "q"]
     assert run.load("--review") == dbcli.NEEDS_REVIEW
     added = run.rules.with_name("categories.yaml")
-    assert f"new category {len(categories.ORDER) + 1}=Prestiti" in run.output
+    number = categories.names(categories.load(added)).index("prestiti") + 1
+    assert f"new category {number}=Prestiti" in run.output
     assert "Prestiti" in added.read_text(encoding="utf-8")
     conn = db.connect(run.database)
     query = (

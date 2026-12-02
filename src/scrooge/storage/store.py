@@ -172,10 +172,11 @@ def booked_after(conn: sqlite3.Connection, account: int, day: date) -> date | No
     return None if last is None else date.fromisoformat(last)
 
 
-def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra] = ()) -> None:
-    """Make sure the agreed taxonomy (D6) and what `categories.yaml` adds are in the database,
-    each by its key: a built-in category under its English label, which is never read (what is
-    shown is the label of its key), an added one under the name it was given, which is.
+def seed_categories(
+    conn: sqlite3.Connection, extras: Sequence[categories.Extra] | None = None
+) -> None:
+    """Make sure the system categories and the setup's editable categories (`categories.yaml`,
+    or the default seed when `extras` is None) are in the database, each by its key.
 
     Existing rows are left alone.
     """
@@ -183,15 +184,15 @@ def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra]
         "INSERT OR IGNORE INTO categories (key, name, parent_id, side, sort_order) "
         "VALUES (?, ?, ?, ?, ?)"
     )
+    items = categories.seed() if extras is None else extras
+    tax = categories.taxonomy(items)
     names = {**categories.LABELS_EN}
-    expenses = {parent: list(leaves) for parent, leaves in categories.EXPENSE_GROUPS.items()}
-    for extra in extras:
+    for extra in items:
         names.setdefault(extra.key, extra.name)
         if extra.side == "expenses":
             names.setdefault(extra.group_key, extra.group)
-            expenses.setdefault(extra.group_key, []).append(extra.key)
     order = 0
-    for parent, leaves in expenses.items():
+    for parent, leaves in tax.expenses.items():
         conn.execute(insert, (parent, names[parent], None, "expenses", order))
         parent_id = conn.execute(
             "SELECT id FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = ?",
@@ -201,8 +202,7 @@ def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra]
             order += 1
             conn.execute(insert, (leaf, names[leaf], parent_id, "expenses", order))
         order += 1
-    income = (*categories.INCOME_LEAVES, *(e.key for e in extras if e.side == "income"))
-    for side, keys in (("income", income), ("transfer", categories.TRANSFERS)):
+    for side, keys in (("income", tax.income), ("transfer", tax.transfer)):
         for key in keys:
             order += 1
             conn.execute(insert, (key, names[key], None, side, order))

@@ -77,23 +77,21 @@ def ask_categories(
         out.write(f"  saved to {where}: {counterparty} -> {written}\n")
 
 
-def menu(extras: tuple[Extra, ...]) -> str:
+def menu(extras: Sequence[Extra] | None = None) -> str:
     """Every category with its number, one line per top-level category of the expenses."""
-    label = categories.Labels.of(extras)
-    number = {name: n for n, name in enumerate(categories.names(extras), start=1)}
-    expenses = {group: list(leaves) for group, leaves in categories.EXPENSE_GROUPS.items()}
-    for extra in extras:
-        if extra.side == "expenses" and extra.key not in expenses.setdefault(extra.group_key, []):
-            expenses[extra.group_key].append(extra.key)
-    income = (*categories.INCOME_LEAVES, *(e.key for e in extras if e.side == "income"))
-    margin = max(len(label(group)) for group in expenses) + 4
+    items = categories.seed() if extras is None else tuple(extras)
+    label = categories.Labels.of(items)
+    tax = categories.taxonomy(items)
+    number = {name: n for n, name in enumerate(categories.names(items), start=1)}
+    margin = max(len(label(group)) for group in tax.expenses) + 4
     lines = ["Expenses"]
     lines += [
         _line(f"  {label(group)}", leaves, number, margin, label)
-        for group, leaves in expenses.items()
+        for group, leaves in tax.expenses.items()
     ]
-    lines += ["Income", _line("", income, number, 2, label)]
-    lines += ["Transfers", _line("", categories.TRANSFERS, number, 2, label)]
+    lines += ["Income", _line("", tax.income, number, 2, label)]
+    if tax.transfer:
+        lines += ["Transfers", _line("", tax.transfer, number, 2, label)]
     return "\n".join(lines)
 
 
@@ -159,8 +157,11 @@ def _plain(text: str) -> str:
 
 
 def _new(answer: str, flow: str, extras: tuple[Extra, ...]) -> Extra:
-    """`+Group:Name` for a row going `flow`: money received is income, which has no groups."""
+    """`+Group:Name` for a row going `flow`: `+transfer:Name` adds a transfer; money received
+    without `transfer:` is income, which has no groups."""
     group, _, name = (part.strip() for part in answer[1:].rpartition(":"))
+    if categories.key(group) == "transfer":
+        return Extra(name, "transfer")
     if flow == "in":
         return Extra(name, "income")
     group = group or name  # a category on its own is its own group, like Gifts

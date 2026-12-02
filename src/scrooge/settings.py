@@ -345,7 +345,7 @@ def _kept(paths: Iterable[Path]) -> Iterator[None]:
 
 
 def _extras(categories_file: Path | None) -> tuple[categories.Extra, ...]:
-    return categories.load(categories_file) if categories_file else ()
+    return categories.load(categories_file) if categories_file else categories.seed()
 
 
 def _known(categories_file: Path | None) -> tuple[str, ...]:
@@ -482,15 +482,16 @@ def move_rule_to(
 
 def _taxonomy(extras: Sequence[categories.Extra]) -> list[tuple[str, str, str | None, bool]]:
     """Key, side, the key of its parent and whether it is built in, of every leaf category."""
-    expenses = categories.EXPENSE_GROUPS.items()
-    built = [
-        *((leaf, "expenses", group, True) for group, leaves in expenses for leaf in leaves),
-        *((e.key, "expenses", e.group_key, False) for e in extras if e.side == "expenses"),
-        *((name, "income", None, True) for name in categories.INCOME_LEAVES),
-        *((e.key, "income", None, False) for e in extras if e.side == "income"),
-        *((name, "transfer", None, True) for name in categories.TRANSFERS),
+    tax = categories.taxonomy(extras)
+    return [
+        *(
+            (leaf, "expenses", group, leaf in categories.SYSTEM)
+            for group, leaves in tax.expenses.items()
+            for leaf in leaves
+        ),
+        *((name, "income", None, name in categories.SYSTEM) for name in tax.income),
+        *((name, "transfer", None, False) for name in tax.transfer),
     ]
-    return list(dict.fromkeys(built))
 
 
 def listed_categories(
@@ -526,13 +527,13 @@ def _label(places: Places) -> categories.Labels:
 
 
 def _added(places: Places, name: str) -> categories.Extra:
-    """The added category `name` (its key or its name); the taxonomy's own cannot be changed in
-    place."""
+    """The editable category `name` (its key or its name); built-in system categories cannot
+    be changed."""
     extras = categories.load(places.categories_file)
     wanted = categories.key(name)
-    if wanted in categories.ALL:
+    if wanted in categories.SYSTEM:
         shown = _label(places)(wanted)
-        msg = f"{shown} is built in: it cannot be renamed, moved or removed, only merged"
+        msg = f"{shown} is built in: it cannot be renamed, moved, merged or removed"
         raise SettingsError(msg)
     found = next((extra for extra in extras if extra.key == wanted), None)
     if found is None:
@@ -632,10 +633,10 @@ def _sides(places: Places, name: str) -> set[str]:
 def merge_category(
     conn: sqlite3.Connection, places: Places, *, name: str, into: str, now: datetime
 ) -> int:
-    """Give the rows and the rules of `name` the category `into`, and take `name` out when it
-    was added (one of the taxonomy stays, with nothing in it). `into` is on every side `name`
-    is on: income is not merged into an expense, nor money between accounts into either.
-    Returns how many rows moved."""
+    """Give the rows and the rules of `name` the category `into`, and take `name` out. `into`
+    is on every side `name` is on: income is not merged into an expense, nor money between
+    accounts into either. Built-in system categories stay as they are (they can be merged into,
+    never merged away). Returns how many rows moved."""
     with yamlfiles.LOCK:
         asked = {name: categories.key(name), into: categories.key(into)}
         source, target = _sides(places, asked[name]), _sides(places, asked[into])
@@ -645,6 +646,9 @@ def merge_category(
                 raise SettingsError(msg)
         label = _label(places)
         name, into = asked[name], asked[into]
+        if name in categories.SYSTEM:
+            msg = f"{label(name)} is built in: it cannot be renamed, moved, merged or removed"
+            raise SettingsError(msg)
         if name == into:
             msg = "a category is merged into another one"
             raise SettingsError(msg)
@@ -654,14 +658,12 @@ def merge_category(
             msg = f"{label(name)} is {missing} and {label(into)} is not: they cannot be merged"
             raise SettingsError(msg)
         _not_unmatched(places, name)
-        added = name not in categories.ALL
 
         def act() -> int:
             moved = taxonomy.merge(conn, name, into)
             _recategorize(places, name, label.written(into))
-            if added:
-                taxonomy.drop(conn, name)
-                categories.drop(places.categories_file, name)
+            taxonomy.drop(conn, name)
+            categories.drop(places.categories_file, name)
             return moved
 
         return _with_copy(conn, places, now, act)
@@ -670,13 +672,14 @@ def merge_category(
 def move_category(
     conn: sqlite3.Connection, places: Places, *, name: str, under: str, now: datetime
 ) -> int:
-    """Put the added expense category `name` under the top-level category `under`, one there
+    """Put the editable expense category `name` under the top-level category `under`, one there
     is or a new one. Its rows and rules keep it. Returns how many rows carry it."""
     with yamlfiles.LOCK:
         extra = _added(places, name)
         name = extra.key
         if extra.side != "expenses":
-            msg = f"{extra.name} is income: only an expense sits under a top-level category"
+            what = "a transfer" if extra.side == "transfer" else extra.side
+            msg = f"{extra.name} is {what}: only an expense sits under a top-level category"
             raise SettingsError(msg)
         group = " ".join(under.split())
         if not categories.key(group):
@@ -685,13 +688,17 @@ def move_category(
         if categories.key(group) == extra.group_key:
             msg = f"{extra.name} is under {_label(places)(extra.group_key)} already"
             raise SettingsError(msg)
-        if categories.key(group) != name and categories.key(group) in _known(
-            places.categories_file
+        extras = categories.load(places.categories_file)
+        existing_groups = categories.groups(extras)
+        if (
+            categories.key(group) != name
+            and categories.key(group) not in existing_groups
+            and categories.key(group) in categories.names(extras)
         ):
             msg = f"{group} is a category of its own, not one that others go under"
             raise SettingsError(msg)
-        built = categories.key(group) in categories.GROUPS
-        group = _label(places)(categories.key(group)) if built else group
+        known_group = categories.key(group) in existing_groups
+        group = _label(places)(categories.key(group)) if known_group else group
 
         def act() -> int:
             rows = taxonomy.move(conn, name, group)
