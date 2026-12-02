@@ -299,6 +299,7 @@ def month(shown: recap.Recap, label: categories.Labels) -> JSON:
         "over": shown.over,
         "ytd": shown.ytd,
         "months": shown.months,
+        "before_day": day(shown.before_day),
         "before": number(shown.before),
         "after": number(shown.after),
         "moved": number(shown.moved),
