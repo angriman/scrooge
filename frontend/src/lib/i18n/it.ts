@@ -1008,14 +1008,18 @@ export const it: Messages = {
 	'settings.pageTitle': 'Impostazioni · scrooge',
 	'settings.subpageTitle': '{section} · Impostazioni · scrooge',
 	'settings.title': 'Impostazioni',
-	'settings.subtitle': 'Categorie, regole, persone, valute, lingua, loghi e aspetto.',
+	'settings.subtitle':
+		'Categorie, regole, persone, conti, valute, benchmark, strumenti, loghi e aspetto.',
 	'settings.readOnlySuffix': ' Le modifiche sono disattivate in sola lettura.',
 	'settings.sectionsAria': 'Sezioni impostazioni',
 	'settings.sectionLabel': 'Sezione',
 	'settings.sectionCategories': 'Categorie',
 	'settings.sectionRules': 'Regole',
 	'settings.sectionPeople': 'Persone',
+	'settings.sectionAccounts': 'Conti',
 	'settings.sectionCurrencies': 'Valute e lingua',
+	'settings.sectionBenchmarks': 'Benchmark',
+	'settings.sectionInstruments': 'Strumenti',
 	'settings.sectionLogos': 'Loghi',
 	'settings.sectionAppearance': 'Aspetto',
 	'settings.appearanceTitle': 'Tema',
@@ -1095,6 +1099,107 @@ export const it: Messages = {
 		'Modalità sola lettura: persone e pattern sono letti da scrooge.yaml e non possono essere modificati qui.',
 	'settings.peopleNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare le persone da qui.',
+	'settings.frozenTitle': 'Conti vincolati',
+	'settings.frozenNote':
+		'Conti separati come liquidità vincolata (es. deposito cauzionale). I fondi pensione Pilastro 2 e Pilastro 3a sono sempre vincolati automaticamente.',
+	'settings.frozenEmpty':
+		'Nessun conto vincolato aggiuntivo configurato. Le pensioni restano vincolate automaticamente.',
+	'settings.frozenAllOwners': 'Tutti gli intestatari',
+	'settings.frozenAccountLabel': 'Nome conto',
+	'settings.frozenAccountPlaceholder': 'es. Deposito affitto o IBKR CHF',
+	'settings.frozenOwnerLabel': 'Intestatario',
+	'settings.frozenAllOwnersOption': 'Tutti gli intestatari (nome generico)',
+	'settings.frozenAddButton': 'Vincola',
+	'settings.frozenRemoveAria': 'Svincola {name}',
+	'settings.frozenQuickPickLabel': 'Attiva o disattiva dai conti noti',
+	'settings.frozenQuickPickHint':
+		'Fai clic su un conto per vincolarlo o svincolarlo per quella persona. Le modifiche si applicano subito alla liquidità nella Home.',
+	'settings.frozenSavedHint':
+		'Salvato in scrooge.yaml. La ripartizione Liquidità in Home e Patrimonio si aggiorna subito.',
+	'settings.frozenReadOnlyHint':
+		'Modalità sola lettura: i conti vincolati sono letti da scrooge.yaml e non possono essere modificati qui.',
+	'settings.frozenNoConfigHint':
+		'Nessun file scrooge.yaml in uso: impossibile salvare i conti vincolati da qui.',
+	'settings.labelsTitle': 'Etichette conti',
+	'settings.labelsNote':
+		'Associa un IBAN bancario o un numero di conto broker a un’etichetta leggibile, così un secondo conto presso lo stesso istituto ottiene un nome proprio in importazione.',
+	'settings.labelsEmpty': 'Nessuna etichetta conto configurata ancora.',
+	'settings.labelsIdLabel': 'ID conto o IBAN',
+	'settings.labelsIdPlaceholder': 'es. U7654321 o CH93…',
+	'settings.labelsNameLabel': 'Etichetta leggibile',
+	'settings.labelsNamePlaceholder': 'es. IBKR 2 o Risparmio',
+	'settings.labelsAddButton': 'Aggiungi etichetta',
+	'settings.labelsEditAria': 'Modifica etichetta per {id}',
+	'settings.labelsRemoveAria': 'Rimuovi etichetta per {id}',
+	'settings.labelsDuplicateError': 'Esiste già una voce per {id}.',
+	'settings.labelsSavedHint':
+		'Salvato in scrooge.yaml. Le nuove importazioni usano subito le etichette aggiornate.',
+	'settings.labelsReadOnlyHint':
+		'Modalità sola lettura: le etichette dei conti sono lette da scrooge.yaml e non possono essere modificate qui.',
+	'settings.labelsNoConfigHint':
+		'Nessun file scrooge.yaml in uso: impossibile salvare le etichette dei conti da qui.',
+	'settings.benchmarksTitle': 'Benchmark',
+	'settings.benchmarksNote':
+		'Simboli ticker Yahoo Finance scaricati da scrooge prices e proposti come riferimenti per il confronto dei rendimenti.',
+	'settings.benchmarksStatusDefault': 'Valori predefiniti attivi ({count} ticker).',
+	'settings.benchmarksStatusCustom': 'Elenco personalizzato ({count} ticker).',
+	'settings.benchmarksStatusEmpty':
+		'Elenco vuoto (benchmarks: []) — nessun ticker benchmark viene scaricato.',
+	'settings.benchmarksEmpty':
+		'Nessun ticker benchmark configurato. Ripristina i predefiniti o aggiungi simboli Yahoo Finance qui sotto.',
+	'settings.benchmarksInputLabel': 'Ticker Yahoo Finance',
+	'settings.benchmarksInputPlaceholder': 'es. VWRL.L, ^GSPC, BRK-B',
+	'settings.benchmarksAddButton': 'Aggiungi ticker',
+	'settings.benchmarksMoveUpAria': 'Sposta {symbol} in su',
+	'settings.benchmarksMoveDownAria': 'Sposta {symbol} in giù',
+	'settings.benchmarksRemoveAria': 'Rimuovi {symbol}',
+	'settings.benchmarksClearButton': 'Svuota tutto',
+	'settings.benchmarksResetButton': 'Ripristina predefiniti',
+	'settings.benchmarksQuickAddLabel': 'Predefiniti non presenti nell’elenco',
+	'settings.benchmarksQuickAddAria': 'Aggiungi benchmark predefinito {symbol}',
+	'settings.benchmarksInvalidTicker': 'Inserisci un ticker Yahoo Finance valido senza spazi.',
+	'settings.benchmarksDuplicateTicker': '{symbol} è già presente nell’elenco dei benchmark.',
+	'settings.benchmarksSavedHint':
+		'Salvato in scrooge.yaml. I confronti dei rendimenti e l’aggiornamento prezzi usano subito le modifiche.',
+	'settings.benchmarksReadOnlyHint':
+		'Modalità sola lettura: i benchmark sono letti da scrooge.yaml e non possono essere modificati qui.',
+	'settings.benchmarksNoConfigHint':
+		'Nessun file scrooge.yaml in uso: impossibile salvare i benchmark da qui.',
+	'settings.instrumentsTitle': 'Strumenti',
+	'settings.instrumentsNote':
+		'Voci personalizzate in instruments.yaml per categoria titolo, ticker di visualizzazione, simbolo prezzi Yahoo e scadenze T-bill.',
+	'settings.instrumentsEmpty': 'Nessuna voce personalizzata in instruments.yaml ancora.',
+	'settings.instrumentsCount': '{count} configurati',
+	'settings.instrumentsAddSummary': 'Aggiungi uno strumento',
+	'settings.instrumentsSymbolLabel': 'Simbolo / ISIN / CUSIP',
+	'settings.instrumentsSymbolPlaceholder': 'es. WIDG o 912797ZZ1',
+	'settings.instrumentsTabLabel': 'Categoria titolo',
+	'settings.instrumentsTabFromStatement': 'Dall’estratto conto',
+	'settings.instrumentsTickerLabel': 'Ticker visualizzato',
+	'settings.instrumentsTickerPlaceholder': 'es. WIDG (opzionale)',
+	'settings.instrumentsPriceSymbolLabel': 'Simbolo prezzi Yahoo',
+	'settings.instrumentsPriceSymbolPlaceholder': 'es. WIDG.DE (opzionale)',
+	'settings.instrumentsMaturityLabel': 'Data di scadenza',
+	'settings.instrumentsMaturityHint': 'AAAA-MM-GG (T-bill / obbligazioni)',
+	'settings.instrumentsAddButton': 'Aggiungi voce',
+	'settings.instrumentsEditAria': 'Modifica {symbol}',
+	'settings.instrumentsRemoveAria': 'Rimuovi {symbol}',
+	'settings.instrumentsConfirmRemove': 'Rimuovere {symbol} da instruments.yaml?',
+	'settings.instrumentsNeedFieldError':
+		'Imposta almeno un campo tra categoria titolo, ticker visualizzato, simbolo Yahoo o scadenza.',
+	'settings.instrumentsBadgeTicker': 'Ticker: {ticker}',
+	'settings.instrumentsBadgePrice': 'Yahoo: {symbol}',
+	'settings.instrumentsBadgeMaturity': 'Scade il {date}',
+	'settings.instrumentsKnownTitle': 'Strumenti nel database',
+	'settings.instrumentsKnownNote':
+		'Titoli presenti negli estratti conto senza ancora una voce in instruments.yaml.',
+	'settings.instrumentsKnownConfigure': 'Configura',
+	'settings.instrumentsSavedHint':
+		'Salvato in instruments.yaml. Importazioni e aggiornamenti prezzi applicano subito le modifiche.',
+	'settings.instrumentsReadOnlyHint':
+		'Modalità sola lettura: le voci di instruments.yaml non possono essere modificate qui.',
+	'settings.instrumentsNoFileHint':
+		'Nessun file instruments.yaml configurato: impossibile salvare gli strumenti da qui.',
 	'settings.languageTitle': 'Lingua',
 	'settings.languageNote':
 		'Usata per titoli, controlli ed etichette delle categorie in questo browser.',

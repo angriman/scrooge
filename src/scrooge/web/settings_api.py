@@ -24,7 +24,17 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from scrooge import categories, configfile, networth, query, settings, staging, yamlfiles
+from scrooge import (
+    benchmark,
+    categories,
+    classification,
+    configfile,
+    networth,
+    query,
+    settings,
+    staging,
+    yamlfiles,
+)
 from scrooge.errors import ConfigError
 from scrooge.storage import db, store
 from scrooge.web import wire
@@ -743,6 +753,326 @@ async def _update_preferences(request: Request) -> Response:
     )
 
 
+def _instruments_editable(request: Request) -> bool:
+    state = request.app.state
+    return state.instruments_path is not None and not state.read_only
+
+
+async def _change_instruments(
+    request: Request, act: Callable[[dict[str, object], Path], object]
+) -> Response:
+    """Validate CSRF/read-only and instruments path presence, then run `act(sent, path)`."""
+    sent = await _sent(request)
+    instruments_path: Path | None = request.app.state.instruments_path
+    if instruments_path is None:
+        raise HTTPException(404)
+    if sent is None:
+        return _refused(("Send the change as JSON.",))
+    try:
+        done = await run_in_threadpool(act, sent, instruments_path)
+    except _UnreadableError as exc:
+        return _refused((str(exc),))
+    except _REFUSED as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({**(done if isinstance(done, dict) else {}), "errors": []})
+
+
+def _configured_account_labels(request: Request) -> tuple[dict[str, str], list[str]]:
+    state = request.app.state
+    if state.imports is not None:
+        return dict(state.imports.labels), []
+    if state.account_labels:
+        return dict(state.account_labels), []
+    if state.config_path is not None:
+        try:
+            return configfile.read_account_labels(state.config_path), []
+        except ConfigError as exc:
+            return {}, [wire.sentence(exc)]
+    return {}, []
+
+
+def _accounts(request: Request) -> Response:
+    """Configured `account_labels` and `frozen` entries, plus known DB accounts and IDs."""
+    state = request.app.state
+    labels, errors = _configured_account_labels(request)
+    configured_people, _ = _configured_people(request)
+    with db.reading(state.database) as conn:
+        booked = settings.listed_booked_accounts(conn)
+        account_ids = settings.listed_account_ids(conn)
+        db_people = [person.name for person in query.people(conn)]
+        notes = networth.frozen_notes(conn, state.frozen)
+    owners = list(dict.fromkeys([*(configured_people or ()), *db_people]))
+    return JSONResponse(
+        {
+            "labels": [wire.account_label(key, value) for key, value in labels.items()],
+            "frozen": [wire.frozen_account(entry) for entry in state.frozen],
+            "frozen_notes": notes,
+            "accounts": [wire.booked_account(acct) for acct in booked],
+            "account_ids": [wire.known_account_id(item) for item in account_ids],
+            "owners": owners,
+            "editable": _config_editable(request),
+            "errors": errors,
+        }
+    )
+
+
+_LABEL_ITEM_KEYS = frozenset({"account_id", "label"})
+
+
+def _parse_account_labels(sent: dict[str, object]) -> dict[str, str]:
+    unknown = sorted(key for key in sent if key != "labels")
+    if unknown or "labels" not in sent:
+        msg = "Send 'labels' as a list of {account_id, label} entries."
+        raise _UnreadableError(msg)
+    raw = sent["labels"]
+    pairs: list[tuple[object, object]] | Mapping[object, object]
+    if isinstance(raw, Mapping):
+        pairs = raw
+    elif isinstance(raw, list):
+        pairs = []
+        for item in raw:
+            if not isinstance(item, dict) or set(item) != _LABEL_ITEM_KEYS:
+                msg = "Each account label entry must have 'account_id' and 'label'."
+                raise _UnreadableError(msg)
+            pairs.append((item["account_id"], item["label"]))
+    else:
+        msg = "Send 'labels' as a list of {account_id, label} entries."
+        raise _UnreadableError(msg)
+    try:
+        return configfile.normalize_account_labels(pairs, where="account_labels")
+    except ConfigError as exc:
+        raise _UnreadableError(wire.sentence(exc)) from None
+
+
+async def _update_account_labels(request: Request) -> Response:
+    """Replace `account_labels` in `scrooge.yaml` and sync live app/import state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        parsed = _parse_account_labels(sent)
+        state = request.app.state
+        with yamlfiles.LOCK:
+            updated = configfile.update_account_labels(config_path, parsed)
+            state.account_labels = dict(updated)
+            if state.imports is not None:
+                state.imports = replace(state.imports, labels=dict(updated))
+        return {"labels": [wire.account_label(key, value) for key, value in updated.items()]}
+
+    return await _change_config(request, act)
+
+
+_FROZEN_ITEM_KEYS = frozenset({"account", "owner"})
+
+
+def _parse_frozen(sent: dict[str, object]) -> tuple[networth.FrozenAccount, ...]:
+    unknown = sorted(key for key in sent if key != "frozen")
+    if unknown or "frozen" not in sent:
+        msg = "Send 'frozen' as a list of {account, owner} entries."
+        raise _UnreadableError(msg)
+    raw = sent["frozen"]
+    if not isinstance(raw, list):
+        msg = "Send 'frozen' as a list of {account, owner} entries."
+        raise _UnreadableError(msg)
+    entries: list[networth.FrozenAccount] = []
+    for item in raw:
+        if (
+            not isinstance(item, dict)
+            or not set(item) <= _FROZEN_ITEM_KEYS
+            or "account" not in item
+        ):
+            msg = "Each frozen entry must specify 'account' and optional 'owner'."
+            raise _UnreadableError(msg)
+        account = item["account"]
+        owner = item.get("owner")
+        if not isinstance(account, str):
+            msg = "Send each frozen 'account' as text."
+            raise _UnreadableError(msg)
+        if owner is not None and not isinstance(owner, str):
+            msg = "Send each frozen 'owner' as text or null."
+            raise _UnreadableError(msg)
+        cleaned_owner = owner.strip() if isinstance(owner, str) and owner.strip() else None
+        entries.append(networth.FrozenAccount(account, cleaned_owner))
+    try:
+        return configfile.normalize_frozen(entries, where="frozen")
+    except ConfigError as exc:
+        raise _UnreadableError(wire.sentence(exc)) from None
+
+
+async def _update_frozen(request: Request) -> Response:
+    """Replace `frozen` accounts in `scrooge.yaml` and update live net-worth liquidity state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        entries = _parse_frozen(sent)
+        state = request.app.state
+        with yamlfiles.LOCK:
+            updated = configfile.update_frozen(config_path, entries)
+            state.frozen = updated
+        with db.reading(state.database) as conn:
+            notes = networth.frozen_notes(conn, updated)
+        return {
+            "frozen": [wire.frozen_account(entry) for entry in updated],
+            "frozen_notes": notes,
+        }
+
+    return await _change_config(request, act)
+
+
+def _benchmarks(request: Request) -> Response:
+    """Configured Yahoo Finance benchmark tickers, defaults, and built-in presets."""
+    state = request.app.state
+    errors: list[str] = []
+    if state.config_path is not None:
+        try:
+            _, configured = configfile.read_benchmarks(state.config_path)
+        except ConfigError as exc:
+            configured = False
+            errors.append(wire.sentence(exc))
+    else:
+        configured = tuple(state.benchmarks) != benchmark.DEFAULT
+    return JSONResponse(
+        {
+            "benchmarks": list(state.benchmarks),
+            "defaults": list(benchmark.DEFAULT),
+            "configured": configured,
+            "presets": [wire.baseline_spec(spec) for spec in benchmark.PRESETS],
+            "editable": _config_editable(request),
+            "errors": errors,
+        }
+    )
+
+
+_BENCHMARK_KEYS = frozenset({"benchmarks", "reset"})
+
+
+def _parse_benchmarks_update(sent: dict[str, object]) -> tuple[str, ...] | None:
+    if not sent:
+        msg = "Send 'benchmarks' or {'reset': true}."
+        raise _UnreadableError(msg)
+    unknown = sorted(key for key in sent if key not in _BENCHMARK_KEYS)
+    if unknown:
+        msg = f"Unknown benchmark setting(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+    reset = sent.get("reset", False)
+    if not isinstance(reset, bool):
+        msg = "Send 'reset' as true or false."
+        raise _UnreadableError(msg)
+    if reset:
+        if "benchmarks" in sent:
+            msg = "Send either 'benchmarks' or 'reset', not both."
+            raise _UnreadableError(msg)
+        return None
+    if "benchmarks" not in sent:
+        msg = "Send 'benchmarks' as a list of Yahoo Finance ticker symbols."
+        raise _UnreadableError(msg)
+    try:
+        return configfile.normalize_benchmarks(sent["benchmarks"], where="benchmarks")
+    except ConfigError as exc:
+        raise _UnreadableError(wire.sentence(exc)) from None
+
+
+async def _update_benchmarks(request: Request) -> Response:
+    """Update or reset `benchmarks` in `scrooge.yaml` and live app state."""
+
+    def act(sent: dict[str, object], config_path: Path) -> dict[str, object]:
+        parsed = _parse_benchmarks_update(sent)
+        state = request.app.state
+        with yamlfiles.LOCK:
+            updated = configfile.update_benchmarks(config_path, parsed)
+            state.benchmarks = updated
+        return {"benchmarks": list(updated), "configured": parsed is not None}
+
+    return await _change_config(request, act)
+
+
+def _instruments(request: Request) -> Response:
+    """Configured `instruments.yaml` entries alongside known database instruments."""
+    state = request.app.state
+    errors: list[str] = []
+    entries: dict[str, classification.Instrument] = {}
+    if state.instruments_path is not None:
+        try:
+            entries = classification.read_instruments(state.instruments_path)
+        except ConfigError as exc:
+            errors.append(wire.sentence(exc))
+    with db.reading(state.database) as conn:
+        known = settings.listed_instruments(conn)
+    return JSONResponse(
+        {
+            "entries": [wire.instrument_entry(sym, item) for sym, item in entries.items()],
+            "known": [wire.known_instrument(item) for item in known],
+            "tabs": list(classification.ASSET_TAB_ORDER),
+            "editable": _instruments_editable(request),
+            "errors": errors,
+        }
+    )
+
+
+_INSTRUMENT_KEYS = frozenset(
+    {"symbol", "previous_symbol", "tab", "ticker", "maturity", "price_symbol"}
+)
+
+
+def _parse_instrument_save(
+    sent: dict[str, object],
+) -> tuple[str, str | None, classification.Instrument]:
+    unknown = sorted(key for key in sent if key not in _INSTRUMENT_KEYS)
+    if unknown:
+        msg = f"Unknown instrument field(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+    try:
+        symbol = classification.normalize_instrument_symbol(sent.get("symbol"), where="symbol")
+        raw_prev = sent.get("previous_symbol")
+        prev = (
+            None
+            if raw_prev is None
+            else classification.normalize_instrument_symbol(raw_prev, where="previous_symbol")
+        )
+        item = classification.normalize_instrument(
+            symbol,
+            tab=sent.get("tab"),
+            ticker=sent.get("ticker"),
+            maturity=sent.get("maturity"),
+            price_symbol=sent.get("price_symbol"),
+        )
+    except ConfigError as exc:
+        raise _UnreadableError(wire.sentence(exc)) from None
+    return symbol, prev, item
+
+
+async def _save_instrument(request: Request) -> Response:
+    """Add or update one instrument entry in `instruments.yaml`."""
+
+    def act(sent: dict[str, object], path: Path) -> dict[str, object]:
+        symbol, prev, item = _parse_instrument_save(sent)
+        updated = classification.upsert_instrument(path, symbol, item, previous_symbol=prev)
+        return {
+            "entry": wire.instrument_entry(symbol, updated[symbol]),
+            "entries": [wire.instrument_entry(sym, val) for sym, val in updated.items()],
+        }
+
+    return await _change_instruments(request, act)
+
+
+async def _remove_instrument(request: Request) -> Response:
+    """Remove one instrument entry from `instruments.yaml`."""
+
+    def act(sent: dict[str, object], path: Path) -> dict[str, object]:
+        unknown = sorted(key for key in sent if key != "symbol")
+        if unknown or "symbol" not in sent:
+            msg = "Send 'symbol' to remove."
+            raise _UnreadableError(msg)
+        try:
+            symbol = classification.normalize_instrument_symbol(sent.get("symbol"), where="symbol")
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+        updated = classification.remove_instrument(path, symbol)
+        return {
+            "symbol": symbol,
+            "entries": [wire.instrument_entry(sym, val) for sym, val in updated.items()],
+        }
+
+    return await _change_instruments(request, act)
+
+
 routes = [
     Route("/rules", _rules, name="api_settings_rules"),
     Route("/rules/test", _test, name="api_settings_rules_test"),
@@ -773,6 +1103,39 @@ routes = [
     Route("/people/add", _add_person, methods=["POST"], name="api_settings_people_add"),
     Route("/people/update", _update_person, methods=["POST"], name="api_settings_people_update"),
     Route("/people/remove", _remove_person, methods=["POST"], name="api_settings_people_remove"),
+    Route("/accounts", _accounts, methods=["GET"], name="api_settings_accounts"),
+    Route(
+        "/accounts/labels",
+        _update_account_labels,
+        methods=["POST"],
+        name="api_settings_accounts_labels",
+    ),
+    Route(
+        "/accounts/frozen",
+        _update_frozen,
+        methods=["POST"],
+        name="api_settings_accounts_frozen",
+    ),
+    Route("/benchmarks", _benchmarks, methods=["GET"], name="api_settings_benchmarks"),
+    Route(
+        "/benchmarks",
+        _update_benchmarks,
+        methods=["POST"],
+        name="api_settings_benchmarks_update",
+    ),
+    Route("/instruments", _instruments, methods=["GET"], name="api_settings_instruments"),
+    Route(
+        "/instruments/save",
+        _save_instrument,
+        methods=["POST"],
+        name="api_settings_instruments_save",
+    ),
+    Route(
+        "/instruments/remove",
+        _remove_instrument,
+        methods=["POST"],
+        name="api_settings_instruments_remove",
+    ),
     Route("/currencies", _currencies, methods=["GET"], name="api_settings_currencies"),
     Route(
         "/currencies",

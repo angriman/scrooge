@@ -11,7 +11,7 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
-from scrooge import categories, networth, settings, staging
+from scrooge import benchmark, categories, classification, networth, settings, staging
 from scrooge.models import TypedHolding
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
@@ -968,4 +968,363 @@ def test_settings_categories_unmatched_update_and_clear(site: Site) -> None:
             headers={"x-token": token},
         ).status_code
         == 200
+    )
+
+
+def test_settings_accounts_labels_and_frozen_live_updates(site: Site) -> None:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(
+        f"# accounts\ndatabase: {site.database}\nowner: {OWNER}\n"
+        f"owners:\n  {OWNER}: {{match: ['LUKAS MEIER']}}\n"
+        f"  {PARTNER}: {{match: ['ANNA MEIER']}}\n",
+        encoding="utf-8",
+    )
+    setup = dataclasses.replace(site.setup, labels={"U1000": "IBKR Main"})
+    rules = webapp.Rules(site.folder / "rules.yaml", PEOPLE)
+    client = site.app(imports=setup, rules=rules, config_path=cfg, default_owner=OWNER)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/accounts").json()
+    assert initial["editable"] is True
+    assert initial["labels"] == [{"account_id": "U1000", "label": "IBKR Main"}]
+    assert initial["frozen"] == []
+    assert initial["frozen_notes"] == []
+    assert any(a["owner"] == OWNER and a["name"] == "Migros" for a in initial["accounts"])
+    assert initial["owners"] == [OWNER, PARTNER]
+    # Sensitive config keys and filesystem paths are never exposed.
+    raw_text = str(initial)
+    assert str(site.database) not in raw_text
+    assert str(cfg) not in raw_text
+
+    # Update account labels and verify both YAML and live state.imports.labels sync immediately.
+    saved_labels = client.post(
+        "/api/settings/accounts/labels",
+        json={
+            "labels": [
+                {"account_id": " U7654321 ", "label": " IBKR 2 "},
+                {"account_id": "CH930076", "label": "Savings"},
+            ]
+        },
+        headers={"x-token": token},
+    )
+    assert saved_labels.status_code == 200
+    assert saved_labels.json() == {
+        "labels": [
+            {"account_id": "U7654321", "label": "IBKR 2"},
+            {"account_id": "CH930076", "label": "Savings"},
+        ],
+        "errors": [],
+    }
+    assert client.app.state.imports.labels == {"U7654321": "IBKR 2", "CH930076": "Savings"}  # type: ignore[attr-defined]  # Starlette app state
+    assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["account_labels"] == {
+        "U7654321": "IBKR 2",
+        "CH930076": "Savings",
+    }
+
+    # Invalid account label payloads return 400; missing token returns 403.
+    assert client.post("/api/settings/accounts/labels", json={"labels": []}).status_code == 403
+    for bad_labels in (
+        {},
+        {"labels": "bad"},
+        {"labels": [{"account_id": "U1"}]},
+        {"labels": [{"account_id": " ", "label": "A"}]},
+        {"labels": [{"account_id": "U1", "label": "A"}, {"account_id": " U1 ", "label": "B"}]},
+    ):
+        assert (
+            client.post(
+                "/api/settings/accounts/labels", json=bad_labels, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    # Clear account labels removes key from scrooge.yaml.
+    cleared_labels = client.post(
+        "/api/settings/accounts/labels",
+        json={"labels": []},
+        headers={"x-token": token},
+    )
+    assert cleared_labels.status_code == 200
+    assert "account_labels" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+
+    # Freezing Lukas's Migros account immediately updates Liquidity on overview & networth.
+    before_overview = client.get("/api/overview", params={"currency": "CHF"}).json()["overview"]
+    before_liquidity = {
+        part["name"]: Decimal(part["value"]) for part in before_overview["liquidity"]
+    }
+    assert before_liquidity.get("Frozen", Decimal(0)) == Decimal(0)
+    assert before_liquidity["Liquid"] != Decimal(0)
+
+    frozen_res = client.post(
+        "/api/settings/accounts/frozen",
+        json={
+            "frozen": [
+                {"account": "Migros", "owner": OWNER},
+                {"account": "Unknown Deposit", "owner": None},
+            ]
+        },
+        headers={"x-token": token},
+    )
+    assert frozen_res.status_code == 200
+    frozen_body = frozen_res.json()
+    assert frozen_body["frozen"] == [
+        {"account": "Migros", "owner": OWNER},
+        {"account": "Unknown Deposit", "owner": None},
+    ]
+    assert any("Unknown Deposit" in note for note in frozen_body["frozen_notes"])
+
+    after_overview = client.get("/api/overview", params={"currency": "CHF"}).json()["overview"]
+    after_liquidity = {part["name"]: Decimal(part["value"]) for part in after_overview["liquidity"]}
+    assert after_liquidity["Frozen"] == before_liquidity["Liquid"]
+    assert after_liquidity.get("Liquid", Decimal(0)) == Decimal(0)
+
+    nw_liquidity = client.get("/api/networth", params={"currency": "CHF", "by": "liquidity"}).json()
+    assert any(part["name"] == "Frozen" for part in nw_liquidity["series"]["parts"])
+
+    # Invalid frozen payloads return 400.
+    for bad_frozen in (
+        {},
+        {"frozen": "Migros"},
+        {"frozen": [{"owner": OWNER}]},
+        {"frozen": [{"account": "", "owner": None}]},
+        {"frozen": [{"account": "Migros", "owner": 123}]},
+        {"frozen": [{"account": "Migros", "extra": True}]},
+    ):
+        assert (
+            client.post(
+                "/api/settings/accounts/frozen", json=bad_frozen, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    # Clearing frozen removes the key and restores Liquidity on /api/overview.
+    assert (
+        client.post(
+            "/api/settings/accounts/frozen", json={"frozen": []}, headers={"x-token": token}
+        ).status_code
+        == 200
+    )
+    assert "frozen" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    restored = client.get("/api/overview", params={"currency": "CHF"}).json()["overview"]
+    restored_frozen = {part["name"]: Decimal(part["value"]) for part in restored["liquidity"]}
+    assert restored_frozen.get("Frozen", Decimal(0)) == Decimal(0)
+
+
+def test_settings_benchmarks_crud_empty_reset_and_live_baselines(site: Site) -> None:
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text(f"# benchmarks\ndatabase: {site.database}\n", encoding="utf-8")
+    client = site.app(config_path=cfg, benchmarks=benchmark.DEFAULT)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/benchmarks").json()
+    assert initial["benchmarks"] == list(benchmark.DEFAULT)
+    assert initial["defaults"] == list(benchmark.DEFAULT)
+    assert initial["configured"] is False
+    assert initial["editable"] is True
+    assert initial["presets"]
+
+    # Add custom tickers (reordered) and verify /api/performance available_baselines updates live.
+    updated = client.post(
+        "/api/settings/benchmarks",
+        json={"benchmarks": ["^gspc", "vwrl.l", "VT"]},
+        headers={"x-token": token},
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {
+        "benchmarks": ["^GSPC", "VWRL.L", "VT"],
+        "configured": True,
+        "errors": [],
+    }
+    perf_keys = [
+        spec["key"]
+        for spec in client.get("/api/performance", params={"currency": "CHF"}).json()[
+            "performance"
+        ]["available_baselines"]
+    ]
+    assert "^GSPC" in perf_keys
+    assert "VWRL.L" in perf_keys
+    port_keys = [
+        spec["key"]
+        for spec in client.get("/api/portfolio-performance", params={"currency": "CHF"}).json()[
+            "performance"
+        ]["available_baselines"]
+    ]
+    assert "^GSPC" in port_keys
+
+    # Empty list writes `benchmarks: []` explicitly.
+    emptied = client.post(
+        "/api/settings/benchmarks",
+        json={"benchmarks": []},
+        headers={"x-token": token},
+    )
+    assert emptied.status_code == 200
+    assert emptied.json() == {"benchmarks": [], "configured": True, "errors": []}
+    assert "benchmarks: []" in cfg.read_text(encoding="utf-8")
+    assert client.get("/api/settings/benchmarks").json()["configured"] is True
+
+    # Reset removes key and restores benchmark.DEFAULT.
+    reset = client.post(
+        "/api/settings/benchmarks",
+        json={"reset": True},
+        headers={"x-token": token},
+    )
+    assert reset.status_code == 200
+    assert reset.json() == {
+        "benchmarks": list(benchmark.DEFAULT),
+        "configured": False,
+        "errors": [],
+    }
+    assert "benchmarks" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))
+
+    # Validation checks (400 / 403 / 404).
+    assert client.post("/api/settings/benchmarks", json={"reset": True}).status_code == 403
+    for bad in (
+        {},
+        {"unknown": 1},
+        {"reset": "yes"},
+        {"reset": True, "benchmarks": ["VT"]},
+        {"reset": False},
+        {"benchmarks": "VT"},
+        {"benchmarks": ["BAD TICKER"]},
+        {"benchmarks": [""]},
+    ):
+        assert (
+            client.post(
+                "/api/settings/benchmarks", json=bad, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    no_cfg = _app(site, config_path=None)
+    no_cfg_token = no_cfg.get("/api/session").json()["token"]
+    assert (
+        no_cfg.post(
+            "/api/settings/benchmarks",
+            json={"benchmarks": ["VT"]},
+            headers={"x-token": no_cfg_token},
+        ).status_code
+        == 404
+    )
+
+
+def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> None:
+    instruments_file = site.folder / "instruments.yaml"
+    instruments_file.write_text("# My instruments\ninstruments: {}\n", encoding="utf-8")
+    setup = dataclasses.replace(site.setup, instruments=instruments_file)
+    client = site.app(imports=setup)
+    token = client.get("/api/session").json()["token"]
+
+    initial = client.get("/api/settings/instruments").json()
+    assert initial["entries"] == []
+    assert initial["tabs"] == ["ETFs", "Stocks", "Bonds"]
+    assert initial["editable"] is True
+    assert str(instruments_file) not in str(initial)
+
+    # Add an instrument entry (ETF with Yahoo price symbol) and a T-bill with maturity date.
+    added = client.post(
+        "/api/settings/instruments/save",
+        json={"symbol": "WIDG", "tab": "ETFs", "price_symbol": "WIDG.DE"},
+        headers={"x-token": token},
+    )
+    assert added.status_code == 200
+    assert added.json()["entry"] == {
+        "symbol": "WIDG",
+        "tab": "ETFs",
+        "ticker": None,
+        "maturity": None,
+        "price_symbol": "WIDG.DE",
+    }
+    added_bill = client.post(
+        "/api/settings/instruments/save",
+        json={"symbol": "912797ZZ1", "tab": "Bonds", "maturity": "2026-12-24"},
+        headers={"x-token": token},
+    )
+    assert added_bill.status_code == 200
+    assert "# My instruments\n" in instruments_file.read_text(encoding="utf-8")
+    loaded = classification.load_instruments(instruments_file)
+    assert loaded["912797ZZ1"].maturity == date(2026, 12, 24)
+    assert loaded["WIDG"].price_symbol == "WIDG.DE"
+
+    # Edit & rename an existing entry.
+    edited = client.post(
+        "/api/settings/instruments/save",
+        json={
+            "symbol": "WIDG2",
+            "previous_symbol": "WIDG",
+            "tab": "Stocks",
+            "ticker": "WDG",
+            "price_symbol": "WIDG.SW",
+        },
+        headers={"x-token": token},
+    )
+    assert edited.status_code == 200
+    assert [e["symbol"] for e in edited.json()["entries"]] == ["WIDG2", "912797ZZ1"]
+
+    # Duplicate add -> 409; missing previous_symbol -> 409; validation errors -> 400.
+    assert (
+        client.post(
+            "/api/settings/instruments/save",
+            json={"symbol": "WIDG2", "tab": "Stocks"},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/settings/instruments/save",
+            json={"symbol": "NEW", "previous_symbol": "GHOST", "tab": "Stocks"},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+    for bad in (
+        {},
+        {"symbol": ""},
+        {"symbol": "ACME"},  # no metadata fields set
+        {"symbol": "ACME", "tab": "Crypto"},
+        {"symbol": "ACME", "maturity": "not-a-date"},
+        {"symbol": "ACME", "price_symbol": "BAD SYM"},
+        {"symbol": "ACME", "tab": "Stocks", "extra": 1},
+    ):
+        assert (
+            client.post(
+                "/api/settings/instruments/save", json=bad, headers={"x-token": token}
+            ).status_code
+            == 400
+        )
+
+    # Remove entry and verify 409 when removing absent symbol, 400 on bad payload.
+    removed = client.post(
+        "/api/settings/instruments/remove",
+        json={"symbol": "WIDG2"},
+        headers={"x-token": token},
+    )
+    assert removed.status_code == 200
+    assert [e["symbol"] for e in removed.json()["entries"]] == ["912797ZZ1"]
+    assert (
+        client.post(
+            "/api/settings/instruments/remove",
+            json={"symbol": "WIDG2"},
+            headers={"x-token": token},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/settings/instruments/remove",
+            json={"extra": "x"},
+            headers={"x-token": token},
+        ).status_code
+        == 400
+    )
+
+    # Without instruments_path, POST returns 404.
+    no_inst = site.app()
+    no_inst_token = no_inst.get("/api/session").json()["token"]
+    assert (
+        no_inst.post(
+            "/api/settings/instruments/save",
+            json={"symbol": "ACME", "tab": "Stocks"},
+            headers={"x-token": no_inst_token},
+        ).status_code
+        == 404
     )

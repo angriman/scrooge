@@ -320,6 +320,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     frozen: Sequence[networth.FrozenAccount] = (),
     benchmarks: Sequence[str] = (),
     config_path: Path | None = None,
+    instruments_path: Path | None = None,
     ui: configfile.UIPreferences | None = None,
     default_owner: str = "",
     spa: Path | None = None,
@@ -446,6 +447,12 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.frozen = tuple(frozen)
     app.state.benchmarks = tuple(benchmarks)
     app.state.config_path = config_path
+    app.state.instruments_path = (
+        instruments_path
+        if instruments_path is not None
+        else (None if imports is None else imports.instruments)
+    )
+    app.state.account_labels = dict(imports.labels) if imports is not None else {}
     app.state.ui = configfile.UIPreferences() if ui is None else ui
     app.state.default_owner = default_owner
     app.state.held = {}

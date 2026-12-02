@@ -1,11 +1,11 @@
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from scrooge import categories
+from scrooge import categories, yamlfiles
 from scrooge.classification import (
     Instrument,
     UnknownInstrumentError,
@@ -16,12 +16,17 @@ from scrooge.classification import (
     classify,
     load_instruments,
     load_rules,
+    normalize_instrument,
+    normalize_instrument_symbol,
     personal_file,
     problems,
+    read_instruments,
+    remove_instrument,
     resolve_holding,
     resolve_instruments,
     uncategorized,
     unmatched,
+    upsert_instrument,
 )
 from scrooge.errors import ConfigError
 from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
@@ -546,3 +551,110 @@ def test_option_tab_cannot_be_set_in_instruments_yaml_or_mismatched_with_contrac
     )
     resolved_holding = resolve_holding(opt_holding, {})
     assert (resolved_holding.asset_tab, resolved_holding.option) == ("Options", opt)
+
+
+def test_upsert_and_remove_instruments_preserve_comments_and_unquoted_dates(tmp_path: Path) -> None:
+    path = tmp_path / "instruments.yaml"
+    # Creating a brand new instruments.yaml when absent works cleanly.
+    created = upsert_instrument(
+        path,
+        " 912797ZZ1 ",
+        Instrument(tab="Bonds", maturity=date(2026, 12, 24)),
+    )
+    assert created == {"912797ZZ1": Instrument(tab="Bonds", maturity=date(2026, 12, 24))}
+    text = path.read_text(encoding="utf-8")
+    assert "maturity: 2026-12-24\n" in text
+    assert "'2026-12-24'" not in text
+
+    # Preserves header comments and edits/renames in place.
+    path.write_text(
+        "# Instrument metadata\ninstruments:\n"
+        "  WIDG: {tab: ETFs, price_symbol: WIDG.DE}\n"
+        "  OLDW: {ticker: WIDG}\n"
+        "# Footer comment\n",
+        encoding="utf-8",
+    )
+    updated = upsert_instrument(
+        path,
+        "NEWW",
+        Instrument(tab="Stocks", ticker="WIDG", price_symbol="WIDG.SW"),
+        previous_symbol="OLDW",
+    )
+    assert list(updated) == ["WIDG", "NEWW"]
+    assert updated["NEWW"] == Instrument(tab="Stocks", ticker="WIDG", price_symbol="WIDG.SW")
+    saved_text = path.read_text(encoding="utf-8")
+    assert "# Instrument metadata\n" in saved_text
+    assert "# Footer comment\n" in saved_text
+
+    # Removing an entry leaves the rest intact; removing all leaves `instruments: {}`.
+    remaining = remove_instrument(path, "WIDG")
+    assert list(remaining) == ["NEWW"]
+    assert remove_instrument(path, "NEWW") == {}
+    assert read_instruments(path) == {}
+    # `add_maturities` works cleanly after emptying to `instruments: {}`.
+    add_maturities(path, {"912797YY2": date(2027, 2, 9)})
+    assert load_instruments(path)["912797YY2"].maturity == date(2027, 2, 9)
+
+
+def test_instrument_validation_errors_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for bad_sym in ("", "  ", "BAD\nSYM", 123):
+        with pytest.raises(ConfigError):
+            normalize_instrument_symbol(bad_sym)
+
+    for kwargs in (
+        {"tab": "Crypto"},
+        {"tab": 123},
+        {"ticker": "BAD\x00"},
+        {"price_symbol": "BAD SYM"},
+        {"price_symbol": "BAD\nSYM"},
+        {"maturity": "20261224"},
+        {"maturity": "soon"},
+        {"maturity": 20261224},
+        {"maturity": datetime(2026, 12, 24, tzinfo=UTC)},
+        {},  # all metadata fields empty
+    ):
+        with pytest.raises(ConfigError):
+            normalize_instrument("ACME", **kwargs)
+
+    # load_instruments rejects datetime maturities and non-mapping entries.
+    with pytest.raises(ConfigError, match="maturity must be a date"):
+        load_instruments(_rules(tmp_path, "instruments:\n  B: {maturity: 2026-12-24T00:00:00Z}\n"))
+    with pytest.raises(ConfigError, match="expected a mapping"):
+        load_instruments(_rules(tmp_path, "instruments:\n  B: just-text\n"))
+
+    # Duplicate symbol / unknown previous_symbol / unknown remove target fail without touching disk.
+    path = tmp_path / "instruments.yaml"
+    upsert_instrument(path, "ACME", Instrument(tab="Stocks"))
+    upsert_instrument(path, "WIDG", Instrument(tab="ETFs"))
+    before = path.read_text(encoding="utf-8")
+    with pytest.raises(ConfigError, match="already listed"):
+        upsert_instrument(path, "ACME", Instrument(tab="ETFs"))
+    with pytest.raises(ConfigError, match="not listed"):
+        upsert_instrument(path, "NEW", Instrument(tab="ETFs"), previous_symbol="GHOST")
+    with pytest.raises(ConfigError, match="already listed"):
+        upsert_instrument(path, "WIDG", Instrument(tab="ETFs"), previous_symbol="ACME")
+    with pytest.raises(ConfigError, match="not listed"):
+        remove_instrument(path, "GHOST")
+    assert path.read_text(encoding="utf-8") == before
+
+    # Missing parent directory fails cleanly.
+    with pytest.raises(ConfigError, match="parent folder"):
+        upsert_instrument(tmp_path / "nope" / "instruments.yaml", "ACME", Instrument(tab="Stocks"))
+
+    # Write failure rolls back byte-for-byte (and removes newly created files).
+    def fail_write(target: Path, _text: str) -> None:
+        target.write_text("corrupted", encoding="utf-8")
+        msg = "disk full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(yamlfiles, "write", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        upsert_instrument(path, "NEW", Instrument(tab="Stocks"))
+    assert path.read_text(encoding="utf-8") == before
+
+    fresh = tmp_path / "fresh.yaml"
+    with pytest.raises(OSError, match="disk full"):
+        upsert_instrument(fresh, "NEW", Instrument(tab="Stocks"))
+    assert not fresh.exists()

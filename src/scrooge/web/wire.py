@@ -22,6 +22,7 @@ from scrooge import (
     attention,
     benchmark,
     categories,
+    classification,
     configfile,
     costs,
     holding_returns,
@@ -1142,6 +1143,63 @@ def listed_logo(instrument: settings.ListedLogo) -> JSON:
     }
 
 
+def account_label(account_id: str, label: str) -> JSON:
+    """One `account_labels` mapping from `scrooge.yaml`."""
+    return {"account_id": account_id, "label": label}
+
+
+def frozen_account(entry: networth.FrozenAccount) -> JSON:
+    """One `frozen` entry from `scrooge.yaml`."""
+    return {"account": entry.account, "owner": entry.owner}
+
+
+def booked_account(acct: settings.BookedAccount) -> JSON:
+    """One exact booked account row in the database, for the `frozen` settings picker."""
+    return {
+        "owner": acct.owner,
+        "name": acct.name,
+        "kind": acct.kind,
+        "currency": acct.currency,
+        "source": acct.source,
+        "label": acct.label or None,
+        "closed": day(acct.closed),
+        "always_frozen": acct.always_frozen,
+    }
+
+
+def known_account_id(item: settings.KnownAccountId) -> JSON:
+    """One statement account number/IBAN observed in the database."""
+    return {
+        "account_id": item.account_id,
+        "owner": item.owner,
+        "source": item.source,
+        "label": item.label,
+    }
+
+
+def instrument_entry(symbol: str, item: classification.Instrument) -> JSON:
+    """One entry from `instruments.yaml`."""
+    return {
+        "symbol": symbol,
+        "tab": item.tab or None,
+        "ticker": item.ticker or None,
+        "maturity": day(item.maturity),
+        "price_symbol": item.price_symbol or None,
+    }
+
+
+def known_instrument(item: settings.KnownInstrument) -> JSON:
+    """One database instrument suggestion for the `instruments.yaml` settings page."""
+    return {
+        "symbol": item.symbol,
+        "name": item.name,
+        "kind": item.kind,
+        "currencies": list(item.currencies),
+        "price_symbol": item.price_symbol,
+        "maturity": day(item.maturity),
+    }
+
+
 def _measured(measured: performance.Measured) -> JSON:
     return {
         "start": number(measured.start),
@@ -1155,7 +1213,7 @@ def _measured(measured: performance.Measured) -> JSON:
     }
 
 
-def _baseline_spec(spec: benchmark.BaselineSpec) -> JSON:
+def baseline_spec(spec: benchmark.BaselineSpec) -> JSON:
     return {
         "key": spec.key,
         "kind": spec.kind,
@@ -1204,7 +1262,7 @@ def performance_report(shown: performance.Performance) -> JSON:
             {"symbol": each.symbol, "return": number(each.returned)} for each in shown.benchmarks
         ],
         "missing_benchmarks": list(shown.missing_benchmarks),
-        "available_baselines": [_baseline_spec(spec) for spec in shown.available_baselines],
+        "available_baselines": [baseline_spec(spec) for spec in shown.available_baselines],
     }
 
 
@@ -1284,7 +1342,7 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
             for item in shown.baselines
         ],
         "missing_baselines": list(shown.missing_baselines),
-        "available_baselines": [_baseline_spec(spec) for spec in shown.available_baselines],
+        "available_baselines": [baseline_spec(spec) for spec in shown.available_baselines],
         "notes": list(shown.notes),
     }
 

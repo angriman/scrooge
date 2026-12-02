@@ -1,9 +1,12 @@
 <script lang="ts">
 	import Coins from '@lucide/svelte/icons/coins';
 	import Image from '@lucide/svelte/icons/image';
+	import Landmark from '@lucide/svelte/icons/landmark';
+	import Layers from '@lucide/svelte/icons/layers';
 	import ListFilter from '@lucide/svelte/icons/list-filter';
 	import SunMoon from '@lucide/svelte/icons/sun-moon';
 	import Tag from '@lucide/svelte/icons/tag';
+	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import Users from '@lucide/svelte/icons/users';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -25,7 +28,10 @@
 		categories: Tag,
 		rules: ListFilter,
 		people: Users,
+		accounts: Landmark,
 		currencies: Coins,
+		benchmarks: TrendingUp,
+		instruments: Layers,
 		logos: Image,
 		appearance: SunMoon
 	};

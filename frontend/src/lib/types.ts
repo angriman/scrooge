@@ -1244,6 +1244,81 @@ export interface SettingsLogos {
 	errors: string[];
 }
 
+export interface AccountLabelEntry {
+	account_id: string;
+	label: string;
+}
+
+export interface FrozenAccountEntry {
+	account: string;
+	owner: string | null;
+}
+
+export interface BookedAccountInfo {
+	owner: string;
+	name: string;
+	kind: string;
+	currency: string | null;
+	source: string | null;
+	label: string | null;
+	closed: Day | null;
+	always_frozen: boolean;
+}
+
+export interface KnownAccountIdInfo {
+	account_id: string;
+	owner: string;
+	source: string;
+	label: string;
+}
+
+export interface SettingsAccounts {
+	labels: AccountLabelEntry[];
+	frozen: FrozenAccountEntry[];
+	frozen_notes: string[];
+	accounts: BookedAccountInfo[];
+	account_ids: KnownAccountIdInfo[];
+	owners: string[];
+	editable: boolean;
+	errors: string[];
+}
+
+export interface SettingsBenchmarks {
+	benchmarks: string[];
+	defaults: string[];
+	configured: boolean;
+	presets: BaselineOption[];
+	editable: boolean;
+	errors: string[];
+}
+
+export type InstrumentTab = 'ETFs' | 'Stocks' | 'Bonds';
+
+export interface InstrumentConfigEntry {
+	symbol: string;
+	tab: InstrumentTab | null;
+	ticker: string | null;
+	maturity: Day | null;
+	price_symbol: string | null;
+}
+
+export interface KnownInstrumentInfo {
+	symbol: string;
+	name: string;
+	kind: string;
+	currencies: string[];
+	price_symbol: string | null;
+	maturity: Day | null;
+}
+
+export interface SettingsInstruments {
+	entries: InstrumentConfigEntry[];
+	known: KnownInstrumentInfo[];
+	tabs: InstrumentTab[];
+	editable: boolean;
+	errors: string[];
+}
+
 /** What investing cost, above zero: a refund lowers it (src/scrooge/costs.py `Cost`). */
 export interface Cost {
 	commissions: Amount;

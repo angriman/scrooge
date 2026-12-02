@@ -159,7 +159,6 @@ import yaml
 from scrooge import (
     archives,
     backups,
-    benchmark,
     categories,
     classification,
     closing,
@@ -577,11 +576,7 @@ def _people(config: dict[str, object], path: Path) -> People:
 
 def _labels(config: dict[str, object], path: Path) -> dict[str, str]:
     """`account_labels: {<account number>: <name>}`."""
-    labels = config.get("account_labels", {})
-    if not isinstance(labels, dict):
-        msg = f"{path}: 'account_labels' must map account numbers to names"
-        raise ConfigError(msg)
-    return {str(number): str(label) for number, label in labels.items()}
+    return configfile.parse_account_labels(config, path)
 
 
 def _rules(
@@ -653,34 +648,14 @@ def _currencies(config: dict[str, object], path: Path) -> tuple[str, ...]:
 def _benchmarks(config: dict[str, object], path: Path) -> tuple[str, ...]:
     """`benchmarks`: the symbols, as Yahoo knows them, of what the investments are compared
     with; VT and VOO without it, none when it is empty."""
-    named = config.get("benchmarks", list(benchmark.DEFAULT))
-    if not isinstance(named, list) or not all(
-        isinstance(symbol, str) and symbol.strip() for symbol in named
-    ):
-        msg = f"{path}: 'benchmarks' must list symbols as Yahoo knows them, like [VT, VOO]"
-        raise ConfigError(msg)
-    return tuple(dict.fromkeys(symbol.strip().upper() for symbol in named))
+    return configfile.parse_benchmarks(config, path)
 
 
 def _frozen(config: dict[str, object], path: Path) -> tuple[networth.FrozenAccount, ...]:
     """`frozen: [<account>, {<owner>: <account>}, ...]`: the accounts, as the pages name them,
     whose money cannot be reached (a rent deposit); a bare name is every account so called,
     an owner's is theirs alone. The pensions are frozen without it."""
-    named = config.get("frozen", [])
-    msg = f"{path}: 'frozen' must list accounts as the pages name them, or as {{owner: account}}"
-    if not isinstance(named, list):
-        raise ConfigError(msg)
-    found: list[networth.FrozenAccount] = []
-    for entry in named:
-        if isinstance(entry, dict) and len(entry) == 1:
-            [(owner, account)] = entry.items()
-        else:
-            owner, account = None, entry  # a mapping of several is no account name either
-        texts = [account] if owner is None else [owner, account]
-        if not all(isinstance(text, str) and text.strip() for text in texts):
-            raise ConfigError(msg)
-        found.append(networth.FrozenAccount(account.strip(), owner.strip() if owner else None))
-    return tuple(dict.fromkeys(found))  # each once, in the order named
+    return configfile.parse_frozen(config, path)
 
 
 def _unmatched(config: dict[str, object], path: Path) -> str:
