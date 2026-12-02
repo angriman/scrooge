@@ -43,7 +43,7 @@ or more files.
 
 	const statusById = $derived(new Map(readiness.map((item) => [item.id, item])));
 	const selectedSet = $derived(new Set(selected));
-	const readyCount = $derived(readiness.filter((item) => item.ready).length);
+	const readyCount = $derived(readiness.filter((item) => item.committable).length);
 	const selectedCount = $derived(files.filter((file) => selectedSet.has(file.id)).length);
 	const allSelected = $derived(files.length > 0 && selectedCount === files.length);
 	const someSelected = $derived(selectedCount > 0 && selectedCount < files.length);
@@ -83,7 +83,7 @@ or more files.
 	<ul class="divide-y divide-line">
 		{#each files as file (file.id)}
 			{@const status = statusById.get(file.id)}
-			{@const ready = status?.ready ?? file.ready}
+			{@const committable = status?.committable ?? file.reasons.length === 0}
 			{@const uncategorized = status?.uncategorized ?? file.uncategorized}
 			{@const reasons = status?.reasons ?? file.reasons}
 			{@const waitingOn = status?.waitingOn ?? []}
@@ -109,11 +109,19 @@ or more files.
 						<span class="flex items-center gap-2">
 							<span class="min-w-0 truncate text-body text-ink">{file.label}</span>
 							<span
-								class="shrink-0 rounded-full px-2 py-0.5 text-caption font-medium {ready
-									? 'bg-gain-soft text-gain'
-									: 'bg-caution-soft text-caution'}"
+								class="shrink-0 rounded-full px-2 py-0.5 text-caption font-medium {!committable
+									? 'bg-loss-soft text-loss'
+									: uncategorized > 0
+										? 'bg-caution-soft text-caution'
+										: 'bg-gain-soft text-gain'}"
 							>
-								{t(ready ? 'import.readyBadge' : 'import.blockedBadge')}
+								{t(
+									!committable
+										? 'import.blockedBadge'
+										: uncategorized > 0
+											? 'import.uncategorizedBadge'
+											: 'import.readyBadge'
+								)}
 							</span>
 						</span>
 						<span class="block truncate text-small text-ink-secondary" title={file.filename}>
@@ -150,9 +158,11 @@ or more files.
 						<Trash class="size-4" aria-hidden="true" />
 					</button>
 				</div>
-				{#if !ready}
+				{#if !committable || uncategorized > 0}
 					<ul
-						class="mt-1.5 ml-8 list-disc space-y-0.5 rounded-control bg-caution-soft px-3 py-1.5 pl-6 text-small text-ink-secondary"
+						class="mt-1.5 ml-8 list-disc space-y-0.5 rounded-control px-3 py-1.5 pl-6 text-small text-ink-secondary {!committable
+							? 'bg-loss-soft'
+							: 'bg-caution-soft'}"
 					>
 						{#each reasons as reason (reason)}
 							<li>{sentence(reason)}</li>

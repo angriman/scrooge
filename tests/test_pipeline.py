@@ -11,6 +11,7 @@ from scrooge.extractors import ocr, swisscard
 from scrooge.models import (
     CashBalance,
     Extraction,
+    Holding,
     Kind,
     PensionCertificate,
     SecurityTrade,
@@ -433,3 +434,20 @@ def test_a_card_invoice_is_recognised_by_its_text_whatever_its_name(
     assert loaded[0] == "swisscard"
     monkeypatch.setattr(swisscard, "read_text", lambda path: "A letter from the dentist")
     assert router.load(folder / "Rechnung 2026-09.pdf") is None
+
+
+def test_resolve_holdings_collects_every_unknown_holding_across_statements() -> None:
+    def stmt(name: str, *tickers: str) -> pipeline.Statement:
+        holdings = tuple(
+            Holding("IBKR USD", ticker, "USD", Decimal(1), Decimal(10), Decimal(10), "")
+            for ticker in tickers
+        )
+        return pipeline.Statement(
+            "ibkr", name, "0" * 64, Extraction(date(2026, 9, 1), (), (), holdings=holdings)
+        )
+
+    statements = [stmt("a.csv", "ALFA", "BETA"), stmt("b.csv", "BETA", "GAMMA")]
+    with pytest.raises(UnknownInstrumentError) as error:
+        pipeline.resolve_holdings(statements, {})
+    assert error.value.tickers == ("ALFA", "BETA", "GAMMA")
+    assert error.value.bills == ()

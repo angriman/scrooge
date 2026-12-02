@@ -60,7 +60,7 @@ from scrooge import (
     together,
     typed,
 )
-from scrooge.classification import UnknownMaturityError
+from scrooge.classification import UnknownInstrumentError
 from scrooge.errors import ConfigError
 from scrooge.models import Kind, TypedHolding
 from scrooge.storage import db, originals, store
@@ -632,6 +632,7 @@ def _staged(request: Request) -> Response:
         staged = months.draft(conn, owner)
         found = query.choices(conn, owner, language=language_of(request))
         kept = _originals(request, conn, (file.id for file in staged.files))
+        fallback_key = store.category_key(conn, state.unmatched or categories.UNSORTED)
     return JSONResponse(
         {
             "owners": owners,
@@ -640,6 +641,7 @@ def _staged(request: Request) -> Response:
             "choices": wire.choices(found),
             # What a new expense category can go under.
             "under": [found.label(group) for group in found.groups],
+            "unmatched": found.label(fallback_key),
             "rules": state.rules is not None,
             "lookup": state.maturities is not None,
             "errors": [],
@@ -647,12 +649,45 @@ def _staged(request: Request) -> Response:
     )
 
 
-def _undated(
-    request: Request, owner: str, uploads: list[tuple[str, bytes]], bills: tuple[str, ...]
-) -> wire.JSON:
+def _instruments_editable(request: Request) -> bool:
     state = request.app.state
-    held = uploads_.Held(owner, uploads, bills, state.clock() + uploads_.HELD)
-    return {"bills": list(bills), "held": uploads_.hold(state, held) if state.maturities else None}
+    return state.instruments_path is not None and not state.read_only
+
+
+def _held_fields(request: Request, key: str | None, held: uploads_.Held) -> wire.JSON:
+    state = request.app.state
+    editable_key = key if _instruments_editable(request) else None
+    body: wire.JSON = {
+        "held": editable_key,
+        "instruments": list(held.instruments),
+        "bills": list(held.bills),
+    }
+    if held.bills:
+        body["undated"] = {
+            "bills": list(held.bills),
+            "held": editable_key if (editable_key is not None and state.maturities) else None,
+        }
+    return body
+
+
+def _blocked_instruments(
+    request: Request,
+    owner: str,
+    uploads: list[tuple[str, bytes]],
+    exc: UnknownInstrumentError,
+) -> wire.JSON:
+    if not exc.tickers and not exc.bills:
+        return {}
+    state = request.app.state
+    held = uploads_.Held(
+        owner,
+        uploads,
+        exc.bills,
+        state.clock() + uploads_.HELD,
+        instruments=exc.tickers,
+    )
+    key = uploads_.hold(state, held) if _instruments_editable(request) else None
+    return _held_fields(request, key, held)
 
 
 async def _stage(
@@ -662,19 +697,23 @@ async def _stage(
     state = request.app.state
     try:
         done = await run_in_threadpool(uploads_.stage, state, owner, uploads)
-    except UnknownMaturityError as exc:
+    except UnknownInstrumentError as exc:
         return JSONResponse(
             {
                 "errors": [f"Nothing was imported: {wire.sentence(exc)}"],
-                "undated": _undated(request, owner, uploads, exc.bills),
                 "notice": notice,
+                **_blocked_instruments(request, owner, uploads, exc),
             },
             409,
         )
     except uploads_.REFUSED as exc:
-        return JSONResponse(
-            {"errors": [f"Nothing was imported: {wire.sentence(exc)}"], "notice": notice}, 409
-        )
+        body: wire.JSON = {
+            "errors": [f"Nothing was imported: {wire.sentence(exc)}"],
+            "notice": notice,
+        }
+        if notice is not None:
+            body["held"] = None
+        return JSONResponse(body, 409)
     return JSONResponse({"imported": wire.imported(done), "notice": notice, "errors": []})
 
 
@@ -712,9 +751,69 @@ async def _look_up(request: Request) -> Response:
     try:
         held, notice = await run_in_threadpool(uploads_.look_up, state, key)
     except uploads_.LookupRefusedError as exc:
-        body: wire.JSON = {"errors": [exc.message]}
+        body: wire.JSON = {"errors": [exc.message], "notice": exc.notice}
         if exc.held is not None:
-            body["undated"] = {"bills": list(exc.held.bills), "held": key}
+            body.update(_held_fields(request, key, exc.held))
+            body["lookup_failed"] = True
+        else:
+            body["held"] = None
+        return JSONResponse(body, exc.status)
+    return await _stage(request, held.owner, held.uploads, notice)
+
+
+_RESOLVE_KEYS = frozenset({"held", "instruments", "maturities"})
+
+
+def _string_map(raw: object) -> dict[str, str] | None:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in raw.items()
+    ):
+        return None
+    return dict(raw)
+
+
+def _parse_resolve(
+    sent: dict[str, object] | None,
+) -> tuple[str, dict[str, str], dict[str, str]] | str:
+    if sent is None:
+        return 'Send {"held", "instruments", "maturities"} as JSON.'
+    unknown = sorted(key for key in sent if key not in _RESOLVE_KEYS)
+    if unknown:
+        return f"Unknown resolve field(s): {', '.join(unknown)}."
+    raw_held = sent.get("held")
+    if not isinstance(raw_held, str) or not raw_held.strip():
+        return "Send the held import token as text."
+    tabs = _string_map(sent.get("instruments"))
+    if tabs is None:
+        return "Send 'instruments' as a mapping of ticker to asset tab."
+    maturities = _string_map(sent.get("maturities"))
+    if maturities is None:
+        return "Send 'maturities' as a mapping of bill CUSIP to YYYY-MM-DD date."
+    return raw_held.strip(), tabs, maturities
+
+
+async def _resolve_import(request: Request) -> Response:
+    """Save inline-resolved instrument tabs and/or T-bill maturities for a held import, write
+    them into `instruments.yaml`, and stage the same files again."""
+    sent = await _sent(request)
+    state = request.app.state
+    _importable(request)
+    if not _instruments_editable(request):
+        raise HTTPException(404)
+    parsed = _parse_resolve(sent)
+    if isinstance(parsed, str):
+        return _refused((parsed,))
+    key, tabs, maturities = parsed
+    try:
+        held, notice = await run_in_threadpool(uploads_.resolve, state, key, tabs, maturities)
+    except uploads_.LookupRefusedError as exc:
+        body: wire.JSON = {"errors": [exc.message], "notice": exc.notice}
+        if exc.held is not None:
+            body.update(_held_fields(request, key, exc.held))
+        else:
+            body["held"] = None
         return JSONResponse(body, exc.status)
     return await _stage(request, held.owner, held.uploads, notice)
 
@@ -737,6 +836,15 @@ def _file_ids(sent: dict[str, object]) -> list[int] | None:
     ):
         raise _RefusedError("Send file_ids as a list of statement ids.")
     return list(raw)
+
+
+def _allow_uncategorized(sent: dict[str, object]) -> bool:
+    """Optional `allow_uncategorized` boolean for filing remaining uncategorized rows under the
+    configured `unmatched` category (or built-in `Uncategorized`) on commit."""
+    raw = sent.get("allow_uncategorized", False)
+    if not isinstance(raw, bool):
+        raise _RefusedError("Send allow_uncategorized as a boolean.")
+    return raw
 
 
 def _choices(
@@ -794,10 +902,10 @@ def _offered(
 async def _categorize_staged(request: Request) -> Response:
     """Give the categories chosen to staged rows of one person, all of them or none, and with
     `"commit": true` then commit everything staged (or only `"file_ids"` when given) for that
-    person: `{"owner", "choices": [{"ids", "category", "rule"}], "commit", "file_ids"}`. Rows
-    that had a category and were given another without a rule are answered with the rules to
-    offer for them (`suggestions`, plan decision 56; `unoffered` says why there are none when
-    the rules files cannot be read)."""
+    person: `{"owner", "choices": [{"ids", "category", "rule"}], "commit", "file_ids",
+    "allow_uncategorized"}`. Rows that had a category and were given another without a rule are
+    answered with the rules to offer for them (`suggestions`, plan decision 56; `unoffered` says
+    why there are none when the rules files cannot be read)."""
     sent = await _sent(request)
     owners = _importable(request)
     state = request.app.state
@@ -809,6 +917,7 @@ async def _categorize_staged(request: Request) -> Response:
         conn = db.connect(state.database)
         try:
             selected = _file_ids(sent)
+            allow_uncat = _allow_uncategorized(sent)
             made = _choices(sent, months.draft(conn, owner), conn)
             remember = None if state.rules is None else state.rules.of(owner)
             changed = (
@@ -823,9 +932,19 @@ async def _categorize_staged(request: Request) -> Response:
                 return changed, None, by_hand
             try:
                 files, _ = staging.commit_with_copy(
-                    conn, state.database, owner=owner, now=state.clock(), file_ids=selected
+                    conn,
+                    state.database,
+                    owner=owner,
+                    now=state.clock(),
+                    file_ids=selected,
+                    allow_uncategorized=allow_uncat,
+                    unmatched=state.unmatched,
                 )
-            except (staging.StagingError, ReconciliationError) as exc:
+            except (
+                staging.StagingError,
+                ReconciliationError,
+                store.UnknownCategoryError,
+            ) as exc:
                 raise _CommitRefusedError(f"Not committed: {wire.sentence(exc)}") from exc
             return changed, len(files), by_hand
         finally:
@@ -1574,6 +1693,7 @@ routes = [
     Route("/import", _staged, name="api_staged"),
     Route("/import", _upload, methods=["POST"], name="api_upload"),
     Route("/import/maturities", _look_up, methods=["POST"], name="api_look_up"),
+    Route("/import/resolve", _resolve_import, methods=["POST"], name="api_resolve_import"),
     Route("/import/categories", _categorize_staged, methods=["POST"], name="api_categorize_staged"),
     Route("/import/discard", _discard_staged, methods=["POST"], name="api_discard_staged"),
     Route("/import/category", _add_category, methods=["POST"], name="api_add_category"),

@@ -14,6 +14,7 @@
 	import UploadResult from '#lib/import/UploadResult.svelte';
 	import Waiting from '#lib/import/Waiting.svelte';
 	import { fresh, toSend, type GroupChoice } from '#lib/import/choices.js';
+	import type { ResolvePayload } from '#lib/import/resolve.js';
 	import {
 		evaluateReadiness,
 		sameSelection,
@@ -53,20 +54,29 @@
 	const pending = $derived(toSend(staged.groups, chosen, own, rows));
 	// Live per-file readiness, counting unsaved categories chosen here, which the commit saves first.
 	const readiness = $derived(evaluateReadiness(staged.files, staged.rows, pending));
+	const committableIds = $derived(
+		readiness.filter((item) => item.committable).map((item) => item.id)
+	);
 	const readyIds = $derived(readiness.filter((item) => item.ready).map((item) => item.id));
 
 	let selectedOwner = '';
-	let prevReady = new Set<number>();
+	let prevCommittable = new Set<number>();
 	let selected = $state<number[]>([]);
 	$effect.pre(() => {
-		const [who, files, ready] = [staged.owner, staged.files, readyIds];
+		const [who, files, committable] = [staged.owner, staged.files, committableIds];
 		untrack(() => {
 			const reset = who !== selectedOwner;
-			selected = syncSelection(selected, files, ready, prevReady, reset);
+			selected = syncSelection(selected, files, committable, prevCommittable, reset);
 			selectedOwner = who;
-			prevReady = new Set(ready);
+			prevCommittable = new Set(committable);
 		});
 	});
+	const selectedSet = $derived(new Set(selected));
+	const selectedUncategorized = $derived(
+		readiness
+			.filter((item) => selectedSet.has(item.id))
+			.reduce((sum, item) => sum + item.uncategorized, 0)
+	);
 
 	function toggleFile(id: number) {
 		selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
@@ -79,6 +89,9 @@
 	let answer = $state<Upload | null>(null);
 	let uploading = $state(false);
 	let looking = $state(false);
+	let resolving = $state(false);
+	let lookupFailed = $state(false);
+	let resolveError = $state<string | null>(null);
 	let removing = $state<number | 'selected' | 'all' | null>(null);
 	let saving = $state<'save' | 'commit-selected' | 'commit-ready' | null>(null);
 	let problems = $state<string[]>([]);
@@ -88,7 +101,7 @@
 	let adding = $state<string | null>(null);
 	let added = $state<Record<string, boolean>>({});
 	let offerErrors = $state<Record<string, string>>({});
-	const busy = $derived(removing !== null || saving !== null || uploading || looking);
+	const busy = $derived(removing !== null || saving !== null || uploading || looking || resolving);
 
 	function clearOffers() {
 		offers = [];
@@ -105,6 +118,8 @@
 		void owner;
 		untrack(() => {
 			answer = null;
+			lookupFailed = false;
+			resolveError = null;
 			committed = null;
 			problems = [];
 			clearOffers();
@@ -116,6 +131,8 @@
 		form.set('owner', staged.owner);
 		for (const file of files) form.append('file', file);
 		uploading = true;
+		lookupFailed = false;
+		resolveError = null;
 		committed = null;
 		clearOffers();
 		try {
@@ -128,11 +145,48 @@
 
 	async function lookUp(held: string) {
 		looking = true;
+		resolveError = null;
 		try {
-			answer = (await send<Upload>('/api/import/maturities', { held }, token)).sent;
+			const done = await send<Upload>('/api/import/maturities', { held }, token);
+			if (!done.ok && done.sent.held === undefined && !done.sent.undated && answer?.held) {
+				lookupFailed = true;
+				resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+				return;
+			}
+			answer = done.sent;
+			lookupFailed = Boolean(done.sent.lookup_failed);
 			await invalidate('api:import');
 		} finally {
 			looking = false;
+		}
+	}
+
+	async function resolveMetadata(payload: ResolvePayload) {
+		resolving = true;
+		resolveError = null;
+		try {
+			const done = await send<Upload>('/api/import/resolve', payload, token);
+			if (!done.ok) {
+				if (done.sent.held === null) {
+					answer = done.sent;
+					lookupFailed = false;
+				} else if (done.sent.held && done.sent.held !== payload.held) {
+					answer = done.sent;
+					lookupFailed = Boolean(done.sent.lookup_failed);
+				} else if (done.sent.held) {
+					answer = done.sent;
+					if (done.sent.lookup_failed) lookupFailed = true;
+				} else {
+					resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
+				}
+				await invalidate('api:import');
+				return;
+			}
+			answer = done.sent;
+			lookupFailed = false;
+			await invalidate('api:import');
+		} finally {
+			resolving = false;
 		}
 	}
 
@@ -193,11 +247,13 @@
 		const commit = mode !== 'save';
 		const fileIds =
 			mode === 'commit-selected' ? selected : mode === 'commit-ready' ? readyIds : undefined;
+		const allowUncategorized = mode === 'commit-selected' && selectedUncategorized > 0;
 		saving = mode;
 		problems = [];
 		clearOffers();
 		const payload: Record<string, unknown> = { owner: staged.owner, choices: pending, commit };
 		if (fileIds !== undefined) payload.file_ids = fileIds;
+		if (allowUncategorized) payload.allow_uncategorized = true;
 		try {
 			const done = await send<CategorizeResult>('/api/import/categories', payload, token);
 			if (done.ok) {
@@ -300,7 +356,16 @@
 
 {#if answer}
 	<div class="mt-4">
-		<UploadResult {answer} owner={staged.owner} {looking} onlookup={lookUp} />
+		<UploadResult
+			{answer}
+			owner={staged.owner}
+			{looking}
+			{resolving}
+			{lookupFailed}
+			{resolveError}
+			onlookup={lookUp}
+			onresolve={resolveMetadata}
+		/>
 	</div>
 {/if}
 
@@ -366,7 +431,12 @@
 				>
 					{saving === 'commit-selected'
 						? t('import.committing')
-						: t('import.commitSelectedCta', { count: selected.length })}
+						: selectedUncategorized > 0
+							? t('import.commitSelectedUncategorizedCta', {
+									count: selected.length,
+									uncategorized: selectedUncategorized
+								})
+							: t('import.commitSelectedCta', { count: selected.length })}
 				</button>
 				{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
 					<button
@@ -391,7 +461,9 @@
 					</button>
 				{/if}
 				<p class="text-caption text-ink-muted">
-					{t('import.commitHint')}
+					{selectedUncategorized > 0
+						? t('import.commitUncategorizedHint', { category: staged.unmatched })
+						: t('import.commitHint')}
 				</p>
 			</div>
 

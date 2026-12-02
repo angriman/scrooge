@@ -10,10 +10,17 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from scrooge import categories, classification, router
-from scrooge.classification import Instrument, Rule
+from scrooge.classification import Instrument, Rule, UnknownInstrumentError
 from scrooge.errors import ExtractionError
 from scrooge.extractors.common import month_end, month_start
-from scrooge.models import Extraction, Kind, PensionCertificate, SecurityTrade, Transaction
+from scrooge.models import (
+    Extraction,
+    Holding,
+    Kind,
+    PensionCertificate,
+    SecurityTrade,
+    Transaction,
+)
 from scrooge.validation import CardBillMismatchError, check_balances
 
 CARD_SOURCE = "swisscard"
@@ -98,21 +105,27 @@ def relabel(statements: Sequence[Statement], labels: Mapping[str, str]) -> list[
 def resolve_holdings(
     statements: Sequence[Statement], instruments: Mapping[str, Instrument]
 ) -> list[Statement]:
-    """Apply `instruments.yaml` to what statements say was held, as `process` does to trades."""
+    """Apply `instruments.yaml` to what statements say was held, collecting every missing tab."""
     resolved: list[Statement] = []
+    missing: list[str] = []
     for statement in statements:
         held = statement.extraction.holdings
+        if not held:
+            resolved.append(statement)
+            continue
+        items: list[Holding] = []
+        for holding in held:
+            try:
+                items.append(classification.resolve_holding(holding, instruments))
+            except UnknownInstrumentError as exc:
+                for ticker in exc.tickers:
+                    if ticker not in missing:
+                        missing.append(ticker)
         resolved.append(
-            replace(
-                statement,
-                extraction=replace(
-                    statement.extraction,
-                    holdings=tuple(classification.resolve_holding(h, instruments) for h in held),
-                ),
-            )
-            if held
-            else statement
+            replace(statement, extraction=replace(statement.extraction, holdings=tuple(items)))
         )
+    if missing:
+        raise UnknownInstrumentError(tickers=missing)
     return resolved
 
 

@@ -54,17 +54,25 @@ describe('evaluateReadiness', () => {
 		];
 
 		const statuses = evaluateReadiness(files, [], []);
-		expect(statuses.map((s) => ({ id: s.id, ready: s.ready, reasons: s.reasons }))).toEqual([
-			{ id: 1, ready: true, reasons: [] },
+		expect(
+			statuses.map((s) => ({
+				id: s.id,
+				committable: s.committable,
+				ready: s.ready,
+				reasons: s.reasons
+			}))
+		).toEqual([
+			{ id: 1, committable: true, ready: true, reasons: [] },
 			{
 				id: 2,
+				committable: false,
 				ready: false,
 				reasons: ['IBKR USD: missing statement between 2026-08-31 and 2026-09-30']
 			}
 		]);
 	});
 
-	it('flips a file and its dependent successors to ready once pending choices cover its rows', () => {
+	it('keeps reconciled files with uncategorized rows committable while tracking strict readiness', () => {
 		const sep = file({ id: 1, filename: 'migros-sep.csv', ready: false, uncategorized: 2 });
 		const oct = file({
 			id: 2,
@@ -88,22 +96,42 @@ describe('evaluateReadiness', () => {
 			row({ id: 'r3', statement: 2, category: 'Groceries', side: 'expenses' })
 		];
 
-		// Before assigning categories: sep blocked by 2 uncategorized, oct waiting on sep, nov waiting on oct.
+		// Before assigning categories: sep/oct/nov are structurally committable (no waitingOn),
+		// but ready stays false until sep's 2 uncategorized rows are categorized.
 		const before = evaluateReadiness([sep, oct, nov], rows, []);
-		expect(before[0]).toMatchObject({ id: 1, ready: false, uncategorized: 2, waitingOn: [] });
-		expect(before[1]).toMatchObject({ id: 2, ready: false, uncategorized: 0, waitingOn: [sep] });
-		expect(before[2]).toMatchObject({ id: 3, ready: false, uncategorized: 0, waitingOn: [oct] });
+		expect(before[0]).toMatchObject({
+			id: 1,
+			committable: true,
+			ready: false,
+			uncategorized: 2,
+			waitingOn: []
+		});
+		expect(before[1]).toMatchObject({
+			id: 2,
+			committable: true,
+			ready: false,
+			uncategorized: 0,
+			waitingOn: []
+		});
+		expect(before[2]).toMatchObject({
+			id: 3,
+			committable: true,
+			ready: false,
+			uncategorized: 0,
+			waitingOn: []
+		});
 
-		// Assigning only 1 of 2 rows keeps sep (and oct, nov) blocked with uncategorized: 1.
+		// Assigning only 1 of 2 rows reduces uncategorized to 1 while keeping ready false.
 		const partial: Sent[] = [{ ids: ['r1'], category: 'Groceries', rule: false }];
 		const half = evaluateReadiness([sep, oct, nov], rows, partial);
-		expect(half[0]).toMatchObject({ id: 1, ready: false, uncategorized: 1 });
-		expect(half[1].ready).toBe(false);
-		expect(half[2].ready).toBe(false);
+		expect(half[0]).toMatchObject({ id: 1, committable: true, ready: false, uncategorized: 1 });
+		expect(half[1]).toMatchObject({ committable: true, ready: false });
+		expect(half[2]).toMatchObject({ committable: true, ready: false });
 
 		// Assigning both rows flips sep, oct, and nov to ready immediately.
 		const complete: Sent[] = [{ ids: ['r1', 'r2'], category: 'Groceries', rule: false }];
 		const after = evaluateReadiness([sep, oct, nov], rows, complete);
+		expect(after.map((s) => s.committable)).toEqual([true, true, true]);
 		expect(after.map((s) => s.ready)).toEqual([true, true, true]);
 		expect(after.map((s) => s.waitingOn)).toEqual([[], [], []]);
 	});
@@ -120,9 +148,14 @@ describe('evaluateReadiness', () => {
 		const dec = file({ id: 3, filename: 'dec.csv', ready: false, requires: [2] });
 
 		const statuses = evaluateReadiness([sep, nov, dec], [], []);
-		expect(statuses[0].ready).toBe(true);
-		expect(statuses[1]).toMatchObject({ id: 2, ready: false, waitingOn: [] });
-		expect(statuses[2]).toMatchObject({ id: 3, ready: false, waitingOn: [nov] });
+		expect(statuses[0]).toMatchObject({ committable: true, ready: true });
+		expect(statuses[1]).toMatchObject({ id: 2, committable: false, ready: false, waitingOn: [] });
+		expect(statuses[2]).toMatchObject({
+			id: 3,
+			committable: false,
+			ready: false,
+			waitingOn: [nov]
+		});
 	});
 });
 

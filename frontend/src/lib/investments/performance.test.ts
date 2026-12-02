@@ -557,15 +557,29 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(resolvePointIndex('ArrowLeft', null, 0)).toBeUndefined();
 	});
 
-	it('wires PerformanceHero with TWR % default, single-axis toggle, and disabled benchmarks in Absolute mode', () => {
+	it('wires PerformanceHero with TWR % / Absolute / Attribution modes, AccountsPicker, and fixed layout boxes', () => {
 		const heroSource = readFileSync(new URL('./PerformanceHero.svelte', import.meta.url), 'utf8');
 		const pickerSource = readFileSync(new URL('./BaselinePicker.svelte', import.meta.url), 'utf8');
+		const accountsPickerSource = readFileSync(
+			new URL('./AccountsPicker.svelte', import.meta.url),
+			'utf8'
+		);
+		const perfChartSource = readFileSync(
+			new URL('../charts/PerformanceChart.svelte', import.meta.url),
+			'utf8'
+		);
 
-		expect(heroSource).toContain("let mode = $state<ChartMode>('twr');");
 		expect(heroSource).toContain("t('investments.chartModeTwr')");
 		expect(heroSource).toContain("t('investments.chartModeAbsolute')");
-		expect(heroSource).toContain('twrPlot(performance.series, frame)');
-		expect(heroSource).toContain('absolutePlot(performance.series, frame)');
+		expect(heroSource).toContain("t('investments.chartModeAttribution')");
+		expect(heroSource).toContain('<AccountsPicker');
+		expect(heroSource).toContain('<PerformanceChart');
+		expect(heroSource).toContain('<SeriesLegend');
+		expect(heroSource).toContain("t('investments.perfByHolding')");
+		expect(heroSource).toContain("t('investments.perfByAccount')");
+		expect(heroSource).toContain("t('investments.perfTopButton'");
+		expect(heroSource).toContain('twrPlot(series, frame)');
+		expect(heroSource).toContain('absolutePlot(series, frame)');
 		expect(heroSource).not.toContain('dualPlot');
 		expect(heroSource).toContain('right: 12');
 		expect(heroSource).toContain("disabled={mode === 'absolute'}");
@@ -573,8 +587,29 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain("t('investments.switchToTwr')");
 		expect(heroSource).toContain("t('investments.switchToAbsolute')");
 		expect(heroSource).toContain('data-chart-readout');
+		expect(heroSource).toContain('data-hero-header');
+		expect(heroSource).toContain('data-hero-toolbar');
+		expect(heroSource).toContain('data-chart-box');
+		expect(heroSource).toContain('data-legend-box');
+		expect(heroSource).toContain('h-[312px] rounded-panel border border-line bg-sunken/25 p-3');
+		expect(heroSource).toContain('mt-4 h-20 overflow-y-auto');
 		expect(heroSource).toContain("t('investments.portfolioValueLegend')");
 		expect(heroSource).toContain("t('investments.netInvestedLegend')");
 		expect(pickerSource).toContain('if (disabled && open) open = false;');
+		expect(pickerSource).toContain('baselines.rebalanceNote');
+		expect(accountsPickerSource).toContain(
+			"aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}"
+		);
+		expect(accountsPickerSource).toContain("t('investments.perfAccountOnly')");
+		expect(perfChartSource).toContain("t('investments.viewPerformance')");
+		expect(perfChartSource).not.toContain("t('overview.viewPerformance')");
+		expect(perfChartSource).toContain('<LineChart');
+		expect(perfChartSource).not.toContain('stackDiverging');
+		expect(perfChartSource).toContain('stroke-panel stroke-[5]');
+		expect(perfChartSource).toContain('stroke-ink stroke-[2.5]');
+		expect(perfChartSource).toContain('<Rule y={0}');
+		expect(perfChartSource).toContain('y0={() => 0}');
+		expect(perfChartSource).toContain('strokeWidth={14}');
+		expect(perfChartSource).toContain('data-chart-slice={s.key}');
 	});
 });

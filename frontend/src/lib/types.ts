@@ -613,6 +613,8 @@ export interface Staged {
 	choices: Transactions['choices'];
 	/** What a new expense category can go under. */
 	under: string[];
+	/** Localized label of the fallback category used when committing with uncategorized rows. */
+	unmatched: string;
 	rules: boolean;
 	/** Whether bills without a maturity can be looked up. */
 	lookup: boolean;
@@ -642,9 +644,17 @@ export interface Imported {
 	later: number;
 }
 
-/** What an upload, or a look-up of its bills, answered. */
+/** What an upload, look-up, or inline metadata resolution answered. */
 export interface Upload {
 	imported?: Imported;
+	/** Held upload token when missing instrument metadata can be resolved inline. */
+	held?: string | null;
+	/** Instrument tickers missing an asset tab (`Stocks`, `ETFs`, or `Bonds`). */
+	instruments?: string[];
+	/** T-bill CUSIPs missing a maturity date. */
+	bills?: string[];
+	/** True when a TreasuryDirect lookup failed or left bills unresolved. */
+	lookup_failed?: boolean;
 	/** Bills it stopped on, and the key that imports the same files once they are looked up. */
 	undated?: { bills: string[]; held: string | null };
 	notice?: string | null;
@@ -989,10 +999,13 @@ export interface PortfolioPerformanceReport {
 	base: Day | null;
 	last: Day | null;
 	through: Day | null;
+	history_first: Day | null;
+	history_last: Day | null;
 	accounts: PortfolioAccountChoice[];
 	totals: Measured | null;
 	values: Amount[];
 	returns: (Amount | null)[];
+	series: InvestedDay[];
 	by_account: PortfolioSlice[];
 	by_holding: PortfolioSlice[];
 	baselines: PortfolioBaseline[];

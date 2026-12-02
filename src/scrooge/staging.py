@@ -682,19 +682,40 @@ def _selected_files(
     return chosen
 
 
-def commit(
+def _assign_unmatched(
+    conn: sqlite3.Connection, owner_id: int, file_ids: Sequence[int], unmatched: str
+) -> None:
+    """Assign remaining uncategorized rows in `file_ids` to `unmatched` (or `categories.UNSORTED`),
+    preserving each row's kind (so transfers remain excluded from cash flow) and writing no
+    override."""
+    rows = store.waiting_in_files(conn, owner_id, file_ids)
+    if not rows:
+        return
+    fallback = unmatched.strip() or categories.UNSORTED
+    category = store.category_key(conn, fallback)
+    leaves = store.leaf_categories(conn)
+    for row in rows:
+        chosen = store.category_id_for(leaves, category, from_nano(row.amount_nano), fallback)
+        store.set_category(conn, row.id, chosen, "rule", row.kind)
+
+
+def commit(  # noqa: PLR0913  # owner, time, selection, and uncategorized fallback
     conn: sqlite3.Connection,
     *,
     owner: str,
     now: datetime,
     file_ids: Sequence[int] | None = None,
+    allow_uncategorized: bool = False,
+    unmatched: str = "",
 ) -> list[store.StatementFile]:
     """Make every statement staged for `owner` (or only `file_ids` when given) visible to the
     dashboards; returns them.
 
-    Refused while a selected staged row has no category, while a selected subset introduces a
-    chronological hole or touches overlapping staged files, or while a statement balance does
-    not follow from the one before it (a missing statement), or holdings do not.
+    Refused while a selected staged row has no category (unless `allow_uncategorized` is True,
+    which files remaining uncategorized rows under `unmatched` or `categories.UNSORTED` atomically
+    inside the commit transaction), while a selected subset introduces a chronological hole or
+    touches overlapping staged files, or while a statement balance does not follow from the one
+    before it (a missing statement), or holdings do not.
     """
     with db.transaction(conn):
         owner_id = store.owner_id(conn, owner)
@@ -706,15 +727,19 @@ def commit(
             selected_ids = [f.id for f in files]
         if owner_id is None or not files:
             return []
-        pending = store.uncategorized(conn, owner_id, file_ids=selected_ids)
-        if pending:
-            msg = f"{pending} staged transactions still need a category"
-            raise UncategorizedRowsError(msg)
+        if not allow_uncategorized:
+            pending = store.uncategorized(conn, owner_id, file_ids=selected_ids)
+            if pending:
+                msg = f"{pending} staged transactions still need a category"
+                raise UncategorizedRowsError(msg)
         if selected_ids is not None:
             _check_order(conn, owner_id, set(selected_ids))
         for gap in _unsettled(conn, owner_id, file_ids=selected_ids):
             raise gap
-        store.commit_files(conn, [f.id for f in files], db.timestamp(now))
+        committed_ids = [f.id for f in files]
+        if allow_uncategorized:
+            _assign_unmatched(conn, owner_id, committed_ids, unmatched)
+        store.commit_files(conn, committed_ids, db.timestamp(now))
         return files
 
 
@@ -884,13 +909,15 @@ def prune_copies(database: Path, *, keep: Path) -> list[Path]:
     return removed
 
 
-def commit_with_copy(
+def commit_with_copy(  # noqa: PLR0913  # owner, time, selection, and uncategorized fallback
     conn: sqlite3.Connection,
     database: Path,
     *,
     owner: str,
     now: datetime,
     file_ids: Sequence[int] | None = None,
+    allow_uncategorized: bool = False,
+    unmatched: str = "",
 ) -> tuple[list[store.StatementFile], Path | None]:
     """Commit what is staged for `owner` (or only `file_ids` when given) after saving a copy of
     the database next to it.
@@ -901,7 +928,14 @@ def commit_with_copy(
     """
     copy = copy_before(conn, database, now)
     try:
-        done = commit(conn, owner=owner, now=now, file_ids=file_ids)
+        done = commit(
+            conn,
+            owner=owner,
+            now=now,
+            file_ids=file_ids,
+            allow_uncategorized=allow_uncategorized,
+            unmatched=unmatched,
+        )
     except BaseException:
         copy.unlink()
         raise

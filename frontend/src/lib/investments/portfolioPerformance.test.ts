@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type {
 	PortfolioAccountChoice,
 	PortfolioPerformanceReport,
 	PortfolioSlice
 } from '#lib/types.js';
 import {
+	accountKindLabel,
 	accountsButtonLabel,
 	accountsParamFor,
 	choiceState,
@@ -94,13 +96,25 @@ describe('portfolioPerformance helpers', () => {
 		expect(sanitizeAccountsParam('*', 'Anna')).toBe('*');
 	});
 
-	it('formats the accounts trigger label for default, single, and partial selections', () => {
+	it('formats the accounts trigger label and kind labels in English and Italian', () => {
 		expect(accountsButtonLabel(CHOICES, true)).toBe('Accounts');
 		const solo = CHOICES.map((c) => ({ ...c, included: c.key === 'Lukas:IBKR' }));
 		expect(accountsButtonLabel(solo, true)).toBe('IBKR (Lukas)');
 		expect(accountsButtonLabel(solo, false)).toBe('IBKR');
 		const customTwo = CHOICES.map((c) => ({ ...c, included: c.key !== 'Anna:Pillar 3a' }));
 		expect(accountsButtonLabel(customTwo, true)).toBe('2 of 3 accounts');
+		expect(accountKindLabel('investment')).toBe('Investment');
+		expect(accountKindLabel('pillar3a')).toBe('Pillar 3a');
+
+		setLanguage('it');
+		try {
+			expect(accountsButtonLabel(CHOICES, true)).toBe('Conti');
+			expect(accountsButtonLabel(customTwo, true)).toBe('2 di 3 conti');
+			expect(accountKindLabel('investment')).toBe('Investimenti');
+			expect(accountKindLabel('pillar3a')).toBe('Pilastro 3a');
+		} finally {
+			setLanguage('en');
+		}
 	});
 
 	it('handles multi-currency sub-accounts for tri-state, URL encoding, labels, and owner sanitization', () => {
@@ -287,6 +301,8 @@ describe('portfolioPerformance helpers', () => {
 			base: '2025-12-31',
 			last: '2026-09-30',
 			through: '2026-09-30',
+			history_first: '2025-01-01',
+			history_last: '2026-09-30',
 			accounts: CHOICES,
 			totals: {
 				start: '1000.00',
@@ -300,6 +316,32 @@ describe('portfolioPerformance helpers', () => {
 			},
 			values: ['0.00', '160.00', '330.00'],
 			returns: ['0.00', '14.50', '28.00'],
+			series: [
+				{
+					day: '2025-12-31',
+					value: '1000.00',
+					invested: '1000.00',
+					benchmarks: [],
+					twr: '0.00',
+					benchmark_returns: []
+				},
+				{
+					day: '2026-05-01',
+					value: '1160.00',
+					invested: '1000.00',
+					benchmarks: [],
+					twr: '14.50',
+					benchmark_returns: []
+				},
+				{
+					day: '2026-09-30',
+					value: '1330.00',
+					invested: '1000.00',
+					benchmarks: [],
+					twr: '28.00',
+					benchmark_returns: []
+				}
+			],
 			by_account: [],
 			by_holding: [isinFund, secondHolding, trading],
 			baselines: [],

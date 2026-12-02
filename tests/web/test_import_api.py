@@ -1,21 +1,28 @@
 """The import of the app's own pages, through `/api/import`: from the files to what is
 committed."""
 
+import dataclasses
 import hashlib
 import io
 import zipfile
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories
+from scrooge import categories, classification, staging
+from scrooge.models import CashBalance, Kind
+from scrooge.storage import db
 from scrooge.web import app as webapp
 from scrooge.web import uploads as uploads_
+from tests.conftest import INSTRUMENTS_YAML, MATURED
 from tests.fakes import FakeMaturities
-from tests.storage.helpers import PEOPLE
-from tests.web.builders import Site
+from tests.storage.helpers import PEOPLE, batch, statement, txn
+from tests.web.builders import BUILT, CLICKED, Site
 from tests.web.test_maturity_lookup import BILL, MATURES, undated
 
 
@@ -379,6 +386,333 @@ def test_a_rule_is_added_only_for_someone_the_config_names_and_never_on_a_copy(
     assert copy.post("/api/import/rules", json=sent, headers=_headers(site)).status_code == 403
 
 
+def _tasty_with_extra_trade(site: Site, symbol: str, instrument_type: str = "Equity") -> None:
+    tasty = site.folder / "tastytrade.csv"
+    extra = (
+        f"2026-09-05T14:00:00+0200,Trade,Buy to Open,BUY_TO_OPEN,{symbol},{instrument_type},"
+        f'Bought 5 {symbol} @ 10.00,"-50.00",5,-10.00,0.00,0.00,,,,,,,900000099,"-50.00",USD\n'
+    )
+    tasty.write_text(tasty.read_text(encoding="utf-8") + extra, encoding="utf-8")
+
+
+def test_unknown_instrument_tabs_are_resolved_inline_and_restaged(site: Site) -> None:
+    # Existing entry for WIDG has price_symbol but no tab; BETA is completely unlisted.
+    site.setup.instruments.write_text(
+        "# Keep comment\n"
+        "instruments:\n"
+        "  WIDG: {price_symbol: WIDG.DE}\n"
+        f"  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    _tasty_with_extra_trade(site, "BETA")
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG", "BETA"]
+    assert stopped["bills"] == []
+    assert "undated" not in stopped
+    key = stopped["held"]
+    assert isinstance(key, str)
+    assert key
+
+    # Attempting TreasuryDirect lookup on a tab-only held batch returns 409 and keeps the token.
+    with_lookup = site.app(imports=site.setup, maturities=FakeMaturities({BILL: MATURES}))
+    stopped2 = with_lookup.post(
+        "/api/import",
+        data={"owner": "Lukas"},
+        files=site.uploads("tastytrade.csv"),
+        headers=_headers(site),
+    ).json()
+    no_bills = with_lookup.post(
+        "/api/import/maturities", json={"held": stopped2["held"]}, headers=_headers(site)
+    )
+    assert no_bills.status_code == 409
+    assert no_bills.json()["held"] == stopped2["held"]
+
+    resolved = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs", "BETA": "Stocks"}},
+        headers=_headers(site),
+    )
+    assert resolved.status_code == 200
+    body = resolved.json()
+    assert body["errors"] == []
+    assert "WIDG (ETFs)" in body["notice"]
+    assert "BETA (Stocks)" in body["notice"]
+    assert body["imported"]["files"][0]["staged"] is True
+    assert site.count("statement_files") == 1
+
+    # Merged without clobbering existing price_symbol or header comment.
+    loaded = classification.load_instruments(site.setup.instruments)
+    assert loaded["WIDG"] == classification.Instrument(tab="ETFs", price_symbol="WIDG.DE")
+    assert loaded["BETA"] == classification.Instrument(tab="Stocks")
+    assert "# Keep comment\n" in site.setup.instruments.read_text(encoding="utf-8")
+
+    # Token is consumed after successful resolution.
+    again = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert again.status_code == 409
+    assert again.json()["held"] is None
+    assert "no longer kept" in again.json()["errors"][0]
+
+
+def test_ticker_classified_as_bonds_triggers_maturity_prompt_then_manual_resolve(
+    site: Site,
+) -> None:
+    site.setup.instruments.write_text(
+        f"instruments:\n  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG"]
+    first_key = stopped["held"]
+
+    # Classify WIDG as Bonds: saving succeeds, re-staging hits UnknownMaturityError for WIDG.
+    next_step = site.client.post(
+        "/api/import/resolve",
+        json={"held": first_key, "instruments": {"WIDG": "Bonds"}},
+        headers=_headers(site),
+    )
+    assert next_step.status_code == 409
+    body = next_step.json()
+    assert "WIDG (Bonds)" in body["notice"]
+    assert body["instruments"] == []
+    assert body["bills"] == ["WIDG"]
+    assert body["undated"] == {"bills": ["WIDG"], "held": None}
+    second_key = body["held"]
+    assert isinstance(second_key, str)
+    assert second_key != first_key
+
+    # Now supply the maturity inline; merges into {tab: Bonds} and stages cleanly.
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": second_key, "maturities": {"WIDG": "2027-06-15"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+    assert classification.load_instruments(site.setup.instruments)["WIDG"] == (
+        classification.Instrument(tab="Bonds", maturity=date(2027, 6, 15))
+    )
+
+
+def test_partial_treasurydirect_lookup_saves_found_and_falls_back_to_manual_maturity(
+    site: Site,
+) -> None:
+    bill2 = "912797XX3"
+    _tasty_with_extra_trade(site, bill2, instrument_type="Fixed Income Security")
+    # Only BILL is known to TreasuryDirect; bill2 is unknown.
+    undated(site, FakeMaturities({BILL: MATURES}))
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["bills"] == [BILL, bill2]
+    key = stopped["held"]
+    assert stopped["undated"] == {"bills": [BILL, bill2], "held": key}
+
+    partial = site.client.post("/api/import/maturities", json={"held": key}, headers=_headers(site))
+    assert partial.status_code == 409
+    body = partial.json()
+    assert body["held"] == key
+    assert body["bills"] == [bill2]
+    assert body["undated"] == {"bills": [bill2], "held": key}
+    assert body["lookup_failed"] is True
+    assert f"{BILL} matures on 2026-12-24" in body["notice"]
+    assert classification.load_instruments(site.setup.instruments)[BILL].maturity == MATURES
+
+    # Enter the remaining unknown bill's maturity manually without re-uploading.
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "maturities": {bill2: "2027-03-18"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+    assert classification.load_instruments(site.setup.instruments)[bill2].maturity == date(
+        2027, 3, 18
+    )
+
+
+def test_manual_maturity_works_when_treasurydirect_is_disabled(site: Site) -> None:
+    undated(site, None)
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["undated"] == {"bills": [BILL], "held": None}
+    key = stopped["held"]
+    assert isinstance(key, str)
+    assert key
+
+    done = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert site.count("statement_files") == 1
+
+
+def test_resolve_validation_config_and_expiry_errors_preserve_or_clear_held(site: Site) -> None:
+    site.setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    assert stopped["instruments"] == ["WIDG"]
+    assert stopped["bills"] == [BILL]
+    key = stopped["held"]
+
+    # Bad JSON shapes return 400 and leave held intact.
+    for bad in (
+        {"held": key, "extra": 1},
+        {"held": ""},
+        {"held": key, "instruments": "ETFs"},
+        {"held": key, "maturities": ["2026-12-24"]},
+    ):
+        resp = site.client.post("/api/import/resolve", json=bad, headers=_headers(site))
+        assert resp.status_code == 400
+    resp_list = site.client.post("/api/import/resolve", json=["nope"], headers=_headers(site))
+    assert resp_list.status_code == 400
+
+    # Domain validation errors return 400 with held prompt still attached.
+    for invalid in (
+        {"held": key, "instruments": {}, "maturities": {}},
+        {"held": key, "instruments": {"OTHER": "Stocks"}},
+        {"held": key, "instruments": {"WIDG": "Crypto"}},
+        {"held": key, "maturities": {"OTHER": "2026-12-24"}},
+        {"held": key, "maturities": {BILL: "2026-02-30"}},
+    ):
+        resp = site.client.post("/api/import/resolve", json=invalid, headers=_headers(site))
+        assert resp.status_code == 400
+        assert resp.json()["held"] == key
+        assert resp.json()["instruments"] == ["WIDG"]
+        assert resp.json()["bills"] == [BILL]
+
+    # Malformed instruments.yaml returns 409 while preserving held so fixing & retrying works.
+    site.setup.instruments.write_text("instruments: [\n", encoding="utf-8")
+    broken = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert broken.status_code == 409
+    assert broken.json()["held"] == key
+
+    # Restore valid instruments.yaml and retry with the same held key -> succeeds.
+    site.setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    ok = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}, "maturities": {BILL: "2026-12-24"}},
+        headers=_headers(site),
+    )
+    assert ok.status_code == 200
+    assert site.count("statement_files") == 1
+
+    # Expired held token returns 409 with held=None.
+    site.setup.instruments.write_text(
+        INSTRUMENTS_YAML.replace("  WIDG: {tab: ETFs}\n", "") + MATURED, encoding="utf-8"
+    )
+    stopped2 = _upload(site, "tastytrade.csv")
+    key2 = stopped2["held"]
+    kept = site.client.app.state.held  # type: ignore[attr-defined]  # Starlette app behind client
+    kept[key2] = replace(kept[key2], until=CLICKED)
+    expired = site.client.post(
+        "/api/import/resolve",
+        json={"held": key2, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert expired.status_code == 409
+    assert expired.json()["held"] is None
+    assert "no longer kept" in expired.json()["errors"][0]
+    assert key2 not in kept
+
+
+def test_resolve_enforces_token_origin_and_configuration(site: Site) -> None:
+    # Missing X-Token -> 403.
+    assert site.client.post("/api/import/resolve", json={"held": "x"}).status_code == 403
+    # Wrong Origin -> 403.
+    assert (
+        site.client.post(
+            "/api/import/resolve",
+            json={"held": "x"},
+            headers={**_headers(site), "Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+    # App without imports -> 404.
+    no_imports = site.app()
+    assert (
+        no_imports.post(
+            "/api/import/resolve", json={"held": "x"}, headers=_headers(site)
+        ).status_code
+        == 404
+    )
+    # App with imports but instruments_path=None -> 404 and upload emits held=None.
+    no_inst = site.app(imports=site.setup)
+    no_inst.app.state.instruments_path = None  # type: ignore[attr-defined]  # Starlette app state
+    site.setup.instruments.write_text(
+        INSTRUMENTS_YAML.replace("  WIDG: {tab: ETFs}\n", "") + MATURED, encoding="utf-8"
+    )
+    stopped = no_inst.post(
+        "/api/import",
+        data={"owner": "Lukas"},
+        files=site.uploads("tastytrade.csv"),
+        headers=_headers(site),
+    )
+    assert stopped.status_code == 409
+    assert stopped.json()["held"] is None
+    assert (
+        no_inst.post("/api/import/resolve", json={"held": "x"}, headers=_headers(site)).status_code
+        == 404
+    )
+
+
+def test_post_resolve_and_post_lookup_staging_refusal_clears_held_and_keeps_notice(
+    site: Site,
+) -> None:
+    # 1. Post-resolve staging refusal (malformed categories.yaml) returns 409 with held=None,
+    # preserving the saved-metadata notice alongside the refusal error.
+    site.setup.instruments.write_text(
+        f"instruments:\n  {BILL}: {{maturity: 2026-12-24}}\n" + MATURED,
+        encoding="utf-8",
+    )
+    stopped = _upload(site, "tastytrade.csv")
+    assert stopped["status"] == 409
+    key = stopped["held"]
+    assert isinstance(key, str)
+
+    (site.folder / "categories.yaml").write_text("categories: 5\n", encoding="utf-8")
+    refused = site.client.post(
+        "/api/import/resolve",
+        json={"held": key, "instruments": {"WIDG": "ETFs"}},
+        headers=_headers(site),
+    )
+    assert refused.status_code == 409
+    body = refused.json()
+    assert body["held"] is None
+    assert "WIDG (ETFs)" in body["notice"]
+    assert body["errors"][0].startswith("Nothing was imported:")
+    assert site.count("statement_files") == 0
+
+    # 2. Post-lookup staging refusal returns 409 with held=None, notice, and refusal error.
+    (site.folder / "categories.yaml").unlink()
+    undated(site, FakeMaturities({BILL: MATURES}))
+    stopped2 = _upload(site, "tastytrade.csv")
+    assert stopped2["status"] == 409
+    key2 = stopped2["held"]
+    assert isinstance(key2, str)
+
+    (site.folder / "categories.yaml").write_text("categories: 5\n", encoding="utf-8")
+    refused2 = site.client.post(
+        "/api/import/maturities", json={"held": key2}, headers=_headers(site)
+    )
+    assert refused2.status_code == 409
+    body2 = refused2.json()
+    assert body2["held"] is None
+    assert f"{BILL} matures on 2026-12-24" in body2["notice"]
+    assert body2["errors"][0].startswith("Nothing was imported:")
+    assert site.count("statement_files") == 0
+
+
 def test_draft_reports_per_file_readiness_and_selective_commit_commits_subset(site: Site) -> None:
     _unruled(site)
     _upload(site, "Migros.csv", "Revolut Savings.tsv")
@@ -598,3 +932,240 @@ def test_bulk_discard_refuses_bad_payloads_committed_other_owner_csrf_and_readon
     )
     # Migros is still staged after all refused requests
     assert [f["id"] for f in _draft(site)["files"]] == [migros_file["id"]]
+
+
+def test_draft_includes_localized_unmatched_fallback_label(site: Site) -> None:
+    en = site.client.get("/api/import").json()
+    assert en["unmatched"] == categories.LABELS_EN[categories.UNSORTED]
+    it = site.client.get("/api/import", params={"lang": "it"}).json()
+    assert it["unmatched"] == categories.LABELS_IT[categories.UNSORTED]
+
+    custom_setup = dataclasses.replace(site.setup, unmatched=categories.GROCERIES)
+    client = site.app(imports=custom_setup)
+    assert (
+        client.get("/api/import").json()["unmatched"] == categories.LABELS_EN[categories.GROCERIES]
+    )
+    assert (
+        client.get("/api/import", params={"lang": "it"}).json()["unmatched"]
+        == categories.LABELS_IT[categories.GROCERIES]
+    )
+
+
+def test_commit_with_allow_uncategorized_commits_mixed_rows_surfaces_attention_and_allows_recat(
+    site: Site,
+) -> None:
+    # Stage a reconciled statement with uncategorized expense, income, and transfer rows.
+    conn = db.connect(site.database)
+    try:
+        mixed = [
+            txn(
+                "-42",
+                date=date(2026, 9, 4),
+                description="Corner Shop",
+                counterparty="Corner Shop",
+                category="",
+                source_file="mixed.csv",
+                source_ref="m1",
+            ),
+            txn(
+                "-18",
+                date=date(2026, 9, 5),
+                description="Coffee Stand",
+                counterparty="Coffee Stand",
+                category="",
+                source_file="mixed.csv",
+                source_ref="m2",
+            ),
+            txn(
+                "250",
+                date=date(2026, 9, 6),
+                description="Broker Transfer",
+                counterparty="Broker Transfer",
+                kind=Kind.TRANSFER,
+                category="",
+                source_file="mixed.csv",
+                source_ref="m3",
+            ),
+        ]
+        stmt = statement(
+            "migros",
+            mixed,
+            [CashBalance("Migros", "CHF", Decimal(1000), Decimal(1190))],
+            filename="mixed.csv",
+        )
+        staging.stage(conn, batch(stmt), BUILT)
+    finally:
+        conn.close()
+
+    draft = _draft(site)
+    [file] = draft["files"]
+    assert file["ready"] is False
+    assert file["uncategorized"] == 3
+
+    # Non-boolean allow_uncategorized is refused with 409 without mutating.
+    bad_flag = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": "yes"},
+        headers=_headers(site),
+    )
+    assert bad_flag.status_code == 409
+    assert "allow_uncategorized" in bad_flag.json()["errors"][0]
+
+    # allow_uncategorized=True with commit=False does not commit or assign Uncategorized.
+    no_commit = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": False, "allow_uncategorized": True},
+        headers=_headers(site),
+    )
+    assert no_commit.status_code == 200
+    assert no_commit.json()["committed"] is None
+    assert _draft(site)["waiting"] == 3
+
+    # Default/False allow_uncategorized still refuses commit.
+    strict = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": False},
+        headers=_headers(site),
+    )
+    assert strict.status_code == 409
+    assert strict.json()["errors"][0].startswith("Not committed:")
+
+    # Categorize 1 row inline and commit the remaining 2 (expense + transfer) as Uncategorized.
+    shop_id = next(r["id"] for r in draft["rows"] if r["description"] == "Corner Shop")
+    done = site.client.post(
+        "/api/import/categories",
+        json={
+            "owner": "Lukas",
+            "choices": [{"ids": [shop_id], "category": "Groceries", "rule": False}],
+            "commit": True,
+            "file_ids": [file["id"]],
+            "allow_uncategorized": True,
+        },
+        headers=_headers(site),
+    )
+    assert done.status_code == 200
+    assert (done.json()["changed"], done.json()["committed"]) == (1, 1)
+    assert _draft(site)["files"] == []
+
+    # Attention surfaces both committed Uncategorized rows even though unmatched is unset ("").
+    attn = site.client.get("/api/attention").json()
+    assert attn["unmatched"] is None
+    assert attn["uncategorised"] == [{"owner": "Lukas", "count": 2}]
+
+    # Transactions filter lists both rows and marks both changeable (including Kind.TRANSFER).
+    listed = site.client.get("/api/transactions", params={"category": "Uncategorized"}).json()
+    assert listed["count"] == 2
+    by_desc = {row["description"]: row for row in listed["rows"]}
+    assert by_desc["Coffee Stand"]["kind"] == "expense"
+    assert by_desc["Coffee Stand"]["changeable"] is True
+    assert by_desc["Broker Transfer"]["kind"] == "transfer"
+    assert by_desc["Broker Transfer"]["changeable"] is True
+
+    # Re-categorizing the deferred Kind.TRANSFER row on /api/transactions/category succeeds.
+    recat = site.client.post(
+        "/api/transactions/category",
+        json={
+            "owner": "Lukas",
+            "ids": [by_desc["Broker Transfer"]["id"]],
+            "category": "Own transfer",
+            "remember": False,
+        },
+        headers=_headers(site),
+    )
+    assert recat.status_code == 200
+    assert recat.json()["changed"] == 1
+    assert site.client.get("/api/attention").json()["uncategorised"] == [
+        {"owner": "Lukas", "count": 1}
+    ]
+
+
+def test_commit_allow_uncategorized_refuses_reconciliation_gap_and_unknown_unmatched(
+    site: Site,
+) -> None:
+    conn = db.connect(site.database)
+    try:
+        # Committed Aug closing 100, staged Oct opening 50 -> MissingStatementError
+        aug = statement(
+            "migros",
+            [
+                txn(
+                    "-10",
+                    date=date(2026, 8, 5),
+                    category=categories.GROCERIES,
+                    source_file="aug.csv",
+                    source_ref="a1",
+                )
+            ],
+            [CashBalance("Migros", "CHF", Decimal(110), Decimal(100))],
+            filename="aug.csv",
+            month=date(2026, 8, 1),
+        )
+        staging.stage(conn, batch(aug, month=date(2026, 8, 1)), BUILT)
+        staging.commit(conn, owner="Lukas", now=BUILT)
+        oct_stmt = statement(
+            "migros",
+            [
+                txn(
+                    "-5",
+                    date=date(2026, 10, 5),
+                    category="",
+                    source_file="oct.csv",
+                    source_ref="o1",
+                )
+            ],
+            [CashBalance("Migros", "CHF", Decimal(50), Decimal(45))],
+            filename="oct.csv",
+            month=date(2026, 10, 1),
+        )
+        staging.stage(conn, batch(oct_stmt, month=date(2026, 10, 1)), BUILT)
+    finally:
+        conn.close()
+
+    gap = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": [], "commit": True, "allow_uncategorized": True},
+        headers=_headers(site),
+    )
+    assert gap.status_code == 409
+    assert gap.json()["errors"][0].startswith("Not committed:")
+    assert _draft(site)["waiting"] == 1
+
+    # Reconciled file on another account with invalid `unmatched` returns 409 Not committed.
+    conn = db.connect(site.database)
+    try:
+        sep_stmt = statement(
+            "revolut",
+            [
+                txn(
+                    "-10",
+                    account="Revolut EUR",
+                    currency="EUR",
+                    date=date(2026, 9, 5),
+                    category="",
+                    source_file="sep.tsv",
+                    source_ref="s1",
+                )
+            ],
+            [CashBalance("Revolut EUR", "EUR", Decimal(100), Decimal(90))],
+            filename="sep.tsv",
+            month=date(2026, 9, 1),
+        )
+        staging.stage(conn, batch(sep_stmt, month=date(2026, 9, 1)), BUILT)
+    finally:
+        conn.close()
+
+    sep_id = next(f["id"] for f in _draft(site)["files"] if f["filename"] == "sep.tsv")
+    bad_unmatched = site.app(imports=dataclasses.replace(site.setup, unmatched="NoSuchCategory"))
+    refused = bad_unmatched.post(
+        "/api/import/categories",
+        json={
+            "owner": "Lukas",
+            "choices": [],
+            "commit": True,
+            "file_ids": [sep_id],
+            "allow_uncategorized": True,
+        },
+        headers=_headers(site),
+    )
+    assert refused.status_code == 409
+    assert refused.json()["errors"][0].startswith("Not committed:")

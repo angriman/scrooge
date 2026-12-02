@@ -12,7 +12,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scrooge import categories, classification, months, pipeline, portfolio_performance, staging
+from scrooge import (
+    cashflow,
+    categories,
+    classification,
+    months,
+    pipeline,
+    portfolio_performance,
+    staging,
+)
 from scrooge.categories import Extra
 from scrooge.extractors.migros import extract as extract_migros
 from scrooge.models import CashBalance, Holding, Kind, TypedHolding
@@ -4001,3 +4009,251 @@ def test_discard_many_recomputes_splits_pairs_and_preserves_balance_heirs(
         assert [who for _, _, who in marked(conn2)] == [None]
     finally:
         conn2.close()
+
+
+def test_commit_allow_uncategorized_assigns_fallback_preserves_transfers_and_excludes_from_cashflow(
+    conn: sqlite3.Connection,
+) -> None:
+    mixed = [
+        txn(
+            "-30",
+            description="waiting expense",
+            category="",
+            source_file="mixed.csv",
+            source_ref="1",
+        ),
+        txn(
+            "120",
+            description="waiting income",
+            kind=Kind.INCOME,
+            category="",
+            source_file="mixed.csv",
+            source_ref="2",
+        ),
+        txn(
+            "500",
+            description="broker deposit",
+            kind=Kind.TRANSFER,
+            category="",
+            source_file="mixed.csv",
+            source_ref="3",
+        ),
+        txn(
+            "-15",
+            description="already categorized",
+            category=categories.GROCERIES,
+            source_file="mixed.csv",
+            source_ref="4",
+        ),
+        txn(
+            "-200",
+            description="card settlement",
+            kind=Kind.INTERNAL,
+            category="",
+            source_file="mixed.csv",
+            source_ref="5",
+        ),
+    ]
+    closing = Decimal(1000) + sum((r.amount for r in mixed), Decimal(0))
+    stmt = statement(
+        "migros",
+        mixed,
+        [CashBalance("Migros", "CHF", Decimal(1000), closing)],
+        filename="mixed.csv",
+    )
+    staging.stage(conn, batch(stmt), NOW)
+
+    # Default commit still refuses uncategorized rows.
+    with pytest.raises(staging.UncategorizedRowsError, match="3 staged"):
+        staging.commit(conn, owner=OWNER, now=NOW)
+    assert rows(conn, "SELECT count(*) FROM committed_transactions") == [(0,)]
+
+    # Opt-in allow_uncategorized=True commits and assigns categories.UNSORTED without overrides.
+    committed = staging.commit(conn, owner=OWNER, now=NOW, allow_uncategorized=True)
+    assert [f.filename for f in committed] == ["mixed.csv"]
+    assert rows(conn, "SELECT count(*) FROM overrides") == [(0,)]
+
+    stored = {
+        desc: (kind, cat_key, cat_side, source)
+        for desc, kind, cat_key, cat_side, source in rows(
+            conn,
+            "SELECT t.description, t.kind, c.key, c.side, t.category_source "
+            "FROM transactions t LEFT JOIN categories c ON c.id = t.category_id",
+        )
+    }
+    assert stored == {
+        "waiting expense": ("expense", categories.UNSORTED, "expenses", "rule"),
+        "waiting income": ("income", categories.UNSORTED, "income", "rule"),
+        "broker deposit": ("transfer", categories.UNSORTED, "income", "rule"),
+        "already categorized": ("expense", categories.GROCERIES, "expenses", "rule"),
+        "card settlement": ("internal", None, None, None),
+    }
+
+    # Deferred transfer keeps kind='transfer' and is excluded from cashflow totals.
+    counted = cashflow.counted(conn, OWNER)
+    assert {(row.kind, row.leaf, from_nano(row.amount_nano)) for row in counted} == {
+        (Kind.EXPENSE, categories.UNSORTED, Decimal(-30)),
+        (Kind.INCOME, categories.UNSORTED, Decimal(120)),
+        (Kind.EXPENSE, categories.GROCERIES, Decimal(-15)),
+    }
+
+
+def test_commit_allow_uncategorized_honors_configured_unmatched_selective_ids_and_fast_path(
+    conn: sqlite3.Connection,
+) -> None:
+    # Fast path: allow_uncategorized=True with 0 waiting rows succeeds cleanly.
+    staging.stage(conn, batch(_named_migros("100", "-10", month=AUGUST, filename="clean.csv")), NOW)
+    clean_id = _file_id(conn, "clean.csv")
+    assert [
+        f.filename
+        for f in staging.commit(
+            conn, owner=OWNER, now=NOW, file_ids=[clean_id], allow_uncategorized=True
+        )
+    ] == ["clean.csv"]
+
+    # Two staged files with uncategorized rows: selective commit touches only the selected file
+    # and assigns the configured single-side custom `unmatched` category across signs.
+    custom = Extra("Prestiti", "expenses", "Prestiti")
+    migros_rows = [
+        txn(
+            "-40",
+            date=date(2026, 9, 5),
+            description="migros out",
+            category="",
+            source_file="migros_sep.csv",
+            source_ref="1",
+        ),
+        txn(
+            "60",
+            date=date(2026, 9, 6),
+            description="migros transfer in",
+            kind=Kind.TRANSFER,
+            category="",
+            source_file="migros_sep.csv",
+            source_ref="2",
+        ),
+    ]
+    migros_stmt = statement(
+        "migros",
+        migros_rows,
+        [CashBalance("Migros", "CHF", Decimal(90), Decimal(110))],
+        filename="migros_sep.csv",
+    )
+    rev_rows = [
+        txn(
+            "-25",
+            account="Revolut EUR",
+            currency="EUR",
+            date=date(2026, 9, 7),
+            description="revolut waiting",
+            category="",
+            source_file="rev_sep.tsv",
+            source_ref="3",
+        )
+    ]
+    rev_stmt = statement(
+        "revolut",
+        rev_rows,
+        [CashBalance("Revolut EUR", "EUR", Decimal(100), Decimal(75))],
+        filename="rev_sep.tsv",
+    )
+    staging.stage(conn, replace(batch(migros_stmt), categories=(custom,)), NOW)
+    staging.stage(conn, batch(rev_stmt), NOW)
+    migros_id = _file_id(conn, "migros_sep.csv")
+
+    done = staging.commit(
+        conn,
+        owner=OWNER,
+        now=NOW,
+        file_ids=[migros_id],
+        allow_uncategorized=True,
+        unmatched="Prestiti",
+    )
+    assert [f.filename for f in done] == ["migros_sep.csv"]
+    by_desc = dict(
+        rows(
+            conn,
+            "SELECT t.description, c.key FROM transactions t "
+            "LEFT JOIN categories c ON c.id = t.category_id "
+            "WHERE t.description IN ('migros out', 'migros transfer in', 'revolut waiting')",
+        )
+    )
+    assert by_desc == {
+        "migros out": "prestiti",
+        "migros transfer in": "prestiti",
+        "revolut waiting": None,
+    }
+
+
+def test_commit_allow_uncategorized_still_refuses_reconciliation_and_unknown_category(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "scrooge.db"
+    conn = db.connect(database)
+    try:
+        db.migrate(conn, NOW)
+        # Committed August closing at 90; staged October opens at 50 (gap -> MissingStatementError)
+        staging.stage(conn, month_of(AUGUST, "100", "-10"), NOW)
+        staging.commit(conn, owner=OWNER, now=NOW)
+        oct_row = txn(
+            "-20",
+            date=date(2026, 10, 5),
+            description="oct uncat",
+            category="",
+            source_file="oct_gap.csv",
+        )
+        oct_stmt = statement(
+            "migros",
+            [oct_row],
+            [CashBalance("Migros", "CHF", Decimal(50), Decimal(30))],
+            filename="oct_gap.csv",
+            month=OCTOBER,
+        )
+        staging.stage(conn, batch(oct_stmt, month=OCTOBER), NOW)
+
+        with pytest.raises(MissingStatementError):
+            staging.commit_with_copy(
+                conn, database, owner=OWNER, now=LATER, allow_uncategorized=True
+            )
+        # Rolled back: row stays uncategorized and backup copy was unlinked.
+        assert rows(
+            conn, "SELECT category_id FROM transactions WHERE description = 'oct uncat'"
+        ) == [(None,)]
+        assert staging.copies(database) == []
+
+        # Reconciled statement on another account with unknown `unmatched` fails and rolls back.
+        sep_row = txn(
+            "-10",
+            account="Revolut EUR",
+            currency="EUR",
+            date=date(2026, 9, 5),
+            description="sep uncat",
+            category="",
+            source_file="sep_ok.tsv",
+        )
+        sep_stmt = statement(
+            "revolut",
+            [sep_row],
+            [CashBalance("Revolut EUR", "EUR", Decimal(90), Decimal(80))],
+            filename="sep_ok.tsv",
+            month=SEPTEMBER,
+        )
+        staging.stage(conn, batch(sep_stmt, month=SEPTEMBER), NOW)
+        sep_id = _file_id(conn, "sep_ok.tsv")
+
+        with pytest.raises(store.UnknownCategoryError, match="'NoSuchCategory'"):
+            staging.commit_with_copy(
+                conn,
+                database,
+                owner=OWNER,
+                now=LATER,
+                file_ids=[sep_id],
+                allow_uncategorized=True,
+                unmatched="NoSuchCategory",
+            )
+        assert rows(
+            conn, "SELECT category_id FROM transactions WHERE description = 'sep uncat'"
+        ) == [(None,)]
+        assert staging.copies(database) == []
+    finally:
+        conn.close()

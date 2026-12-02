@@ -110,17 +110,49 @@ describe('what needs a look', () => {
 		]);
 	});
 
-	it('lists no rows to categorise without a category for them', () => {
-		const lines = noticeLines(
+	it('falls back to localized Uncategorized when unmatched is unset', () => {
+		const enLines = noticeLines(
 			{
 				...nothing,
 				unmatched: null,
-				uncategorised: [{ owner: 'Anna', count: 1 }]
+				uncategorised: [{ owner: 'Anna', count: 2 }]
 			},
 			onePerson,
 			links
 		);
-		expect(lines).toEqual([]);
+		expect(enLines.map((line) => [line.text, line.action])).toEqual([
+			[
+				'2 rows are still in Uncategorized.',
+				{
+					label: 'Categorise',
+					href: '/transactions?category=Uncategorized&owner=Anna'
+				}
+			]
+		]);
+
+		setLanguage('it');
+		const itLines = noticeLines(
+			{
+				...nothing,
+				unmatched: null,
+				uncategorised: [{ owner: 'Anna', count: 2 }]
+			},
+			onePerson,
+			links
+		);
+		expect(itLines.map((line) => [line.text, line.action])).toEqual([
+			[
+				'2 movimenti sono ancora in Non classificato.',
+				{
+					label: 'Categorizza',
+					href: '/transactions?category=Non+classificato&owner=Anna'
+				}
+			]
+		]);
+
+		expect(
+			noticeLines({ ...nothing, unmatched: null, uncategorised: [] }, onePerson, links)
+		).toEqual([]);
 	});
 
 	it('says what changed, or only that it did when a rate is missing', () => {

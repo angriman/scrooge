@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 from pdfplumber.utils.exceptions import PdfminerException
 
-from scrooge import categories, importing, staging
+from scrooge import categories, importing, router, staging
+from scrooge.classification import UnknownInstrumentError
 from scrooge.errors import ConfigError
 from scrooge.extractors import ocr, swisscard
+from scrooge.models import Extraction, Holding
 from scrooge.router import LABELS
 from scrooge.storage import db, originals
 from tests.conftest import FIXTURES, INSTRUMENTS_YAML, MATURED, MONTHS, monthly_migros, write_rules
@@ -362,3 +364,64 @@ def test_of_statements_staged_one_by_one_the_first_that_breaks_the_chain_is_refu
     assert done.staged is not None
     (gap,) = done.staged.gaps
     assert "2026-01-31" in gap
+
+
+def test_read_collects_unknown_tickers_and_bills_across_holdings_and_trades(
+    folder: Path, setup: importing.Setup
+) -> None:
+    # Remove all instrument overrides so WIDG (trade) and 912797ZZ1 (undated bill) are unresolved,
+    # add a second unknown trade (BETA) to Tastytrade, and add an unknown-tab holding (ALFA) by
+    # switching an IBKR holding asset class to blank via an extra synthetic Tastytrade file plus
+    # broken Migros & mismatched Swisscard to prove sibling failures do not stop collection.
+    setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    tasty = folder / "tastytrade.csv"
+    extra_trade = (
+        "2026-09-05T14:00:00+0200,Trade,Buy to Open,BUY_TO_OPEN,BETA,Equity,"
+        'Bought 5 BETA @ 10.00,"-50.00",5,-10.00,0.00,0.00,,,,,,,900000099,"-50.00",USD\n'
+    )
+    tasty.write_text(tasty.read_text(encoding="utf-8") + extra_trade, encoding="utf-8")
+    # Also break Swisscard card payment matching to verify CardBillMismatchError fallback still
+    # aggregates all unknown tickers and bills.
+    invoice = folder / "swisscard.pdf"
+    invoice.write_text(
+        invoice.read_text(encoding="utf-8").replace("26.08.2026 IL SUO", "02.09.2026 IL SUO"),
+        encoding="utf-8",
+    )
+    with pytest.raises(UnknownInstrumentError) as error:
+        importing.read(OWNER, files_of(folder), setup)
+    assert error.value.tickers == ("WIDG", "BETA")
+    assert error.value.bills == ()  # IBKR statement provides 912797ZZ1's maturity
+
+    # Without IBKR, 912797ZZ1 has no maturity date, so both tickers and bills are collected.
+    only_tasty = [tasty]
+    with pytest.raises(UnknownInstrumentError) as both:
+        importing.read(OWNER, only_tasty, setup)
+    assert both.value.tickers == ("WIDG", "BETA")
+    assert both.value.bills == ("912797ZZ1",)
+
+
+def test_read_collects_unknown_holdings_and_trades_together(
+    folder: Path, setup: importing.Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.instruments.write_text("instruments:\n" + MATURED, encoding="utf-8")
+    orig_load = router.load
+
+    def load_with_unknown_holding(path: Path, name: str = "") -> tuple[str, Extraction] | None:
+        loaded = orig_load(path, name)
+        if loaded is not None and loaded[0] == "ibkr":
+            src, ext = loaded
+            extra = Holding("IBKR USD", "HOLDX", "USD", Decimal(1), Decimal(50), Decimal(50), "")
+            return src, replace(ext, holdings=(*(ext.holdings or ()), extra))
+        return loaded
+
+    monkeypatch.setattr(router, "load", load_with_unknown_holding)
+    with pytest.raises(UnknownInstrumentError) as error:
+        importing.read(OWNER, [folder / "IBKR.csv", folder / "tastytrade.csv"], setup)
+    assert error.value.tickers == ("HOLDX", "WIDG")
+
+    # Holdings-only unknown ticker (when trade tickers are mapped) still raises cleanly.
+    setup.instruments.write_text(INSTRUMENTS_YAML + MATURED, encoding="utf-8")
+    with pytest.raises(UnknownInstrumentError) as holdings_only:
+        importing.read(OWNER, [folder / "IBKR.csv", folder / "tastytrade.csv"], setup)
+    assert holdings_only.value.tickers == ("HOLDX",)
+    assert holdings_only.value.bills == ()

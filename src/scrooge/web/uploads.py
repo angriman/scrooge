@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import secrets
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from starlette.datastructures import State
@@ -44,12 +44,13 @@ REFUSED = (
 
 @dataclass(frozen=True, slots=True)
 class Held:
-    """The files of an import that stopped on bills without a maturity."""
+    """The files of an import that stopped on missing instrument tabs or bill maturities."""
 
     owner: str
     uploads: list[tuple[str, bytes]]
     bills: tuple[str, ...]
     until: datetime
+    instruments: tuple[str, ...] = ()
 
 
 def name(sent: str) -> str:
@@ -96,23 +97,46 @@ def hold(state: State, held: Held) -> str:
 
 
 class LookupRefusedError(Exception):
-    """Looking up the bills of a held import failed; `held` is None when the files are gone."""
+    """Resolving or looking up metadata for a held import failed; `held` is None when the files
+    are gone."""
 
-    def __init__(self, status: int, message: str, held: Held | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        message: str,
+        held: Held | None = None,
+        *,
+        notice: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.held = held
+        self.notice = notice
+
+
+def _active_held(state: State, key: str) -> Held:
+    held: Held | None = state.held.get(key)
+    if held is None or held.until <= state.clock():
+        if held is not None:
+            state.held.pop(key, None)
+        raise LookupRefusedError(
+            409, "The files of that import are no longer kept: choose them again."
+        )
+    return held
+
+
+def _maturity_notice(found: Mapping[str, date]) -> str:
+    days = "; ".join(f"{bill} matures on {day}" for bill, day in found.items())
+    return f"{days} (TreasuryDirect), written in instruments.yaml."
 
 
 def look_up(state: State, key: str) -> tuple[Held, str]:
     """Look up when the bills of `key` mature, write them into `instruments.yaml`, and drop
     `key`; runs in a thread. Returns `(held, notice)`."""
-    held: Held | None = state.held.get(key)
-    if held is None or held.until <= state.clock():
-        raise LookupRefusedError(
-            409, "The files of that import are no longer kept: choose them again."
-        )
+    held = _active_held(state, key)
+    if not held.bills:
+        raise LookupRefusedError(409, "That import has no bills to look up.", held)
     try:
         looked = marketdata.maturities(state.maturities, held.bills)
     except PriceError as exc:
@@ -122,13 +146,79 @@ def look_up(state: State, key: str) -> tuple[Held, str]:
         )
         raise LookupRefusedError(502, message, held) from None
     if looked.unknown:
+        remaining = held
+        partial_notice: str | None = None
+        if looked.found:
+            try:
+                classification.add_maturities(state.imports.instruments, looked.found)
+            except ConfigError as exc:
+                raise LookupRefusedError(409, wire.sentence(exc), held) from None
+            remaining = replace(held, bills=tuple(looked.unknown))
+            state.held[key] = remaining
+            partial_notice = _maturity_notice(looked.found)
         unknown = ", ".join(looked.unknown)
         message = f"TreasuryDirect knows no bill {unknown}: add its maturity to instruments.yaml."
-        raise LookupRefusedError(409, message, held)
+        raise LookupRefusedError(409, message, remaining, notice=partial_notice)
     try:
         classification.add_maturities(state.imports.instruments, looked.found)
     except ConfigError as exc:
         raise LookupRefusedError(409, wire.sentence(exc), held) from None
     state.held.pop(key, None)
-    days = "; ".join(f"{bill} matures on {day}" for bill, day in looked.found.items())
-    return held, f"{days} (TreasuryDirect), written in instruments.yaml."
+    return held, _maturity_notice(looked.found)
+
+
+def _validate_resolution(
+    held: Held,
+    tabs: Mapping[str, str],
+    maturities: Mapping[str, str],
+) -> tuple[dict[str, str], dict[str, date]]:
+    cleaned_tabs: dict[str, str] = {}
+    for raw_symbol, raw_tab in tabs.items():
+        symbol = raw_symbol.strip()
+        if symbol not in held.instruments:
+            msg = f"{symbol or 'Unknown symbol'} is not waiting for an asset tab in this import."
+            raise LookupRefusedError(400, msg, held)
+        tab = raw_tab.strip()
+        if tab not in classification.ASSET_TABS:
+            msg = f"{symbol}: tab must be one of ETFs, Stocks or Bonds."
+            raise LookupRefusedError(400, msg, held)
+        cleaned_tabs[symbol] = tab
+
+    cleaned_maturities: dict[str, date] = {}
+    for raw_symbol, raw_day in maturities.items():
+        symbol = raw_symbol.strip()
+        if symbol not in held.bills:
+            msg = f"{symbol or 'Unknown bill'} is not waiting for a maturity date in this import."
+            raise LookupRefusedError(400, msg, held)
+        try:
+            cleaned_maturities[symbol] = classification.parse_maturity(raw_day, symbol)
+        except ConfigError as exc:
+            raise LookupRefusedError(400, wire.sentence(exc), held) from None
+
+    if not cleaned_tabs and not cleaned_maturities:
+        raise LookupRefusedError(400, "Provide at least one instrument tab or bill maturity.", held)
+    return cleaned_tabs, cleaned_maturities
+
+
+def resolve(
+    state: State,
+    key: str,
+    tabs: Mapping[str, str],
+    maturities: Mapping[str, str],
+) -> tuple[Held, str]:
+    """Validate and merge inline-resolved instrument tabs and/or bill maturities into
+    `instruments.yaml`, then drop `key`; runs in a thread. Returns `(held, notice)`."""
+    held = _active_held(state, key)
+    cleaned_tabs, cleaned_maturities = _validate_resolution(held, tabs, maturities)
+    try:
+        classification.merge_instruments(
+            state.imports.instruments, cleaned_tabs, cleaned_maturities
+        )
+    except ConfigError as exc:
+        raise LookupRefusedError(409, wire.sentence(exc), held) from None
+    state.held.pop(key, None)
+    parts = [
+        *(f"{symbol} ({tab})" for symbol, tab in cleaned_tabs.items()),
+        *(f"{bill} matures on {day.isoformat()}" for bill, day in cleaned_maturities.items()),
+    ]
+    return held, f"Saved in instruments.yaml: {'; '.join(parts)}."

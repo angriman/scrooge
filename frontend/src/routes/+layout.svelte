@@ -16,7 +16,14 @@
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { here, pick, show } from '#lib/view.js';
+	import { here, show } from '#lib/view.js';
+	import {
+		isCurrentNavPath,
+		NAV_PAGES,
+		preservedNavQuery,
+		type NavPageKey,
+		type NavPagePath
+	} from '#lib/nav.js';
 	import type { LayoutProps } from './$types';
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { post } from '#lib/api.js';
@@ -68,30 +75,30 @@
 		...data.session.people.map((person) => ({ value: person.name, label: person.name }))
 	]);
 
-	// Between pages, whose figures, their currency and the period go along (`lib/period.ts`);
-	// a page's own view does not.
-	const along = $derived.by(() => {
-		const query = pick(here(), ['owner', 'currency', 'range']).toString();
-		return query ? `?${query}` : '';
-	});
-	const ours = (
-		path: '/' | '/cashflow' | '/investments' | '/accounts' | '/transactions' | '/import'
-	) => ({
-		href: resolve(path) + along,
-		current: page.url.pathname.replace(/\/$/, '') === resolve(path).replace(/\/$/, '')
-	});
-	const pages = $derived([
-		{ key: 'overview', label: t('nav.overview'), icon: House, ...ours('/') },
-		{ key: 'cashflow', label: t('nav.cashflow'), icon: ArrowLeftRight, ...ours('/cashflow') },
-		{ key: 'investments', label: t('nav.investments'), icon: ChartPie, ...ours('/investments') },
-		{ key: 'accounts', label: t('nav.accounts'), icon: Files, ...ours('/accounts') },
-		{
-			key: 'transactions',
-			label: t('nav.transactions'),
-			icon: ReceiptText,
-			...ours('/transactions')
-		}
-	]);
+	const navIcons: Record<NavPageKey, typeof House> = {
+		overview: House,
+		investments: ChartPie,
+		cashflow: ArrowLeftRight,
+		transactions: ReceiptText,
+		accounts: Files
+	};
+
+	const along = $derived(preservedNavQuery(here()));
+	const ours = (path: NavPagePath | '/import') => {
+		const resolved = resolve(path);
+		return {
+			href: resolved + along,
+			current: isCurrentNavPath(page.url.pathname, resolved)
+		};
+	};
+	const pages = $derived(
+		NAV_PAGES.map((item) => ({
+			key: item.key,
+			label: t(item.labelKey),
+			icon: navIcons[item.key],
+			...ours(item.path)
+		}))
+	);
 </script>
 
 <svelte:head>
