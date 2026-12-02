@@ -1,7 +1,7 @@
 export const en = {
 	'nav.pages': 'Pages',
 	'nav.skipToContent': 'Skip to content',
-	'nav.overview': 'Overview',
+	'nav.overview': 'Home',
 	'nav.cashflow': 'Cash flow',
 	'nav.investments': 'Investments',
 	'nav.accounts': 'Accounts',
@@ -143,7 +143,7 @@ export const en = {
 	'monthEnds.empty': 'No month to show yet.',
 	'monthEnds.failed': 'The month-ends could not be loaded: reload the page to try again.',
 
-	'overview.pageTitle': 'Overview · scrooge',
+	'overview.pageTitle': 'Home · scrooge',
 	'overview.title': 'Net worth',
 	'overview.ownerTitle': '{owner}’s net worth',
 	'overview.householdTitle': 'Household net worth',
@@ -193,8 +193,11 @@ export const en = {
 		'Allocation of what is owned, by liquidity: {parts}',
 	'overview.allocationCashChartAria': 'Cash allocation by currency',
 	'overview.allocationCashChartWithPartsAria': 'Cash allocation by currency: {parts}',
+	'overview.allocationCashDivergingAria': 'Cash balances by currency',
+	'overview.allocationCashDivergingWithPartsAria': 'Cash balances by currency: {parts}',
 	'overview.owned': 'Owned',
 	'overview.cashHeld': 'Cash',
+	'overview.netCash': 'Net cash',
 	'overview.typeSr': 'Type',
 	'overview.currencySr': 'Currency',
 	'overview.valueSr': 'Value',
@@ -208,12 +211,6 @@ export const en = {
 	'overview.holdingsCount': '{shown} of {total}',
 	'overview.allHoldingsLink': 'All holdings',
 	'overview.noHoldings': 'No securities held.',
-	'overview.holdingsRestOne': 'The other one is worth {amount} {currency}',
-	'overview.holdingsRestOneShare':
-		'The other one is worth {amount} {currency}, {share} of net worth',
-	'overview.holdingsRestMany': 'The other {count} are worth {amount} {currency}',
-	'overview.holdingsRestManyShare':
-		'The other {count} are worth {amount} {currency}, {share} of net worth',
 	'overview.twrSpan': 'Time-weighted return, {span}',
 	'overview.nothingInvested': 'Not known: nothing was invested.',
 	'overview.gain': 'Gain',
@@ -462,7 +459,8 @@ export const en = {
 	'cashflow.csvTo': 'To',
 	'cashflow.csvCurrency': 'Currency',
 	'cashflow.spendingTitle': 'Where the money went',
-	'cashflow.spendingNote': 'Per month, against the usual month and the same months a year before.',
+	'cashflow.spendingNote':
+		'Per month is the monthly average over the selected period; usual month is the median month of the 12 months before the selected period; year before is the same dates a year earlier.',
 	'cashflow.topPlacesNote': 'The places most was spent at over these months.',
 	'cashflow.spendingTabAria': 'Spending breakdown',
 	'cashflow.tabCategories': 'Categories',
@@ -471,9 +469,13 @@ export const en = {
 	'cashflow.colCategory': 'Category',
 	'cashflow.colSource': 'Source',
 	'cashflow.colTotal': 'Total',
-	'cashflow.colPerMonth': '/ month',
+	'cashflow.colPerMonth': 'Per month',
+	'cashflow.colPerMonthTitle': 'Monthly average over the selected period',
 	'cashflow.colVsUsual': 'vs usual',
+	'cashflow.colVsUsualTitle':
+		'Compared with the usual month (median month of the 12 months before the selected period)',
 	'cashflow.colVsYearBefore': 'vs year before',
+	'cashflow.colVsYearBeforeTitle': 'Compared with the same dates a year earlier',
 	'cashflow.colPlace': 'Place',
 	'cashflow.colVisits': 'Visits',
 	'cashflow.aMonthSuffix': 'a month',
@@ -536,11 +538,29 @@ export const en = {
 	'investments.benchmarkOutperform': '{delta} ahead',
 	'investments.benchmarkUnderperform': '{delta} behind',
 	'investments.benchmarkEven': 'even',
-	'investments.leftAxisLabel': 'Value ({currency})',
-	'investments.rightAxisLabel': 'Return (%)',
-	'investments.dualChartAria':
-		'Dual-axis portfolio chart: value and invested capital in {currency} on the left axis, cumulative time-weighted return and selected benchmarks in percent on the right axis. Use Left and Right arrow keys to inspect individual days.',
-	'investments.dualChartNote': 'Invested is the starting value plus net flows since.{weekly}',
+	'investments.chartModeAria': 'Chart display mode',
+	'investments.chartModeTwr': 'TWR %',
+	'investments.chartModeAbsolute': 'Absolute',
+	'investments.portfolioValueLegend': 'Portfolio value',
+	'investments.netInvestedLegend': 'Net invested',
+	'investments.returnAxisLabel': 'Return (%)',
+	'investments.valueAxisLabel': 'Value ({currency})',
+	'investments.twrChartAria':
+		'Portfolio cumulative time-weighted return and selected benchmarks in percent. Use Left and Right arrow keys to inspect individual days.',
+	'investments.absoluteChartAria':
+		'Portfolio value and net invested capital in {currency}. Use Left and Right arrow keys to inspect individual days.',
+	'investments.twrChartNote':
+		'Cumulative time-weighted return measures portfolio performance independently of deposits and withdrawals.{weekly}',
+	'investments.absoluteChartNote':
+		'Net invested is the starting value plus net flows since.{weekly}',
+	'investments.benchmarksDisabledHint': 'Benchmark comparisons are available in TWR % view',
+	'investments.benchmarksSavedOne': 'Saved benchmark ({benchmarks}) is hidden in Absolute view.',
+	'investments.benchmarksSavedMany': 'Saved benchmarks ({benchmarks}) are hidden in Absolute view.',
+	'investments.switchToTwr': 'Show in TWR %',
+	'investments.noTwrReturnsHeading': 'No percentage return data for this period',
+	'investments.noTwrReturnsBody':
+		'Too little was invested to compute a time-weighted return over these days. Switch to Absolute to inspect portfolio value.',
+	'investments.switchToAbsolute': 'Switch to Absolute',
 	'investments.holdingsSummaryOneAccount': '{holdings} holdings in 1 account, as of {date}',
 	'investments.holdingsSummaryManyAccounts':
 		'{holdings} holdings in {accounts} accounts, as of {date}',

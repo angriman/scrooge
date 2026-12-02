@@ -89,9 +89,15 @@ spent. Choosing a category or merchant opens its details in the side panel.
 				<span>{t('cashflow.colCategory')}</span>
 				<span></span>
 				<span class="text-right">{t('cashflow.colTotal')}</span>
-				<span class="text-right">{t('cashflow.colPerMonth')}</span>
-				<span class="text-right">{t('cashflow.colVsUsual')}</span>
-				<span class="text-right">{t('cashflow.colVsYearBefore')}</span>
+				<span class="text-right" title={t('cashflow.colPerMonthTitle')}>
+					{t('cashflow.colPerMonth')}
+				</span>
+				<span class="text-right" title={t('cashflow.colVsUsualTitle')}>
+					{t('cashflow.colVsUsual')}
+				</span>
+				<span class="text-right" title={t('cashflow.colVsYearBeforeTitle')}>
+					{t('cashflow.colVsYearBefore')}
+				</span>
 				<span></span>
 			</div>
 

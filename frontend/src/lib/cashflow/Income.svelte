@@ -7,14 +7,15 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { incomeGroupName } from '#lib/design/data.js';
-	import { approximate, percent, percentOf, signedPercent, sum } from '#lib/format/number.js';
+	import { approximate, percent, signedPercent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { against, barWidth, changeTone, INSIGHT_GRID } from './bars.js';
-	import { GROUPS, incomeColor } from './names.js';
+	import { summarizeIncomeGroups } from './income.js';
+	import { incomeColor } from './names.js';
 
 	interface Props {
 		report: CashFlowReport;
@@ -26,13 +27,7 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 
 	let { report, selected = null, onselect }: Props = $props();
 
-	const groups = $derived(
-		GROUPS.map((group) => {
-			const sources = report.sources.filter((source) => source.group === group);
-			return { group, sources, total: sum(sources.map((source) => source.total)) };
-		}).filter((group) => group.sources.length)
-	);
-	const all = $derived(sum(groups.map((group) => group.total)));
+	const groups = $derived(summarizeIncomeGroups(report.sources));
 	const largest = $derived(Math.max(1, ...report.sources.map((s) => approximate(s.total))));
 </script>
 
@@ -50,32 +45,38 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 			<span>{t('cashflow.colSource')}</span>
 			<span></span>
 			<span class="text-right">{t('cashflow.colTotal')}</span>
-			<span class="text-right">{t('cashflow.colPerMonth')}</span>
-			<span class="text-right">{t('cashflow.colVsUsual')}</span>
-			<span class="text-right">{t('cashflow.colVsYearBefore')}</span>
+			<span class="text-right" title={t('cashflow.colPerMonthTitle')}>
+				{t('cashflow.colPerMonth')}
+			</span>
+			<span class="text-right" title={t('cashflow.colVsUsualTitle')}>
+				{t('cashflow.colVsUsual')}
+			</span>
+			<span class="text-right" title={t('cashflow.colVsYearBeforeTitle')}>
+				{t('cashflow.colVsYearBefore')}
+			</span>
 			<span></span>
 		</div>
 
 		<div class="space-y-4">
-			{#each groups as { group, sources, total } (group)}
-				{@const share = percentOf(total, all, 0)}
+			{#each groups as { group, sources, total, share } (group)}
 				{@const color = incomeColor(group)}
 				<div>
 					<h3
 						class={cn(
-							'mb-1 flex items-baseline gap-2 px-2 pb-1 text-small text-ink-secondary md:grid md:items-center md:gap-x-3 lg:gap-x-4',
+							'mb-1 flex items-center justify-between gap-2 rounded-control bg-sunken/70 px-2 py-1.5 dark:bg-raised/60 md:grid md:gap-x-3 lg:gap-x-4',
 							INSIGHT_GRID
 						)}
 					>
-						<span class="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
-							<span
-								class="size-2 shrink-0 rounded-[2px]"
-								style:background={color}
-								aria-hidden="true"
+						<span class="flex min-w-0 items-center gap-2">
+							<span class="size-2 shrink-0 rounded-mark" style:background={color} aria-hidden="true"
 							></span>
-							<span class="truncate font-medium text-ink">{incomeGroupName(group)}</span>
+							<span
+								class="truncate text-caption font-semibold tracking-wider text-ink-secondary uppercase"
+							>
+								{incomeGroupName(group)}
+							</span>
 							{#if share !== null}
-								<span class="shrink-0 text-caption text-ink-muted tabular-nums">
+								<span class="shrink-0 text-caption font-medium text-ink-muted tabular-nums">
 									{percent(share, 0)}
 								</span>
 							{/if}
@@ -85,8 +86,8 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 							value={total}
 							places={0}
 							class={cn(
-								'shrink-0 text-right md:block',
-								total.startsWith('-') ? 'text-loss' : 'text-ink-secondary'
+								'shrink-0 text-right text-small font-semibold md:block',
+								total.startsWith('-') ? 'text-loss' : 'text-ink'
 							)}
 						/>
 					</h3>
@@ -109,13 +110,8 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 										active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 									)}
 								>
-									<!-- 1. Source name + count -->
-									<span class="flex min-w-0 items-center gap-2 text-body">
-										<span
-											class="size-2 shrink-0 rounded-[2px]"
-											style:background={color}
-											aria-hidden="true"
-										></span>
+									<!-- 1. Source name + count (indented under group header) -->
+									<span class="flex min-w-0 items-center gap-2 pl-4 text-body">
 										<span class={cn('truncate', active ? 'font-medium text-brand' : 'text-ink')}>
 											{source.name}
 										</span>
@@ -126,16 +122,20 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 
 									<!-- 2. Proportional bar -->
 									<span
-										class="order-3 col-span-2 h-1.5 w-full self-center rounded-full bg-sunken transition-colors group-hover:bg-line/60 md:order-none md:col-span-1"
+										class="order-3 col-span-2 self-center pl-4 md:order-none md:col-span-1 md:pl-0"
 										aria-hidden="true"
 									>
-										{#if width > 0}
-											<span
-												class="block h-full rounded-full"
-												style:width="{width}%"
-												style:background={color}
-											></span>
-										{/if}
+										<span
+											class="block h-1.5 w-full rounded-full bg-sunken transition-colors group-hover:bg-line/60"
+										>
+											{#if width > 0}
+												<span
+													class="block h-full rounded-full"
+													style:width="{width}%"
+													style:background={color}
+												></span>
+											{/if}
+										</span>
 									</span>
 
 									<!-- 3. Total (plus mobile chevron) -->
@@ -199,7 +199,7 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 
 									<!-- Mobile insight line -->
 									<span
-										class="order-4 col-span-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-muted md:hidden"
+										class="order-4 col-span-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pl-4 text-caption text-ink-muted md:hidden md:pl-0"
 									>
 										<span>
 											<Amount

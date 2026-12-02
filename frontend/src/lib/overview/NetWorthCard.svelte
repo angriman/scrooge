@@ -197,6 +197,9 @@ dialog.
 		{ value: 'performance' as const, label: t('overview.viewPerformance') }
 	]);
 	const ranges = $derived(rangeOptions(series.first, lastDay));
+	const selectedRange = $derived<Range | ''>(
+		ranges.some((option) => option.value === range) ? range : ''
+	);
 	const legendItems = $derived(
 		series.parts.map((part) => ({
 			key: part.name,
@@ -319,9 +322,11 @@ dialog.
 			{/if}
 			<Segmented
 				label={t('overview.rangeAria')}
-				value={range}
+				value={selectedRange}
 				options={ranges}
-				onchange={onrange}
+				onchange={(chosen) => {
+					if (chosen) onrange(chosen);
+				}}
 			/>
 			<TableButton
 				bind:ref={tableButton}

@@ -183,6 +183,8 @@ export interface MonthRecap {
 	ytd: boolean;
 	/** Calendar months covered (1 for a month; 1–12 for YTD). */
 	months: number;
+	/** Day `before` is measured on: eve of the period, or first day of history in mid-year YTD. */
+	before_day: Day | null;
 	before: Amount | null;
 	after: Amount;
 	moved: Amount | null;
