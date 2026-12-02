@@ -1,3 +1,4 @@
+import type { CurrencyDisplay } from '#lib/format/currency.svelte.js';
 import type { Language } from '#lib/i18n/index.svelte.js';
 
 // What /api sends (src/scrooge/web/wire.py): amounts and shares are text, so as not to lose
@@ -23,6 +24,14 @@ export interface BuildInfo {
 	date: string | null;
 }
 
+export interface UIPreferences {
+	currency_display: CurrencyDisplay;
+	top_bar_selectors: boolean;
+	cashflow_salary_metrics: boolean;
+	investments_compare: string[];
+	editable: boolean;
+}
+
 export interface Session {
 	people: Person[];
 	currencies: string[];
@@ -39,6 +48,7 @@ export interface Session {
 	typing: string[];
 	token: string;
 	build: BuildInfo;
+	ui: UIPreferences;
 }
 
 export interface Part {
@@ -171,6 +181,8 @@ export interface MonthRecap {
 	ytd: boolean;
 	/** Calendar months covered (1 for a month; 1–12 for YTD). */
 	months: number;
+	/** Day `before` is measured on: eve of the period, or first day of history in mid-year YTD. */
+	before_day: Day | null;
 	before: Amount | null;
 	after: Amount;
 	moved: Amount | null;

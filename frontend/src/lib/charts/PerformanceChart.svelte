@@ -9,7 +9,14 @@ pins it together with its legend item.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Area, LineChart, Rule, Spline, type ChartState } from 'layerchart';
-	import { approximate, shortSigned, shortTick, signed, sum } from '#lib/format/number.js';
+	import {
+		approximate,
+		currencySymbol,
+		shortSigned,
+		shortTick,
+		signed,
+		sum
+	} from '#lib/format/number.js';
 	import { addDays, day, dayOf, monthTickOf, toDate } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Series } from '#lib/types.js';
@@ -198,7 +205,7 @@ pins it together with its legend item.
 	};
 
 	const formatTotalValue = (raw: string) =>
-		currency ? `${signed(raw, 0)} ${currency}` : shortSigned(raw);
+		currency ? `${signed(raw, 0)} ${currencySymbol(currency)}` : shortSigned(raw);
 
 	const hoverView = $derived.by(() => {
 		if (!activeDay || !context) return null;

@@ -43,7 +43,11 @@ def test_a_month_is_how_net_worth_moved_and_what_was_saved_of_it(
     # From the eve of the month to its last day, as the first page has it.
     first_page = overview.run(conn, currency="USD")
     assert (shown.before, shown.after) == (first_page.changes[0].before, first_page.total)
-    assert (shown.before, shown.after) == (D("30975.00"), D("30847.50"))
+    assert (shown.before_day, shown.before, shown.after) == (
+        date(2026, 8, 31),
+        D("30975.00"),
+        D("30847.50"),
+    )
     # Nothing came in; 120 francs on the card, at 0.80 francs a dollar, went out.
     assert (shown.income, shown.spent, shown.rate) == (D(0), D("150.00"), None)
     assert shown.saved == D("-150.00")
@@ -120,7 +124,12 @@ def test_a_month_outside_the_history_is_the_nearest_in_it(conn: sqlite3.Connecti
     assert earlier is not None
     assert later.month == SEPTEMBER
     # The history starts on the last day of August: how August moved is not known.
-    assert (earlier.month, earlier.earlier, earlier.before) == (date(2026, 8, 1), None, None)
+    assert (earlier.month, earlier.earlier, earlier.before_day, earlier.before) == (
+        date(2026, 8, 1),
+        None,
+        None,
+        None,
+    )
     assert (earlier.moved, earlier.other) == (None, None)
 
 
@@ -290,7 +299,12 @@ def test_ytd_multi_year_computes_bridge_rates_and_scaled_usual(
     )
     assert (ytd.earlier, ytd.later) == (None, None)
     # Dec 31 2025 balance: 10000 + 12 * 4900 = 68800; Mar 31 2026: 68800 + 3 * 4850 = 83350.
-    assert (ytd.before, ytd.after, ytd.moved) == (D("68800.00"), D("83350.00"), D("14550.00"))
+    assert (ytd.before_day, ytd.before, ytd.after, ytd.moved) == (
+        date(2025, 12, 31),
+        D("68800.00"),
+        D("83350.00"),
+        D("14550.00"),
+    )
     assert (ytd.income, ytd.work, ytd.spent, ytd.saved) == (
         D("15000.00"),
         D("15000.00"),
@@ -311,7 +325,7 @@ def test_ytd_multi_year_computes_bridge_rates_and_scaled_usual(
     assert not replace(ytd, last=date(2026, 3, 20)).over
 
 
-def test_ytd_when_history_starts_mid_year_omits_bridge_but_keeps_cashflow(
+def test_ytd_when_history_starts_mid_year_computes_bridge_from_first_day(
     conn: sqlite3.Connection,
 ) -> None:
     household(conn)
@@ -324,7 +338,75 @@ def test_ytd_when_history_starts_mid_year_omits_bridge_but_keeps_cashflow(
         date(2026, 9, 30),
         True,
     )
-    assert (ytd.before, ytd.moved, ytd.other) == (None, None, None)
+    assert (ytd.before_day, ytd.before, ytd.after) == (
+        date(2026, 8, 31),
+        D("30975.00"),
+        D("30847.50"),
+    )
+    assert (ytd.arrived, ytd.moved, ytd.other) == (D("0"), D("-127.50"), D("22.50"))
     assert (ytd.spent, ytd.saved) == (D("150.00"), D("-150.00"))
+    assert ytd.before is not None
+    assert ytd.other is not None
+    assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after
     assert ytd.categories == (Category(categories.GROUP_FOOD, D("150.00"), None),)
     assert (ytd.earlier, ytd.later) == (None, None)
+
+
+def test_ytd_mid_year_with_subsequent_arrivals_reconciles_bridge(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, account("migros", "Migros", "CHF", "1000", spent("-100", date(2026, 9, 10))))
+    rows = spent("-20", date(2026, 10, 5), account="Revolut CHF")
+    close(conn, account("revolut", "Revolut CHF", "CHF", "500", rows, month=OCTOBER), month=OCTOBER)
+    ytd = recap.run(conn, currency="CHF", ytd=True)
+    assert ytd is not None
+    assert (ytd.before_day, ytd.before, ytd.after) == (
+        date(2026, 8, 31),
+        D("1000.00"),
+        D("1380.00"),
+    )
+    assert (ytd.saved, ytd.arrived, ytd.other) == (D("-120.00"), D("500.00"), D("0.00"))
+    assert ytd.before is not None
+    assert ytd.other is not None
+    assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after
+
+
+def test_ytd_when_history_starts_on_jan_1_without_prior_year_dec_31(
+    conn: sqlite3.Connection,
+) -> None:
+    staging.type_balance(
+        conn, owner=OWNER, account="Vault", day=date(2026, 1, 1), amount=D("1000"), currency="CHF"
+    )
+    staging.type_balance(
+        conn, owner=OWNER, account="Vault", day=date(2026, 3, 15), amount=D("1250"), currency="CHF"
+    )
+    ytd = recap.run(conn, currency="CHF", ytd=True)
+    assert ytd is not None
+    assert (ytd.before_day, ytd.last, ytd.before, ytd.after) == (
+        date(2026, 1, 1),
+        date(2026, 3, 15),
+        D("1000.00"),
+        D("1250.00"),
+    )
+    assert (ytd.arrived, ytd.moved, ytd.other) == (D(0), D("250.00"), D("250.00"))
+    assert ytd.before is not None
+    assert ytd.other is not None
+    assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after
+
+
+def test_ytd_single_day_history_reconciles_zero_move(conn: sqlite3.Connection) -> None:
+    staging.type_balance(
+        conn, owner=OWNER, account="Vault", day=date(2026, 10, 15), amount=D("2500"), currency="CHF"
+    )
+    ytd = recap.run(conn, currency="CHF", ytd=True)
+    assert ytd is not None
+    assert (ytd.before_day, ytd.last, ytd.before, ytd.after) == (
+        date(2026, 10, 15),
+        date(2026, 10, 15),
+        D("2500.00"),
+        D("2500.00"),
+    )
+    assert (ytd.arrived, ytd.moved, ytd.other) == (D(0), D("0.00"), D("0.00"))
+    assert ytd.before is not None
+    assert ytd.other is not None
+    assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after

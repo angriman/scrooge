@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import build, categories, networth, overview, settings, staging
+from scrooge import build, categories, configfile, networth, overview, settings, staging
 from scrooge.models import Holding, Kind, OptionContract
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
@@ -65,8 +65,61 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     assert sent["token"]
     assert set(sent["build"]) == {"version", "sha", "date"}
     assert sent["build"]["version"] is not None
+    assert sent["ui"] == {
+        "currency_display": "symbol",
+        "top_bar_selectors": False,
+        "cashflow_salary_metrics": True,
+        "investments_compare": [],
+        "editable": False,
+    }
 
     assert {person["covered"] for person in sent["people"]} == {"2026-09-30"}
+
+
+def test_the_session_exposes_ui_preferences_and_reflects_updates(
+    database: Path, tmp_path: Path
+) -> None:
+    cfg = tmp_path / "scrooge.yaml"
+    cfg.write_text(f"database: {database}\n", encoding="utf-8")
+    initial = configfile.UIPreferences(
+        currency_display="code",
+        top_bar_selectors=True,
+        cashflow_salary_metrics=False,
+        investments_compare=("sp500", "VTI"),
+    )
+    app_client = TestClient(
+        webapp.create_app(database, currency="CHF", config_path=cfg, ui=initial),
+        base_url=SITE,
+    )
+    session = app_client.get("/api/session").json()
+    assert session["ui"] == {
+        "currency_display": "code",
+        "top_bar_selectors": True,
+        "cashflow_salary_metrics": False,
+        "investments_compare": ["sp500", "VTI"],
+        "editable": True,
+    }
+
+    updated = app_client.post(
+        "/api/settings/preferences",
+        json={"currency_display": "symbol", "top_bar_selectors": False},
+        headers={"x-token": session["token"]},
+    )
+    assert updated.status_code == 200
+    after = app_client.get("/api/session").json()
+    assert after["ui"] == {
+        "currency_display": "symbol",
+        "top_bar_selectors": False,
+        "cashflow_salary_metrics": True,
+        "investments_compare": [],
+        "editable": True,
+    }
+
+    ro = TestClient(
+        webapp.create_app(database, currency="CHF", config_path=cfg, ui=initial, read_only=True),
+        base_url=SITE,
+    )
+    assert ro.get("/api/session").json()["ui"]["editable"] is False
 
 
 def test_the_session_exposes_build_info_across_read_only_and_auth_boundaries(
@@ -390,6 +443,7 @@ def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestC
         True,
     )
     assert (shown["earlier"], shown["later"]) == ("2026-08", None)
+    assert shown["before_day"] == "2026-08-31"
     assert [shown[k] for k in ("before", "after", "moved", "income", "spent", "saved")] == [
         "30975.00",
         "30847.50",
@@ -407,7 +461,12 @@ def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestC
     assert shown["missing"] == []
     # August: the history starts on its last day, so how it moved is not known.
     august = client.get("/api/month", params={"month": "2026-08"}).json()["month"]
-    assert (august["month"], august["before"], august["moved"]) == ("2026-08", None, None)
+    assert (august["month"], august["before_day"], august["before"], august["moved"]) == (
+        "2026-08",
+        None,
+        None,
+        None,
+    )
 
 
 def test_a_month_sends_what_was_saved_of_income_and_of_salary(tmp_path: Path) -> None:
@@ -496,8 +555,16 @@ def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
         ytd["over"],
         ytd["earlier"],
         ytd["later"],
-    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None)
-    assert ytd["spent"] == "150.00"
+        ytd["before_day"],
+    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None, "2026-08-31")
+    assert [ytd[k] for k in ("before", "after", "moved", "arrived", "other", "spent")] == [
+        "30975.00",
+        "30847.50",
+        "-127.50",
+        "0",
+        "22.50",
+        "150.00",
+    ]
 
 
 def test_what_waits_is_what_is_staged_and_the_accounts_left_behind(tmp_path: Path) -> None:
@@ -907,8 +974,8 @@ def test_the_cash_flow_is_of_the_year_to_date_unless_a_range_is_asked(client: Te
         "month",
         [],
     )
-    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "1Y", "YTD"]
-    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y"]
     shown = sent["report"]
     assert shown["currency"] == "CHF"
     assert [period["name"] for period in shown["periods"]] == ["2026-09"]
@@ -935,7 +1002,7 @@ def test_a_period_of_another_page_picks_the_months_of_the_cash_flow(client: Test
     assert first(range="ytd") == "2026-09-01"
     assert first(range="6m", **{"from": "2026-05"}) == "2026-09-01"
     sent = client.get("/api/cashflow").json()
-    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y"]
     assert client.get("/api/cashflow", params={"range": "2w"}).status_code == 400
     assert client.get("/api/cashflow", params={"range": "3m"}).status_code == 400
 
@@ -1045,8 +1112,8 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     assert all_sent["first"] == "2025-07-01"
     assert all_sent["report"]["months"] == 15
     assert all_sent["report"]["periods"][0]["name"] == "2025-07"
-    assert [r["key"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
-    assert [r["range"] for r in all_sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
+    assert [r["key"] for r in all_sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "all"]
+    assert [r["range"] for r in all_sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "all"]
 
     for params in ({"from": "2025", "to": "2025"}, {"range": "2025"}):
         y2025 = local.get("/api/cashflow", params=params).json()
@@ -1066,6 +1133,51 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     # An open-ended `to` within the history clamps its start to the first statement month.
     to_sep = local.get("/api/cashflow", params={"to": "2026-09"}).json()
     assert (to_sep["first"], to_sep["last"]) == ("2025-07-01", "2026-09-30")
+
+
+def test_cash_flow_caps_prior_calendar_years_at_two_before_all(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    for year, opening, delta in (
+        (2022, "2000", "-100"),
+        (2024, "1900", "-200"),
+        (2025, "1700", "-300"),
+        (2026, "1400", "-400"),
+    ):
+        month = date(year, 9, 1)
+        close(
+            conn,
+            account(
+                "migros",
+                "Migros",
+                "CHF",
+                opening,
+                spent(delta, date(year, 9, 15)),
+                month=month,
+            ),
+            month=month,
+        )
+    conn.close()
+    local = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+
+    sent = local.get("/api/cashflow").json()
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y", "2025", "2024", "All"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "2024", "all"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "2024", "all"]
+
+    y2025 = local.get("/api/cashflow", params={"range": "2025"}).json()
+    assert (y2025["first"], y2025["last"], y2025["report"]["totals"]["spent"]) == (
+        "2025-01-01",
+        "2025-12-31",
+        "300.00",
+    )
+    y2024 = local.get("/api/cashflow", params={"range": "2024"}).json()
+    assert (y2024["first"], y2024["last"], y2024["report"]["totals"]["spent"]) == (
+        "2024-01-01",
+        "2024-12-31",
+        "200.00",
+    )
 
 
 def test_cash_flow_sources_send_monthly_usual_and_year_before(tmp_path: Path) -> None:

@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from scrooge import categories, networth, query, settings, staging
+from scrooge import categories, configfile, networth, query, settings, staging, yamlfiles
 from scrooge.errors import ConfigError
 from scrooge.storage import db, store
 from scrooge.web import wire
@@ -372,6 +372,120 @@ def _listed_logos(request: Request) -> Response:
     )
 
 
+_PREFERENCE_KEYS = frozenset(
+    {
+        "currency_display",
+        "top_bar_selectors",
+        "cashflow_salary_metrics",
+        "investments_compare",
+    }
+)
+
+
+def _ui_editable(request: Request) -> bool:
+    state = request.app.state
+    return state.config_path is not None and not state.read_only
+
+
+def _preferences(request: Request) -> Response:
+    """Current UI display preferences from `scrooge.yaml` and whether they can be edited."""
+    return JSONResponse(
+        {
+            "ui": wire.ui_preferences(request.app.state.ui, editable=_ui_editable(request)),
+            "errors": [],
+        }
+    )
+
+
+def _parse_preference_updates(
+    sent: dict[str, object],
+) -> tuple[
+    configfile.CurrencyDisplay | configfile.UnsetType,
+    bool | configfile.UnsetType,
+    bool | configfile.UnsetType,
+    tuple[str, ...] | configfile.UnsetType,
+]:
+    if not sent:
+        msg = "Send at least one preference to update."
+        raise _UnreadableError(msg)
+    unknown = sorted(key for key in sent if key not in _PREFERENCE_KEYS)
+    if unknown:
+        msg = f"Unknown preference(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+
+    display: configfile.CurrencyDisplay | configfile.UnsetType = configfile.UNSET
+    if "currency_display" in sent:
+        raw_display = sent["currency_display"]
+        if raw_display == "symbol":
+            display = "symbol"
+        elif raw_display == "code":
+            display = "code"
+        else:
+            msg = "Send 'currency_display' as 'symbol' or 'code'."
+            raise _UnreadableError(msg)
+
+    top_bar = _optional_bool(sent, "top_bar_selectors")
+    salary = _optional_bool(sent, "cashflow_salary_metrics")
+
+    compare: tuple[str, ...] | configfile.UnsetType = configfile.UNSET
+    if "investments_compare" in sent:
+        try:
+            compare = configfile.normalize_compare_tickers(
+                sent["investments_compare"],
+                where="investments_compare",
+            )
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+    return display, top_bar, salary, compare
+
+
+def _optional_bool(sent: dict[str, object], name: str) -> bool | configfile.UnsetType:
+    if name not in sent:
+        return configfile.UNSET
+    value = sent[name]
+    if not isinstance(value, bool):
+        msg = f"Send '{name}' as true or false."
+        raise _UnreadableError(msg)
+    return value
+
+
+async def _update_preferences(request: Request) -> Response:
+    """Update one or more UI display preferences in `scrooge.yaml` and in-memory app state."""
+    sent = await _sent(request)
+    config_path: Path | None = request.app.state.config_path
+    if config_path is None:
+        raise HTTPException(404)
+    if sent is None:
+        return _refused(("Send the preferences to update as JSON.",))
+    try:
+        display, top_bar, salary, compare = _parse_preference_updates(sent)
+    except _UnreadableError as exc:
+        return _refused((str(exc),))
+
+    def act() -> configfile.UIPreferences:
+        with yamlfiles.LOCK:
+            updated = configfile.update_ui(
+                config_path,
+                currency_display=display,
+                top_bar_selectors=top_bar,
+                cashflow_salary_metrics=salary,
+                investments_compare=compare,
+            )
+            request.app.state.ui = updated
+            return updated
+
+    try:
+        updated = await run_in_threadpool(act)
+    except ConfigError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse(
+        {
+            "ui": wire.ui_preferences(updated, editable=True),
+            "errors": [],
+        }
+    )
+
+
 routes = [
     Route("/rules", _rules, name="api_settings_rules"),
     Route("/rules/test", _test, name="api_settings_rules_test"),
@@ -388,4 +502,11 @@ routes = [
     Route("/people", _listed_people, name="api_settings_people"),
     Route("/currencies", _currencies, name="api_settings_currencies"),
     Route("/logos", _listed_logos, name="api_settings_logos"),
+    Route("/preferences", _preferences, methods=["GET"], name="api_settings_preferences"),
+    Route(
+        "/preferences",
+        _update_preferences,
+        methods=["POST"],
+        name="api_settings_preferences_update",
+    ),
 ]

@@ -59,6 +59,7 @@ from scrooge import (
     cashflow,
     categories,
     classification,
+    configfile,
     importing,
     income,
     months,
@@ -318,6 +319,8 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     currencies: Sequence[str] = networth.DEFAULT_COLUMNS,
     frozen: Sequence[networth.FrozenAccount] = (),
     benchmarks: Sequence[str] = (),
+    config_path: Path | None = None,
+    ui: configfile.UIPreferences | None = None,
     spa: Path | None = None,
     build: build_.Info | None = None,
 ) -> Starlette:
@@ -441,6 +444,8 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.currencies = tuple(currencies)
     app.state.frozen = tuple(frozen)
     app.state.benchmarks = tuple(benchmarks)
+    app.state.config_path = config_path
+    app.state.ui = configfile.UIPreferences() if ui is None else ui
     app.state.held = {}
     app.state.access = access
     app.state.read_only = read_only

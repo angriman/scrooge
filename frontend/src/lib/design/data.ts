@@ -23,9 +23,9 @@ export const ASSET_COLORS: Readonly<Record<string, string>> = {
 	Options: 'var(--asset-options)'
 };
 
-/** What can be reached and what cannot, `networth.LIQUIDITY`. Liquid holds shares and bills as
- * well as cash: it wears a neutral slate no type of asset does, not cash's, which would read as
- * cash beside the allocation. Frozen pairs with the warm pension family, which is most of it. */
+/** What can be reached and what cannot, `networth.LIQUIDITY`. Liquid (active, available funds)
+ * wears warm orange and Frozen (locked, inaccessible funds) wears neutral slate — both distinct
+ * from every asset class so neither reads as a single asset type beside the allocation. */
 export const LIQUIDITY_COLORS: Readonly<Record<string, string>> = {
 	Liquid: 'var(--liquidity-liquid)',
 	Frozen: 'var(--liquidity-frozen)'

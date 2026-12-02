@@ -16,12 +16,17 @@
 	interface Props {
 		options: readonly BaselineOption[];
 		selected: readonly string[];
+		disabled?: boolean;
+		disabledTitle?: string;
 		onchange: (compareParam: string | null) => void;
 	}
 
-	let { options, selected, onchange }: Props = $props();
+	let { options, selected, disabled = false, disabledTitle, onchange }: Props = $props();
 
 	let open = $state(false);
+	$effect(() => {
+		if (disabled && open) open = false;
+	});
 	const selectedSet = $derived(new Set(selected));
 	const groups = $derived(groupBaselines(options, selected));
 	const buttonLabel = $derived(compareButtonLabel(selected));
@@ -30,6 +35,7 @@
 	);
 
 	function toggle(key: string) {
+		if (disabled) return;
 		const next = new Set(selectedSet);
 		if (next.has(key)) next.delete(key);
 		else next.add(key);
@@ -37,11 +43,13 @@
 	}
 
 	function selectOnly(key: string) {
+		if (disabled) return;
 		onchange(compareParamFor(new Set([key]), options));
 		open = false;
 	}
 
 	function clearAll() {
+		if (disabled) return;
 		onchange(null);
 		open = false;
 	}
@@ -50,13 +58,16 @@
 {#if groups.length > 0}
 	<Popover.Root bind:open>
 		<Popover.Trigger
+			{disabled}
 			aria-label={triggerAria}
-			title={buttonLabel}
+			title={disabled && disabledTitle ? disabledTitle : buttonLabel}
 			class={cn(
 				'inline-flex h-11 items-center gap-1 rounded-control border px-2 text-small transition-colors sm:h-8',
-				selected.length === 0
-					? 'border-line bg-sunken text-ink hover:border-line-strong'
-					: 'border-brand/40 bg-brand-soft text-ink'
+				disabled
+					? 'cursor-not-allowed border-line bg-sunken text-ink-muted opacity-60'
+					: selected.length === 0
+						? 'border-line bg-sunken text-ink hover:border-line-strong'
+						: 'border-brand/40 bg-brand-soft text-ink'
 			)}
 		>
 			<span class="max-w-28 truncate xl:max-w-36">{buttonLabel}</span>

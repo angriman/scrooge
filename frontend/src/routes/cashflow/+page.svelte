@@ -173,6 +173,7 @@
 		currency={report.currency}
 		range={rangeText}
 		paidBack={report.paid_back}
+		salaryMetrics={data.session.ui.cashflow_salary_metrics}
 	/>
 
 	<Flow

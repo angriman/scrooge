@@ -3,7 +3,7 @@ import type { Messages } from './en.js';
 export const it: Messages = {
 	'nav.pages': 'Pagine',
 	'nav.skipToContent': 'Salta al contenuto',
-	'nav.overview': 'Panoramica',
+	'nav.overview': 'Home',
 	'nav.cashflow': 'Flussi di cassa',
 	'nav.investments': 'Investimenti',
 	'nav.accounts': 'Conti',
@@ -149,7 +149,7 @@ export const it: Messages = {
 	'monthEnds.empty': 'Nessun mese da mostrare.',
 	'monthEnds.failed': 'Impossibile caricare i fine mese: ricarica la pagina per riprovare.',
 
-	'overview.pageTitle': 'Panoramica · scrooge',
+	'overview.pageTitle': 'Home · scrooge',
 	'overview.title': 'Patrimonio netto',
 	'overview.ownerTitle': 'Patrimonio netto di {owner}',
 	'overview.householdTitle': 'Patrimonio netto familiare',
@@ -468,7 +468,7 @@ export const it: Messages = {
 	'cashflow.csvCurrency': 'Valuta',
 	'cashflow.spendingTitle': 'Dove sono andati i soldi',
 	'cashflow.spendingNote':
-		'Media mensile, rispetto alla media abituale e agli stessi mesi dell’anno scorso.',
+		'Al mese è la media mensile nel periodo selezionato; mese abituale è il mese mediano dei 12 mesi precedenti il periodo selezionato; anno prec. sono le stesse date un anno prima.',
 	'cashflow.topPlacesNote': 'Gli esercenti con la spesa maggiore in questi mesi.',
 	'cashflow.spendingTabAria': 'Dettaglio spese',
 	'cashflow.tabCategories': 'Categorie',
@@ -477,13 +477,17 @@ export const it: Messages = {
 	'cashflow.colCategory': 'Categoria',
 	'cashflow.colSource': 'Fonte',
 	'cashflow.colTotal': 'Totale',
-	'cashflow.colPerMonth': '/ mese',
-	'cashflow.colVsUsual': 'vs media',
+	'cashflow.colPerMonth': 'Al mese',
+	'cashflow.colPerMonthTitle': 'Media mensile nel periodo selezionato',
+	'cashflow.colVsUsual': 'vs abituale',
+	'cashflow.colVsUsualTitle':
+		'Rispetto al mese abituale (mese mediano dei 12 mesi precedenti il periodo selezionato)',
 	'cashflow.colVsYearBefore': 'vs anno prec.',
+	'cashflow.colVsYearBeforeTitle': 'Rispetto alle stesse date un anno prima',
 	'cashflow.colPlace': 'Esercente',
 	'cashflow.colVisits': 'Visite',
 	'cashflow.aMonthSuffix': 'al mese',
-	'cashflow.usualSuffix': '{pct} media',
+	'cashflow.usualSuffix': '{pct} abituale',
 	'cashflow.yearBeforeSuffix': '{pct} anno prec.',
 	'cashflow.morePlacesBefore': 'E altri {count},',
 	'cashflow.morePlacesAfter': 'in totale.',
@@ -543,12 +547,32 @@ export const it: Messages = {
 	'investments.benchmarkOutperform': '{delta} sopra',
 	'investments.benchmarkUnderperform': '{delta} sotto',
 	'investments.benchmarkEven': 'in linea',
-	'investments.leftAxisLabel': 'Valore ({currency})',
-	'investments.rightAxisLabel': 'Rendimento (%)',
-	'investments.dualChartAria':
-		'Grafico a doppio asse del portafoglio: valore e capitale investito in {currency} sull’asse sinistro, rendimento cumulativo TWR e benchmark selezionati in percentuale sull’asse destro. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
-	'investments.dualChartNote':
-		'Investito è il valore iniziale più i flussi netti successivi.{weekly}',
+	'investments.chartModeAria': 'Modalità grafico',
+	'investments.chartModeTwr': 'TWR %',
+	'investments.chartModeAbsolute': 'Assoluto',
+	'investments.portfolioValueLegend': 'Valore portafoglio',
+	'investments.netInvestedLegend': 'Capitale investito',
+	'investments.returnAxisLabel': 'Rendimento (%)',
+	'investments.valueAxisLabel': 'Valore ({currency})',
+	'investments.twrChartAria':
+		'Rendimento cumulativo ponderato per il tempo del portafoglio e benchmark selezionati in percentuale. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
+	'investments.absoluteChartAria':
+		'Valore del portafoglio e capitale investito netto in {currency}. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
+	'investments.twrChartNote':
+		'Il rendimento cumulativo ponderato per il tempo misura la performance del portafoglio indipendentemente da versamenti e prelievi.{weekly}',
+	'investments.absoluteChartNote':
+		'Il capitale investito netto è il valore iniziale più i flussi netti successivi.{weekly}',
+	'investments.benchmarksDisabledHint':
+		'Il confronto con i benchmark è disponibile nella vista TWR %',
+	'investments.benchmarksSavedOne':
+		'Il benchmark salvato ({benchmarks}) è nascosto nella vista Assoluto.',
+	'investments.benchmarksSavedMany':
+		'I benchmark salvati ({benchmarks}) sono nascosti nella vista Assoluto.',
+	'investments.switchToTwr': 'Mostra in TWR %',
+	'investments.noTwrReturnsHeading': 'Nessun dato di rendimento percentuale per questo periodo',
+	'investments.noTwrReturnsBody':
+		'Il capitale investito era insufficiente per calcolare un rendimento TWR in questi giorni. Passa ad Assoluto per vedere il valore del portafoglio.',
+	'investments.switchToAbsolute': 'Passa ad Assoluto',
 	'investments.holdingsSummaryOneAccount': '{holdings} posizioni in 1 conto, al {date}',
 	'investments.holdingsSummaryManyAccounts': '{holdings} posizioni in {accounts} conti, al {date}',
 	'investments.sinceBought': 'Dall’acquisto',
@@ -1001,6 +1025,29 @@ export const it: Messages = {
 	'settings.themeLight': 'Chiaro',
 	'settings.themeHint':
 		'Salvato in questo browser. Sistema segue l’aspetto chiaro o scuro del dispositivo.',
+	'settings.preferencesTitle': 'Preferenze di visualizzazione',
+	'settings.preferencesNote':
+		'Condivise tra browser e dispositivi tramite scrooge.yaml. Le modifiche si applicano subito.',
+	'settings.currencyDisplayLabel': 'Formato valuta',
+	'settings.currencyDisplayHint':
+		'Mostra simboli di valuta (€, $, Fr., £, ¥) o codici ISO (EUR, USD, CHF, GBP, JPY) accanto agli importi.',
+	'settings.currencyDisplaySymbol': 'Simboli (€, $, Fr.)',
+	'settings.currencyDisplayCode': 'Codici ISO (EUR, USD, CHF)',
+	'settings.topBarSelectorsLabel': 'Selettori valuta e lingua nell’intestazione',
+	'settings.topBarSelectorsHint':
+		'Mostra i menu rapidi di valuta e lingua nella barra di navigazione in alto.',
+	'settings.prefHidden': 'Nascosti',
+	'settings.prefShown': 'Visibili',
+	'settings.cashflowSalaryLabel': 'Metriche % dello stipendio in Flusso di cassa',
+	'settings.cashflowSalaryHint':
+		'Mostra la quota di stipendio e le righe % dello stipendio nel riepilogo Flusso di cassa quando è presente reddito da lavoro.',
+	'settings.prefOn': 'Attivo',
+	'settings.prefOff': 'Disattivo',
+	'settings.preferencesHint': 'Salvate in scrooge.yaml nella sezione ui.',
+	'settings.preferencesReadOnlyHint':
+		'Modalità sola lettura: le preferenze sono lette da scrooge.yaml e non possono essere modificate qui.',
+	'settings.preferencesNoConfigHint':
+		'Nessun file scrooge.yaml in uso: impossibile salvare le preferenze da qui.',
 	'settings.peopleTitle': 'Persone',
 	'settings.peopleNote':
 		'Nomi e pattern controparte da scrooge.yaml, e a chi appartiene ciascun conto.',

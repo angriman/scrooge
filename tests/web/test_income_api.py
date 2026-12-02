@@ -93,9 +93,9 @@ def test_the_last_twelve_months_are_sent_unless_a_range_is_asked(client: TestCli
     accounts = [(h["name"], h["owner"]) for h in shown["holdings"] if h["account"]]
     assert accounts == [("IBKR USD", None), ("Migros", None)]
     assert list(sent["logos"]) == ["ACME"]
-    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "1Y", "YTD", "2025", "All"]
-    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
-    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "1y", "ytd", "2025", "all"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y", "All"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "all"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "all"]
 
 
 def test_a_range_is_compared_with_the_year_before_and_the_last_twelve_months_sent(
@@ -204,7 +204,9 @@ def test_no_range_is_offered_without_a_first_day(
 
 
 def test_income_clamps_ranges_to_the_first_statement_month(client: TestClient) -> None:
-    # Anna's statements cover 2026-01..2026-08 (8 months).
+    # Anna's statements cover 2026-01..2026-08 (8 months): same-year history omits All and years.
+    partner_default = client.get("/api/income", params={"owner": PARTNER}).json()
+    assert [r["key"] for r in partner_default["ranges"]] == ["1m", "6m", "ytd", "1y"]
     for params in (
         {"owner": PARTNER},
         {"owner": PARTNER, "range": "ytd"},

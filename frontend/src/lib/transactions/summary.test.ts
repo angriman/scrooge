@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import type { Transaction } from '#lib/types.js';
 import { groupByDay, hasWideCurrency } from './summary.js';
 
@@ -56,15 +57,22 @@ describe('groupByDay', () => {
 });
 
 describe('hasWideCurrency', () => {
-	it('returns false when empty or containing only single-character currency symbols', () => {
-		expect(hasWideCurrency([])).toBe(false);
-		expect(hasWideCurrency(['USD', 'EUR', 'GBP'])).toBe(false);
-		expect(hasWideCurrency([' usd ', 'eur'])).toBe(false);
+	afterEach(() => {
+		setCurrencyDisplay('symbol');
 	});
 
-	it('returns true when any currency stays a multi-character ISO code', () => {
+	it('returns false when empty or containing only single-character currency symbols', () => {
+		expect(hasWideCurrency([])).toBe(false);
+		expect(hasWideCurrency(['USD', 'EUR', 'GBP', 'JPY'])).toBe(false);
+		expect(hasWideCurrency([' usd ', 'eur', 'jpy'])).toBe(false);
+	});
+
+	it('returns true when any currency renders as a multi-character unit', () => {
 		expect(hasWideCurrency(['USD', 'CHF'])).toBe(true);
-		expect(hasWideCurrency(['EUR', 'JPY'])).toBe(true);
 		expect(hasWideCurrency(['CAD'])).toBe(true);
+
+		setCurrencyDisplay('code');
+		expect(hasWideCurrency(['USD', 'EUR', 'GBP'])).toBe(true);
+		expect(hasWideCurrency(['JPY'])).toBe(true);
 	});
 });

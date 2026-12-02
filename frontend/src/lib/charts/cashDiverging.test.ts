@@ -73,8 +73,8 @@ describe('cashDivergingRowLabel & CashDivergingChart rendering', () => {
 	];
 
 	it('formats accessible row labels with native primary and conditional converted value', () => {
-		expect(cashDivergingRowLabel(mixed[0], 'CHF')).toBe('CHF 1’200 CHF, 150.0%');
-		expect(cashDivergingRowLabel(mixed[1], 'CHF')).toBe('USD −500 $ (−400 CHF), −50.0%');
+		expect(cashDivergingRowLabel(mixed[0], 'CHF')).toBe('CHF 1’200 Fr., 150.0%');
+		expect(cashDivergingRowLabel(mixed[1], 'CHF')).toBe('USD −500 $ (−400 Fr.), −50.0%');
 		expect(
 			cashDivergingRowLabel({ name: 'EUR', native: '-50.00', value: '-45.00', share: null }, 'EUR')
 		).toBe('EUR −50 €');
