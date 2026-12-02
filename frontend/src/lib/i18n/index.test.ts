@@ -54,6 +54,38 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('clarifies cash flow per-month, usual-month, and year-before copy in English and Italian', () => {
+		setLanguage('en');
+		expect(t('cashflow.spendingNote')).toContain('monthly average over the selected period');
+		expect(t('cashflow.spendingNote')).toContain(
+			'median month of the 12 months before the selected period'
+		);
+		expect(t('cashflow.spendingNote')).toContain('same dates a year earlier');
+		expect(t('cashflow.colPerMonth')).toBe('Per month');
+		expect(t('cashflow.colVsUsual')).toBe('vs usual');
+		expect(t('cashflow.colVsYearBefore')).toBe('vs year before');
+		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% usual');
+		expect(t('cashflow.colPerMonthTitle')).toContain('selected period');
+		expect(t('cashflow.colVsUsualTitle')).toContain('median month of the 12 months before');
+		expect(t('cashflow.colVsYearBeforeTitle')).toContain('same dates a year earlier');
+
+		setLanguage('it');
+		expect(t('cashflow.spendingNote')).toContain('media mensile nel periodo selezionato');
+		expect(t('cashflow.spendingNote')).toContain(
+			'mese mediano dei 12 mesi precedenti il periodo selezionato'
+		);
+		expect(t('cashflow.spendingNote')).toContain('stesse date un anno prima');
+		expect(t('cashflow.colPerMonth')).toBe('Al mese');
+		expect(t('cashflow.colVsUsual')).toBe('vs abituale');
+		expect(t('cashflow.colVsYearBefore')).toBe('vs anno prec.');
+		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% abituale');
+		expect(t('cashflow.colPerMonthTitle')).toContain('periodo selezionato');
+		expect(t('cashflow.colVsUsualTitle')).toContain('mese mediano dei 12 mesi precedenti');
+		expect(t('cashflow.colVsYearBeforeTitle')).toContain('stesse date un anno prima');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
