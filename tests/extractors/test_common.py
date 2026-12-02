@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -8,6 +9,7 @@ from scrooge import categories
 from scrooge.errors import ExtractionError
 from scrooge.extractors import common
 from scrooge.models import Kind, SecurityTrade, Transaction
+from scrooge.storage.ids import transaction_ids
 
 
 @pytest.mark.parametrize(
@@ -183,8 +185,8 @@ def test_a_us_date_that_cannot_be_read_is_refused(text: str) -> None:
         common.parse_us_date(text, "t")
 
 
-def test_a_share_vest_is_salary_in_shares_and_their_purchase_at_the_price() -> None:
-    salary, purchase = common.share_vest(
+def test_a_share_vest_is_stock_vesting_income_and_their_purchase_at_the_price() -> None:
+    vest, purchase = common.share_vest(
         day=date(2026, 3, 15),
         account="Plan",
         currency="USD",
@@ -196,7 +198,7 @@ def test_a_share_vest_is_salary_in_shares_and_their_purchase_at_the_price() -> N
         description="Vest of 10 ACME @ 12.5",
         asset_tab="Stocks",
     )
-    assert salary == Transaction(
+    assert vest == Transaction(
         date=date(2026, 3, 15),
         account="Plan",
         amount=Decimal("125.0"),
@@ -205,7 +207,12 @@ def test_a_share_vest_is_salary_in_shares_and_their_purchase_at_the_price() -> N
         kind=Kind.INCOME,
         source_file="plan.csv",
         source_ref="7:salary",
-        category=categories.SALARY,
+        category=categories.STOCK_VESTING,
+    )
+    # Keeping ": salary in shares" preserves SHA-256 transaction IDs from pre-stock_vesting imports.
+    legacy = replace(vest, category=categories.SALARY)
+    assert transaction_ids("Lukas", [("morganstanley", vest)]) == transaction_ids(
+        "Lukas", [("morganstanley", legacy)]
     )
     assert purchase == SecurityTrade(
         date=date(2026, 3, 15),

@@ -219,6 +219,64 @@ def test_the_floor_follows_the_currency_asked_for() -> None:
         db_conn.close()
 
 
+def test_stock_vesting_counts_in_income_but_not_cash_salary_metrics() -> None:
+    vest = {"kind": Kind.INCOME, "category": categories.STOCK_VESTING}
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    rows = [
+        *salaries("5000", date(2025, 1, 1), 12),
+        txn("4000", date=date(2025, 12, 15), source_ref="v1", **vest),
+        txn("-2000", date=date(2025, 12, 10), source_ref="e1", category=categories.RENT),
+    ]
+    close(
+        connection,
+        OWNER,
+        (date(2025, 1, 1), date(2025, 12, 31)),
+        date(2025, 12, 31),
+        ("migros", rows),
+    )
+    dec = savings.run(
+        connection,
+        first=date(2025, 12, 1),
+        last=date(2025, 12, 31),
+        owner=OWNER,
+        currency="CHF",
+    )
+    # Total income includes the 4000 vest (9000), but work / salary denominator stays 5000.
+    assert dec.totals == Totals(D(9000), D(2000), D(5000))
+    assert dec.totals.saved == D(7000)
+    assert dec.totals.rate == D(7000) / 9000
+    assert dec.totals.rate_salary == D(7000) / 5000
+    assert dec.totals.from_work == D(5000) / 9000
+    # 12-month rate_salary uses cash salary (60000), while 12-month rate uses total income (64000).
+    assert dec.periods[0].rate == D(62000) / 64000
+    assert dec.periods[0].rate_salary == D(62000) / 60000
+    connection.close()
+
+    # A vest-only month with zero cash salary has no salary rate, while income rate still works.
+    vest_only = db.connect(":memory:")
+    db.migrate(vest_only, CLOSED_AT)
+    close(
+        vest_only,
+        OWNER,
+        (date(2026, 7, 1), date(2026, 7, 31)),
+        date(2026, 7, 31),
+        (
+            "migros",
+            [
+                txn("4000", date=date(2026, 7, 15), source_ref="v1", **vest),
+                txn("-1000", date=date(2026, 7, 10), source_ref="e1", category=categories.RENT),
+            ],
+        ),
+    )
+    shown = savings.run(vest_only, owner=OWNER, currency="CHF")
+    assert shown.totals == Totals(D(4000), D(1000), D(0))
+    assert shown.totals.rate == D("0.75")
+    assert shown.totals.rate_salary is None
+    assert shown.totals.from_work == D(0)
+    vest_only.close()
+
+
 @given(
     first=st.dates(date(2024, 6, 1), date(2026, 12, 31)),
     days=st.integers(0, 700),

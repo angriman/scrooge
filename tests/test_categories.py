@@ -294,8 +294,33 @@ def test_every_key_has_a_label_in_every_language(language: str) -> None:
 
 
 def test_each_key_is_the_slug_of_its_english_label() -> None:
+    # STOCK_VESTING intentionally uses the shorter key "stock_vesting" for the display label
+    # "RSU / Stock vesting"; every English label still resolves back to its own key via `key()`.
     for key, label in categories.LABELS_EN.items():
-        assert categories.slug(label) == key
+        assert categories.key(label) == key
+        if key != categories.STOCK_VESTING:
+            assert categories.slug(label) == key
+
+
+def test_stock_vesting_is_a_built_in_system_income_category_after_salary() -> None:
+    assert categories.STOCK_VESTING == "stock_vesting"
+    assert categories.STOCK_VESTING in categories.INCOME_LEAVES
+    assert categories.STOCK_VESTING in categories.SYSTEM_INCOME_LEAVES
+    assert categories.STOCK_VESTING in categories.SYSTEM
+    assert categories.STOCK_VESTING not in categories.SEED_INCOME_LEAVES
+    assert categories.LABELS_EN[categories.STOCK_VESTING] == "RSU / Stock vesting"
+    assert categories.LABELS_IT[categories.STOCK_VESTING] == "Vesting RSU / azioni"
+    for name in (
+        "stock_vesting",
+        "Stock vesting",
+        "RSU / Stock vesting",
+        "Vesting RSU / azioni",
+    ):
+        assert categories.key(name) == categories.STOCK_VESTING
+    assert not categories.legacy("RSU / Stock vesting")
+    assert categories.legacy("Vesting RSU / azioni")
+    tax = categories.taxonomy()
+    assert tax.income[:3] == (categories.SALARY, categories.STOCK_VESTING, categories.DIVIDENDS)
 
 
 def test_labels_show_a_key_by_its_label_and_an_added_one_by_its_name() -> None:

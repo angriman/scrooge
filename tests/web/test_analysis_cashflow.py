@@ -249,3 +249,38 @@ def test_the_household_is_sent_who_paid(client: TestClient) -> None:
     }
     alone = client.get("/api/cashflow", params={**params, "owner": OWNER}).json()
     assert alone["report"]["paid_by"] is None
+
+
+def test_cashflow_api_keeps_stock_vesting_under_work_and_excludes_it_from_salary_metrics(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "vesting.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    rows = [
+        txn("5000", date=date(2026, 8, 25), source_ref="1", **SALARY),
+        txn(
+            "3000",
+            date=date(2026, 8, 26),
+            source_ref="2",
+            kind=Kind.INCOME,
+            category=categories.STOCK_VESTING,
+        ),
+        txn("-2000", date=date(2026, 8, 10), source_ref="3", category=categories.RENT),
+    ]
+    close(conn, OWNER, (date(2026, 8, 1), date(2026, 8, 31)), ("migros", rows))
+    conn.close()
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+    report = app_client.get(
+        "/api/cashflow", params={"owner": OWNER, "currency": "CHF", "from": "2026-08"}
+    ).json()["report"]
+    # Totals.work / rate_salary use cash Salary (5000); total income includes the 3000 vest (8000).
+    assert report["totals"]["income"] == "8000.00"
+    assert report["totals"]["work"] == "5000.00"
+    assert hundredths(report["totals"]["rate"]) == Decimal("75.00")
+    assert hundredths(report["totals"]["rate_salary"]) == Decimal("120.00")
+    # Sources list both Salary and RSU / Stock vesting separately under Work.
+    assert [(s["group"], s["name"], s["total"]) for s in report["sources"]] == [
+        ("Work", "Salary", "5000.00"),
+        ("Work", "RSU / Stock vesting", "3000.00"),
+    ]

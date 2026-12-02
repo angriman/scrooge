@@ -391,7 +391,8 @@ export const it: Messages = {
 	'cashflow.cameIn': 'Entrate',
 	'cashflow.wentOut': 'Spese',
 	'cashflow.salary': 'Stipendio',
-	'cashflow.salaryTitle': 'Reddito da lavoro',
+	'cashflow.salaryTitle':
+		'Stipendio in contanti (escluso Vesting RSU / azioni; Entrate → Lavoro include entrambi)',
 	'cashflow.afterPaidBackBefore': 'Al netto di',
 	'cashflow.afterPaidBackAfter': 'rimborsati.',
 	'cashflow.whoPaidTitle': 'Chi ha pagato',
@@ -428,8 +429,9 @@ export const it: Messages = {
 	'cashflow.colPeriod': 'Periodo',
 	'cashflow.colPctIncome': '% sulle entrate',
 	'cashflow.colPctSalary': '% sullo stipendio',
-	'cashflow.colPctSalaryTitle': 'Sul reddito da lavoro',
-	'cashflow.tableNote': 'Lo stipendio corrisponde al reddito da lavoro.',
+	'cashflow.colPctSalaryTitle': 'Sullo stipendio in contanti (escluso Vesting RSU / azioni)',
+	'cashflow.tableNote':
+		'Lo stipendio considera solo lo stipendio in contanti (escluso Vesting RSU / azioni). Il gruppo Lavoro qui sotto include entrambi.',
 	'cashflow.openTableAria': 'Mostra tabella dei flussi di cassa',
 	'cashflow.tableDialogTitle': 'Flussi di cassa nel tempo',
 	'cashflow.tableDialogMeta': '{currency} · {by} · {range}',
@@ -1080,7 +1082,7 @@ export const it: Messages = {
 	'settings.prefShown': 'Visibili',
 	'settings.cashflowSalaryLabel': 'Metriche % dello stipendio in Flusso di cassa',
 	'settings.cashflowSalaryHint':
-		'Mostra la quota di stipendio e le righe % dello stipendio nel riepilogo Flusso di cassa quando è presente reddito da lavoro.',
+		'Mostra la quota di stipendio in contanti e le righe % dello stipendio nel riepilogo Flusso di cassa (escluso Vesting RSU / azioni) quando è presente uno stipendio.',
 	'settings.prefOn': 'Attivo',
 	'settings.prefOff': 'Disattivo',
 	'settings.preferencesHint': 'Salvate in scrooge.yaml nella sezione ui.',

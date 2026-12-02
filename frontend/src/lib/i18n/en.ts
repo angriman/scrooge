@@ -384,7 +384,8 @@ export const en = {
 	'cashflow.cameIn': 'Came in',
 	'cashflow.wentOut': 'Went out',
 	'cashflow.salary': 'Salary',
-	'cashflow.salaryTitle': 'Income from work',
+	'cashflow.salaryTitle':
+		'Cash salary (excluding RSU / Stock vesting; Income → Work includes both)',
 	'cashflow.afterPaidBackBefore': 'After',
 	'cashflow.afterPaidBackAfter': 'paid back.',
 	'cashflow.whoPaidTitle': 'Who paid',
@@ -421,8 +422,9 @@ export const en = {
 	'cashflow.colPeriod': 'Period',
 	'cashflow.colPctIncome': '% of income',
 	'cashflow.colPctSalary': '% of salary',
-	'cashflow.colPctSalaryTitle': 'Of the income from work',
-	'cashflow.tableNote': 'Salary is the income from work.',
+	'cashflow.colPctSalaryTitle': 'Of cash salary (excluding RSU / Stock vesting)',
+	'cashflow.tableNote':
+		'Salary tracks cash salary (excluding RSU / Stock vesting). The Work income group below includes both.',
 	'cashflow.openTableAria': 'View cash flow data table',
 	'cashflow.tableDialogTitle': 'Cash flow over time',
 	'cashflow.tableDialogMeta': '{currency} · {by} · {range}',
@@ -1062,7 +1064,7 @@ export const en = {
 	'settings.prefShown': 'Shown',
 	'settings.cashflowSalaryLabel': 'Cash Flow % of salary metrics',
 	'settings.cashflowSalaryHint':
-		'Show salary share and % of salary lines on Cash Flow overview when salary income is present.',
+		'Show cash salary share and % of salary lines on Cash Flow overview (excluding RSU / Stock vesting) when cash salary is present.',
 	'settings.prefOn': 'On',
 	'settings.prefOff': 'Off',
 	'settings.preferencesHint': 'Saved in scrooge.yaml under the ui section.',

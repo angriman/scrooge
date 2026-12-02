@@ -9,7 +9,7 @@
     "source_file": "transactions.csv",
     "source_ref": "1:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-10-28"
   },
@@ -46,7 +46,7 @@
     "source_file": "transactions.csv",
     "source_ref": "3:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-10-28"
   },
@@ -111,7 +111,7 @@
     "source_file": "transactions.csv",
     "source_ref": "7:salary",
     "counterparty": "",
-    "category": "salary",
+    "category": "stock_vesting",
     "confidence": "1",
     "booking_date": "2026-09-29"
   },

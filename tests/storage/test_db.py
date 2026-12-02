@@ -536,7 +536,10 @@ def test_migration_0010_gives_the_taxonomy_its_english_names(
     for group, leaves in categories.EXPENSE_GROUPS.items():
         for leaf in leaves:
             add(leaf, "uscite", groups[group], group)
-    for side, names in (("entrate", categories.INCOME_LEAVES), ("transfer", categories.TRANSFERS)):
+    pre_0017_income = tuple(
+        name for name in categories.INCOME_LEAVES if name != categories.STOCK_VESTING
+    )
+    for side, names in (("entrate", pre_0017_income), ("transfer", categories.TRANSFERS)):
         for name in names:
             add(name, side)
     # added by hand: under a group of the taxonomy, and a name of the taxonomy under one's own
@@ -571,7 +574,10 @@ def _italian_taxonomy(conn: sqlite3.Connection) -> dict[str, int]:
             row = conn.execute(insert, (categories.LABELS_IT[leaf], top, "uscite")).lastrowid
             assert row is not None
             ids[f"uscite:{leaf}"] = row
-    for side, names in (("entrate", categories.INCOME_LEAVES), ("transfer", categories.TRANSFERS)):
+    pre_0017_income = tuple(
+        name for name in categories.INCOME_LEAVES if name != categories.STOCK_VESTING
+    )
+    for side, names in (("entrate", pre_0017_income), ("transfer", categories.TRANSFERS)):
         for name in names:
             row = conn.execute(insert, (categories.LABELS_IT[name], None, side)).lastrowid
             assert row is not None
@@ -926,7 +932,8 @@ def test_migration_0016_upgrades_instruments_and_enforces_option_constraints(
         "INSERT INTO instruments (symbol, name, type, currency) "
         "VALUES ('ACME', 'Acme Corp', 'stock', 'USD')"
     )
-    assert db.migrate(conn, CLOSED_AT) == [16]
+    assert _migrate_up_to(conn, monkeypatch, 16) == [16]
+    monkeypatch.undo()
     row = conn.execute(
         "SELECT symbol, name, type, underlying, expiry, strike, put_call, multiplier "
         "FROM instruments WHERE symbol = 'ACME'"
@@ -950,6 +957,171 @@ def test_migration_0016_upgrades_instruments_and_enforces_option_constraints(
     )
     assert conn.execute("SELECT * FROM committed_closes").fetchall() == []
     conn.close()
+
+
+def test_migration_0017_seeds_stock_vesting_and_migrates_non_manual_vests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. A fresh empty DB stays unseeded through migration 0017 so seed_categories orders all rows.
+    fresh = db.connect(":memory:")
+    db.migrate(fresh, CLOSED_AT)
+    assert fresh.execute("SELECT count(*) FROM categories").fetchone()[0] == 0
+    store.seed_categories(fresh)
+    ranks = store.category_ranks(fresh)
+    assert ranks.leaf(categories.SALARY, "income") + 1 == ranks.leaf(
+        categories.STOCK_VESTING, "income"
+    )
+    fresh.close()
+
+    # 2. Existing populated DB at schema 16 (without stock_vesting).
+    conn = db.connect(":memory:")
+    assert _migrate_up_to(conn, monkeypatch, 16) == list(range(1, 17))
+    monkeypatch.undo()
+    store.seed_categories(conn)
+    conn.execute(
+        "DELETE FROM categories WHERE side = 'income' AND key = ?", (categories.STOCK_VESTING,)
+    )
+    salary_id = conn.execute(
+        "SELECT id FROM categories WHERE side = 'income' AND key = ?", (categories.SALARY,)
+    ).fetchone()[0]
+    conn.executescript(
+        """
+        INSERT INTO owners (id, name) VALUES (1, 'Lukas');
+        INSERT INTO currencies (code, decimals) VALUES ('USD', 2), ('CHF', 2);
+        INSERT INTO accounts (id, owner_id, name, kind, currency, source)
+            VALUES (1, 1, 'Morgan Stanley', 'broker_cash', 'USD', 'morganstanley'),
+                   (2, 1, 'Migros', 'bank', 'CHF', 'migros');
+        INSERT INTO statement_files (id, owner_id, source, filename, sha256, period_start,
+            period_end, reconciled, imported_at, committed_at)
+            VALUES (1, 1, 'morganstanley', 'q3.pdf', 'a', '2026-07-01', '2026-09-30',
+                    'yes', '2026-10-01T00:00:00+00:00', '2026-10-01T00:00:00+00:00'),
+                   (2, 1, 'morganstanley', 'q4.pdf', 'b', '2026-10-01', '2026-12-31',
+                    'yes', '2027-01-01T00:00:00+00:00', NULL);
+        """
+    )
+    rows = [
+        # Committed rule-classified share vest -> migrated to stock_vesting
+        ("vest_committed", 1, "USD", "Release of 4 GOOG @ 150: salary in shares", "rule", 1),
+        # Staged (uncommitted) rule-classified share vest -> migrated to stock_vesting
+        ("vest_staged", 1, "USD", "Release of 2 GOOG @ 160: salary in shares", "rule", 2),
+        # Manually categorized share vest -> preserved as salary
+        ("vest_manual", 1, "USD", "Release of 1 GOOG @ 150: salary in shares", "manual", 1),
+        # Share vest with category override row -> preserved as salary
+        ("vest_override", 1, "USD", "Release of 1 GOOG @ 155: salary in shares", "rule", 1),
+        # Share vest with kind-only override -> still migrated to stock_vesting
+        ("vest_kind_ovr", 1, "USD", "Release of 3 GOOG @ 155: salary in shares", "rule", 1),
+        # Regular cash salary -> preserved as salary
+        ("cash_salary", 2, "CHF", "ACME SWITZERLAND SALARY", "rule", 1),
+    ]
+    for txn_id, acc_id, cur, desc, source, file_id in rows:
+        conn.execute(
+            "INSERT INTO transactions (id, account_id, date, booking_date, amount_nano, currency, "
+            "description, kind, category_id, category_source, statement_file_id) "
+            "VALUES (?, ?, '2026-07-25', '2026-07-25', 1000000000, ?, ?, 'income', ?, ?, ?)",
+            (txn_id, acc_id, cur, desc, salary_id, source, file_id),
+        )
+    conn.execute(
+        "INSERT INTO overrides (transaction_id, category_id, kind, created_at) "
+        "VALUES ('vest_override', ?, NULL, '2026-10-01T00:00:00+00:00')",
+        (salary_id,),
+    )
+    conn.execute(
+        "INSERT INTO overrides (transaction_id, category_id, kind, created_at) "
+        "VALUES ('vest_kind_ovr', NULL, 'income', '2026-10-01T00:00:00+00:00')"
+    )
+
+    assert db.migrate(conn, CLOSED_AT) == [17]
+    by_id = {
+        row["id"]: row["key"]
+        for row in conn.execute(
+            "SELECT t.id, c.key FROM transactions t JOIN categories c ON c.id = t.category_id"
+        )
+    }
+    assert by_id == {
+        "vest_committed": categories.STOCK_VESTING,
+        "vest_staged": categories.STOCK_VESTING,
+        "vest_manual": categories.SALARY,
+        "vest_override": categories.SALARY,
+        "vest_kind_ovr": categories.STOCK_VESTING,
+        "cash_salary": categories.SALARY,
+    }
+    # stock_vesting sits right after salary and seed_categories adds nothing afterward.
+    migrated_ranks = store.category_ranks(conn)
+    assert migrated_ranks.leaf(categories.SALARY, "income") + 1 == migrated_ranks.leaf(
+        categories.STOCK_VESTING, "income"
+    )
+    assert migrated_ranks.leaf(categories.STOCK_VESTING, "income") + 1 == migrated_ranks.leaf(
+        categories.DIVIDENDS, "income"
+    )
+    before_seed = conn.execute("SELECT count(*) FROM categories").fetchone()[0]
+    store.seed_categories(conn)
+    assert conn.execute("SELECT count(*) FROM categories").fetchone()[0] == before_seed
+    conn.close()
+
+
+def test_migration_0017_preserves_existing_stock_vesting_and_handles_missing_salary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Existing DB where user already created a custom 'Stock vesting' income category:
+    # preserves its id, sort_order, and overrides while still migrating rule vests.
+    existing = db.connect(":memory:")
+    assert _migrate_up_to(existing, monkeypatch, 16) == list(range(1, 17))
+    monkeypatch.undo()
+    store.seed_categories(existing)
+    existing.execute(
+        "UPDATE categories SET name = 'Stock vesting', sort_order = 999 "
+        "WHERE side = 'income' AND key = ?",
+        (categories.STOCK_VESTING,),
+    )
+    existing_vest_id, existing_order = existing.execute(
+        "SELECT id, sort_order FROM categories WHERE side = 'income' AND key = ?",
+        (categories.STOCK_VESTING,),
+    ).fetchone()
+    existing_salary_id = existing.execute(
+        "SELECT id FROM categories WHERE side = 'income' AND key = ?", (categories.SALARY,)
+    ).fetchone()[0]
+    existing.executescript(
+        """
+        INSERT INTO owners (id, name) VALUES (1, 'Lukas');
+        INSERT INTO currencies (code, decimals) VALUES ('USD', 2);
+        INSERT INTO accounts (id, owner_id, name, kind, currency, source)
+            VALUES (1, 1, 'Schwab', 'broker_cash', 'USD', 'schwab');
+        """
+    )
+    existing.execute(
+        "INSERT INTO transactions (id, account_id, date, booking_date, amount_nano, currency, "
+        "description, kind, category_id, category_source) "
+        "VALUES ('sv1', 1, '2026-10-28', '2026-10-28', 1000000000, 'USD', "
+        "'Deposit of 5 ACME @ 100: salary in shares', 'income', ?, 'rule')",
+        (existing_salary_id,),
+    )
+    assert db.migrate(existing, CLOSED_AT) == [17]
+    row = existing.execute(
+        "SELECT id, sort_order FROM categories WHERE side = 'income' AND key = ?",
+        (categories.STOCK_VESTING,),
+    ).fetchone()
+    assert tuple(row) == (existing_vest_id, existing_order)
+    moved_cat = existing.execute(
+        "SELECT category_id FROM transactions WHERE id = 'sv1'"
+    ).fetchone()[0]
+    assert moved_cat == existing_vest_id
+    existing.close()
+
+    # 4. Populated DB without a `salary` row still gets `stock_vesting` via the fallback insert.
+    partial = db.connect(":memory:")
+    assert _migrate_up_to(partial, monkeypatch, 16) == list(range(1, 17))
+    monkeypatch.undo()
+    partial.execute(
+        "INSERT INTO categories (key, name, parent_id, side, sort_order) "
+        "VALUES ('dividends', 'Dividends', NULL, 'income', 10)"
+    )
+    assert db.migrate(partial, CLOSED_AT) == [17]
+    fallback = partial.execute(
+        "SELECT key, name, side, sort_order FROM categories WHERE key = ?",
+        (categories.STOCK_VESTING,),
+    ).fetchone()
+    assert tuple(fallback) == (categories.STOCK_VESTING, "RSU / Stock vesting", "income", 11)
+    partial.close()
 
 
 def test_waiting_in_files_and_category_id_for(conn: sqlite3.Connection) -> None:
