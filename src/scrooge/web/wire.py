@@ -1220,6 +1220,7 @@ def _portfolio_slice(item: portfolio_performance.Slice) -> JSON:
         "twr": number(item.twr),
         "twr_since": day(item.twr_since),
         "values": [number(value) for value in item.values],
+        "returns": [number(value) for value in item.returns],
     }
 
 
@@ -1266,6 +1267,7 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
             "twr_since": day(shown.totals.since),
         },
         "values": [number(value) for value in shown.values],
+        "returns": [number(value) for value in shown.returns],
         "by_account": [_portfolio_slice(item) for item in shown.by_account],
         "by_holding": [_portfolio_slice(item) for item in shown.by_holding],
         "baselines": [
@@ -1276,6 +1278,7 @@ def portfolio_performance_report(shown: portfolio_performance.PortfolioPerforman
                 "gain": number(item.gain),
                 "end": number(item.end),
                 "values": [number(value) for value in item.values],
+                "returns": [number(value) for value in item.returns],
             }
             for item in shown.baselines
         ],

@@ -881,6 +881,7 @@ export interface PortfolioBaseline {
 	gain: Amount;
 	end: Amount;
 	values: Amount[];
+	returns: (Amount | null)[];
 }
 
 /** What holding a baseline returned in percent, over the days the time-weighted return
@@ -959,6 +960,7 @@ export interface PortfolioSlice {
 	twr: Amount | null;
 	twr_since: Day | null;
 	values: Amount[];
+	returns: (Amount | null)[];
 }
 
 export interface PortfolioPerformanceReport {
@@ -971,6 +973,7 @@ export interface PortfolioPerformanceReport {
 	accounts: PortfolioAccountChoice[];
 	totals: Measured | null;
 	values: Amount[];
+	returns: (Amount | null)[];
 	by_account: PortfolioSlice[];
 	by_holding: PortfolioSlice[];
 	baselines: PortfolioBaseline[];

@@ -13,7 +13,7 @@
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
-	import { currencySymbol, money, shortSigned, signedPercent, sum } from '#lib/format/number.js';
+	import { shortSigned, signedPercent, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import BaselinePicker from '#lib/investments/BaselinePicker.svelte';
 	import { baselineLabel } from '#lib/investments/baselines.js';
@@ -38,14 +38,14 @@
 		MIN_TOP,
 		parseTop,
 		selectedLeafKeys,
-		shownTwr,
+		shownTwrAt,
 		sliceColors,
 		sliceLabel,
 		toChartSeries,
 		TOP_PRESETS,
 		type PerfBreakdown
 	} from './portfolioPerformance.js';
-	import { rangeLabel, type Range } from './range.js';
+	import { rangePhrase, type Range } from './range.js';
 
 	interface Props {
 		part: 'header' | 'breakdown' | 'controls' | 'body';
@@ -128,9 +128,19 @@
 	});
 
 	const activeReturn = $derived(
-		report ? shownTwr(report, slices, hidden) : { twr: null, twrSince: null }
+		report
+			? shownTwrAt(report, slices, hidden, hovered ? hovered.index : null)
+			: { twr: null, twrSince: null }
 	);
+	const activeTotalReturns = $derived.by((): readonly (string | null)[] => {
+		if (!report) return [];
+		if (hidden.size === 0) return report.returns;
+		if (visibleSlices.length === 1) return visibleSlices[0].returns;
+		return [];
+	});
+	const sliceReturns = $derived(new Map(slices.map((slice) => [slice.key, slice.returns])));
 	const sinceNote = $derived(report ? twrSinceNote(report.first, activeReturn.twrSince) : null);
+	const infoNotes = $derived([...(sinceNote ? [sinceNote] : []), ...(report?.notes ?? [])]);
 
 	const shownTitle = $derived(
 		hidden.size === 0
@@ -166,26 +176,16 @@
 	const whenText = $derived(
 		hovered
 			? t('overview.onDay', { date: day(hovered.day) })
-			: report?.first && report?.last
-				? `${t('overview.perfSpanFromTo', {
-						from: day(report.first),
-						to: day(report.last)
-					})}${through ? t('overview.statementsUpTo', { date: day(through) }) : ''}`
+			: report?.last
+				? `${t('overview.asOf', { date: day(report.last) })}${
+						through ? t('overview.statementsUpTo', { date: day(through) }) : ''
+					}`
 				: loading
 					? t('overview.perfLoading')
 					: ''
 	);
-	const arrivedText = $derived(
-		sinceNote ??
-			(report?.totals && !hidden.size
-				? t('overview.perfWorthNow', {
-						amount: money(report.totals.end, 0),
-						currency: currencySymbol(currency)
-					})
-				: null)
-	);
 
-	const gainWay = $derived(direction(headlineGain, 2));
+	const gainWay = $derived(direction(headlineGain, 0));
 	const twrWay = $derived(direction(activeReturn.twr, 1));
 	const baselines = $derived(report?.baselines ?? []);
 	const overlays = $derived(
@@ -193,7 +193,8 @@
 			key: baseline.key,
 			label: baselineLabel(baseline.key),
 			color: benchmarkColor(index),
-			values: baseline.values
+			values: baseline.values,
+			returns: baseline.returns
 		}))
 	);
 	const missingNote = $derived(missingBenchmarksNote(report?.missing_baselines ?? []));
@@ -309,71 +310,57 @@
 
 {#if part === 'header'}
 	<div
-		class="grid grid-cols-1 gap-x-10 px-5 pt-5 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'_'arrived'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_arrived']"
+		class="grid grid-cols-1 gap-x-6 px-5 pt-5 [grid-template-areas:'title'_'figure'_'moved'_'when'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']"
 	>
 		<h1 id="portfolio-performance" class="truncate text-small text-ink-secondary [grid-area:title]">
 			{shownTitle}
 		</h1>
 		<p
 			class={cn(
-				'mt-1 text-hero font-medium tracking-tight [grid-area:figure]',
-				headlineGain === null
+				'mt-1 text-hero font-medium tracking-tight tabular-nums [grid-area:figure]',
+				activeReturn.twr === null
 					? 'text-ink-muted'
-					: gainWay === 'up'
+					: twrWay === 'up'
 						? 'text-gain'
-						: gainWay === 'down'
+						: twrWay === 'down'
 							? 'text-loss'
 							: 'text-ink'
 			)}
 			aria-live="polite"
 		>
-			{#if headlineGain === null}
-				–
+			{activeReturn.twr === null ? '–' : signedPercent(activeReturn.twr)}
+		</p>
+		<p class="mt-1.5 flex min-h-6 flex-wrap items-baseline gap-x-2 gap-y-1 [grid-area:moved]">
+			{#if headlineGain !== null}
+				<span
+					class={cn(
+						'text-body font-medium tracking-tight tabular-nums',
+						gainWay === 'up' && 'text-gain',
+						gainWay === 'down' && 'text-loss',
+						gainWay === 'flat' && 'text-ink-secondary'
+					)}
+				>
+					<Amount value={headlineGain} {currency} places={0} sign />
+				</span>
+				<span class="text-small text-ink-muted">
+					{rangePhrase(range, report?.first ?? null)}
+				</span>
+			{:else if report?.totals && !hidden.size}
+				<span class="text-small text-ink-muted">{t('overview.nothingInvested')}</span>
 			{:else}
-				<Amount value={headlineGain} {currency} sign />
+				<span class="text-small text-ink-muted" aria-hidden="true">&nbsp;</span>
 			{/if}
 		</p>
 		{#if whenText}
-			<p class="mt-1 text-small text-ink-muted [grid-area:when] sm:truncate" title={whenText}>
+			<p
+				class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
+				title={whenText}
+			>
 				{whenText}
 			</p>
 		{:else}
-			<p class="mt-1 text-small text-ink-muted [grid-area:when]" aria-hidden="true">&nbsp;</p>
-		{/if}
-		<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
-			{rangeLabel(range, report?.first ?? null)}
-		</p>
-		<p
-			class="mt-1 flex min-h-9 flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:moved] sm:min-h-0 sm:justify-end sm:text-right"
-		>
-			{#if activeReturn.twr !== null}
-				<span
-					class={cn(
-						'rounded-control px-2 py-0.5 text-figure font-medium tracking-tight tabular-nums',
-						twrWay === 'up' && 'bg-gain-soft text-gain',
-						twrWay === 'down' && 'bg-loss-soft text-loss',
-						twrWay === 'flat' && 'bg-sunken text-ink-secondary dark:bg-raised'
-					)}
-				>
-					{signedPercent(activeReturn.twr)}
-				</span>
-			{:else if report?.totals && !hidden.size}
-				<span class="text-body text-ink-muted">{t('overview.nothingInvested')}</span>
-			{/if}
-		</p>
-		{#if arrivedText}
 			<p
-				class={cn(
-					'mt-1 text-small text-ink-muted [grid-area:arrived] sm:max-w-64 sm:justify-self-end sm:truncate sm:text-right md:max-w-88 lg:max-w-lg',
-					!sinceNote && 'tabular-nums'
-				)}
-				title={arrivedText}
-			>
-				{arrivedText}
-			</p>
-		{:else}
-			<p
-				class="mt-1 text-small text-ink-muted [grid-area:arrived] sm:text-right"
+				class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:text-right"
 				aria-hidden="true"
 			>
 				&nbsp;
@@ -564,6 +551,8 @@
 				back={null}
 				{hidden}
 				{overlays}
+				totalReturns={activeTotalReturns}
+				{sliceReturns}
 				{currency}
 				totalLabel={t('overview.viewPerformance')}
 				highlighted={legendHovered}
@@ -591,6 +580,9 @@
 								aria-label={t('baselines.legendAria')}
 							>
 								{#each baselines as baseline, index (baseline.key)}
+									{@const baselineReturn = hovered
+										? (baseline.returns[at] ?? null)
+										: baseline.return}
 									<li class="flex items-center gap-1.5 py-1">
 										<span
 											class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
@@ -606,9 +598,9 @@
 										<span class="text-ink tabular-nums">
 											{shortSigned(baseline.values[at] ?? baseline.gain)}
 										</span>
-										{#if !hovered}
+										{#if baselineReturn !== null}
 											<span class="text-caption text-ink-muted tabular-nums">
-												({signedPercent(baseline.return)})
+												({signedPercent(baselineReturn)})
 											</span>
 										{/if}
 									</li>
@@ -616,9 +608,9 @@
 							</ul>
 						{/if}
 					</div>
-					{#if by !== 'total' || report?.notes.length}
+					{#if by !== 'total' || infoNotes.length}
 						<div class="flex shrink-0 items-center gap-1.5">
-							{#if report?.notes.length}
+							{#if infoNotes.length}
 								<Popover.Root bind:open={notesOpen}>
 									<Popover.Trigger
 										aria-label={t('overview.perfNotesAria')}
@@ -634,7 +626,7 @@
 											class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
 										>
 											<div class="grid gap-1.5 text-caption text-ink-secondary">
-												{#each report.notes as note (note)}
+												{#each infoNotes as note (note)}
 													<p>{note}</p>
 												{/each}
 											</div>

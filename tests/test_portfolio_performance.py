@@ -126,6 +126,7 @@ def test_empty_database_returns_empty_portfolio_performance(conn: sqlite3.Connec
     assert shown.totals is None
     assert shown.accounts == ()
     assert shown.values == ()
+    assert shown.returns == ()
     assert shown.by_account == ()
     assert shown.by_holding == ()
 
@@ -261,6 +262,18 @@ def test_holding_and_account_slices_sum_exactly_to_total_every_day(
     assert any(s.symbol == "ACME" and s.gain < 0 for s in shown.by_holding)
     assert any(s.symbol == "DAYT" and s.gain > 0 for s in shown.by_holding)
 
+    assert len(shown.returns) == len(shown.values)
+    assert shown.returns[-1] == shown.totals.twr
+    for acct_slice in shown.by_account:
+        assert len(acct_slice.returns) == len(shown.values)
+        assert acct_slice.returns[-1] == acct_slice.twr
+    for item in shown.by_holding:
+        if item.kind in (SLICE_HOLDING, SLICE_BILLS):
+            assert len(item.returns) == len(shown.values)
+            assert item.returns[-1] == item.twr
+        else:
+            assert item.returns == ()
+
 
 def test_selecting_specific_accounts_or_all_accounts_filters_portfolio(
     conn: sqlite3.Connection,
@@ -381,6 +394,7 @@ def test_top_slices_ranks_by_largest_magnitude_and_aggregates_others(
     cut = top_slices(shown.by_holding, top=2)
     assert [s.symbol or s.kind for s in cut] == [SLICE_TRADING, "AAA", SLICE_OTHERS]
     assert cut[-1].gain == D("30.00")
+    assert cut[-1].returns == ()
     for idx, total_val in enumerate(shown.values):
         assert sum((s.values[idx] for s in cut), D(0)) == total_val
 
@@ -427,11 +441,16 @@ def test_pre_history_bill_unpaired_fx_and_pillar2_certificate_steps(
     by_acct = {s.name: (s.gain, s.twr) for s in shown.by_account}
     assert by_acct["Revolut"] == (D("-0.50"), D("-0.05"))
     assert by_acct["Pillar 2 AXA"] == (D("0.00"), None)
+    by_acct_slice = {s.name: s for s in shown.by_account}
+    assert by_acct_slice["Revolut"].returns[-1] == D("-0.05")
+    assert by_acct_slice["Pillar 2 AXA"].returns == ()
 
     bills_slice = next(s for s in shown.by_holding if s.kind == SLICE_BILLS)
     assert D("9.00") < bills_slice.gain <= D("10.00")
     assert bills_slice.twr is not None
     assert bills_slice.twr < D("2.00")
+    assert len(bills_slice.returns) == len(shown.values)
+    assert bills_slice.returns[-1] == bills_slice.twr
 
 
 def test_baselines_are_off_by_default_and_simulate_selected_account_flows_when_chosen(
@@ -472,8 +491,12 @@ def test_baselines_are_off_by_default_and_simulate_selected_account_flows_when_c
     assert sp500.gain == D("1100.00")
     assert sp500.end == D("12100.00")
     assert sp500.returned == D("10.00")
+    assert len(sp500.returns) == len(compared.values)
+    assert sp500.returns[-1] == sp500.returned
     assert sixty_forty.gain == D("1540.00")
     assert sixty_forty.returned == D("14.00")
+    assert len(sixty_forty.returns) == len(compared.values)
+    assert sixty_forty.returns[-1] == sixty_forty.returned
 
     with pytest.raises(query.QueryError, match="No baseline named"):
         portfolio_performance.run(conn, currency="USD", compare=("unknown_index",))
