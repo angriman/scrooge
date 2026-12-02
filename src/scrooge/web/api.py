@@ -245,7 +245,7 @@ def _attention(request: Request) -> Response:
                 for line, late in zip(lines, months.behind(lines), strict=True)
                 if late
             ],
-            "differ": sum(1 for check in checks if check.difference),
+            "differ": sum(1 for check in checks if check.difference and not check.explained),
             "errors": errors,
         }
     )

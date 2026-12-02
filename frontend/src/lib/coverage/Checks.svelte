@@ -25,7 +25,7 @@ worked out here for the same accounts and day. Folded away unless asked for (`#c
 	}: { checks: Check[]; open?: boolean; single: boolean } = $props();
 
 	const differs = (check: Check) =>
-		check.difference !== null && approximate(check.difference) !== 0;
+		check.difference !== null && approximate(check.difference) !== 0 && !check.explained;
 	const differing = $derived(checks.filter(differs).length);
 </script>
 

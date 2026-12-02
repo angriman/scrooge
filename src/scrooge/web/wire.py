@@ -224,6 +224,7 @@ def check(found: networth.Check) -> JSON:
         "printed": number(found.printed),
         "derived": number(found.derived),
         "difference": number(found.difference),
+        "explained": found.explained,
     }
 
 
