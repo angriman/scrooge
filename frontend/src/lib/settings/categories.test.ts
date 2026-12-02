@@ -57,14 +57,18 @@ describe('mergeInto', () => {
 });
 
 describe('what can be done', () => {
-	it('renames and takes out only what was added, and that only when empty', () => {
+	it('renames, merges and takes out only editable categories, and removes only when empty', () => {
 		expect(renamable(LISTED[0])).toBe(false);
 		expect(renamable(LISTED[2])).toBe(true);
+		expect(mergeable(LISTED[0])).toBe(false);
+		expect(mergeable(LISTED[2])).toBe(true);
 		expect(removable(LISTED[2])).toBe(true);
 		expect(removable({ ...LISTED[2], rows: 1 })).toBe(false);
 		expect(removable(LISTED[0])).toBe(false);
 		expect(movable(LISTED[2])).toBe(true);
 		expect(movable(LISTED[0])).toBe(false);
+		expect(movable({ ...LISTED[5], built_in: false })).toBe(false);
+		expect(renamable({ ...LISTED[5], built_in: false })).toBe(true);
 	});
 
 	it('keeps the category of what no rule matches', () => {

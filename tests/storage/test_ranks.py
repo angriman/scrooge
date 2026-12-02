@@ -58,14 +58,18 @@ def test_what_categories_yaml_adds_comes_after_the_taxonomy_it_joins(
     conn: sqlite3.Connection,
 ) -> None:
     store.seed_categories(conn)  # a database of before the additions
-    store.seed_categories(conn, (Extra("Loans", "expenses", categories.GROUP_HOME),))
+    store.seed_categories(
+        conn, (*categories.seed(), Extra("Loans", "expenses", categories.GROUP_HOME))
+    )
     store.seed_categories(
         conn,
         (
+            *categories.seed(),
             Extra("Loans", "expenses", categories.GROUP_HOME),
             Extra("Vet", "expenses", categories.GROUP_HEALTH),
             Extra("Pets food", "expenses", "Pets"),
             Extra("Rental income", "income"),
+            Extra("Wise top-up", "transfer"),
         ),
     )
     ranks = store.category_ranks(conn)
@@ -83,12 +87,15 @@ def test_what_categories_yaml_adds_comes_after_the_taxonomy_it_joins(
     assert leaves[-1] == "pets_food"
     assert _tops(ranks, "expenses") == [*categories.EXPENSE_GROUPS, "pets"]
     assert _leaves(ranks, "income") == [*categories.INCOME_LEAVES, "rental_income"]
+    assert _leaves(ranks, "transfer") == [*categories.TRANSFERS, "wise_top_up"]
 
 
 def test_a_group_made_by_moving_a_category_is_the_last_of_the_expenses(
     conn: sqlite3.Connection,
 ) -> None:
-    store.seed_categories(conn, (Extra("Loans", "expenses", categories.GROUP_HOME),))
+    store.seed_categories(
+        conn, (*categories.seed(), Extra("Loans", "expenses", categories.GROUP_HOME))
+    )
     taxonomy.move(conn, "loans", "Debts")
     ranks = store.category_ranks(conn)
     assert _tops(ranks, "expenses") == [*categories.EXPENSE_GROUPS, "debts"]

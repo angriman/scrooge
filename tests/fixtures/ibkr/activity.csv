@@ -106,7 +106,7 @@ Trades,SubTotal,,Treasury Bills - Held with Interactive Brokers (U.K.) Limited c
 Trades,Total,,Treasury Bills - Held with Interactive Brokers (U.K.) Limited carried by Interactive Brokers LLC,USD,,,,,,-9850,-5,,0,,1,
 Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity,Proceeds,Value,Realized P/L,Code
 Corporate Actions,Data,Treasury Bills - Held with Interactive Brokers (U.K.) Limited carried by Interactive Brokers LLC,USD,2026-09-17,"2026-09-16, 20:25:00","(US912797YY23) Treasury Bill Maturity (912797YY2, B 09/17/26, US912797YY23)",-5000,5000,0,120.4,
-Corporate Actions,Data,Equity and Index Options,USD,2026-09-14,"2026-09-11, 20:25:00","ACME(US0000000001) Split 2 for 1 (ACME  261016C00120000, ACME 16OCT26 120 C, )",-1,0,0,0,
+Corporate Actions,Data,Stocks,USD,2026-09-14,"2026-09-11, 20:25:00","ACME(US0000000001) Split 2 for 1 (ACME, ACME CORP, US0000000001)",20,0,0,0,
 Corporate Actions,Data,Total,,,,,,5000,0,120.4,
 Corporate Actions,Data,Total in CHF,,,,,,4000,0,96.32,
 Transfers,Header,Asset Category,Currency,Symbol,Date,Type,Direction,Xfer Company,Xfer Account,Qty,Xfer Price,Market Value,Realized P/L,Cash Amount,Code

@@ -63,9 +63,7 @@ rows no rule matches stays as it is.
 		} else if (doing === 'move' && target) {
 			await act(() => onmove(target));
 		} else if (doing === 'merge' && target) {
-			const gone = category.built_in
-				? t('settings.mergeBuiltInGone')
-				: t('settings.mergeCustomGone');
+			const gone = t('settings.mergeCustomGone');
 			const rows = rowsName(category.rows);
 			if (!confirm(t('settings.confirmMerge', { name: category.name, rows, target, gone }))) return;
 			await act(() => onmerge(target));
@@ -146,9 +144,9 @@ rows no rule matches stays as it is.
 		>
 			<span class="min-w-0 flex-1 py-2 text-body text-ink sm:py-0">
 				{category.name}
-				{#if !category.built_in}
-					<span class="ml-1 rounded-control bg-brand-soft px-1.5 text-caption text-brand"
-						>{t('settings.addedBadge')}</span
+				{#if category.built_in}
+					<span class="ml-1 rounded-control bg-sunken px-1.5 text-caption text-ink-muted"
+						>{t('settings.builtInBadge')}</span
 					>
 				{/if}
 				{#if category.name === unmatched}

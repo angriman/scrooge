@@ -8,7 +8,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from scrooge import categories
@@ -172,10 +172,11 @@ def booked_after(conn: sqlite3.Connection, account: int, day: date) -> date | No
     return None if last is None else date.fromisoformat(last)
 
 
-def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra] = ()) -> None:
-    """Make sure the agreed taxonomy (D6) and what `categories.yaml` adds are in the database,
-    each by its key: a built-in category under its English label, which is never read (what is
-    shown is the label of its key), an added one under the name it was given, which is.
+def seed_categories(
+    conn: sqlite3.Connection, extras: Sequence[categories.Extra] | None = None
+) -> None:
+    """Make sure the system categories and the setup's editable categories (`categories.yaml`,
+    or the default seed when `extras` is None) are in the database, each by its key.
 
     Existing rows are left alone.
     """
@@ -183,15 +184,15 @@ def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra]
         "INSERT OR IGNORE INTO categories (key, name, parent_id, side, sort_order) "
         "VALUES (?, ?, ?, ?, ?)"
     )
+    items = categories.seed() if extras is None else extras
+    tax = categories.taxonomy(items)
     names = {**categories.LABELS_EN}
-    expenses = {parent: list(leaves) for parent, leaves in categories.EXPENSE_GROUPS.items()}
-    for extra in extras:
+    for extra in items:
         names.setdefault(extra.key, extra.name)
         if extra.side == "expenses":
             names.setdefault(extra.group_key, extra.group)
-            expenses.setdefault(extra.group_key, []).append(extra.key)
     order = 0
-    for parent, leaves in expenses.items():
+    for parent, leaves in tax.expenses.items():
         conn.execute(insert, (parent, names[parent], None, "expenses", order))
         parent_id = conn.execute(
             "SELECT id FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = ?",
@@ -201,8 +202,7 @@ def seed_categories(conn: sqlite3.Connection, extras: Sequence[categories.Extra]
             order += 1
             conn.execute(insert, (leaf, names[leaf], parent_id, "expenses", order))
         order += 1
-    income = (*categories.INCOME_LEAVES, *(e.key for e in extras if e.side == "income"))
-    for side, keys in (("income", income), ("transfer", categories.TRANSFERS)):
+    for side, keys in (("income", tax.income), ("transfer", tax.transfer)):
         for key in keys:
             order += 1
             conn.execute(insert, (key, names[key], None, side, order))
@@ -366,15 +366,23 @@ def link_accounts(conn: sqlite3.Connection, statement_file: int, accounts: Itera
     )
 
 
-def committed_span(conn: sqlite3.Connection, source: str, account: int) -> tuple[date, date] | None:
-    """The first and the last day committed statements of `source` cover of the account."""
-    row = conn.execute(
-        "SELECT min(f.period_start), max(f.period_end) FROM statement_files f "
+def committed_spans(conn: sqlite3.Connection, source: str, account: int) -> list[tuple[date, date]]:
+    """Merged committed date ranges of `source` for `account`, oldest first."""
+    rows = conn.execute(
+        "SELECT f.period_start, f.period_end FROM statement_files f "
         "JOIN statement_accounts s ON s.statement_file_id = f.id "
-        "WHERE f.source = ? AND s.account_id = ? AND f.committed_at IS NOT NULL",
+        "WHERE f.source = ? AND s.account_id = ? AND f.committed_at IS NOT NULL "
+        "ORDER BY f.period_start, f.period_end",
         (source, account),
-    ).fetchone()
-    return None if row[0] is None else (date.fromisoformat(row[0]), date.fromisoformat(row[1]))
+    ).fetchall()
+    merged: list[tuple[date, date]] = []
+    for raw_start, raw_end in rows:
+        first, last = date.fromisoformat(raw_start), date.fromisoformat(raw_end)
+        if merged and first <= merged[-1][1] + timedelta(days=1):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    return merged
 
 
 def committed_file(conn: sqlite3.Connection, source: str, account: int, day: date) -> str | None:
@@ -501,10 +509,13 @@ def uncommit_file(conn: sqlite3.Connection, file_id: int) -> None:
 
 
 def later_committed(conn: sqlite3.Connection, file_id: int) -> list[str]:
-    """Committed files of the same source and accounts that end after this one, and others
-    that start before it: a file inside what is committed cannot be taken back alone."""
+    """Committed files of the same source and accounts that block taking this one back:
+    a file inside what is committed (other files on both sides, or one that wraps it) cannot
+    be taken back alone."""
     rows = conn.execute(
-        "SELECT DISTINCT o.filename, o.period_end > f.period_end FROM statement_files f "
+        "SELECT DISTINCT o.filename, o.period_start < f.period_start, "
+        "o.period_start > f.period_start, o.period_end < f.period_end, "
+        "o.period_end > f.period_end FROM statement_files f "
         "JOIN statement_accounts s ON s.statement_file_id = f.id "
         "JOIN statement_accounts os ON os.account_id = s.account_id "
         "JOIN statement_files o ON o.id = os.statement_file_id AND o.id <> f.id "
@@ -512,9 +523,13 @@ def later_committed(conn: sqlite3.Connection, file_id: int) -> list[str]:
         "WHERE f.id = ? ORDER BY o.period_start",
         (file_id,),
     ).fetchall()
-    after = [str(r[0]) for r in rows if r[1]]
-    before = [str(r[0]) for r in rows if not r[1]]
-    return after if after and before else []
+    after = [str(r[0]) for r in rows if r[4]]
+    before = [str(r[0]) for r in rows if r[1]]
+    if after and (before or any(r[3] for r in rows)):
+        return after
+    if before and any(r[2] for r in rows):
+        return before
+    return []
 
 
 def delete_file(conn: sqlite3.Connection, file_id: int) -> None:
@@ -553,29 +568,37 @@ def statement_names(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def delete_statement_rows(
-    conn: sqlite3.Connection, source: str, accounts: Collection[int], period: tuple[date, date]
+    conn: sqlite3.Connection,
+    source: str,
+    accounts: Collection[int],
+    period: tuple[date, date],
+    *,
+    file_period: tuple[date, date] | None = None,
 ) -> set[int]:
-    """Remove what earlier imports of `source` stored for these accounts in this period.
+    """Remove what earlier staged imports of `source` stored for these accounts in this period.
 
     Transactions go by booking date, which always lies inside the statement period; balances
-    and holdings go with the earlier file of the same period. Returns the files those rows
-    came from.
+    and holdings go with the earlier staged file of `file_period` (defaults to `period`).
+    Committed rows are never touched. Returns the files those rows came from.
     """
     in_accounts = marks(len(accounts))
     first, last = period[0].isoformat(), period[1].isoformat()
+    f_start, f_end = (file_period or period)[0].isoformat(), (file_period or period)[1].isoformat()
     transactions = (
         f"FROM transactions WHERE account_id IN ({in_accounts}) AND booking_date BETWEEN ? AND ? "  # noqa: S608  # only "?" marks are interpolated
-        "AND statement_file_id IN (SELECT id FROM statement_files WHERE source = ?)"
+        "AND statement_file_id IN "
+        "(SELECT id FROM statement_files WHERE source = ? AND committed_at IS NULL)"
     )
     balances = (
         f"FROM balances WHERE account_id IN ({in_accounts}) AND statement_file_id IN "  # noqa: S608  # only "?" marks are interpolated
-        "(SELECT id FROM statement_files WHERE source = ? AND period_start = ? AND period_end = ?)"
+        "(SELECT id FROM statement_files WHERE source = ? AND period_start = ? AND period_end = ? "
+        "AND committed_at IS NULL)"
     )
     touched: set[int] = set()
     for rows, args in (
         (transactions, (*accounts, first, last, source)),
-        (balances, (*accounts, source, first, last)),
-        (balances.replace("FROM balances", "FROM positions"), (*accounts, source, first, last)),
+        (balances, (*accounts, source, f_start, f_end)),
+        (balances.replace("FROM balances", "FROM positions"), (*accounts, source, f_start, f_end)),
     ):
         found = conn.execute(f"SELECT DISTINCT statement_file_id {rows}", args).fetchall()
         touched |= {int(row[0]) for row in found}
@@ -607,16 +630,22 @@ class StoredRow:
 
 
 def statement_rows(
-    conn: sqlite3.Connection, source: str, accounts: Collection[int], period: tuple[date, date]
+    conn: sqlite3.Connection,
+    source: str,
+    accounts: Collection[int],
+    period: tuple[date, date],
+    *,
+    committed_only: bool = False,
 ) -> dict[str, StoredRow]:
     """The rows statements of `source` gave these accounts, booked in the period, by id.
     Without the interest split off a bill, which no statement prints."""
+    committed = " AND committed_at IS NOT NULL" if committed_only else ""
     found = conn.execute(
-        "SELECT t.id, a.name, t.booking_date, t.description, t.date, t.currency, t.amount_nano "  # noqa: S608  # only "?" marks are interpolated
+        "SELECT t.id, a.name, t.booking_date, t.description, t.date, t.currency, t.amount_nano "  # noqa: S608  # only "?" marks and fixed text are interpolated
         "FROM transactions t JOIN accounts a ON a.id = t.account_id "
         f"WHERE t.account_id IN ({marks(len(accounts))}) AND t.booking_date BETWEEN ? AND ? "
         "AND t.split_of IS NULL "
-        "AND t.statement_file_id IN (SELECT id FROM statement_files WHERE source = ?) "
+        f"AND t.statement_file_id IN (SELECT id FROM statement_files WHERE source = ?{committed}) "
         "ORDER BY t.booking_date, t.id",
         (*accounts, period[0].isoformat(), period[1].isoformat(), source),
     ).fetchall()
@@ -794,6 +823,21 @@ def set_closing_balance(
         "statement_file_id) VALUES (?, ?, ?, 'statement', ?)",
         (account, day.isoformat(), to_nano(amount), statement_file),
     )
+
+
+def committed_balances(
+    conn: sqlite3.Connection, account: int, period: tuple[date, date]
+) -> list[tuple[date, Decimal]]:
+    """Stated balances owned by committed statements of `account` inside `period`, oldest first."""
+    rows = conn.execute(
+        "SELECT b.date, b.amount_nano FROM balances b "
+        "JOIN statement_files f ON f.id = b.statement_file_id "
+        "WHERE b.account_id = ? AND b.source = 'statement' "
+        "AND f.committed_at IS NOT NULL AND b.date BETWEEN ? AND ? "
+        "ORDER BY b.date",
+        (account, period[0].isoformat(), period[1].isoformat()),
+    ).fetchall()
+    return [(date.fromisoformat(day), from_nano(int(amount))) for day, amount in rows]
 
 
 def is_committed_balance(conn: sqlite3.Connection, account: int, day: date) -> bool:

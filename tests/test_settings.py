@@ -489,8 +489,11 @@ def test_categories_list_the_taxonomy_then_what_is_added(
 ) -> None:
     listed = {(c.key, c.side): c for c in settings.listed_categories(conn, places.categories_file)}
     assert listed[categories.GROCERIES, "expenses"].rows == 2
-    assert listed[categories.GROCERIES, "expenses"].built_in
+    assert not listed[categories.GROCERIES, "expenses"].built_in
     assert listed[categories.GROCERIES, "expenses"].name == "Groceries"  # its label
+    assert listed[categories.FEES, "expenses"].built_in
+    assert listed[categories.SALARY, "income"].built_in
+    assert not listed[categories.OWN_TRANSFER, "transfer"].built_in
     assert listed["shipping", "expenses"] == settings.ListedCategory(
         "shipping", "Shipping", "expenses", "Transport", False, 1
     )
@@ -515,10 +518,41 @@ def test_a_category_renamed_follows_on_rows_rules_and_file(
     assert len(list((places.database.parent / "backups").iterdir())) == 1
 
 
+def test_seeded_expense_and_transfer_categories_can_be_renamed_moved_merged_and_removed(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    assert (
+        settings.rename_category(conn, places, name=categories.GROCERIES, to="Supermarket", now=NOW)
+        == 2
+    )
+    assert ("KONSUM", "Supermarket") in _categories_of(conn)
+    assert "category: Supermarket}" in _shared(places).read_text(encoding="utf-8")
+    assert settings.move_category(conn, places, name="Supermarket", under="Gifts", now=NOW) == 2
+    assert categories.Extra("Supermarket", "expenses", "Gifts") in categories.load(
+        places.categories_file
+    )
+    assert (
+        settings.rename_category(
+            conn, places, name=categories.REVOLUT_TOP_UP, to="Revolut funding", now=NOW
+        )
+        == 0
+    )
+    assert (
+        settings.merge_category(
+            conn, places, name="Revolut funding", into=categories.OWN_TRANSFER, now=NOW
+        )
+        == 0
+    )
+    assert "revolut_funding" not in categories.transfers(categories.load(places.categories_file))
+    settings.remove_category(conn, places, name=categories.BARBER)
+    assert categories.BARBER not in categories.names(categories.load(places.categories_file))
+
+
 @pytest.mark.parametrize(
     ("name", "to", "problem"),
     [
-        (categories.GROCERIES, "Cibo", "is built in"),
+        (categories.FEES, "Commissioni", "is built in"),
+        (categories.SALARY, "Pay", "is built in"),
         ("Nothing", "Cibo", "no category 'Nothing'"),
         ("Prestiti", categories.GROCERIES, "already a category 'Groceries'"),
         ("Prestiti", "  ", "needs a name"),
@@ -558,7 +592,7 @@ def test_a_category_merged_gives_its_rows_and_rules_the_other(
     assert "Shipping" not in [c.name for c in settings.listed_categories(conn, None)]
 
 
-def test_a_built_in_category_merged_stays_empty(
+def test_a_seeded_category_merged_is_removed_and_system_category_can_be_merged_into(
     conn: sqlite3.Connection, places: settings.Places
 ) -> None:
     assert (
@@ -567,7 +601,12 @@ def test_a_built_in_category_merged_stays_empty(
     )
     assert [c for d, c in _categories_of(conn) if d == "KONSUM"] == ["Prestiti"]
     listed = settings.listed_categories(conn, places.categories_file)
-    assert (categories.GROCERIES, 0) in [(c.key, c.rows) for c in listed]
+    assert categories.GROCERIES not in [c.key for c in listed]
+    # An editable expense can be merged into a built-in system category.
+    assert (
+        settings.merge_category(conn, places, name="Shipping", into=categories.FEES, now=NOW) == 1
+    )
+    assert ("POSTA", "Fees") in _categories_of(conn)
 
 
 @pytest.mark.parametrize(
@@ -575,16 +614,18 @@ def test_a_built_in_category_merged_stays_empty(
     [
         ("Nothing", categories.GROCERIES, "no category 'Nothing'"),
         (categories.GROCERIES, categories.GROCERIES, "into another one"),
+        (categories.SALARY, categories.GROCERIES, "is built in"),
+        (categories.TRADING, categories.GROCERIES, "is built in"),
         (
             categories.GROCERIES,
             categories.OWN_TRANSFER,
             "Groceries is an expense and Own transfer is not",
         ),
-        (categories.SALARY, categories.GROCERIES, "Salary is income and Groceries is not"),
+        (categories.REFUNDS, categories.GROCERIES, "Refunds is income and Groceries is not"),
         (
-            categories.TRADING,
+            categories.UNSORTED,
             categories.GROCERIES,
-            "Trading is income and Groceries is not",
+            "Uncategorized is income and Groceries is not",
         ),  # on both sides
     ],
 )
@@ -600,18 +641,25 @@ def test_an_added_category_nothing_gives_can_be_removed(
 ) -> None:
     staging.add_category(conn, places.categories_file, name="Mance", side="income", group="")
     staging.add_category(conn, places.categories_file, name="Gatto", side="expenses", group="")
+    staging.add_category(
+        conn, places.categories_file, name="Wise top-up", side="transfer", group=""
+    )
     settings.remove_category(conn, places, name="Mance")
     settings.remove_category(conn, places, name="Gatto")
+    settings.remove_category(conn, places, name="Wise top-up")
     names = [e.name for e in categories.load(places.categories_file)]
-    assert names == ["Shipping", "Prestiti"]
+    assert {"Mance", "Gatto", "Wise top-up"}.isdisjoint(names)
+    assert {"Shipping", "Prestiti"} <= set(names)
     assert "Gatto" not in categories.groups(categories.load(places.categories_file))
-    found = conn.execute("SELECT count(*) FROM categories WHERE name IN ('Mance', 'Gatto')")
+    found = conn.execute(
+        "SELECT count(*) FROM categories WHERE name IN ('Mance', 'Gatto', 'Wise top-up')"
+    )
     assert found.fetchone()[0] == 0
 
 
 @pytest.mark.parametrize(
     ("name", "problem"),
-    [("Shipping", "1 rows carry"), (categories.GROCERIES, "is built in")],
+    [("Shipping", "1 rows carry"), (categories.FEES, "is built in")],
 )
 def test_a_category_in_use_is_not_removed(
     conn: sqlite3.Connection, places: settings.Places, name: str, problem: str
@@ -676,8 +724,9 @@ def test_a_category_moved_under_another_keeps_its_rows(
 @pytest.mark.parametrize(
     ("name", "under", "problem"),
     [
-        (categories.GROCERIES, categories.GROUP_HOME, "is built in"),
+        (categories.FEES, categories.GROUP_HOME, "is built in"),
         ("Mance", categories.GROUP_HOME, "is income"),
+        (categories.OWN_TRANSFER, categories.GROUP_HOME, "is a transfer"),
         ("Shipping", categories.GROUP_TRANSPORT, "under Transport already"),
         ("Shipping", " ", "which top-level category"),
         ("Shipping", categories.GROCERIES, "a category of its own"),

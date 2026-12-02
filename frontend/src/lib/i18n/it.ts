@@ -1007,9 +1007,9 @@ export const it: Messages = {
 	'import.addRule': 'Aggiungi regola',
 	'import.addCategorySummaryDefault': 'Nessuna categoria adatta? Aggiungine una',
 	'import.categoryNameLabel': 'Nome',
-	'import.goesUnderLabel': 'Sotto',
-	'import.expensesOwnGroup': 'Uscite, nuovo gruppo principale',
-	'import.expensesUnderGroup': 'Uscite, {group}',
+	'import.categoryTypeLabel': 'Tipo',
+	'import.categoryGroupLabel': 'Gruppo',
+	'import.ownGroupOption': 'Gruppo principale a sé',
 	'import.addCategoryButton': 'Aggiungi categoria',
 
 	'settings.pageTitle': 'Impostazioni · scrooge',
@@ -1256,7 +1256,7 @@ export const it: Messages = {
 	'settings.logosHasLogo': 'Logo impostato',
 	'settings.categoriesTitle': 'Categorie',
 	'settings.categoriesNote':
-		'Prima quelle predefinite, poi quelle aggiunte. Rinomina o unione aggiornano anche i movimenti confermati e le regole.',
+		'Uscite, entrate e movimenti tra conti. Rinomina e unione aggiornano anche i movimenti confermati e le regole. Le categorie di sistema alimentano i calcoli su investimenti e costi e restano così.',
 	'settings.addCategorySummary': 'Aggiungi categoria',
 	'settings.rulesTitle': 'Regole',
 	'settings.rulesNoteOwner':
@@ -1273,7 +1273,6 @@ export const it: Messages = {
 	'settings.rowsOne': '1 movimento',
 	'settings.rowsMany': '{count} movimenti',
 	'settings.confirmMerge': 'Spostare {rows} e regole di {name} su {target}? {gone}',
-	'settings.mergeBuiltInGone': 'La categoria resta, ma vuota.',
 	'settings.mergeCustomGone': 'La categoria verrà poi eliminata.',
 	'settings.confirmRemoveCategory': 'Rimuovere la categoria {name}?',
 	'settings.newNameAria': 'Nuovo nome per {name}',
@@ -1285,7 +1284,7 @@ export const it: Messages = {
 	'settings.rename': 'Rinomina',
 	'settings.move': 'Sposta',
 	'settings.merge': 'Unisci',
-	'settings.addedBadge': 'Aggiunta',
+	'settings.builtInBadge': 'Di sistema',
 	'settings.unmatchedHint': 'per movimenti senza regola',
 	'settings.ownRulesTitle': 'Regole personali di {owner}',
 	'settings.sharedRulesTitle': 'Regole condivise',
