@@ -260,7 +260,7 @@ describe('dashNotes', () => {
 
 describe('HOLDINGS_GRID and returnHeaderKey', () => {
 	it('exports the shared 5-column desktop grid template', () => {
-		expect(HOLDINGS_GRID).toBe('sm:grid-cols-[minmax(0,1fr)_7rem_9rem_8rem_auto]');
+		expect(HOLDINGS_GRID).toBe('sm:grid-cols-[minmax(0,1fr)_9rem_9rem_8rem_auto]');
 	});
 
 	it('picks Gain / Return for value, gain and return sorts, and 1Y return for year sort', () => {
