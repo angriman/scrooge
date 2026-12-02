@@ -710,3 +710,78 @@ def test_multi_currency_sub_accounts_selection_slice_naming_and_fx_flows(
         portfolio_performance.run(
             conn, currency="CHF", range_="1m", selected={f"{OWNER}:Revolut JPY"}
         )
+
+
+def test_series_and_history_bounds_cover_normal_delayed_sampled_empty_and_out_of_range(
+    conn: sqlite3.Connection,
+) -> None:
+    # Start in early 2025 with small cash (below FLOOR), then deposit and buy later in 2026
+    # so the full span exceeds WEEKLY_AFTER (400 days) and delayed TWR is exercised.
+    early = date(2025, 1, 1)
+    close(
+        conn,
+        ibkr(opening="50", month=early),
+        month=early,
+    )
+    close(
+        conn,
+        ibkr(
+            deposit("1000", day(10)),
+            bought("WIDG", "10", "-1000", day(10)),
+            opening="50",
+            month=SEPTEMBER,
+        ),
+        month=SEPTEMBER,
+    )
+    price(conn, "WIDG", day(10), "100")
+    price(conn, "WIDG", day(25), "115")
+    conn.execute(
+        "INSERT INTO instruments (symbol, type, currency, price_symbol) "
+        "VALUES ('VOO', 'etf', 'USD', 'VOO')"
+    )
+    price(conn, "VOO", date(2024, 12, 30), "100")
+    price(conn, "VOO", day(9), "100")
+    price(conn, "VOO", day(30), "110")
+
+    # 1. Normal 1m range with delayed TWR (starts on Sep 10) and benchmark returns.
+    month_view = portfolio_performance.run(conn, currency="USD", range_="1m", compare=("sp500",))
+    assert month_view.history_first == date(2024, 12, 31)
+    assert month_view.history_last == date(2026, 9, 30)
+    assert month_view.totals is not None
+    assert month_view.totals.since == day(10)
+    assert len(month_view.series) == len(month_view.values)
+    assert month_view.series[0].day == month_view.base
+    assert month_view.series[-1].day == month_view.last
+    assert month_view.series[0].value == month_view.totals.start
+    assert month_view.series[-1].value == month_view.totals.end
+    assert month_view.series[-1].invested == month_view.totals.start + month_view.totals.net_flows
+    assert month_view.series[-1].value - month_view.series[-1].invested == month_view.totals.gain
+    assert month_view.series[0].twr is None
+    assert month_view.series[-1].twr == month_view.totals.twr
+    assert month_view.series[-1].benchmarks == ()
+    assert month_view.series[-1].benchmark_returns == (month_view.baselines[0].returned,)
+
+    # 2. Long range (`all`, > 400 days) samples weekly while keeping first and last endpoints.
+    long_view = portfolio_performance.run(conn, currency="USD", range_="all", compare=("sp500",))
+    assert long_view.totals is not None
+    assert len(long_view.values) > 400
+    assert len(long_view.series) < len(long_view.values)
+    assert long_view.series[0].day == long_view.base
+    assert long_view.series[-1].day == long_view.last
+    assert long_view.series[-1].value == long_view.totals.end
+    assert long_view.series[-1].twr == long_view.totals.twr
+    assert long_view.series[-1].benchmark_returns == (long_view.baselines[0].returned,)
+
+    # 3. Out-of-range calendar year preserves history_first/history_last with empty series.
+    out_of_range = portfolio_performance.run(conn, currency="USD", range_="2023")
+    assert out_of_range.totals is None
+    assert out_of_range.series == ()
+    assert out_of_range.history_first == date(2024, 12, 31)
+    assert out_of_range.history_last == date(2026, 9, 30)
+
+    # 4. Empty account selection (`accounts='none'`) preserves history bounds and empty series.
+    none_selected = portfolio_performance.run(conn, currency="USD", range_="1m", selected=set())
+    assert none_selected.totals is None
+    assert none_selected.series == ()
+    assert none_selected.history_first == date(2024, 12, 31)
+    assert none_selected.history_last == date(2026, 9, 30)
