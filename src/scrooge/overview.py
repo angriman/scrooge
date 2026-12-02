@@ -220,25 +220,19 @@ def _holdings(
     return tuple(holdings[:top]), rest, Part("Securities", held.total, _added(shares))
 
 
-def run(
+def from_worth(
     conn: sqlite3.Connection,
+    valued: networth.Valued,
+    worth: networth.NetWorth,
+    rates: Mapping[str, Sequence[Decimal]],
     *,
-    owner: str | None = None,
-    currency: str = networth.DEFAULT_CURRENCY,
     top: int = TOP,
-    frozen: Collection[networth.FrozenAccount] = (),
 ) -> Overview:
-    """Net worth of `owner`, or of everyone, on the last day, and the `top` largest holdings."""
-    valued = networth.value(conn, owner)
-    if valued is None:
-        worth = networth.worth_of(conn, None, currency)
-        nothing = Part("", Decimal(0), None)
-        return Overview(currency, None, Decimal(0), (), (), (), (), (), None, nothing, worth)
-    rates = networth.rates_on(conn, valued.days)
-    worth = networth.worth_of(conn, valued, currency, rates, frozen=frozen)
-    held = portfolio.positions_of(conn, valued, currency)
+    """Build `Overview` from already-computed `valued`, `worth`, and `rates`."""
+    currency = worth.currency
+    held = portfolio.positions_with_rates(conn, valued, currency, rates)
     total = worth.total[-1]
-    people = _parts(worth.by("owner"), total) if owner is None else ()
+    people = _parts(worth.by("owner"), total)
     largest, rest, securities = _holdings(held, total, top)
     by_asset = sorted(_parts(worth.by("asset"), total), key=lambda p: networth.STACK.index(p.name))
     by_liquidity = sorted(
@@ -260,3 +254,22 @@ def run(
         liquidity=tuple(by_liquidity),
         cash=_cash_parts(valued, currency, rates),
     )
+
+
+def run(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None = None,
+    currency: str = networth.DEFAULT_CURRENCY,
+    top: int = TOP,
+    frozen: Collection[networth.FrozenAccount] = (),
+) -> Overview:
+    """Net worth of `owner`, or of everyone, on the last day, and the `top` largest holdings."""
+    valued = networth.value(conn, owner)
+    if valued is None:
+        empty = networth.worth_of(conn, None, currency)
+        nothing = Part("", Decimal(0), None)
+        return Overview(currency, None, Decimal(0), (), (), (), (), (), None, nothing, empty)
+    rates = networth.rates_on(conn, valued.days)
+    worth = networth.worth_of(conn, valued, currency, rates, frozen=frozen)
+    return from_worth(conn, valued, worth, rates, top=top)

@@ -164,6 +164,19 @@ def run(
     `ytd` is true), for `owner` or for everyone, in `currency`; None when nothing is committed.
     A month outside the history is the nearest one in it."""
     worth = networth.run(conn, owner=owner, currency=currency)
+    return from_worth(conn, worth, owner=owner, month=month, ytd=ytd)
+
+
+def from_worth(
+    conn: sqlite3.Connection,
+    worth: networth.NetWorth,
+    *,
+    owner: str | None = None,
+    month: date | None = None,
+    ytd: bool = False,
+) -> Recap | None:
+    """`run` reusing an already-computed `worth` (`worth.currency` sets the currency)."""
+    currency = worth.currency
     if not worth.days:
         return None
     lines = together.lines(conn, owner)  # a broker's currencies as one account
