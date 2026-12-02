@@ -297,7 +297,7 @@ def _printed(
     printed: dict[tuple[int, date], dict[int, Decimal | None]] = {}
     for account, day in conn.execute(
         "SELECT DISTINCT b.account_id, f.period_end FROM statement_files f "  # noqa: S608  # only fixed text is joined
-        "JOIN balances b ON b.statement_file_id = f.id "
+        "JOIN balances b ON b.statement_file_id = f.id AND b.date = f.period_end "
         "JOIN accounts a ON a.id = b.account_id "
         "WHERE f.holdings = 'printed' AND a.owner_id = coalesce(?, a.owner_id) "
         + _committed("f.id", committed),
