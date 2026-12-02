@@ -63,10 +63,10 @@
 	--asset-stocks: var(--plum-400);
 	--asset-options: var(--coral-400);
 
-	/* Liquidity buckets: neutral slate for Liquid (distinct from every asset class) and warm
-	 * copper for Frozen (paired with the pension family). */
-	--liquidity-liquid: var(--slate-400);
-	--liquidity-frozen: var(--copper-400);
+	/* Liquidity buckets: warm orange for Liquid (active/available funds) and neutral slate for
+	 * Frozen (locked/inaccessible funds), both distinct from every asset class. */
+	--liquidity-liquid: var(--orange-400);
+	--liquidity-frozen: var(--slate-400);
 
 	/* The shadow of what floats over the page (menus, tooltips): nothing else casts one. */
 	--float-shadow: 0 8px 24px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.25);

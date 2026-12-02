@@ -19,7 +19,8 @@
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
-		RECAP_MODES,
+		recapQueryParam,
+		resolveRecapMode,
 		YTD_KEY,
 		type Breakdown,
 		type LatestRunner,
@@ -44,7 +45,7 @@
 	} from '#lib/overview/portfolioPerformance.js';
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
-	import { parseRange } from '#lib/period.js';
+	import { parseRange, resolveRange } from '#lib/period.js';
 	import type { Month, NetWorth, PortfolioPerformanceResponse } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
@@ -78,8 +79,8 @@
 	// only the slice needed and caches it for the current `(owner, currency)` load.
 	const askedBy = $derived(oneOf(here(), 'by', BREAKDOWNS, 'asset'));
 	const by = $derived<Breakdown>(askedBy === 'owner' && !data.people ? 'asset' : askedBy);
-	const monthParam = $derived(here().searchParams.get('month') ?? '');
-	const recapMode = $derived<RecapMode>(oneOf(here(), 'recap', RECAP_MODES, 'month'));
+	const monthParam = $derived((here().searchParams.get('month') ?? '').trim());
+	const recapMode = $derived<RecapMode>(resolveRecapMode(here()));
 	const recapKey = $derived(recapMode === 'ytd' ? YTD_KEY : monthParam);
 
 	// `$state.raw` keeps `loader` unproxied so `=== data.worthLoader` / `=== data.monthLoader`
@@ -255,7 +256,7 @@
 			monthRunner?.run(recapKey);
 			return;
 		}
-		void show(here(), { recap: chosen === 'month' ? null : chosen }, { shallow: true });
+		void show(here(), { recap: recapQueryParam(chosen, monthParam) }, { shallow: true });
 	}
 
 	// The range only changes the address: the page has every day already.
@@ -263,7 +264,7 @@
 	const availableRanges = $derived(rangeOptions(series?.first ?? null, lastDay));
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
 	const range = $derived<Range>(
-		availableRanges.some((option) => option.value === askedRange) ? askedRange : DEFAULT_RANGE
+		resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)
 	);
 	// Net worth or portfolio performance chart: a shallow view of the page. Legacy `?view=table`
 	// falls back to `'chart'` underneath while opening the month-ends table dialog.

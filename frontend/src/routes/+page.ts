@@ -4,7 +4,7 @@ import {
 	BREAKDOWNS,
 	createMonthLoader,
 	createWorthLoader,
-	RECAP_MODES,
+	resolveRecapMode,
 	totalWorth,
 	YTD_KEY,
 	type LazyBreakdown
@@ -38,8 +38,8 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		const asked = oneOf(url, 'by', BREAKDOWNS, 'asset');
 		return {
 			by: asked === 'owner' && !people ? ('asset' as const) : asked,
-			monthParam: url.searchParams.get('month') ?? '',
-			recapMode: oneOf(url, 'recap', RECAP_MODES, 'month'),
+			monthParam: (url.searchParams.get('month') ?? '').trim(),
+			recapMode: resolveRecapMode(url),
 			range: parseRange(url.searchParams.get('range'), DEFAULT_RANGE),
 			view: url.searchParams.get('view'),
 			accountsParam: sanitizeAccountsParam(url.searchParams.get('accounts'), whose.get('owner')),

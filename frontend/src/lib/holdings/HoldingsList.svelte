@@ -7,7 +7,6 @@ year. Choosing a row opens its details in the side panel.
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { HeldInstrument } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -75,7 +74,7 @@ year. Choosing a row opens its details in the side panel.
 		aria-hidden="true"
 	>
 		<span>{t('investments.colHolding')}</span>
-		<span>{t('holdings.colShare')}</span>
+		<span class="text-right">{t('holdings.colShare')}</span>
 		<span class="text-right">{t('holdings.colValue')}</span>
 		<span class="text-right">{t(returnHeaderKey(sort))}</span>
 		<span class="size-4"></span>
@@ -138,10 +137,12 @@ year. Choosing a row opens its details in the side panel.
 							</span>
 						</span>
 					</span>
-					<span class="hidden items-center gap-2 sm:flex">
-						<Share share={holding.share} {color} class="w-14" />
-						<span class="text-small text-ink-secondary tabular-nums">{percent(holding.share)}</span>
-					</span>
+					<Share
+						share={holding.share}
+						{color}
+						showLabel
+						class="hidden justify-end sm:inline-flex"
+					/>
 					<span class="text-right">
 						<Amount value={holding.value} {currency} places={0} />
 					</span>

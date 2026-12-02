@@ -1,12 +1,12 @@
 // The period a page is looked at over, by the same names on every page (`range` in the
-// address: 1m, 6m, 1y, ytd, <year>, all). Overview, Investments Performance, Accounts,
-// Cash Flow, and Payouts all share this ordered preset set, omitting past calendar years
-// and All when the active history does not reach before the current year.
+// address: 1m, 6m, ytd, 1y, <year>, all). Overview, Investments Performance, Accounts,
+// and Payouts offer the base presets (1M, 6M, YTD, 1Y, and All when history reaches
+// before the current year); Cash Flow also includes explicit past calendar years.
 
 import { t } from './i18n/index.svelte.js';
 import type { Day, OfferedRange } from './types.js';
 
-export const BASE_RANGES = ['1m', '6m', '1y', 'ytd', 'all'] as const;
+export const BASE_RANGES = ['1m', '6m', 'ytd', '1y', 'all'] as const;
 export type BaseRange = (typeof BASE_RANGES)[number];
 export type YearRange = `${number}`;
 export type Range = BaseRange | YearRange;
@@ -21,7 +21,7 @@ export function isYearRange(value: string): value is YearRange {
 	return /^\d{4}$/.test(value) && Number(value) >= 1000;
 }
 
-/** Whether `value` is a named preset (`1m`, `6m`, `1y`, `ytd`, `all`) or a calendar year. */
+/** Whether `value` is a named preset (`1m`, `6m`, `ytd`, `1y`, `all`) or a calendar year. */
 export function isRange(value: string): value is Range {
 	return (BASE_RANGES as readonly string[]).includes(value) || isYearRange(value);
 }
@@ -39,10 +39,10 @@ export function rangePillText(range: Range): string {
 			return t('range.1m');
 		case '6m':
 			return t('range.6m');
-		case '1y':
-			return t('range.1y');
 		case 'ytd':
 			return t('range.ytd');
+		case '1y':
+			return t('range.1y');
 		case 'all':
 			return t('range.all');
 		default:
@@ -51,27 +51,45 @@ export function rangePillText(range: Range): string {
 }
 
 /** Standardized ordered range presets for a scope whose history spans `earliest..last`:
- * `1M`, `6M`, `1Y`, `YTD`, up to two prior calendar years reached by history, and `All`
- * when history starts before `last`'s calendar year. */
+ * `1M`, `6M`, `YTD`, `1Y`, and `All` when history starts before `last`'s calendar year. */
 export function standardRangeOptions(earliest: Day | null, last: Day | null): RangeOption[] {
 	const options: RangeOption[] = [
 		{ value: '1m', label: t('range.1m') },
 		{ value: '6m', label: t('range.6m') },
-		{ value: '1y', label: t('range.1y') },
-		{ value: 'ytd', label: t('range.ytd') }
+		{ value: 'ytd', label: t('range.ytd') },
+		{ value: '1y', label: t('range.1y') }
 	];
 	if (!earliest || !last) return options;
 	const startYear = Number(earliest.slice(0, 4));
 	const lastYear = Number(last.slice(0, 4));
 	if (startYear < lastYear) {
-		const oldest = Math.max(startYear, lastYear - 2);
-		for (let year = lastYear - 1; year >= oldest; year--) {
-			const text = String(year) as YearRange;
-			options.push({ value: text, label: text });
-		}
 		options.push({ value: 'all', label: t('range.all') });
 	}
 	return options;
+}
+
+/** Resolve an asked range against the offered presets and active history `earliest..last`:
+ * accepts any preset in `offered`, or a four-digit calendar year overlapping `earliest..last`
+ * (keeping `?range=2025` deep links working even on views without year pills), falling back
+ * to `fallback` otherwise. */
+export function resolveRange(
+	asked: Range,
+	offered: readonly RangeOption[],
+	fallback: Range,
+	earliest: Day | null,
+	last: Day | null
+): Range {
+	if (offered.some((option) => option.value === asked)) return asked;
+	if (
+		isYearRange(asked) &&
+		earliest !== null &&
+		last !== null &&
+		asked >= earliest.slice(0, 4) &&
+		asked <= last.slice(0, 4)
+	) {
+		return asked;
+	}
+	return fallback;
 }
 
 /** What of an address is read: SvelteKit's `page.url` as much as a `URL`. */

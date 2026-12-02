@@ -25,8 +25,8 @@ buckets, income groups, benchmarks), so a series has one colour on every page.
 - **Asset classes**: `asset-cash`, `asset-bills` (cool blues for cash & short-term reserves);
   `asset-pillar-3a`, `asset-pillar-2` (warm earth/gold for retirement pensions); `asset-etfs`,
   `asset-funds`, `asset-stocks` (stepped violet-to-plum for equities). `Card` debt wears `loss`.
-- **Liquidity**: `liquidity-liquid` (neutral slate, distinct from every asset class) and
-  `liquidity-frozen` (warm copper, paired with the pension family).
+- **Liquidity**: `liquidity-liquid` (warm orange, active/available funds) and `liquidity-frozen`
+  (neutral slate, locked/inaccessible funds), both distinct from every asset class.
 
 As classes: `bg-panel`, `text-ink-secondary`, `border-line`, `fill-data-3`, `text-gain`.
 

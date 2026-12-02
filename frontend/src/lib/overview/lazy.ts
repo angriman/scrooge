@@ -6,6 +6,7 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { t } from '#lib/i18n/index.svelte.js';
 import type { Month, NetWorth } from '#lib/types.js';
+import type { Address } from '#lib/view.js';
 
 /** Why `what` is not known, after `failure`: the app's own sentences when it refused. */
 export function refusal(failure: unknown, what: string): string {
@@ -21,6 +22,24 @@ export type LazyBreakdown = Exclude<Breakdown, 'asset' | 'total'>;
 export const RECAP_MODES = ['month', 'ytd'] as const;
 export type RecapMode = (typeof RECAP_MODES)[number];
 export const YTD_KEY = 'ytd';
+
+/** Active recap mode from URL search params: honors an explicit valid `recap` (`month` or
+ * `ytd`), falls back to `month` when a non-empty `month` param is present (e.g. deep links or
+ * month-stepping links), and defaults to `ytd` otherwise. */
+export function resolveRecapMode(url: Pick<Address, 'searchParams'>): RecapMode {
+	const explicit = url.searchParams.get('recap');
+	if (explicit === 'month' || explicit === 'ytd') return explicit;
+	const month = url.searchParams.get('month')?.trim() ?? '';
+	return month ? 'month' : 'ytd';
+}
+
+/** Value for the `recap` query parameter when switching modes, keeping default `/app` (YTD)
+ * and stepped `?month=YYYY-MM` URLs clean while preserving any stepped `month` across toggles. */
+export function recapQueryParam(mode: RecapMode, month: string): RecapMode | null {
+	const hasMonth = month.trim().length > 0;
+	if (mode === 'ytd') return hasMonth ? 'ytd' : null;
+	return hasMonth ? null : 'month';
+}
 
 export type LazyResult<V> = { cached: true; value: V } | { cached: false; promise: Promise<V> };
 

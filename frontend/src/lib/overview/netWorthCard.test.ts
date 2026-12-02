@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { load } from '../../routes/+page.js';
 import type { NetWorth, Session } from '#lib/types.js';
 import { allHoldingsHref, holdingHref } from './holdings.js';
+import { YTD_KEY } from './lazy.js';
 import { perfCacheKey } from './portfolioPerformance.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
@@ -415,5 +416,58 @@ describe('Overview range isolation', () => {
 			holdingHref('/app/investments', with6m, stock)
 		);
 		expect(holdingHref('/app/investments', with1m, stock)).not.toContain('range=');
+	});
+
+	it('preserves calendar-year deep links via resolveRange without highlighting a range pill', () => {
+		expect(pageSource).toContain(
+			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'
+		);
+		expect(source).toContain("ranges.some((option) => option.value === range) ? range : ''");
+		expect(source).toContain('value={selectedRange}');
+	});
+});
+
+describe('Overview recap default and URL routing', () => {
+	const monthRequest = (requested: readonly string[]) => {
+		const found = requested.find(
+			(item) => new URL(item, 'http://127.0.0.1').pathname === '/api/month'
+		);
+		if (!found) throw new Error('expected /api/month request');
+		return new URL(found, 'http://127.0.0.1');
+	};
+
+	it('defaults /app (and empty ?month=) to YTD and reads recap/month strictly inside untrack', async () => {
+		for (const href of ['/app', '/app?owner=Anna&currency=USD', '/app?month=', '/app?month=%20']) {
+			const { result, requested, trackedParams, untrackedParams } = await runOverviewLoad(href);
+			expect(result.recapKey).toBe(YTD_KEY);
+			expect(trackedParams).not.toContain('recap');
+			expect(trackedParams).not.toContain('month');
+			expect(untrackedParams).toContain('recap');
+			expect(untrackedParams).toContain('month');
+
+			const req = monthRequest(requested);
+			expect(req.searchParams.get('recap')).toBe('ytd');
+			expect(req.searchParams.has('month')).toBe(false);
+		}
+	});
+
+	it('honors explicit ?recap=month, ?month=YYYY-MM, and ?month=YYYY-MM&recap=ytd', async () => {
+		const monthOnly = await runOverviewLoad('/app?recap=month');
+		expect(monthOnly.result.recapKey).toBe('');
+		const monthOnlyUrl = monthRequest(monthOnly.requested);
+		expect(monthOnlyUrl.searchParams.has('recap')).toBe(false);
+		expect(monthOnlyUrl.searchParams.has('month')).toBe(false);
+
+		const stepped = await runOverviewLoad('/app?month=2026-08');
+		expect(stepped.result.recapKey).toBe('2026-08');
+		const steppedUrl = monthRequest(stepped.requested);
+		expect(steppedUrl.searchParams.get('month')).toBe('2026-08');
+		expect(steppedUrl.searchParams.has('recap')).toBe(false);
+
+		const steppedYtd = await runOverviewLoad('/app?month=2026-08&recap=ytd');
+		expect(steppedYtd.result.recapKey).toBe(YTD_KEY);
+		const steppedYtdUrl = monthRequest(steppedYtd.requested);
+		expect(steppedYtdUrl.searchParams.get('recap')).toBe('ytd');
+		expect(steppedYtdUrl.searchParams.has('month')).toBe(false);
 	});
 });
