@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -95,17 +94,17 @@ def run(
     currency: str = networth.DEFAULT_CURRENCY,
 ) -> Pensions:
     """The pension accounts of `owner`, or of everyone, in `currency`."""
-    return from_valued(conn, networth.value(conn, owner), currency=currency)
+    return from_valued(conn, performance.Prepared(networth.value(conn, owner)), currency=currency)
 
 
 def from_valued(
     conn: sqlite3.Connection,
-    valued: networth.Valued | None,
+    prepared: performance.Prepared,
     *,
     currency: str = networth.DEFAULT_CURRENCY,
-    rates: Mapping[str, Sequence[Decimal]] | None = None,
 ) -> Pensions:
-    """`run` reusing an already-computed `valued` and optional `rates`."""
+    """`run` reusing a pre-computed `Prepared` valuation and FX rates."""
+    valued = prepared.valued
     if valued is None:
         return Pensions(currency, None, ())
     by_account: dict[int, list[Series]] = defaultdict(list)
@@ -115,8 +114,12 @@ def from_valued(
     if not by_account:
         return Pensions(currency, valued.days[-1], ())
     days = valued.days
-    resolved_rates = networth.rates_on(conn, days) if rates is None else rates
-    flows = performance.external_flows(conn, set(by_account), days)
+    resolved_rates = (
+        networth.rates_on(conn, days, market=prepared.market)
+        if prepared.rates is None
+        else prepared.rates
+    )
+    flows = performance.external_flows(conn, set(by_account), days, market=prepared.market)
     floor = performance.floors(currency, resolved_rates, days)
     names = store.account_names(conn)
     figures = _figures(conn, set(by_account))

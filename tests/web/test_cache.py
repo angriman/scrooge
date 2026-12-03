@@ -129,6 +129,41 @@ def test_read_cache_does_not_cache_errors_and_caps_size() -> None:
     assert calls == 0
     assert rc.get_or_compute(("s1",), ("item", 1), recompute) == -1
     assert calls == 1
+    assert rc._inflight == {}
+
+
+def test_read_cache_retired_stamp_does_not_rollback_newer_stamp() -> None:
+    rc = cache.ReadCache()
+    entered_outer = threading.Event()
+    proceed_outer = threading.Event()
+
+    def outer_s1() -> str:
+        entered_outer.set()
+        proceed_outer.wait(timeout=2)
+        inner = rc.get_or_compute(("s1",), "inner", lambda: "inner-s1")
+        return f"outer-{inner}"
+
+    out: list[str] = []
+    t = threading.Thread(target=lambda: out.append(rc.get_or_compute(("s1",), "outer", outer_s1)))
+    t.start()
+    entered_outer.wait(timeout=2)
+
+    assert rc.get_or_compute(("s2",), "fresh", lambda: "v2") == "v2"
+    proceed_outer.set()
+    t.join(timeout=2)
+
+    assert out == ["outer-inner-s1"]
+    assert rc._stamp == ("s2",)
+    assert rc._inflight == {}
+    fresh_hits = 0
+
+    def unexpected() -> str:
+        nonlocal fresh_hits
+        fresh_hits += 1
+        return "recomputed"
+
+    assert rc.get_or_compute(("s2",), "fresh", unexpected) == "v2"
+    assert fresh_hits == 0
 
 
 def test_api_shares_market_and_valuation_across_tabs_and_owners(

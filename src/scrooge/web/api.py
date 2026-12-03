@@ -117,6 +117,7 @@ def _rates(
     days: Sequence[date],
     stamp: tuple[object, ...],
 ) -> dict[str, list[Decimal]]:
+    """Cached daily FX rates for a contiguous `days` span (`valued.days`)."""
     return _cached(
         request,
         ("rates", days[0], days[-1], len(days)),
@@ -464,7 +465,7 @@ def _attention(request: Request) -> Response:
     with db.reading(request.app.state.database) as conn:
         found = _cached(
             request,
-            ("attention", owner, asked.currency, unmatched, want_recurring, lang),
+            ("attention", owner, asked.currency, unmatched, want_recurring),
             lambda: compute(conn),
             stamp,
         )
@@ -2022,9 +2023,8 @@ def _pensions(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
 
     def compute(conn: sqlite3.Connection) -> pensions.Pensions:
-        valued = _valued(request, conn, asked.owner, stamp)
-        rates = None if valued is None else _rates(request, conn, valued.days, stamp)
-        return pensions.from_valued(conn, valued, currency=asked.currency, rates=rates)
+        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        return pensions.from_valued(conn, prepared, currency=asked.currency)
 
     with db.reading(request.app.state.database) as conn:
         try:
