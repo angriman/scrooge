@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
+	leadRangeLabel,
 	OTHERS,
 	PAID_BACK,
 	partColors,
@@ -50,6 +51,53 @@ describe('the names of the cash flow', () => {
 		]);
 	});
 
+	it('formats concrete Lead card date-range labels and disambiguates December YTD vs 1Y', () => {
+		expect(leadRangeLabel('1m', '2026-09-01', null, '2026-09-30')).toBe(
+			'Past month · 1 Sep – 30 Sep 2026'
+		);
+		expect(leadRangeLabel('6m', '2026-04-01', null, '2026-09-30')).toBe(
+			'Past 6 months · 1 Apr – 30 Sep 2026'
+		);
+		expect(leadRangeLabel('1y', '2025-10-01', null, '2026-09-30')).toBe(
+			'Past year · 1 Oct 2025 – 30 Sep 2026'
+		);
+		expect(leadRangeLabel('ytd', '2026-01-01', null, '2026-09-30')).toBe(
+			'Year to date · 1 Jan – 30 Sep 2026'
+		);
+		expect(leadRangeLabel('all', '2024-01-01', null, '2026-09-30')).toBe(
+			'All · 1 Jan 2024 – 30 Sep 2026'
+		);
+
+		// In December, YTD and 1Y cover the same dates: distinct preset label + identical concrete span
+		expect(leadRangeLabel('ytd', '2026-01-01', null, '2026-12-31')).toBe(
+			'Year to date · 1 Jan – 31 Dec 2026'
+		);
+		expect(leadRangeLabel('1y', '2026-01-01', null, '2026-12-31')).toBe(
+			'Past year · 1 Jan – 31 Dec 2026'
+		);
+
+		// Full calendar year avoids duplicating dates; clamped year/presets show concrete span
+		expect(leadRangeLabel('2025', '2025-01-01', '2025-12-31', '2026-09-30')).toBe('2025');
+		expect(leadRangeLabel('2025', '2025-07-01', '2025-12-31', '2026-09-30')).toBe(
+			'1 Jul – 31 Dec 2025'
+		);
+		expect(leadRangeLabel('1y', '2026-08-01', null, '2026-09-30')).toBe('1 Aug – 30 Sep 2026');
+		expect(leadRangeLabel('ytd', '2026-08-01', null, '2026-09-30')).toBe('1 Aug – 30 Sep 2026');
+
+		// Custom spans, single-day spans, open-ended spans, and clamping last > through
+		expect(leadRangeLabel(null, '2026-03-01', '2026-05-31', '2026-09-30')).toBe(
+			'1 Mar – 31 May 2026'
+		);
+		expect(leadRangeLabel(null, '2025-11-01', '2026-02-28', '2026-09-30')).toBe(
+			'1 Nov 2025 – 28 Feb 2026'
+		);
+		expect(leadRangeLabel(null, '2026-09-30', '2026-09-30', '2026-09-30')).toBe('30 Sep 2026');
+		expect(leadRangeLabel(null, '2026-08-01', null, null)).toBe('Since 1 Aug 2026');
+		expect(leadRangeLabel('ytd', '2026-01-01', '2026-12-31', '2026-09-30')).toBe(
+			'Year to date · 1 Jan – 30 Sep 2026'
+		);
+	});
+
 	it('localizes range labels, range sentences, and spending slice names in Italian', () => {
 		setLanguage('it');
 		try {
@@ -70,6 +118,22 @@ describe('the names of the cash flow', () => {
 				'dal 1 Lug 2025 al 31 Dic 2025'
 			);
 			expect(rangeName(null, '2026-08-01', null)).toBe('dal 1 Ago 2026');
+			expect(leadRangeLabel('ytd', '2026-01-01', null, '2026-12-31')).toBe(
+				'Da inizio anno · 1 Gen – 31 Dic 2026'
+			);
+			expect(leadRangeLabel('1y', '2026-01-01', null, '2026-12-31')).toBe(
+				'Ultimo anno · 1 Gen – 31 Dic 2026'
+			);
+			expect(leadRangeLabel('1y', '2025-10-01', null, '2026-09-30')).toBe(
+				'Ultimo anno · 1 Ott 2025 – 30 Set 2026'
+			);
+			expect(leadRangeLabel('all', '2024-01-01', null, '2026-09-30')).toBe(
+				'Tutto · 1 Gen 2024 – 30 Set 2026'
+			);
+			expect(leadRangeLabel('2025', '2025-07-01', '2025-12-31', '2026-09-30')).toBe(
+				'1 Lug – 31 Dic 2025'
+			);
+			expect(leadRangeLabel(null, '2026-08-01', null, null)).toBe('Dal 1 Ago 2026');
 			expect(spendingPartName(OTHERS)).toBe('Altro');
 			expect(spendingPartName(PAID_BACK)).toBe('Rimborsato');
 		} finally {

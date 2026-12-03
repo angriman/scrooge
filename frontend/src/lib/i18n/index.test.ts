@@ -10,7 +10,11 @@ describe('i18n', () => {
 		expect(t('nav.overview')).toBe('Home');
 		expect(t('overview.pageTitle')).toBe('Home · scrooge');
 		expect(t('nav.cashflow')).toBe('Cash flow');
-		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Overview, 1Y');
+		expect(t('cashflow.overviewHeading')).toBe('Cash flow overview');
+		expect(t('cashflow.ofSalary')).toBe('of salary');
+		expect(
+			t('cashflow.rangeWithDates', { period: 'Year to date', dates: '1 Jan – 31 Dec 2026' })
+		).toBe('Year to date · 1 Jan – 31 Dec 2026');
 		expect(t('nav.completeUpTo', { date: '30 Sep 2026' })).toBe('Complete up to 30 Sep 2026');
 
 		setLanguage('it');
@@ -18,7 +22,11 @@ describe('i18n', () => {
 		expect(t('nav.overview')).toBe('Home');
 		expect(t('overview.pageTitle')).toBe('Home · scrooge');
 		expect(t('nav.cashflow')).toBe('Flussi di cassa');
-		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Panoramica, 1Y');
+		expect(t('cashflow.overviewHeading')).toBe('Panoramica flussi di cassa');
+		expect(t('cashflow.ofSalary')).toBe('dello stipendio');
+		expect(
+			t('cashflow.rangeWithDates', { period: 'Da inizio anno', dates: '1 Gen – 31 Dic 2026' })
+		).toBe('Da inizio anno · 1 Gen – 31 Dic 2026');
 		expect(t('nav.completeUpTo', { date: '30 Set 2026' })).toBe('Completo fino al 30 Set 2026');
 
 		setLanguage('en');
