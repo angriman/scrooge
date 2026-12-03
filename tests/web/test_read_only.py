@@ -269,6 +269,7 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
         ("/api/settings/accounts/frozen", {"frozen": [{"account": "Migros", "owner": None}]}),
         ("/api/settings/benchmarks", {"benchmarks": ["VT"]}),
         ("/api/settings/instruments/save", {"symbol": "WIDG", "tab": "ETFs"}),
+        ("/api/settings/instruments/save", {"symbol": "ACME.RTS", "unpriced": True}),
         ("/api/settings/instruments/remove", {"symbol": "WIDG"}),
         ("/api/import/maturities", {"held": "x"}),
         ("/api/import/resolve", {"held": "x", "instruments": {"WIDG": "ETFs"}}),
@@ -325,6 +326,7 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
             "ticker": None,
             "maturity": None,
             "price_symbol": "WIDG.DE",
+            "unpriced": False,
         }
     ]
 

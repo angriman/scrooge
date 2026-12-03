@@ -1242,7 +1242,44 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
         "ticker": None,
         "maturity": None,
         "price_symbol": "WIDG.DE",
+        "unpriced": False,
     }
+    added_unpriced = client.post(
+        "/api/settings/instruments/save",
+        json={"symbol": "ACME.RTS", "unpriced": True},
+        headers={"x-token": token},
+    )
+    assert added_unpriced.status_code == 200
+    assert added_unpriced.json()["entry"] == {
+        "symbol": "ACME.RTS",
+        "tab": None,
+        "ticker": None,
+        "maturity": None,
+        "price_symbol": None,
+        "unpriced": True,
+    }
+    # Toggle unpriced off while adding tab.
+    toggled = client.post(
+        "/api/settings/instruments/save",
+        json={
+            "symbol": "ACME.RTS",
+            "previous_symbol": "ACME.RTS",
+            "tab": "Stocks",
+            "unpriced": False,
+        },
+        headers={"x-token": token},
+    )
+    assert toggled.status_code == 200
+    assert toggled.json()["entry"]["unpriced"] is False
+    # Clean up ACME.RTS so remaining assertions below match the original list.
+    assert (
+        client.post(
+            "/api/settings/instruments/remove",
+            json={"symbol": "ACME.RTS"},
+            headers={"x-token": token},
+        ).status_code
+        == 200
+    )
     added_bill = client.post(
         "/api/settings/instruments/save",
         json={"symbol": "912797ZZ1", "tab": "Bonds", "maturity": "2026-12-24"},
@@ -1290,6 +1327,11 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
         {},
         {"symbol": ""},
         {"symbol": "ACME"},  # no metadata fields set
+        {"symbol": "ACME", "unpriced": False},  # no metadata fields set
+        {"symbol": "ACME", "unpriced": "yes"},
+        {"symbol": "ACME", "unpriced": 1},
+        {"symbol": "ACME", "unpriced": None},
+        {"symbol": "ACME", "price_symbol": "ACME.DE", "unpriced": True},
         {"symbol": "ACME", "tab": "Crypto"},
         {"symbol": "ACME", "maturity": "not-a-date"},
         {"symbol": "ACME", "price_symbol": "BAD SYM"},

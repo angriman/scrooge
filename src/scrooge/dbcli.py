@@ -1175,6 +1175,7 @@ def _prices(
         symbols={symbol: entry.price_symbol for symbol, entry in typed.items()},
         currencies=networth.CURRENCIES,
         benchmarks=_benchmarks(config, args.config),
+        unpriced=classification.unpriced_symbols(typed),
     )
     out = console.out
     if refreshed.dividends:

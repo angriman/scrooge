@@ -1220,6 +1220,7 @@ def instrument_entry(symbol: str, item: classification.Instrument) -> JSON:
         "ticker": item.ticker or None,
         "maturity": day(item.maturity),
         "price_symbol": item.price_symbol or None,
+        "unpriced": item.unpriced,
     }
 
 

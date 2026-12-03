@@ -1063,6 +1063,31 @@ def instruments(conn: sqlite3.Connection) -> list[Instrument]:
     return [Instrument(int(r[0]), r[1], r[2], r[3], r[4]) for r in rows]
 
 
+def zero_valued_instruments(conn: sqlite3.Connection) -> set[int]:
+    """Ids of instruments whose recorded trades and statement positions all have zero price,
+    cost and value, and that have no typed (`manual`) positions."""
+    seen: set[int] = set()
+    excluded: set[int] = set()
+    for inst_id, price, cost_nano in conn.execute(
+        "SELECT instrument_id, price, cost_nano FROM trades"
+    ):
+        iid = int(inst_id)
+        seen.add(iid)
+        if price is None or Decimal(str(price)) != 0 or int(cost_nano) != 0:
+            excluded.add(iid)
+    for inst_id, source, price, value_nano in conn.execute(
+        "SELECT instrument_id, source, price, value_nano FROM positions"
+    ):
+        iid = int(inst_id)
+        if source != "statement":
+            excluded.add(iid)
+            continue
+        seen.add(iid)
+        if price is None or value_nano is None or Decimal(str(price)) != 0 or int(value_nano) != 0:
+            excluded.add(iid)
+    return seen - excluded
+
+
 def set_price_symbol(conn: sqlite3.Connection, instrument: int, price_symbol: str) -> None:
     conn.execute("UPDATE instruments SET price_symbol = ? WHERE id = ?", (price_symbol, instrument))
 

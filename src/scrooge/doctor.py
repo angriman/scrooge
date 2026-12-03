@@ -41,6 +41,7 @@ def examine(
     """Every check, in the order they are shown. `setup` is what `import` reads besides the
     statements; `currencies` those `prices` fetches rates of."""
     rules = _rules(setup)
+    unpriced = _unpriced(setup.instruments)
     try:
         with db.reading(database) as conn:
             schema = _schema(conn)
@@ -48,7 +49,11 @@ def examine(
             if schema.problems:
                 skipped = f"not looked at: they read schema version {db.latest()}"
                 return (*checks, Check("originals", skipped), Check("prices", skipped))
-            return (*checks, _originals(conn, database), _prices(conn, today, currencies))
+            return (
+                *checks,
+                _originals(conn, database),
+                _prices(conn, today, currencies, unpriced),
+            )
     except sqlite3.DatabaseError as exc:
         return (Check("database", "cannot be read", (f"{database}: {exc}",)), rules)
 
@@ -135,8 +140,20 @@ def _originals(conn: sqlite3.Connection, database: Path) -> Check:
     return Check("originals", said, tuple(missing), advice)
 
 
-def _prices(conn: sqlite3.Connection, today: date, currencies: Collection[str]) -> Check:
-    stale = marketdata.stale(conn, today, currencies)
+def _unpriced(path: Path) -> frozenset[str]:
+    try:
+        return classification.unpriced_symbols(classification.load_instruments(path))
+    except (ConfigError, yaml.YAMLError):
+        return frozenset()
+
+
+def _prices(
+    conn: sqlite3.Connection,
+    today: date,
+    currencies: Collection[str],
+    unpriced: Collection[str] = (),
+) -> Check:
+    stale = marketdata.stale(conn, today, currencies, unpriced=unpriced)
     if not stale:
         return Check("prices", "a close or a rate of the last week for all that is held")
     days = marketdata.STALE.days

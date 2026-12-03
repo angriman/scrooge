@@ -28,6 +28,7 @@ from scrooge.classification import (
     resolve_instruments,
     uncategorized,
     unmatched,
+    unpriced_symbols,
     upsert_instrument,
 )
 from scrooge.errors import ConfigError
@@ -765,6 +766,66 @@ def test_merge_instruments_merges_fields_preserves_comments_and_validates(
     with pytest.raises(OSError, match="disk full"):
         merge_instruments(path, tabs={"GAMMA": "Stocks"})
     assert path.read_text(encoding="utf-8") == before
+
+
+def test_unpriced_instruments_validation_roundtrip_merge_and_symbols(tmp_path: Path) -> None:
+    # Standalone unpriced: true and combinations with tab/ticker/maturity are valid.
+    assert normalize_instrument("ACME.RTS", unpriced=True) == Instrument(unpriced=True)
+    assert normalize_instrument(
+        "OLDX", tab="Stocks", ticker="NEWX", maturity="2026-12-24", unpriced=True
+    ) == Instrument(tab="Stocks", ticker="NEWX", maturity=date(2026, 12, 24), unpriced=True)
+
+    # Reject non-bool unpriced, unpriced: false alone, and unpriced + price_symbol.
+    for kwargs in (
+        {"unpriced": "yes"},
+        {"unpriced": 1},
+        {"unpriced": None},
+        {"unpriced": False},
+        {"unpriced": True, "price_symbol": "ACME.DE"},
+    ):
+        with pytest.raises(ConfigError):
+            normalize_instrument("ACME.RTS", **kwargs)
+
+    for bad_yaml, match in (
+        ("instruments:\n  A: {unpriced: 'yes'}\n", "unpriced must be true or false"),
+        ("instruments:\n  A: {unpriced: 1}\n", "unpriced must be true or false"),
+        ("instruments:\n  A: {unpriced: null}\n", "unpriced must be true or false"),
+        (
+            "instruments:\n  A: {unpriced: true, price_symbol: A.DE}\n",
+            "cannot set both unpriced and price_symbol",
+        ),
+    ):
+        with pytest.raises(ConfigError, match=match):
+            load_instruments(_rules(tmp_path, bad_yaml))
+
+    # Upsert writes unpriced: true cleanly, omits it when False, and preserves comments.
+    path = tmp_path / "instruments.yaml"
+    path.write_text("# Header\ninstruments: {}\n", encoding="utf-8")
+    upsert_instrument(path, "ACME.RTS", Instrument(unpriced=True))
+    upsert_instrument(path, "WIDG", Instrument(tab="ETFs"))
+    text = path.read_text(encoding="utf-8")
+    assert "# Header\n" in text
+    assert "unpriced: true" in text
+    assert "unpriced: false" not in text
+    assert load_instruments(path) == {
+        "ACME.RTS": Instrument(unpriced=True),
+        "WIDG": Instrument(tab="ETFs"),
+    }
+
+    # merge_instruments preserves existing unpriced: true when adding tab/maturity.
+    merged = merge_instruments(path, tabs={"ACME.RTS": "Stocks"})
+    assert merged["ACME.RTS"] == Instrument(tab="Stocks", unpriced=True)
+    assert load_instruments(path)["ACME.RTS"] == Instrument(tab="Stocks", unpriced=True)
+
+    # unpriced_symbols includes renamed ticker unless that ticker has an explicit entry.
+    mapping = {
+        "ACME.RTS": Instrument(unpriced=True),
+        "OLD1": Instrument(ticker="NEW1", unpriced=True),
+        "OLD2": Instrument(ticker="NEW2", unpriced=True),
+        "NEW2": Instrument(tab="Stocks"),
+        "WIDG": Instrument(tab="ETFs"),
+    }
+    assert unpriced_symbols(mapping) == frozenset({"ACME.RTS", "OLD1", "NEW1", "OLD2"})
 
 
 def test_classification_instrument_splice_and_maturity_edge_cases(

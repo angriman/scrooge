@@ -3,6 +3,7 @@ import {
 	draftFromEntry,
 	emptyInstrumentDraft,
 	hasAnyMetadata,
+	hasUnpricedConflict,
 	knownBySymbol,
 	toSavePayload,
 	unconfiguredKnownInstruments
@@ -12,6 +13,7 @@ describe('settings instruments helpers', () => {
 	it('builds and validates drafts and API payloads', () => {
 		const empty = emptyInstrumentDraft('WIDG');
 		expect(hasAnyMetadata(empty)).toBe(false);
+		expect(hasUnpricedConflict(empty)).toBe(false);
 
 		const filled = {
 			...empty,
@@ -20,21 +22,39 @@ describe('settings instruments helpers', () => {
 			price_symbol: ' WIDG.DE '
 		};
 		expect(hasAnyMetadata(filled)).toBe(true);
+		expect(hasUnpricedConflict(filled)).toBe(false);
 		expect(toSavePayload(filled)).toEqual({
 			symbol: 'WIDG',
 			previous_symbol: null,
 			tab: 'ETFs',
 			ticker: null,
 			maturity: null,
-			price_symbol: 'WIDG.DE'
+			price_symbol: 'WIDG.DE',
+			unpriced: false
 		});
+
+		const unpricedOnly = { ...emptyInstrumentDraft('ACME.RTS'), unpriced: true };
+		expect(hasAnyMetadata(unpricedOnly)).toBe(true);
+		expect(hasUnpricedConflict(unpricedOnly)).toBe(false);
+		expect(toSavePayload(unpricedOnly)).toEqual({
+			symbol: 'ACME.RTS',
+			previous_symbol: null,
+			tab: null,
+			ticker: null,
+			maturity: null,
+			price_symbol: null,
+			unpriced: true
+		});
+
+		expect(hasUnpricedConflict({ ...unpricedOnly, price_symbol: 'ACME.DE' })).toBe(true);
 
 		const fromEntry = draftFromEntry({
 			symbol: '912797ZZ1',
 			tab: 'Bonds',
 			ticker: null,
 			maturity: '2026-12-24',
-			price_symbol: null
+			price_symbol: null,
+			unpriced: false
 		});
 		expect(toSavePayload(fromEntry, '912797ZZ1')).toEqual({
 			symbol: '912797ZZ1',
@@ -42,8 +62,19 @@ describe('settings instruments helpers', () => {
 			tab: 'Bonds',
 			ticker: null,
 			maturity: '2026-12-24',
-			price_symbol: null
+			price_symbol: null,
+			unpriced: false
 		});
+
+		const fromUnpriced = draftFromEntry({
+			symbol: 'ACME.RTS',
+			tab: 'Stocks',
+			ticker: null,
+			maturity: null,
+			price_symbol: null,
+			unpriced: true
+		});
+		expect(fromUnpriced.unpriced).toBe(true);
 	});
 
 	it('indexes and filters unconfigured known DB instruments', () => {
@@ -71,7 +102,8 @@ describe('settings instruments helpers', () => {
 				tab: 'ETFs' as const,
 				ticker: null,
 				maturity: null,
-				price_symbol: 'WIDG.DE'
+				price_symbol: 'WIDG.DE',
+				unpriced: false
 			}
 		];
 		expect(knownBySymbol(known).get('WIDG')?.name).toBe('Widget ETF');

@@ -105,6 +105,7 @@ class Instrument:
     ticker: str = ""  # name used in the sheet when it differs from the broker's symbol
     maturity: date | None = None  # for bills, when the statement does not give it (Tastytrade)
     price_symbol: str = ""  # where its prices are fetched under another symbol than its own
+    unpriced: bool = False  # True: skip market price fetches (delisted / unquoted)
 
 
 # Characters YAML refuses even inside quotes; JSON leaves them as they are. Some statements hold
@@ -248,6 +249,36 @@ def _rule(entry: object, where: str, known: Collection[str]) -> Rule:
     return Rule(pattern, category, kind, str(entry.get("account", "")), flow)
 
 
+def _parse_unpriced(raw: object, where: str, price_symbol: str) -> bool:
+    if not isinstance(raw, bool):
+        msg = f"{where}: unpriced must be true or false"
+        raise ConfigError(msg)
+    if raw and price_symbol:
+        msg = f"{where}: cannot set both unpriced and price_symbol"
+        raise ConfigError(msg)
+    return raw
+
+
+def _load_instrument(path: Path, symbol: object, entry: object) -> Instrument:
+    if entry is not None and not isinstance(entry, dict):
+        msg = f"{path}: {symbol}: expected a mapping of instrument fields"
+        raise ConfigError(msg)
+    fields = entry or {}
+    tab = str(fields.get("tab", ""))
+    if tab and tab not in ASSET_TABS:
+        msg = f"{path}: {symbol}: unknown tab {tab!r}"
+        raise ConfigError(msg)
+    maturity = fields.get("maturity")
+    if maturity is not None and (isinstance(maturity, datetime) or not isinstance(maturity, date)):
+        msg = f"{path}: {symbol}: maturity must be a date like 2026-12-24"
+        raise ConfigError(msg)
+    price_symbol = str(fields.get("price_symbol", ""))
+    unpriced = _parse_unpriced(
+        fields.get("unpriced", False), f"{path}: {symbol}", price_symbol.strip()
+    )
+    return Instrument(tab, str(fields.get("ticker", "")), maturity, price_symbol, unpriced)
+
+
 def load_instruments(path: Path) -> dict[str, Instrument]:
     if not path.exists():
         return {}
@@ -255,29 +286,20 @@ def load_instruments(path: Path) -> dict[str, Instrument]:
     if not isinstance(entries, dict):
         msg = f"{path}: expected a top-level 'instruments' dict"
         raise ConfigError(msg)
-    instruments: dict[str, Instrument] = {}
-    for symbol, entry in entries.items():
-        if entry is not None and not isinstance(entry, dict):
-            msg = f"{path}: {symbol}: expected a mapping of instrument fields"
-            raise ConfigError(msg)
-        fields = entry or {}
-        tab = str(fields.get("tab", ""))
-        if tab and tab not in ASSET_TABS:
-            msg = f"{path}: {symbol}: unknown tab {tab!r}"
-            raise ConfigError(msg)
-        maturity = fields.get("maturity")
-        if maturity is not None and (
-            isinstance(maturity, datetime) or not isinstance(maturity, date)
-        ):
-            msg = f"{path}: {symbol}: maturity must be a date like 2026-12-24"
-            raise ConfigError(msg)
-        instruments[str(symbol)] = Instrument(
-            tab,
-            str(fields.get("ticker", "")),
-            maturity,
-            str(fields.get("price_symbol", "")),
-        )
-    return instruments
+    return {str(symbol): _load_instrument(path, symbol, entry) for symbol, entry in entries.items()}
+
+
+def unpriced_symbols(instruments: Mapping[str, Instrument]) -> frozenset[str]:
+    """Symbols opted out of market price fetches (`unpriced: true`), including renamed display
+    tickers unless those tickers have an entry of their own."""
+    skipped: set[str] = set()
+    for symbol, item in instruments.items():
+        if not item.unpriced:
+            continue
+        skipped.add(symbol)
+        if item.ticker and item.ticker not in instruments:
+            skipped.add(item.ticker)
+    return frozenset(skipped)
 
 
 def _has_control(text: str) -> bool:
@@ -316,16 +338,8 @@ def _parse_maturity(raw: object, symbol: str) -> date | None:
         raise ConfigError(msg) from None
 
 
-def normalize_instrument(
-    symbol: str,
-    *,
-    tab: object = "",
-    ticker: object = "",
-    maturity: object = None,
-    price_symbol: object = "",
-) -> Instrument:
-    """Validate and normalize one `instruments.yaml` entry."""
-    tab_text = "" if tab is None else tab
+def _parse_tab(raw: object, symbol: str) -> str:
+    tab_text = "" if raw is None else raw
     if not isinstance(tab_text, str):
         msg = f"{symbol}: tab must be one of ETFs, Stocks or Bonds"
         raise ConfigError(msg)
@@ -333,14 +347,11 @@ def normalize_instrument(
     if cleaned_tab and cleaned_tab not in ASSET_TABS:
         msg = f"{symbol}: unknown tab {cleaned_tab!r}"
         raise ConfigError(msg)
+    return cleaned_tab
 
-    ticker_text = "" if ticker is None else ticker
-    if not isinstance(ticker_text, str) or _has_control(ticker_text):
-        msg = f"{symbol}: ticker must be single-line text"
-        raise ConfigError(msg)
-    cleaned_ticker = ticker_text.strip()
 
-    price_text = "" if price_symbol is None else price_symbol
+def _parse_price_symbol(raw: object, symbol: str) -> str:
+    price_text = "" if raw is None else raw
     if not isinstance(price_text, str) or _has_control(price_text):
         msg = f"{symbol}: price_symbol must be a single Yahoo Finance symbol"
         raise ConfigError(msg)
@@ -348,12 +359,32 @@ def normalize_instrument(
     if any(ch.isspace() for ch in cleaned_price):
         msg = f"{symbol}: price_symbol cannot contain spaces"
         raise ConfigError(msg)
+    return cleaned_price
 
-    parsed_maturity = _parse_maturity(maturity, symbol)
-    if not (cleaned_tab or cleaned_ticker or cleaned_price or parsed_maturity):
-        msg = f"{symbol}: set at least one of tab, ticker, maturity or price_symbol"
+
+def normalize_instrument(  # noqa: PLR0913  # one keyword argument per instrument field
+    symbol: str,
+    *,
+    tab: object = "",
+    ticker: object = "",
+    maturity: object = None,
+    price_symbol: object = "",
+    unpriced: object = False,
+) -> Instrument:
+    """Validate and normalize one `instruments.yaml` entry."""
+    cleaned_tab = _parse_tab(tab, symbol)
+    ticker_text = "" if ticker is None else ticker
+    if not isinstance(ticker_text, str) or _has_control(ticker_text):
+        msg = f"{symbol}: ticker must be single-line text"
         raise ConfigError(msg)
-    return Instrument(cleaned_tab, cleaned_ticker, parsed_maturity, cleaned_price)
+    cleaned_ticker = ticker_text.strip()
+    cleaned_price = _parse_price_symbol(price_symbol, symbol)
+    parsed_maturity = _parse_maturity(maturity, symbol)
+    parsed_unpriced = _parse_unpriced(unpriced, symbol, cleaned_price)
+    if not (cleaned_tab or cleaned_ticker or cleaned_price or parsed_maturity or parsed_unpriced):
+        msg = f"{symbol}: set at least one of tab, ticker, maturity, price_symbol or unpriced"
+        raise ConfigError(msg)
+    return Instrument(cleaned_tab, cleaned_ticker, parsed_maturity, cleaned_price, parsed_unpriced)
 
 
 def read_instruments(path: Path) -> dict[str, Instrument]:
@@ -375,6 +406,8 @@ def _instrument_fields(item: Instrument) -> dict[str, object]:
         fields["maturity"] = item.maturity
     if item.price_symbol:
         fields["price_symbol"] = item.price_symbol
+    if item.unpriced:
+        fields["unpriced"] = True
     return fields
 
 
@@ -481,6 +514,7 @@ def upsert_instrument(
         ticker=instrument.ticker,
         maturity=instrument.maturity,
         price_symbol=instrument.price_symbol,
+        unpriced=instrument.unpriced,
     )
     prev = (
         None
@@ -553,6 +587,7 @@ def merge_instruments(
                 ticker=existing.ticker,
                 maturity=cleaned_maturities.get(symbol, existing.maturity),
                 price_symbol=existing.price_symbol,
+                unpriced=existing.unpriced,
             )
         return _write_instruments(path, updated)
 

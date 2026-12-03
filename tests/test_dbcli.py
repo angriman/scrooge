@@ -1921,6 +1921,22 @@ def test_prices_fetches_what_is_held_and_says_what_it_stored(closed: Run) -> Non
         == "1 closes, 1 exchange rates, 0 splits and 1 dividends stored."
     )
 
+    # Instruments marked unpriced: true are skipped without reporting missing errors.
+    closed.instruments.write_text(
+        INSTRUMENTS_YAML + MATURED + "  WIDG: {unpriced: true}\n" + "  GOOG: {unpriced: true}\n",
+        encoding="utf-8",
+    )
+    closed.source = FakeSource(
+        {"ACME": [(date(2026, 10, 5), "101")]}
+        | {
+            f"{currency}CHF=X": [(date(2026, 10, 5), "0.85")]
+            for currency in ("EUR", "USD", "GBP", "JPY")
+        },
+    )
+    assert closed("prices", "--through", "2026-10-05", *paths) == dbcli.OK
+    assert "WIDG" not in [sym for sym, _, _ in closed.source.asked]
+    assert "GOOG" not in [sym for sym, _, _ in closed.source.asked]
+
 
 def test_prices_lists_what_it_could_not_fetch_and_fetches_up_to_yesterday(closed: Run) -> None:
     # Today's close is not final while a market is open, and it would never be fetched again.

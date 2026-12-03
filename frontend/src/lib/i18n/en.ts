@@ -1184,7 +1184,7 @@ export const en = {
 		'No scrooge.yaml file is in use, so benchmarks cannot be saved from here.',
 	'settings.instrumentsTitle': 'Instruments',
 	'settings.instrumentsNote':
-		'Custom overrides in instruments.yaml for asset tabs, display tickers, Yahoo price symbols and T-bill maturities.',
+		'Custom overrides in instruments.yaml for asset tabs, display tickers, Yahoo price symbols, unquoted instruments and T-bill maturities.',
 	'settings.instrumentsEmpty': 'No custom instrument entries in instruments.yaml yet.',
 	'settings.instrumentsCount': '{count} configured',
 	'settings.instrumentsAddSummary': 'Add an instrument entry',
@@ -1198,15 +1198,21 @@ export const en = {
 	'settings.instrumentsPriceSymbolPlaceholder': 'e.g. WIDG.DE (optional)',
 	'settings.instrumentsMaturityLabel': 'Maturity date',
 	'settings.instrumentsMaturityHint': 'YYYY-MM-DD (T-bills / bonds)',
+	'settings.instrumentsUnpricedLabel': 'No market prices (delisted / unquoted)',
+	'settings.instrumentsUnpricedHint':
+		'Skip Yahoo Finance fetches and value from statement closes or trades instead.',
 	'settings.instrumentsAddButton': 'Add entry',
 	'settings.instrumentsEditAria': 'Edit {symbol}',
 	'settings.instrumentsRemoveAria': 'Remove {symbol}',
 	'settings.instrumentsConfirmRemove': 'Remove {symbol} from instruments.yaml?',
 	'settings.instrumentsNeedFieldError':
-		'Set at least one of asset tab, display ticker, Yahoo price symbol or maturity date.',
+		'Set at least one of asset tab, display ticker, Yahoo price symbol, maturity date or no market prices.',
+	'settings.instrumentsUnpricedConflictError':
+		'Clear Yahoo price symbol before marking an instrument as having no market prices.',
 	'settings.instrumentsBadgeTicker': 'Ticker: {ticker}',
 	'settings.instrumentsBadgePrice': 'Yahoo: {symbol}',
 	'settings.instrumentsBadgeMaturity': 'Matures {date}',
+	'settings.instrumentsBadgeUnpriced': 'No market prices',
 	'settings.instrumentsKnownTitle': 'Instruments in database',
 	'settings.instrumentsKnownNote':
 		'Securities seen in your statements without an entry in instruments.yaml yet.',

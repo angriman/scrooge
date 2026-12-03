@@ -2,14 +2,17 @@
 
 import re
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from scrooge import doctor, importing
+from scrooge import doctor, importing, staging
 from scrooge.doctor import Check
+from scrooge.models import CashBalance
 from scrooge.storage import db
+from tests.storage.helpers import batch, statement, trade
 
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
 TODAY = NOW.date()
@@ -155,3 +158,31 @@ def test_the_rules_count_each_file_once_and_the_categories_added(
     )
     rules = by_name(doctor.examine(database, setup, TODAY))["rules"]
     assert rules == Check("rules", "3 rules in 2 files, 1 category added")
+
+
+def test_doctor_skips_unpriced_instruments_and_handles_bad_instruments_yaml(
+    database: Path, setup: importing.Setup
+) -> None:
+    conn = db.connect(database)
+    try:
+        bought = trade("0", "ACME.RTS", "100", date=date(2026, 9, 15), asset_tab="Stocks")
+        balance = CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))
+        staging.stage(conn, batch(statement("ibkr", [bought], [balance])), NOW)
+        staging.commit(conn, owner="Lukas", now=NOW)
+    finally:
+        conn.close()
+
+    # Without unpriced: true, ACME.RTS is flagged as stale.
+    before = by_name(doctor.examine(database, setup, TODAY))["prices"]
+    assert any("ACME.RTS" in problem for problem in before.problems)
+
+    # With unpriced: true in instruments.yaml, ACME.RTS is skipped cleanly.
+    setup.instruments.write_text("instruments:\n  ACME.RTS: {unpriced: true}\n", encoding="utf-8")
+    after = by_name(doctor.examine(database, setup, TODAY))["prices"]
+    assert not any("ACME.RTS" in problem for problem in after.problems)
+
+    # Malformed instruments.yaml still reports under 'rules' without crashing '_prices'.
+    setup.instruments.write_text("instruments: [\n", encoding="utf-8")
+    broken = by_name(doctor.examine(database, setup, TODAY))
+    assert broken["rules"].problems
+    assert any("ACME.RTS" in problem for problem in broken["prices"].problems)

@@ -11,6 +11,7 @@
 		draftFromEntry,
 		emptyInstrumentDraft,
 		hasAnyMetadata,
+		hasUnpricedConflict,
 		knownBySymbol,
 		toSavePayload,
 		unconfiguredKnownInstruments,
@@ -59,7 +60,8 @@
 			tab: '',
 			ticker: '',
 			maturity: item.maturity ?? '',
-			price_symbol: item.price_symbol ?? ''
+			price_symbol: item.price_symbol ?? '',
+			unpriced: false
 		};
 		addProblem = null;
 		addOpen = true;
@@ -68,6 +70,10 @@
 	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
 		if (!settings.editable || savingAdd) return;
+		if (hasUnpricedConflict(addDraft)) {
+			addProblem = t('settings.instrumentsUnpricedConflictError');
+			return;
+		}
 		if (!hasAnyMetadata(addDraft)) {
 			addProblem = t('settings.instrumentsNeedFieldError');
 			return;
@@ -91,6 +97,10 @@
 	async function submitEdit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!settings.editable || !editingSymbol || savingEdit) return;
+		if (hasUnpricedConflict(editDraft)) {
+			editProblem = t('settings.instrumentsUnpricedConflictError');
+			return;
+		}
 		if (!hasAnyMetadata(editDraft)) {
 			editProblem = t('settings.instrumentsNeedFieldError');
 			return;
@@ -218,6 +228,24 @@
 											class="{field} w-full font-mono"
 										/>
 									</label>
+									<label
+										class="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-control border border-line bg-raised px-3 py-2 text-small text-ink sm:col-span-2 sm:min-h-9"
+									>
+										<input
+											type="checkbox"
+											bind:checked={editDraft.unpriced}
+											disabled={savingEdit}
+											class="mt-0.5 size-4 shrink-0 accent-brand"
+										/>
+										<span class="flex flex-col gap-0.5">
+											<span class="font-medium text-ink">
+												{t('settings.instrumentsUnpricedLabel')}
+											</span>
+											<span class="text-caption text-ink-muted">
+												{t('settings.instrumentsUnpricedHint')}
+											</span>
+										</span>
+									</label>
 								</div>
 								<div class="flex flex-wrap items-center justify-end gap-2">
 									<button
@@ -276,6 +304,13 @@
 												class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary tabular-nums"
 											>
 												{t('settings.instrumentsBadgeMaturity', { date: day(entry.maturity) })}
+											</span>
+										{/if}
+										{#if entry.unpriced}
+											<span
+												class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+											>
+												{t('settings.instrumentsBadgeUnpriced')}
 											</span>
 										{/if}
 									</div>
@@ -378,6 +413,25 @@
 							/>
 							<span id="instruments-maturity-hint" class="text-caption text-ink-muted">
 								{t('settings.instrumentsMaturityHint')}
+							</span>
+						</label>
+
+						<label
+							class="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-control border border-line bg-raised px-3 py-2 text-small text-ink sm:col-span-2 sm:min-h-9"
+						>
+							<input
+								type="checkbox"
+								bind:checked={addDraft.unpriced}
+								disabled={savingAdd}
+								class="mt-0.5 size-4 shrink-0 accent-brand"
+							/>
+							<span class="flex flex-col gap-0.5">
+								<span class="font-medium text-ink">
+									{t('settings.instrumentsUnpricedLabel')}
+								</span>
+								<span class="text-caption text-ink-muted">
+									{t('settings.instrumentsUnpricedHint')}
+								</span>
 							</span>
 						</label>
 					</div>
