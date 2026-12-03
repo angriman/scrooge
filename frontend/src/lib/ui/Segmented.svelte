@@ -13,6 +13,7 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		/** What is chosen, for a screen reader: `Range`, `Break down by`. */
 		label: string;
 		onchange: (value: T) => void;
+		onhover?: (value: T) => void;
 		/** Stretch across the full container width with equal-width options. */
 		fullWidth?: boolean;
 		disabled?: boolean;
@@ -24,6 +25,7 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 		options,
 		label,
 		onchange,
+		onhover,
 		fullWidth = false,
 		disabled = false,
 		class: className
@@ -53,6 +55,12 @@ One choice of a few, all in sight: a range, a breakdown. Arrow keys move between
 	{#each options as option (option.value)}
 		<ToggleGroup.Item
 			value={encodeSegment(option.value)}
+			onpointerenter={() => {
+				if (!disabled) onhover?.(option.value);
+			}}
+			onfocus={() => {
+				if (!disabled) onhover?.(option.value);
+			}}
 			class={cn(
 				'inline-flex min-h-11 items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 text-small whitespace-nowrap text-ink-secondary transition-colors hover:text-ink disabled:cursor-not-allowed disabled:hover:text-ink-secondary data-[state=on]:bg-raised data-[state=on]:text-ink sm:min-h-0 sm:py-1',
 				fullWidth ? 'min-w-0 flex-1' : 'shrink-0'

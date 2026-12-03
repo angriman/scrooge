@@ -8,7 +8,7 @@
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import Settings from '@lucide/svelte/icons/settings';
 	import Upload from '@lucide/svelte/icons/upload';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { coveredUpTo } from '#lib/coverage/covered.js';
 	import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
@@ -16,7 +16,7 @@
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { here, show } from '#lib/view.js';
+	import { here, show, withQuery } from '#lib/view.js';
 	import {
 		isCurrentNavPath,
 		NAV_PAGES,
@@ -25,7 +25,7 @@
 		type NavPagePath
 	} from '#lib/nav.js';
 	import type { LayoutProps } from './$types';
-	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll, preloadData } from '$app/navigation';
 	import { post } from '#lib/api.js';
 	import { formatBuildLabel } from '#lib/build.js';
 	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
@@ -99,6 +99,22 @@
 			...ours(item.path)
 		}))
 	);
+	let showProgress = $state(false);
+	$effect(() => {
+		if (!navigating.to) {
+			showProgress = false;
+			return;
+		}
+		const timer = setTimeout(() => {
+			showProgress = true;
+		}, 120);
+		return () => clearTimeout(timer);
+	});
+
+	function preloadOwner(chosen: string) {
+		if (chosen === owner) return;
+		void preloadData(withQuery(here(), { owner: chosen || null }));
+	}
 </script>
 
 <svelte:head>
@@ -112,7 +128,16 @@
 	>
 		{t('nav.skipToContent')}
 	</a>
-	<header class="sticky top-0 z-40 border-b border-line bg-page">
+	<header
+		data-sveltekit-preload-data="hover"
+		class="sticky top-0 z-40 border-b border-line bg-page"
+	>
+		{#if showProgress}
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand"
+			></div>
+		{/if}
 		<div
 			class="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 sm:px-6"
 		>
@@ -166,6 +191,7 @@
 						label={t('nav.whoseFigures')}
 						value={owner}
 						options={people}
+						onhover={preloadOwner}
 						onchange={(chosen) => show(here(), { owner: chosen || null })}
 					/>
 				{/if}

@@ -1,9 +1,21 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { errorMessage, get, getWithToken, post, send } from './api.js';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import {
+	clearGetCache,
+	errorMessage,
+	get,
+	getWithToken,
+	post,
+	send,
+	setGetCacheEnabled
+} from './api.js';
 
 describe('API client helpers', () => {
 	afterEach(() => {
+		setGetCacheEnabled(false);
+		setLanguage('en');
+		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 
@@ -81,5 +93,81 @@ describe('API client helpers', () => {
 			vi.fn(async () => new Response(JSON.stringify({ errors: [] }), { status: 409 }))
 		);
 		await expect(post('/api/x', {}, 'tok')).rejects.toThrow('The change was refused.');
+	});
+
+	it('caches GET responses by language, deduplicates concurrent calls, expires by TTL/LRU, and invalidates on send', async () => {
+		vi.useFakeTimers();
+		setGetCacheEnabled(true);
+
+		let calls = 0;
+		const okFetch = vi.fn(async () => {
+			calls += 1;
+			return new Response(JSON.stringify({ seq: calls }), { status: 200 });
+		});
+
+		expect(await get<{ seq: number }>(okFetch, '/api/items')).toEqual({ seq: 1 });
+		expect(await get<{ seq: number }>(okFetch, '/api/items')).toEqual({ seq: 1 });
+		expect(okFetch).toHaveBeenCalledTimes(1);
+
+		setLanguage('it');
+		expect(await get<{ seq: number }>(okFetch, '/api/items')).toEqual({ seq: 2 });
+		expect(okFetch).toHaveBeenCalledTimes(2);
+		setLanguage('en');
+		expect(await get<{ seq: number }>(okFetch, '/api/items')).toEqual({ seq: 1 });
+		expect(okFetch).toHaveBeenCalledTimes(2);
+
+		vi.advanceTimersByTime(60_001);
+		expect(await get<{ seq: number }>(okFetch, '/api/items')).toEqual({ seq: 3 });
+		expect(okFetch).toHaveBeenCalledTimes(3);
+
+		clearGetCache();
+		let resolveSlow!: (res: Response) => void;
+		const slowFetch = vi.fn(
+			() =>
+				new Promise<Response>((resolve) => {
+					resolveSlow = resolve;
+				})
+		);
+		const first = get<{ seq: number }>(slowFetch, '/api/concurrent');
+		const second = get<{ seq: number }>(slowFetch, '/api/concurrent');
+		expect(slowFetch).toHaveBeenCalledTimes(1);
+		resolveSlow(new Response(JSON.stringify({ seq: 99 }), { status: 200 }));
+		expect(await Promise.all([first, second])).toEqual([{ seq: 99 }, { seq: 99 }]);
+
+		let resolveStale!: (res: Response) => void;
+		const staleFetch = vi.fn(
+			() =>
+				new Promise<Response>((resolve) => {
+					resolveStale = resolve;
+				})
+		);
+		const stalePromise = get<{ seq: number }>(staleFetch, '/api/mutating');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+		);
+		await send('/api/mutate', { updated: true }, 'tok');
+		resolveStale(new Response(JSON.stringify({ seq: 10 }), { status: 200 }));
+		expect(await stalePromise).toEqual({ seq: 10 });
+
+		expect(await get<{ seq: number }>(okFetch, '/api/mutating')).toEqual({ seq: 4 });
+		expect(await get<{ seq: number }>(okFetch, '/api/concurrent')).toEqual({ seq: 5 });
+
+		clearGetCache();
+		const failingFetch = vi.fn(
+			async () => new Response(JSON.stringify({ errors: ['Nope'] }), { status: 500 })
+		);
+		await expect(get(failingFetch, '/api/fail')).rejects.toBeDefined();
+		expect(await get<{ seq: number }>(okFetch, '/api/fail')).toEqual({ seq: 6 });
+
+		clearGetCache();
+		for (let idx = 0; idx < 130; ++idx) {
+			await get<{ seq: number }>(okFetch, `/api/lru/${idx}`);
+		}
+		const countAfterFill = okFetch.mock.calls.length;
+		await get<{ seq: number }>(okFetch, '/api/lru/129');
+		expect(okFetch.mock.calls.length).toBe(countAfterFill);
+		await get<{ seq: number }>(okFetch, '/api/lru/0');
+		expect(okFetch.mock.calls.length).toBe(countAfterFill + 1);
 	});
 });
