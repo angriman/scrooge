@@ -37,6 +37,8 @@ def test_recurring_payments_are_amounts_paid_with_their_monthly_cost(tmp_path: P
     ids = [p.pop("id") for p in sent["active"] + sent["ended"]]
     assert len(set(ids)) == len(ids) == 4
     assert all(isinstance(each, str) and each for each in ids)
+    assert sent["active"][1]["monthly"] == "50.00"
+    assert sent["active"][1]["converted"] == "600.00"
     assert sent["active"][2] == {
         "name": "Streamio",
         "owner": "Lukas",
@@ -51,6 +53,7 @@ def test_recurring_payments_are_amounts_paid_with_their_monthly_cost(tmp_path: P
         "last": "2026-10-03",
         "next": "2026-11-03",
         "monthly": "12.00",
+        "converted": "12.00",
         "alone": True,
     }
     assert [(p["name"], p["category"]) for p in sent["ended"]] == [("Gym", "Sport")]
@@ -159,7 +162,18 @@ def test_dismiss_and_restore_enforce_validation_csrf_and_read_only(tmp_path: Pat
 def test_a_missing_rate_is_a_sentence(tmp_path: Path) -> None:
     sent = _client(tmp_path, rate=False).get("/api/recurring", params={"currency": "EUR"}).json()
     assert sent["monthly"] is None
+    assert all(p["monthly"] is None and p["converted"] is None for p in sent["active"])
+    assert len(sent["errors"]) == 1
     assert sent["errors"][0].endswith(".")
+
+
+def test_foreign_currency_payments_include_exact_converted_amounts(tmp_path: Path) -> None:
+    sent = _client(tmp_path, rate=True).get("/api/recurring", params={"currency": "EUR"}).json()
+    assert [(p["name"], p["every"], p["monthly"], p["converted"]) for p in sent["active"]] == [
+        ("Landlord AG", "monthly", "1875.00", "1875.00"),
+        ("Insurer", "yearly", "62.50", "750.00"),
+        ("Streamio", "monthly", "15.00", "15.00"),
+    ]
 
 
 def test_recurring_payments_that_cannot_be_read_are_refused(tmp_path: Path) -> None:

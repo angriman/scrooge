@@ -29,14 +29,15 @@ class RecurringError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Payment:
-    """One recurrence, and what its latest amount costs a month in the currency asked for;
-    None when a rate is missing. `alone` when the merchant filter of the transactions, with
+    """One recurrence, what its latest amount costs a month and per payment in the currency asked
+    for; None when a rate is missing. `alone` when the merchant filter of the transactions, with
     its account and person, lists its own counterparty's rows and nobody else's."""
 
     found: query.Recurrence
     monthly: Decimal | None
     alone: bool = False
     category: str | None = None
+    converted: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,14 +114,26 @@ def from_inputs(
         label = store.category_labels(conn, language=language)
         for group in found:
             cost: Decimal | None
+            converted: Decimal | None
             try:
-                cost = networth.convert([-group.monthly], group.latest.currency, currency, rates)[0]
-                cost = cost.quantize(CENT)
+                cost = networth.convert([-group.monthly], group.latest.currency, currency, rates)[
+                    0
+                ].quantize(CENT)
+                converted = networth.convert(
+                    [-group.latest.amount], group.latest.currency, currency, rates
+                )[0].quantize(CENT)
             except networth.MissingRateError as exc:
                 cost = None
+                converted = None
                 errors.setdefault(str(exc), exc)
             payments.append(
-                Payment(group, cost, group.id in alone, _category_label(group.latest, label))
+                Payment(
+                    group,
+                    cost,
+                    group.id in alone,
+                    _category_label(group.latest, label),
+                    converted,
+                )
             )
     active = [each for each in payments if not each.found.ended]
     active.sort(key=lambda each: (each.monthly is None, -(each.monthly or 0), each.found.name))

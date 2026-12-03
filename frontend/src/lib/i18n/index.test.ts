@@ -122,6 +122,23 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('uses simplified recurring copy and removes recurringNote in English and Italian', () => {
+		expect('cashflow.recurringNote' in en).toBe(false);
+		expect('cashflow.recurringNote' in it).toBe(false);
+
+		setLanguage('en');
+		expect(t('cashflow.recurringPerMonth')).toBe('/ month');
+		expect(t('cashflow.notRecurring')).toBe('Not recurring');
+		expect(t('cashflow.recurringActionsAria', { name: 'Streamio' })).toBe('Actions for Streamio');
+
+		setLanguage('it');
+		expect(t('cashflow.recurringPerMonth')).toBe('/ mese');
+		expect(t('cashflow.notRecurring')).toBe('Non ricorrente');
+		expect(t('cashflow.recurringActionsAria', { name: 'Streamio' })).toBe('Azioni per Streamio');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

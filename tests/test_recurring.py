@@ -100,10 +100,10 @@ def database(tmp_path: Path) -> Path:
 def test_active_payments_come_most_a_month_first_and_ended_ones_apart(database: Path) -> None:
     with db.reading(database) as conn:
         found = recurring.run(conn, owner=None, currency="CHF")
-    assert [(p.found.name, p.monthly) for p in found.active] == [
-        ("Landlord AG", D(1500)),
-        ("Insurer", D(50)),
-        ("Streamio", D(12)),
+    assert [(p.found.name, p.monthly, p.converted) for p in found.active] == [
+        ("Landlord AG", D(1500), D("1500.00")),
+        ("Insurer", D(50), D("600.00")),
+        ("Streamio", D(12), D("12.00")),
     ]
     assert [p.found.name for p in found.ended] == ["Gym"]
     assert found.monthly == D(1562)
@@ -179,6 +179,7 @@ def test_a_currency_without_a_rate_leaves_its_cost_and_the_total_unknown(tmp_pat
     with db.reading(build(tmp_path / "scrooge.db", rate=False)) as conn:
         found = recurring.run(conn, owner=OWNER, currency="EUR")
     assert [p.monthly for p in found.active] == [None, None, None]
+    assert [p.converted for p in found.active] == [None, None, None]
     assert found.monthly is None
     assert len(found.errors) == 1
 
@@ -187,6 +188,11 @@ def test_costs_are_converted_at_the_rate_of_the_last_day(database: Path) -> None
     with db.reading(database) as conn:
         found = recurring.run(conn, owner=OWNER, currency="EUR")
     assert found.monthly == D(1562) / D("0.80")
+    assert [(p.found.name, p.monthly, p.converted) for p in found.active] == [
+        ("Landlord AG", D("1875.00"), D("1875.00")),
+        ("Insurer", D("62.50"), D("750.00")),
+        ("Streamio", D("15.00"), D("15.00")),
+    ]
 
 
 def test_two_payments_of_the_same_name_are_both_listed_and_open_nothing(tmp_path: Path) -> None:

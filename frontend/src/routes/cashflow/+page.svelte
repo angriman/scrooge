@@ -25,6 +25,7 @@
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import { choose, chosen as presetOf } from '#lib/period.js';
 	import { detailOf, here, isTableOpen, oneOf, setDetail, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -246,21 +247,29 @@
 		/>
 	</div>
 
-	{#if anyRecurring(data.recurring, data.session.read_only)}
-		<div class="mt-6">
-			<Recurring
-				recurring={data.recurring}
-				transactions={allTransactions}
-				readOnly={data.session.read_only}
-				ondismiss={dismissRecurring}
-				onrestore={restoreRecurring}
-			/>
-		</div>
-	{/if}
+	{@const showRecurring = anyRecurring(data.recurring, data.session.read_only)}
+	{@const showWhoPaid = Boolean(report.paid_by)}
+	{#if showRecurring || showWhoPaid}
+		<div
+			class={cn(
+				'mt-6 grid grid-cols-1 gap-6',
+				showRecurring && showWhoPaid && 'lg:grid-cols-2 lg:items-start'
+			)}
+		>
+			{#if showRecurring}
+				<Recurring
+					recurring={data.recurring}
+					transactions={allTransactions}
+					readOnly={data.session.read_only}
+					compact={showWhoPaid}
+					ondismiss={dismissRecurring}
+					onrestore={restoreRecurring}
+				/>
+			{/if}
 
-	{#if report.paid_by}
-		<div class="mt-6">
-			<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
+			{#if report.paid_by}
+				<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
+			{/if}
 		</div>
 	{/if}
 
