@@ -732,7 +732,8 @@ def _closes(conn: sqlite3.Connection) -> dict[int, list[tuple[date, int, Decimal
 
     The price a trade was made at stands in on days without any close.
     """
-    best: dict[int, dict[date, tuple[int, Decimal]]] = defaultdict(dict)
+    best: dict[int, dict[date, tuple[int, str]]] = defaultdict(dict)
+    days_cache: dict[str, date] = {}
     rows = conn.execute(
         "SELECT instrument_id, date, close, CASE source WHEN 'manual' THEN 0 ELSE 2 END "  # noqa: S608  # only the fixed condition of `store.committed_or_typed` is interpolated
         "FROM prices "
@@ -742,12 +743,15 @@ def _closes(conn: sqlite3.Connection) -> dict[int, list[tuple[date, int, Decimal
         f"WHERE tr.price IS NOT NULL AND {committed_or_typed('t.statement_file_id')}"
     )
     for instrument, day_text, close, rank in rows:
-        day = date.fromisoformat(day_text)
+        day = days_cache.get(day_text)
+        if day is None:
+            day = date.fromisoformat(day_text)
+            days_cache[day_text] = day
         known = best[instrument].get(day)
         if known is None or rank < known[0]:
-            best[instrument][day] = (rank, Decimal(close))
+            best[instrument][day] = (rank, str(close))
     return {
-        instrument: [(day, rank, close) for day, (rank, close) in sorted(points.items())]
+        instrument: [(day, rank, Decimal(close)) for day, (rank, close) in sorted(points.items())]
         for instrument, points in best.items()
     }
 
@@ -881,18 +885,22 @@ def bill_values(
 
 
 def _fx_points(conn: sqlite3.Connection) -> dict[str, list[tuple[date, Decimal]]]:
-    best: dict[str, dict[date, tuple[int, Decimal]]] = defaultdict(dict)
+    best: dict[str, dict[date, tuple[int, str]]] = defaultdict(dict)
+    days_cache: dict[str, date] = {}
     rows = conn.execute(
         "SELECT currency, date, rate_to_chf, CASE source WHEN 'manual' THEN 0 ELSE 2 END "
         "FROM fx_rates UNION ALL SELECT currency, date, rate, 1 FROM committed_rates"
     )
     for currency, day_text, rate, rank in rows:
-        day = date.fromisoformat(day_text)
+        day = days_cache.get(day_text)
+        if day is None:
+            day = date.fromisoformat(day_text)
+            days_cache[day_text] = day
         known = best[currency].get(day)
         if known is None or rank < known[0]:
-            best[currency][day] = (rank, Decimal(rate))
+            best[currency][day] = (rank, str(rate))
     return {
-        currency: [(day, rate) for day, (_, rate) in sorted(points.items())]
+        currency: [(day, Decimal(rate)) for day, (_, rate) in sorted(points.items())]
         for currency, points in best.items()
     }
 

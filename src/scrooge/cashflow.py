@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -33,6 +33,7 @@ _SHOWN = (INCOME, INVESTING, EXPENSES)  # the order the sides are shown in
 _INVESTING = frozenset({categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING})
 # Money that only changes place: stored and listed, never income or an expense.
 _NOT_COUNTED = (Kind.TRANSFER, Kind.FX, Kind.INTERNAL)
+_KINDS = {kind.value: kind for kind in Kind}
 
 
 class Grouping(StrEnum):
@@ -142,18 +143,21 @@ def counted(conn: sqlite3.Connection, owner: str | None = None) -> list[Counted]
         "ORDER BY date, id",
         (*(kind.value for kind in _NOT_COUNTED), owner, owner),
     ).fetchall()
-    return [
-        _counted(Counted(date.fromisoformat(r[0]), r[1], r[2], Kind(r[3]), *r[4:])) for r in found
-    ]
-
-
-def _counted(row: Counted) -> Counted:
-    """`row` as it counts: interest charged is an expense of Banking (plan decision 52)."""
-    if not categories.charged(row.leaf, row.amount_nano):
-        return row
-    return replace(
-        row, side=EXPENSES, top=categories.GROUP_BANKING, leaf=categories.INTEREST_CHARGED
-    )
+    seen_days: dict[str, date] = {}
+    counted_rows: list[Counted] = []
+    for r in found:
+        d_str = str(r[0])
+        day = seen_days.get(d_str)
+        if day is None:
+            day = date.fromisoformat(d_str)
+            seen_days[d_str] = day
+        side, top, leaf, nano = r[5], r[6], r[7], r[8]
+        if categories.charged(leaf, nano):
+            side, top, leaf = EXPENSES, categories.GROUP_BANKING, categories.INTEREST_CHARGED
+        counted_rows.append(
+            Counted(day, r[1], r[2], _KINDS[r[3]], r[4], side, top, leaf, nano, r[9], r[10], r[11])
+        )
+    return counted_rows
 
 
 def run(  # noqa: PLR0913  # the range, whose, how grouped, and optional pre-read rows

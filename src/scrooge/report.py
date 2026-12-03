@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from scrooge import analysis, cashflow, income, paidby, query, savings, spending
+from scrooge import analysis, cashflow, income, networth, paidby, query, savings, spending
 from scrooge.cashflow import Grouping
 from scrooge.networth import DEFAULT_CURRENCY
 
@@ -47,6 +47,7 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
     grouping: Grouping = Grouping.MONTH,
     currency: str = DEFAULT_CURRENCY,
     counted_rows: Sequence[cashflow.Counted] | None = None,
+    market: networth.MarketData | None = None,
 ) -> Report:
     """The three views of `owner` (of everyone) from `first` to `last`, in `currency`; for
     everyone, who paid too."""
@@ -58,7 +59,7 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
     if earliest is not None:
         first = earliest if first is None else max(first, earliest)
     counted = cashflow.counted(conn, owner) if counted_rows is None else counted_rows
-    prepared = analysis.prepare(conn, counted, currency, through)
+    prepared = analysis.prepare(conn, counted, currency, through, market=market)
     return Report(
         savings.run(
             conn,

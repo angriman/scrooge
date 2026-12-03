@@ -24,7 +24,17 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from scrooge import analysis, months, networth, savings, spending, together, typed
+from scrooge import (
+    analysis,
+    cashflow,
+    income,
+    months,
+    networth,
+    savings,
+    spending,
+    together,
+    typed,
+)
 from scrooge.cashflow import Grouping
 from scrooge.extractors.common import month_end
 
@@ -167,19 +177,21 @@ def run(
     return from_worth(conn, worth, owner=owner, month=month, ytd=ytd)
 
 
-def from_worth(
+def from_worth(  # noqa: PLR0913  # connection, net worth, owner/period, and optional cached inputs
     conn: sqlite3.Connection,
     worth: networth.NetWorth,
     *,
     owner: str | None = None,
     month: date | None = None,
     ytd: bool = False,
+    counted_rows: Sequence[cashflow.Counted] | None = None,
+    market: networth.MarketData | None = None,
 ) -> Recap | None:
     """`run` reusing an already-computed `worth` (`worth.currency` sets the currency)."""
     currency = worth.currency
     if not worth.days:
         return None
-    lines = together.lines(conn, owner)  # a broker's currencies as one account
+    lines = together.lines(conn, owner)
     first = worth.days[0].replace(day=1)
     latest = max(first, _latest_day(conn, owner, lines, worth.days[-1]).replace(day=1))
     if ytd:
@@ -196,11 +208,28 @@ def from_worth(
         earlier = _previous(shown) if shown > first else None
         later = _next(shown) if shown < latest else None
     month_count = analysis.months(shown, last)
+    counted = cashflow.counted(conn, owner) if counted_rows is None else counted_rows
+    relevant = [row for row in counted if income.is_income(row) or spending.is_spent(row)]
+    prepared = analysis.prepare(
+        conn, relevant, currency, analysis.through(conn, owner), market=market
+    )
     saved = savings.run(
-        conn, first=shown, last=last, owner=owner, grouping=Grouping.MONTH, currency=currency
+        conn,
+        first=shown,
+        last=last,
+        owner=owner,
+        grouping=Grouping.MONTH,
+        currency=currency,
+        prepared=prepared,
     )
     spent = spending.run(
-        conn, first=shown, last=last, owner=owner, grouping=Grouping.MONTH, currency=currency
+        conn,
+        first=shown,
+        last=last,
+        owner=owner,
+        grouping=Grouping.MONTH,
+        currency=currency,
+        prepared=prepared,
     )
     totals = saved.totals or savings.Totals(Decimal(0), Decimal(0), Decimal(0))
     eve = shown - timedelta(days=1)

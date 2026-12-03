@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from scrooge import analysis, categories, income, spending
+from scrooge import analysis, categories, income, networth, spending
 from scrooge.analysis import CENT, Converted
 from scrooge.cashflow import Counted, Grouping
 from scrooge.networth import BASE, DEFAULT_CURRENCY, rates_on
@@ -98,12 +98,18 @@ def _totals(rows: Sequence[Converted], floor: Decimal = FLOOR) -> Totals:
     return Totals(earned.quantize(CENT), spent.quantize(CENT), work.quantize(CENT), floor)
 
 
-def _floors(conn: sqlite3.Connection, currency: str, days: Sequence[date]) -> dict[date, Decimal]:
+def _floors(
+    conn: sqlite3.Connection,
+    currency: str,
+    days: Sequence[date],
+    *,
+    market: networth.MarketData | None = None,
+) -> dict[date, Decimal]:
     """`FLOOR` francs in `currency` on each day; `FLOOR` of `currency` without a rate."""
     unique = sorted(set(days))
     if currency == BASE:
         return dict.fromkeys(unique, FLOOR)
-    francs = rates_on(conn, unique).get(currency)
+    francs = rates_on(conn, unique, market=market).get(currency)
     if not francs:
         return dict.fromkeys(unique, FLOOR)
     return {day: (FLOOR / rate).quantize(CENT) for day, rate in zip(unique, francs, strict=True)}
@@ -138,7 +144,7 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
         *(window[1] for window in windows if window is not None),
         *(() if before is None else (before[1],)),
     ]
-    floor = _floors(conn, currency, days)
+    floor = _floors(conn, currency, days, market=None if prepared is None else prepared.market)
     periods = []
     for (name, period_days, inside), window in zip(grouped, windows, strict=True):
         year = None if window is None else _totals(found.between(*window), floor[window[1]])

@@ -20,6 +20,7 @@ from scrooge.performance import (
     sampled,
     time_weighted,
     time_weighted_series,
+    twr_and_series,
 )
 from scrooge.storage import db
 from tests.storage.helpers import AUGUST, OWNER, PARTNER
@@ -530,3 +531,21 @@ def test_sampled_preserves_cumulative_twr_and_benchmark_returns_over_long_range(
     assert weekly[-1] == points[-1]
     assert weekly[-1].twr == D("44.9")
     assert weekly[-1].benchmark_returns == (D("89.8"),)
+
+
+def test_twr_and_series_matches_measure_and_time_weighted_series() -> None:
+    first = date(2026, 9, 1)
+    vals = values(0, 0, 1000, 1100)
+    flws = values(0, 0, 1000, 0)
+    twr, since, series = twr_and_series(vals, flws, first)
+    measured = measure(vals, flws, first)
+    assert (twr, since, series) == (
+        measured.twr,
+        measured.since,
+        time_weighted_series(vals, flws),
+    )
+    assert twr_and_series(values(0, 50, 50), values(0, 50, 0), first) == (
+        None,
+        None,
+        (None, None, None),
+    )
