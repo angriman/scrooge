@@ -1,7 +1,8 @@
 """The logo of an instrument: what is accepted, and which holdings still have none.
 
-The images are the user's own, added by hand (`scrooge logo`, the holdings page): nothing here
-or in the app fetches one. An SVG may hold a script, so it is only ever served sandboxed.
+Images are added by hand (`scrooge logo`, the settings/holdings UI) or fetched on demand through
+`scrooge.marketdata.fetch_logos` (`scrooge logo --fetch`, `POST /api/logos/fetch`). An SVG may
+hold a script, so it is only ever served sandboxed.
 """
 
 from __future__ import annotations

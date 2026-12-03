@@ -948,6 +948,14 @@ export interface PricesFetched {
 	errors: string[];
 }
 
+/** What `/api/logos/fetch` stored, could not find, or errored on. */
+export interface LogosFetched {
+	logos: Record<string, string>;
+	fetched: string[];
+	not_found: string[];
+	errors: string[];
+}
+
 /** `/api/performance`. `errors` names each currency whose accounts were left out for want of a
  * rate, and those accounts. */
 export interface InvestmentPerformance {

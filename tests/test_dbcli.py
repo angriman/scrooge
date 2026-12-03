@@ -27,7 +27,7 @@ from tests.conftest import (
     monthly_migros,
     write_rules,
 )
-from tests.fakes import FakeSource
+from tests.fakes import FakeLogoSource, FakeSource
 
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
 Typed = Callable[..., tuple[int, str, list[str]]]
@@ -59,13 +59,21 @@ class Run:
         self.output = ""
         self.now = NOW
         self.source: FakeSource | None = None  # what `prices` fetches from
+        self.logo_source: FakeLogoSource | None = None  # what `logo --fetch` fetches from
         self.answers: list[str] = []
         self.questions: list[str] = []
 
     def __call__(self, command: str, *args: str) -> int:
         argv = [command, *args, "--config", str(self.config)]
         out = io.StringIO()
-        code = dbcli.main(argv, out, ask=self._ask, now=lambda: self.now, source=self.source)
+        code = dbcli.main(
+            argv,
+            out,
+            ask=self._ask,
+            now=lambda: self.now,
+            source=self.source,
+            logo_source=self.logo_source,
+        )
         self.output = out.getvalue()
         return code
 
@@ -2124,8 +2132,61 @@ def test_logo_refuses_what_it_cannot_keep(run: Run) -> None:
     assert "missing.svg" in run.output
     assert run("logo", "WIDG") == dbcli.FAILED
     assert "name the file, or --remove" in run.output
+    assert run("logo") == dbcli.FAILED
+    assert "name a symbol, or use --fetch" in run.output
     assert run("logo", "WIDG", "--remove") == dbcli.FAILED
     assert "no logo to remove" in run.output
+    assert run("logo", "WIDG", str(image), "--fetch") == dbcli.FAILED
+    assert "--fetch cannot be combined" in run.output
+    assert run("logo", "WIDG", "--remove", "--fetch") == dbcli.FAILED
+    assert "--fetch cannot be combined" in run.output
+
+
+def test_logo_fetch_downloads_missing_refreshes_single_and_reports_errors(run: Run) -> None:
+    assert run.load() == dbcli.OK
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'
+    alt = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"/>'
+
+    # Bulk fetch: fetches WIDG, misses the rest, and leaves bills alone.
+    run.logo_source = FakeLogoSource({"WIDG": svg}, provider="elbstream")
+    assert run("logo", "--fetch", "--instruments", str(run.instruments)) == dbcli.OK
+    assert "1 logo fetched (WIDG)." in run.output
+    assert "not found:" in run.output
+
+    # Error on a remaining missing symbol returns NEEDS_REVIEW while still printing summary.
+    conn = db.connect(run.database)
+    try:
+        remaining = [t.symbol for t in store.logo_targets(conn) if t.symbol != "WIDG"]
+    finally:
+        conn.close()
+    assert remaining
+    failing_sym = remaining[0]
+    run.logo_source = FakeLogoSource({}, failing={failing_sym: "timed out"})
+    assert run("logo", "--fetch", "--instruments", str(run.instruments)) == dbcli.NEEDS_REVIEW
+    assert "0 logos fetched." in run.output
+    assert f"error: {failing_sym}: timed out" in run.output
+
+    # Single-symbol refresh replaces WIDG's logo even though it already has one.
+    run.logo_source = FakeLogoSource({"WIDG": alt}, provider="parqet")
+    assert run("logo", "WIDG", "--fetch", "--instruments", str(run.instruments)) == dbcli.OK
+    assert run.output == "1 logo fetched (WIDG).\n"
+    conn = db.connect(run.database)
+    try:
+        stored = store.logo(conn, "WIDG")
+        assert stored is not None
+        assert stored.image == alt
+        stamp = "2026-10-06T12:00:00+00:00"
+        for target in store.logo_targets(conn):
+            if target.symbol != "WIDG":
+                store.set_logo(conn, target.symbol, stored, "manual.svg", stamp)
+        conn.commit()
+    finally:
+        conn.close()
+
+    # When every eligible instrument already has a logo, bulk fetch reports so cleanly.
+    run.logo_source = FakeLogoSource({})
+    assert run("logo", "--fetch", "--instruments", str(run.instruments)) == dbcli.OK
+    assert run.output == "All instruments already have a logo.\n"
 
 
 def test_an_export_that_disagrees_with_a_committed_month_says_where(run: Run) -> None:

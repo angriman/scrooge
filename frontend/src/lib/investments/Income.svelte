@@ -10,6 +10,8 @@ opening its transactions.
 	import { resolve } from '$app/paths';
 	import { day } from '#lib/format/date.js';
 	import { approximate, short, signedPercent } from '#lib/format/number.js';
+	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
+	import { assetOfInstrumentType } from '#lib/holdings/logos.js';
 	import { payingName } from '#lib/holdings/names.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { PayoutsReport } from '#lib/types.js';
@@ -269,7 +271,11 @@ opening its transactions.
 										class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 									/>
 								{:else}
-									<span class="size-7 shrink-0" aria-hidden="true"></span>
+									<LogoBadge
+										symbol={holding.symbol ?? holding.key}
+										name={title}
+										asset={assetOfInstrumentType(holding.type, holding.account)}
+									/>
 								{/if}
 							{/if}
 							<span class="min-w-0">

@@ -1456,6 +1456,44 @@ class Logo:
     digest: str  # SHA-256 of `image`, hex
 
 
+@dataclass(frozen=True, slots=True)
+class LogoInstrument:
+    """One non-bill, non-bond, non-option instrument eligible for a logo, deduplicated by symbol."""
+
+    symbol: str
+    name: str
+    type: str
+    price_symbol: str | None
+
+
+def logo_targets(conn: sqlite3.Connection, symbol: str | None = None) -> list[LogoInstrument]:
+    """Eligible non-bill, non-bond, non-option instruments, deduplicated by symbol.
+
+    Without `symbol`, only instruments held or traded are returned (excluding benchmark-only rows).
+    """
+    rows = conn.execute(
+        "SELECT i.symbol, i.name, i.type, i.price_symbol FROM instruments i "
+        "WHERE i.type NOT IN ('bill', 'bond', 'option') "
+        "AND (?1 IS NOT NULL AND i.symbol = ?1 "
+        "OR ?1 IS NULL AND (EXISTS (SELECT 1 FROM positions p WHERE p.instrument_id = i.id) "
+        "OR EXISTS (SELECT 1 FROM trades t WHERE t.instrument_id = i.id))) "
+        "ORDER BY i.symbol, i.id",
+        (symbol,),
+    ).fetchall()
+    grouped: dict[str, LogoInstrument] = {}
+    for sym, name, kind, price_symbol in rows:
+        key = str(sym)
+        ps = str(price_symbol) if price_symbol else None
+        prev = grouped.get(key)
+        if prev is None:
+            grouped[key] = LogoInstrument(key, str(name), str(kind), ps)
+        else:
+            grouped[key] = LogoInstrument(
+                key, prev.name or str(name), prev.type, prev.price_symbol or ps
+            )
+    return list(grouped.values())
+
+
 def set_logo(conn: sqlite3.Connection, symbol: str, logo: Logo, source: str, added_at: str) -> None:
     """Keep `logo` for the instrument `symbol`, in place of any it had."""
     conn.execute(
@@ -1463,6 +1501,15 @@ def set_logo(conn: sqlite3.Connection, symbol: str, logo: Logo, source: str, add
         "VALUES (?, ?, ?, ?, ?, ?)",
         (symbol, logo.media_type, logo.image, logo.digest, source, added_at),
     )
+
+
+def add_logo(conn: sqlite3.Connection, symbol: str, logo: Logo, source: str, added_at: str) -> int:
+    """Keep `logo` for `symbol` only when it has none yet; returns 1 when stored, else 0."""
+    return conn.execute(
+        "INSERT OR IGNORE INTO logos (symbol, media_type, image, digest, source, added_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (symbol, logo.media_type, logo.image, logo.digest, source, added_at),
+    ).rowcount
 
 
 def remove_logo(conn: sqlite3.Connection, symbol: str) -> bool:

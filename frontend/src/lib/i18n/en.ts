@@ -705,6 +705,9 @@ export const en = {
 	'holdings.logoLabel': 'Logo',
 	'holdings.logoAdd': 'Add',
 	'holdings.logoReplace': 'Replace',
+	'holdings.logoFetch': 'Fetch',
+	'holdings.logoFetching': 'Fetching…',
+	'holdings.logoNotFound': 'No logo found for {symbol}.',
 	'holdings.logoChooseAria': 'Choose a logo for {symbol}',
 	'holdings.logoHint': 'PNG or SVG, up to 256 KiB',
 	'holdings.logoConfirmRemove': 'Remove the logo of {symbol}?',
@@ -1264,6 +1267,12 @@ export const en = {
 	'settings.logosNote':
 		'Images shown beside holdings, kept in the database. Bills use a fixed icon.',
 	'settings.logosSummary': '{withLogo} of {total} with a logo',
+	'settings.logosFetchMissing': 'Fetch missing',
+	'settings.logosFetching': 'Fetching…',
+	'settings.logosFetchedOne': 'Fetched 1 logo.',
+	'settings.logosFetchedMany': 'Fetched {count} logos.',
+	'settings.logosFetchedPartial': 'Fetched {fetched}, {notFound} not found.',
+	'settings.logosFetchedNone': 'No logos found ({notFound} tried).',
 	'settings.logosEmpty': 'No holdings yet.',
 	'settings.logosReadOnlyHint':
 		'Add logos from the command line with scrooge logo <SYMBOL> <file>.',

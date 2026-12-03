@@ -273,6 +273,8 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
         ("/api/settings/instruments/remove", {"symbol": "WIDG"}),
         ("/api/import/maturities", {"held": "x"}),
         ("/api/import/resolve", {"held": "x", "instruments": {"WIDG": "ETFs"}}),
+        ("/api/logos/fetch", {}),
+        ("/api/logos/fetch", {"symbol": "WIDG"}),
     ]
 
     # Without config_path or instruments_path, read_only still enforces 403 before 404.
