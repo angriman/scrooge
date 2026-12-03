@@ -11,6 +11,12 @@ export interface Draft {
 	direction: Rule['direction'];
 }
 
+/** What creating a new rule in Settings needs. */
+export interface NewRuleDraft extends Draft {
+	file: string;
+	first: boolean;
+}
+
 export interface FileRules {
 	file: RulesFile;
 	rules: Rule[];
@@ -94,6 +100,36 @@ export const moved = (rule: Rule, by: -1 | 1, beside: Rule | undefined) => ({
 
 /** What `/api/settings/rules/file` takes: the rule as shown, and the key of its destination. */
 export const movedTo = (rule: Rule, to: string) => ({ ...seen(rule), to });
+
+/** Files a new rule can be added to, collapsing extra shared files to the primary one. */
+export function addRuleTargets(files: readonly RulesFile[]): RulesFile[] {
+	let sawShared = false;
+	return files.filter((file) => {
+		if (file.owner !== null) return true;
+		if (sawShared) return false;
+		sawShared = true;
+		return true;
+	});
+}
+
+/** Default target rules file when opening the Add rule dialog. */
+export function defaultRuleFile(files: readonly RulesFile[], owner: string): string {
+	if (owner) {
+		const own = files.find((file) => file.owner === owner);
+		if (own) return own.key;
+	}
+	const shared = files.find((file) => file.owner === null);
+	return shared?.key ?? files[0]?.key ?? '';
+}
+
+/** What `/api/settings/rules/add` takes. */
+export const addedRulePayload = (draft: NewRuleDraft) => ({
+	file: draft.file,
+	match: draft.match,
+	category: draft.category,
+	direction: draft.direction,
+	first: draft.first
+});
 
 /** What `/api/settings/rules/edit` takes. */
 export const edited = (rule: Rule, draft: Draft) => ({ ...seen(rule), ...draft });

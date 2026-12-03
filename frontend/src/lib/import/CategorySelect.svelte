@@ -7,8 +7,10 @@ letter jumps to it, and a phone shows its own picker.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Headed } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import { controlClass } from '#lib/ui/field.js';
 
 	interface Props {
+		id?: string;
 		value: string;
 		leaves: Headed[];
 		/** What it chooses for, for a screen reader: `Category for Landlord AG`. */
@@ -16,29 +18,35 @@ letter jumps to it, and a phone shows its own picker.
 		/** Shown while nothing is chosen. */
 		placeholder?: string;
 		disabled?: boolean;
+		describedBy?: string;
 		onchange?: (value: string) => void;
 		class?: string;
 	}
 
 	let {
+		id,
 		value = $bindable(),
 		leaves,
 		label,
 		placeholder = t('import.chooseCategoryPlaceholder'),
 		disabled = false,
+		describedBy,
 		onchange,
 		class: className
 	}: Props = $props();
 </script>
 
 <select
+	{id}
 	bind:value
 	{disabled}
 	onchange={() => onchange?.(value)}
 	aria-label={label}
+	aria-describedby={describedBy}
 	class={cn(
-		'h-11 max-w-full min-w-0 rounded-control border bg-raised px-2 text-small focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8',
-		value ? 'border-brand/50 text-ink' : 'border-line text-ink-secondary',
+		controlClass(),
+		'max-w-full min-w-0',
+		value ? 'border-brand/50 text-ink' : 'text-ink-secondary',
 		className
 	)}
 >

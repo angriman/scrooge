@@ -1,13 +1,21 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Search from '@lucide/svelte/icons/search';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import PatternTest from '#lib/settings/PatternTest.svelte';
 	import RuleRow from '#lib/settings/RuleRow.svelte';
+	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import {
+		addRuleTargets,
+		addedRulePayload,
 		byFile,
+		changes,
+		defaultRuleFile,
+		draftOf,
 		edited,
 		fileNote,
 		fileTitle,
@@ -16,10 +24,16 @@
 		movedTo,
 		ruleKey,
 		seen,
-		type Draft
+		type Draft,
+		type NewRuleDraft
 	} from '#lib/settings/rules.js';
 	import type { Rule } from '#lib/types.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
+	import { controlClass } from '#lib/ui/field.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -29,32 +43,154 @@
 	const askedOwner = $derived(page.url.searchParams.get('owner') ?? '');
 	const owner = $derived(rules.people.includes(askedOwner) ? askedOwner : '');
 	const files = $derived(byFile(rules.files, rules.rules));
+	const addTargets = $derived(addRuleTargets(rules.files));
 
-	let match = $state('');
-	let direction = $state<Rule['direction']>('');
-	let box = $state<HTMLElement>();
-	let tester = $state<PatternTest>();
+	// Reorder state (inline up/down moves)
+	let movingKey = $state<string | null>(null);
+	let moveError = $state<{ key: string; message: string } | null>(null);
 
-	async function tryPattern(pattern: string, way: Rule['direction']) {
-		match = pattern;
-		direction = way;
-		box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-		await tick();
-		await tester?.run();
+	// Dialog state
+	type RuleModal =
+		| { kind: 'add' }
+		| { kind: 'edit'; rule: Rule }
+		| { kind: 'move-file'; rule: Rule }
+		| { kind: 'test'; autoRun: boolean }
+		| { kind: 'confirm-remove'; rule: Rule };
+
+	let modal = $state<RuleModal | null>(null);
+	let triggerRef = $state<HTMLElement | null>(null);
+	let addButtonRef = $state<HTMLButtonElement | null>(null);
+	let testButtonRef = $state<HTMLButtonElement | null>(null);
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
+
+	// Form drafts
+	let addDraft = $state<NewRuleDraft>({
+		file: '',
+		match: '',
+		category: '',
+		direction: '',
+		first: true
+	});
+	let editDraft = $state<Draft>({ match: '', category: '', direction: '' });
+	let moveDestination = $state('');
+	let testMatch = $state('');
+	let testDirection = $state<Rule['direction']>('');
+
+	const returnFocus = () => triggerRef;
+
+	const moveFileChoices = $derived(
+		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files) : []
+	);
+
+	function openAdd() {
+		triggerRef = addButtonRef;
+		addDraft = {
+			file: defaultRuleFile(rules.files, owner),
+			match: '',
+			category: '',
+			direction: '',
+			first: true
+		};
+		problem = null;
+		modal = { kind: 'add' };
 	}
 
-	async function change(path: string, body: unknown): Promise<string | null> {
-		const done = await send(`/api/settings/${path}`, body, token);
-		if (!done.ok) return errorMessage(done);
-		await invalidate('api:settings:rules');
-		return null;
+	function openTest(pattern = '', way: Rule['direction'] = '', trigger?: HTMLElement | null) {
+		triggerRef = trigger ?? testButtonRef;
+		testMatch = pattern;
+		testDirection = way;
+		problem = null;
+		modal = { kind: 'test', autoRun: Boolean(pattern.trim()) };
 	}
 
-	const save = (rule: Rule, draft: Draft) => change('rules/edit', edited(rule, draft));
-	const move = (rule: Rule, by: -1 | 1, beside: Rule | undefined) =>
-		change('rules/move', moved(rule, by, beside));
-	const moveTo = (rule: Rule, to: string) => change('rules/file', movedTo(rule, to));
-	const removeRule = (rule: Rule) => change('rules/remove', seen(rule));
+	function openEdit(rule: Rule, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		editDraft = draftOf(rule);
+		problem = null;
+		modal = { kind: 'edit', rule };
+	}
+
+	function openMoveFile(rule: Rule, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		const targets = moveTargets(rule, rules.files);
+		moveDestination = targets.length === 1 ? targets[0].key : '';
+		problem = null;
+		modal = { kind: 'move-file', rule };
+	}
+
+	function openRemove(rule: Rule, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		problem = null;
+		modal = { kind: 'confirm-remove', rule };
+	}
+
+	function closeModal() {
+		if (busy) return;
+		modal = null;
+		problem = null;
+	}
+
+	async function runModalChange(path: string, body: unknown) {
+		busy = true;
+		problem = null;
+		try {
+			const done = await send(`/api/settings/${path}`, body, token);
+			if (!done.ok) {
+				problem = errorMessage(done);
+				return;
+			}
+			modal = null;
+			moveError = null;
+			await invalidate('api:settings:rules');
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function submitAdd(event: SubmitEvent) {
+		event.preventDefault();
+		if (busy || !addDraft.file || !addDraft.match.trim() || !addDraft.category) return;
+		await runModalChange('rules/add', addedRulePayload(addDraft));
+	}
+
+	async function submitEdit(event: SubmitEvent) {
+		event.preventDefault();
+		if (modal?.kind !== 'edit' || busy || !editDraft.category) return;
+		if (!changes(modal.rule, editDraft)) {
+			modal = null;
+			return;
+		}
+		await runModalChange('rules/edit', edited(modal.rule, editDraft));
+	}
+
+	async function submitMoveFile(event: SubmitEvent) {
+		event.preventDefault();
+		if (modal?.kind !== 'move-file' || !moveDestination || busy) return;
+		await runModalChange('rules/file', movedTo(modal.rule, moveDestination));
+	}
+
+	async function confirmRemove() {
+		if (modal?.kind !== 'confirm-remove' || busy) return;
+		await runModalChange('rules/remove', seen(modal.rule));
+	}
+
+	async function moveInFile(rule: Rule, by: -1 | 1, beside: Rule | undefined) {
+		const key = ruleKey(rule);
+		if (movingKey !== null) return;
+		movingKey = key;
+		moveError = null;
+		try {
+			const done = await send('/api/settings/rules/move', moved(rule, by, beside), token);
+			if (!done.ok) {
+				moveError = { key, message: errorMessage(done) ?? t('api.changeRefused') };
+				return;
+			}
+			await invalidate('api:settings:rules');
+		} finally {
+			movingKey = null;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -65,42 +201,308 @@
 	title={t('settings.rulesTitle')}
 	note={owner ? t('settings.rulesNoteOwner', { owner }) : t('settings.rulesNoteAll')}
 >
+	{#snippet actions()}
+		{#if rules.files.length}
+			<Button bind:ref={testButtonRef} variant="secondary" onclick={() => openTest()}>
+				<Search class="size-3.5" aria-hidden="true" />
+				{t('settings.testPatternButton')}
+			</Button>
+		{/if}
+		{#if rules.editable && addTargets.length}
+			<Button bind:ref={addButtonRef} variant="primary" onclick={openAdd}>
+				<Plus class="size-3.5" aria-hidden="true" />
+				{t('settings.addRuleButton')}
+			</Button>
+		{/if}
+	{/snippet}
+
 	{#each rules.errors as error (error)}
 		<p class="mb-2 text-small text-caution" role="status">{error}</p>
 	{/each}
-	<div bind:this={box} class="mb-4 rounded-panel bg-sunken p-3">
-		<PatternTest bind:this={tester} {owner} {token} bind:match bind:direction />
-	</div>
+
 	{#if !files.length}
 		<p class="text-body text-ink-secondary">{t('settings.noRulesFiles')}</p>
 	{/if}
+
 	<div class="flex flex-col gap-5">
 		{#each files as group (group.file.key)}
 			<section>
 				<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
 				<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
 				{#if group.rules.length}
-					<ul class="mt-1 divide-y divide-line">
+					<SettingsList class="mt-2">
 						{#each group.rules as rule, index (ruleKey(rule))}
+							{@const key = ruleKey(rule)}
 							<RuleRow
 								{rule}
-								leaves={rules.leaves}
-								targets={moveTargets(rule, rules.files)}
+								canMoveFile={moveTargets(rule, rules.files).length > 0}
 								editable={rules.editable}
 								first={index === 0}
 								last={index === group.rules.length - 1}
-								onsave={(draft) => save(rule, draft)}
-								onmove={(by) => move(rule, by, group.rules[index + by])}
-								onmoveto={(to) => moveTo(rule, to)}
-								onremove={() => removeRule(rule)}
-								ontry={tryPattern}
+								moving={movingKey !== null}
+								error={moveError?.key === key ? moveError.message : null}
+								ontry={(el) => openTest(rule.match, rule.direction, el)}
+								onedit={(el) => openEdit(rule, el)}
+								onmoveto={(el) => openMoveFile(rule, el)}
+								onmove={(by) => void moveInFile(rule, by, group.rules[index + by])}
+								onremove={(el) => openRemove(rule, el)}
 							/>
 						{/each}
-					</ul>
+					</SettingsList>
 				{:else}
-					<p class="mt-1 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
+					<p class="mt-1.5 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
 				{/if}
 			</section>
 		{/each}
 	</div>
 </Panel>
+
+<Dialog
+	open={modal?.kind === 'add'}
+	title={t('settings.addRuleDialogTitle')}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+	class="sm:max-w-lg"
+>
+	{#if modal?.kind === 'add'}
+		<form onsubmit={submitAdd} class="flex flex-col gap-4">
+			{#if addTargets.length > 1}
+				<Field label={t('settings.ruleFileLabel')}>
+					<select
+						bind:value={addDraft.file}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						{#each addTargets as file (file.key)}
+							<option value={file.key}>{fileTitle(file)}</option>
+						{/each}
+					</select>
+				</Field>
+			{/if}
+
+			<Field label={t('settings.patternLabel')}>
+				<input
+					bind:value={addDraft.match}
+					required
+					maxlength="200"
+					spellcheck="false"
+					disabled={busy}
+					placeholder={t('settings.rulePatternPlaceholder')}
+					class={controlClass({ mono: true, className: 'w-full' })}
+				/>
+			</Field>
+
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field label={t('transactions.chipCategory')}>
+					<CategorySelect
+						bind:value={addDraft.category}
+						leaves={rules.leaves}
+						label={t('transactions.chipCategory')}
+						disabled={busy}
+						class="w-full"
+					/>
+				</Field>
+
+				<Field label={t('settings.moneyLabel')}>
+					<select
+						bind:value={addDraft.direction}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('settings.moneyBoth')}</option>
+						<option value="in">{t('cashflow.inShort')}</option>
+						<option value="out">{t('cashflow.outShort')}</option>
+					</select>
+				</Field>
+			</div>
+
+			<Field label={t('settings.rulePlacementLabel')}>
+				<select
+					value={addDraft.first ? 'first' : 'last'}
+					disabled={busy}
+					onchange={(event) => (addDraft.first = event.currentTarget.value === 'first')}
+					class={controlClass({ className: 'w-full' })}
+				>
+					<option value="first">{t('settings.rulePlaceFirst')}</option>
+					<option value="last">{t('settings.rulePlaceLast')}</option>
+				</select>
+			</Field>
+
+			<PatternTest
+				mode="rule"
+				embedded
+				{owner}
+				{token}
+				bind:match={addDraft.match}
+				bind:direction={addDraft.direction}
+			/>
+
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button
+					type="submit"
+					variant="primary"
+					disabled={busy || !addDraft.match.trim() || !addDraft.category}
+				>
+					{busy ? t('import.adding') : t('settings.addRuleButton')}
+				</Button>
+			</div>
+		</form>
+	{/if}
+</Dialog>
+
+<Dialog
+	open={modal?.kind === 'edit'}
+	title={t('settings.editRuleDialogTitle')}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+	class="sm:max-w-lg"
+>
+	{#if modal?.kind === 'edit'}
+		<form onsubmit={submitEdit} class="flex flex-col gap-4">
+			<Field label={t('settings.patternLabel')}>
+				<input
+					bind:value={editDraft.match}
+					required
+					maxlength={Math.max(200, modal.rule.match.length)}
+					spellcheck="false"
+					disabled={busy}
+					class={controlClass({ mono: true, className: 'w-full' })}
+				/>
+			</Field>
+
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field label={t('transactions.chipCategory')}>
+					<CategorySelect
+						bind:value={editDraft.category}
+						leaves={rules.leaves}
+						label={`${t('transactions.chipCategory')}: ${modal.rule.match}`}
+						disabled={busy}
+						class="w-full"
+					/>
+				</Field>
+
+				<Field label={t('settings.moneyLabel')}>
+					<select
+						bind:value={editDraft.direction}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('settings.moneyBoth')}</option>
+						<option value="in">{t('cashflow.inShort')}</option>
+						<option value="out">{t('cashflow.outShort')}</option>
+					</select>
+				</Field>
+			</div>
+
+			<PatternTest
+				mode="rule"
+				embedded
+				{owner}
+				{token}
+				bind:match={editDraft.match}
+				bind:direction={editDraft.direction}
+			/>
+
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button type="submit" variant="primary" disabled={busy || !editDraft.category}>
+					{busy ? t('settings.saving') : t('settings.save')}
+				</Button>
+			</div>
+		</form>
+	{/if}
+</Dialog>
+
+<Dialog
+	open={modal?.kind === 'move-file'}
+	title={t('settings.moveRuleDialogTitle')}
+	description={modal?.kind === 'move-file'
+		? t('settings.moveRuleTo', { match: modal.rule.match })
+		: undefined}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+>
+	{#if modal?.kind === 'move-file'}
+		<form onsubmit={submitMoveFile} class="flex flex-col gap-4">
+			<Field label={t('settings.ruleFileLabel')}>
+				<select
+					bind:value={moveDestination}
+					disabled={busy}
+					aria-label={t('settings.moveRuleToAria', { match: modal.rule.match })}
+					class={controlClass({ className: 'w-full' })}
+				>
+					{#if moveFileChoices.length > 1}
+						<option value="">{t('settings.chooseRulePlace')}</option>
+					{/if}
+					{#each moveFileChoices as target (target.key)}
+						<option value={target.key}>{fileTitle(target)}</option>
+					{/each}
+				</select>
+			</Field>
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button type="submit" variant="primary" disabled={busy || !moveDestination}>
+					{busy ? t('settings.saving') : t('settings.move')}
+				</Button>
+			</div>
+		</form>
+	{/if}
+</Dialog>
+
+<Dialog
+	open={modal?.kind === 'test'}
+	title={t('settings.testPatternDialogTitle')}
+	onclose={closeModal}
+	{returnFocus}
+	class="sm:max-w-lg"
+>
+	{#if modal?.kind === 'test'}
+		<PatternTest
+			mode="rule"
+			{owner}
+			{token}
+			bind:match={testMatch}
+			bind:direction={testDirection}
+			autoRun={modal.autoRun}
+		/>
+	{/if}
+</Dialog>
+
+<ConfirmDialog
+	open={modal?.kind === 'confirm-remove'}
+	title={t('settings.confirmRemoveRuleTitle')}
+	message={modal?.kind === 'confirm-remove'
+		? t('settings.confirmRemoveRule', {
+				match: modal.rule.match,
+				category: modal.rule.category
+			})
+		: ''}
+	confirmLabel={t('accounts.remove')}
+	tone="danger"
+	{busy}
+	error={problem}
+	{returnFocus}
+	onconfirm={confirmRemove}
+	oncancel={closeModal}
+/>
