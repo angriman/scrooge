@@ -291,7 +291,7 @@ def test_rights_issue_and_delisted_corporate_actions_update_holdings() -> None:
         "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,",
         "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,\n"
         "Financial Instrument Information,Data,Stocks,ACME.RTS,ACME CORP - RIGHTS,1009,"
-        "US000RGT0001,,CORPACT,1,RIGHT,",
+        "US000RGT0001,,NYSE,1,RIGHT,",
     )
     extracted = ibkr.extract(content, "rights.csv")
     check_balances(extracted)
@@ -321,6 +321,268 @@ def test_rights_issue_and_delisted_corporate_actions_update_holdings() -> None:
         ),
     ]
     assert not any("Split" in t.description for t in extracted.transactions)
+
+
+def _with_corpact_right(
+    *,
+    corp_actions: str = "",
+    open_positions: str = "",
+    trades: str = "",
+    info_symbol: str = "ACME.RTS",
+    info_category: str = "Stocks",
+    cash_delta: Decimal = Decimal(0),
+) -> str:
+    content = CSV.replace(
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,",
+        "Stocks,ACME,ACME CORP,1001,US0000000001,ACME,NYSE,1,COMMON,\n"
+        f"Financial Instrument Information,Data,{info_category},{info_symbol},"
+        "ACME CORP - RIGHTS,1009,US000RGT0001,,CORPACT,1,RIGHT,",
+    )
+    if corp_actions:
+        content = content.replace(
+            "Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+            f"{corp_actions}Corporate Actions,Data,Total,,,,,,5000,0,120.4,",
+        )
+    if open_positions:
+        content = content.replace(
+            "Open Positions,Total,,Stocks - Held with Interactive Brokers (U.K.) Limited "
+            "carried by Interactive Brokers LLC,USD,,,,,3270.5,,3283.5,13,,",
+            f"{open_positions}"
+            "Open Positions,Total,,Stocks - Held with Interactive Brokers (U.K.) Limited "
+            "carried by Interactive Brokers LLC,USD,,,,,3270.5,,3283.5,13,,",
+        )
+    if trades:
+        content = content.replace(
+            "Trades,Total,,Stocks,USD,,,,,,-1705.5,-2.02,,0,,0,",
+            f"{trades}Trades,Total,,Stocks,USD,,,,,,-1705.5,-2.02,,0,,0,",
+        )
+    if cash_delta != 0:
+        ending = Decimal("10261.84") + cash_delta
+        sec = Decimal("10211.84") + cash_delta
+        content = content.replace(
+            "Cash Report,Data,Ending Cash,USD,10261.84,10211.84,50",
+            f"Cash Report,Data,Ending Cash,USD,{ending},{sec},50",
+        )
+    return content
+
+
+def test_untraded_zero_value_corpact_rights_are_skipped_same_period() -> None:
+    content = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+            'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+            '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",-20,0,0,0,\n'
+        ),
+        info_category=(
+            "Stocks - Held with Interactive Brokers (U.K.) Limited carried by "
+            "Interactive Brokers LLC"
+        ),
+    )
+    extracted = ibkr.extract(content, "corpact_same_period.csv")
+    check_balances(extracted)
+    assert not any(
+        isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS" for t in extracted.transactions
+    )
+    assert extracted.holdings is not None
+    assert not any(h.ticker == "ACME.RTS" for h in extracted.holdings)
+    assert not any("Split" in t.description for t in extracted.transactions)
+
+
+def test_untraded_zero_value_corpact_rights_spanning_period_end_are_skipped() -> None:
+    # Month 1: issued and held at period-end with Close Price = 0 and Value = 0.
+    # A non-zero Lot row is ignored because only Summary rows represent open holdings.
+    month1 = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        ),
+        open_positions=(
+            "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0,0,0,0,\n"
+            "Open Positions,Data,Lot,Stocks,USD,ACME.RTS,20,1,0,0,0.5,10,10,0,\n"
+        ),
+    )
+    extracted1 = ibkr.extract(month1, "corpact_month1.csv")
+    check_balances(extracted1)
+    assert not any(
+        isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS" for t in extracted1.transactions
+    )
+    assert extracted1.holdings is not None
+    assert not any(h.ticker == "ACME.RTS" for h in extracted1.holdings)
+
+    # Month 2: expires and is delisted with no Trades and no Open Positions row.
+    month2 = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+            '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",-20,0,0,0,\n'
+        ),
+    )
+    extracted2 = ibkr.extract(month2, "corpact_month2.csv")
+    check_balances(extracted2)
+    assert not any(
+        isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS" for t in extracted2.transactions
+    )
+    assert extracted2.holdings is not None
+    assert not any(h.ticker == "ACME.RTS" for h in extracted2.holdings)
+
+
+def test_traded_corpact_rights_are_kept() -> None:
+    content = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        ),
+        trades=(
+            'Trades,Data,Order,Stocks,USD,ACME.RTS,"2026-09-20, 11:00:00",'
+            "-20,1.5,1.5,30,-1,0,29,0,0,C\n"
+        ),
+        cash_delta=Decimal(29),
+    )
+    extracted = ibkr.extract(content, "corpact_traded.csv")
+    check_balances(extracted)
+    trades = [
+        t for t in extracted.transactions if isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS"
+    ]
+    assert [(t.quantity, t.amount, t.asset_tab, t.description) for t in trades] == [
+        (Decimal(-20), Decimal(30), "Stocks", "Sell to Close 20 ACME.RTS @ 1.5"),
+        (Decimal(20), Decimal(0), "Stocks", "Subscribable Rights Issue: 20 ACME.RTS"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("open_positions", "expected_prices_values"),
+    [
+        (
+            "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0.5,10,10,0,\n",
+            [(Decimal("0.5"), Decimal(10))],
+        ),
+        (
+            "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0.05,0,0,0,\n",
+            [(Decimal("0.05"), Decimal(0))],
+        ),
+        (
+            "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0,1,1,0,\n",
+            [(Decimal(0), Decimal(1))],
+        ),
+        (
+            (
+                "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0,0,0,0,\n"
+                "Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0.5,10,10,0,\n"
+            ),
+            [(Decimal(0), Decimal(0)), (Decimal("0.5"), Decimal(10))],
+        ),
+    ],
+)
+def test_valued_corpact_rights_in_open_positions_are_kept(
+    open_positions: str, expected_prices_values: list[tuple[Decimal, Decimal]]
+) -> None:
+    content = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        ),
+        open_positions=open_positions,
+    )
+    extracted = ibkr.extract(content, "corpact_valued.csv")
+    check_balances(extracted)
+    actions = [
+        t for t in extracted.transactions if isinstance(t, SecurityTrade) and t.ticker == "ACME.RTS"
+    ]
+    assert [(t.quantity, t.asset_tab, t.description) for t in actions] == [
+        (Decimal(20), "Stocks", "Subscribable Rights Issue: 20 ACME.RTS")
+    ]
+    assert extracted.holdings is not None
+    holdings = [h for h in extracted.holdings if h.ticker == "ACME.RTS"]
+    assert [(h.price, h.value, h.asset_tab) for h in holdings] == [
+        (price, value, "Stocks") for price, value in expected_prices_values
+    ]
+
+
+def test_delisted_common_stock_still_emits_zero_cash_closing_trade() -> None:
+    content = _with_corp_action(
+        'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+        '"(US0000000001) Delisted (ACME, ACME CORP, US0000000001)",-20,0,0,0,'
+    )
+    extracted = ibkr.extract(content, "delisted_common.csv")
+    check_balances(extracted)
+    [delisted] = [
+        t
+        for t in extracted.transactions
+        if isinstance(t, SecurityTrade) and t.description.startswith("Delisted:")
+    ]
+    assert (delisted.ticker, delisted.quantity, delisted.amount, delisted.asset_tab) == (
+        "ACME",
+        Decimal(-20),
+        Decimal(0),
+        "Stocks",
+    )
+    assert delisted.description == "Delisted: 20 ACME"
+
+
+def test_corpact_rights_aliases_and_error_cases() -> None:
+    # Comma-separated aliases in Financial Instrument Information: untraded & zero-value skipped.
+    skipped_alias = _with_corpact_right(
+        info_symbol='"ACME.RTS, ACME.RT"',
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RT, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        ),
+        open_positions="Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0,0,0,0,\n",
+    )
+    extracted_skipped = ibkr.extract(skipped_alias, "alias_skipped.csv")
+    check_balances(extracted_skipped)
+    assert not any(
+        isinstance(t, SecurityTrade) and t.ticker in {"ACME.RTS", "ACME.RT"}
+        for t in extracted_skipped.transactions
+    )
+    assert extracted_skipped.holdings is not None
+    assert not any(h.ticker in {"ACME.RTS", "ACME.RT"} for h in extracted_skipped.holdings)
+
+    # When one alias is valued in Open Positions, the corporate action on the other alias is kept.
+    kept_alias = _with_corpact_right(
+        info_symbol='"ACME.RTS, ACME.RT"',
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-18,"2026-09-17, 20:25:00",'
+            '"ACME(US0000000001) Subscribable Rights Issue  1 for 1 '
+            '(ACME.RT, ACME, INC. - RIGHTS, US000RGT0001)",20,0,0,0,\n'
+        ),
+        open_positions="Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0.5,10,10,0,\n",
+    )
+    extracted_kept = ibkr.extract(kept_alias, "alias_kept.csv")
+    check_balances(extracted_kept)
+    assert any(
+        isinstance(t, SecurityTrade) and t.ticker == "ACME.RT" for t in extracted_kept.transactions
+    )
+    assert extracted_kept.holdings is not None
+    assert any(h.ticker == "ACME.RTS" for h in extracted_kept.holdings)
+
+    # Malformed Close Price / Value on a Summary CORPACT row still raises ExtractionError.
+    bad_price = _with_corpact_right(
+        open_positions="Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,abc,0,0,0,\n"
+    )
+    with pytest.raises(ExtractionError, match="Open Positions close price"):
+        ibkr.extract(bad_price, "bad_price.csv")
+
+    bad_value = _with_corpact_right(
+        open_positions="Open Positions,Data,Summary,Stocks,USD,ACME.RTS,20,1,0,0,0,abc,0,0,\n"
+    )
+    with pytest.raises(ExtractionError, match="Open Positions value"):
+        ibkr.extract(bad_value, "bad_value.csv")
+
+    # Non-zero proceeds on a CORPACT right corporate action still raises UnsupportedStatementError.
+    cash_corpact = _with_corpact_right(
+        corp_actions=(
+            'Corporate Actions,Data,Stocks,USD,2026-09-24,"2026-09-23, 20:25:00",'
+            '"(US000RGT0001) Delisted (ACME.RTS, ACME, INC. - RIGHTS, US000RGT0001)",-20,5,0,0,\n'
+        )
+    )
+    with pytest.raises(UnsupportedStatementError, match="unsupported corporate action"):
+        ibkr.extract(cash_corpact, "cash_corpact.csv")
 
 
 def test_shares_moved_in_change_the_quantity_held_and_no_cash(result: Extraction) -> None:
