@@ -1,15 +1,14 @@
-// Which day the net-worth card says its statements reach, if any. The header already says up to
-// when every monthly account's statements are in (lib/coverage/covered.ts); a card naming a
-// later day would read as two answers to one question, so then it names none.
+// Which statement-coverage day the net-worth hero shows alongside its valuation date, if any.
+// Always uses the same monthly-statement floor (`covered`) as the navbar when present, falling
+// back to `through` only when there are no open monthly accounts.
 
 import type { Day } from '#lib/types.js';
 
-/** The day the card writes after "with statements up to": `through`, the last day the
- * statements of those shown cover, unless it is the card's own `day` (nothing to add) or is
- * after `covered`, the header's day for the same people (which already says how complete the
- * figures are). A day before or on the header's is kept: the card is behind it. */
+/** The statement floor shown after "· statements up to": uses `covered` (the header's monthly
+ * statement floor) when present, otherwise `through`, and returns it whenever the latest
+ * valuation `day` extends past that floor. */
 export function statementsUpTo(through: Day | null, day: Day, covered: Day | null): Day | null {
-	if (through === null || through >= day) return null;
+	const floor = covered ?? through;
 	// ISO days sort as text.
-	return covered !== null && through > covered ? null : through;
+	return floor !== null && floor < day ? floor : null;
 }
