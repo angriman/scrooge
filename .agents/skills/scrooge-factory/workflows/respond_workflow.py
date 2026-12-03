@@ -104,6 +104,7 @@ inside `{clone_dir}` on branch `{packet['branch']}`.
 Hard rules:
 - Never access files outside `{clone_dir}` and never call `gh` or `git push`.
 - Follow `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md`.
+- Write concise, well-maintainable code (small single-purpose functions, shallow nesting, no duplicated logic) and add or update tests for every behavior or bugfix change.
 - Commit every fix cleanly with clear commit messages and keep `git status` clean.
 """,
             role=f"PR Responder #{pr_num}",

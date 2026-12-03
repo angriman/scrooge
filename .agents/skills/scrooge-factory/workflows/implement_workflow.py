@@ -336,6 +336,8 @@ Hard rules:
 - Never access files outside `{clone_dir}` and never touch `users/` or real statements.
 - Never call `gh` or push to remote — commit cleanly to the local git branch `{packet['branch']}`.
 - Read `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md` before coding.
+- Write concise, well-maintainable code: keep functions small and single-purpose with shallow nesting and early returns, reuse existing helpers instead of duplicating logic, and avoid unnecessary complexity.
+- Always write focused tests alongside your changes covering new/modified behavior, edge cases, and failure modes (Python `pytest` under `tests/`, and Vitest `*.test.ts` when changing `frontend/` logic).
 - Follow the `{track}` track strictly:
 {tracks_doc}
 - Before finishing each turn, ensure all changes are committed (`git status` clean), `make check` passes, and if `frontend/` changed, `cd frontend && npm run format` and `make web-check` pass.

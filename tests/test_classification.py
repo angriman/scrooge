@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scrooge import categories, yamlfiles
+from scrooge import categories, classification, yamlfiles
 from scrooge.classification import (
     Instrument,
     UnknownInstrumentError,
@@ -826,3 +826,66 @@ def test_unpriced_instruments_validation_roundtrip_merge_and_symbols(tmp_path: P
         "WIDG": Instrument(tab="ETFs"),
     }
     assert unpriced_symbols(mapping) == frozenset({"ACME.RTS", "OLD1", "NEW1", "OLD2"})
+
+
+def test_classification_instrument_splice_and_maturity_edge_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # UnknownInstrumentError with only bills (no tickers).
+    err = UnknownInstrumentError(bills=["912797ZZ1"])
+    assert err.tickers == ()
+    assert err.bills == ("912797ZZ1",)
+    assert "912797ZZ1: no maturity date" in str(err)
+
+    # Whitespace-only maturity parses to None.
+    assert classification._parse_maturity("   ", "ACME") is None
+
+    # _node_content_end handles block SequenceNode and _line_end handles trailing newline.
+    rendered = "instruments:\n  ACME:\n    tab: Stocks\n"
+    seq_text = "instruments:\n  - a\n  - b\n"
+    assert classification._splice_instruments(seq_text, rendered, tmp_path / "i.yaml") == rendered
+    assert classification._line_end("abc\n", 4) == 4
+
+    # Empty and comment-only files.
+    assert classification._splice_instruments("", rendered, tmp_path / "i.yaml") == rendered
+    assert (
+        classification._splice_instruments("# header", rendered, tmp_path / "i.yaml")
+        == f"# header\n{rendered}"
+    )
+
+    # File with other top-level keys but no `instruments` key appends with a blank line.
+    assert (
+        classification._splice_instruments("other: 1", rendered, tmp_path / "i.yaml")
+        == f"other: 1\n\n{rendered}"
+    )
+
+    # Indented `instruments` key preserves its indentation.
+    indented = "  instruments:\n    OLD: {tab: ETFs}\n"
+    spliced_indented = classification._splice_instruments(indented, rendered, tmp_path / "i.yaml")
+    assert spliced_indented == "  instruments:\n    ACME:\n      tab: Stocks\n"
+
+    # Malformed or unsupported YAML structures raise ConfigError.
+    for bad_text, match in (
+        ("[unclosed", "expected ',' or ']'"),
+        ("- item\n", "expected a mapping"),
+        ("{instruments: {}}\n", "flow-style"),
+        ("instruments: {}\ninstruments: {}\n", "duplicate top-level key"),
+        ("? instruments\n: {}\n", "cannot replace inline key"),
+    ):
+        with pytest.raises(ConfigError, match=match):
+            classification._splice_instruments(bad_text, rendered, tmp_path / "i.yaml")
+
+    # Non-UTF-8 existing instruments.yaml raises ConfigError without overwriting.
+    bad_utf8 = tmp_path / "bad_utf8.yaml"
+    bad_utf8.write_bytes(b"\xff\xfe")
+    with pytest.raises(ConfigError):
+        classification._write_instruments(bad_utf8, {"ACME": Instrument(tab="Stocks")})
+
+    # Round-trip verification failure rolls back the write.
+    rt_path = tmp_path / "rt.yaml"
+    upsert_instrument(rt_path, "OLD", Instrument(tab="ETFs"))
+    before_rt = rt_path.read_text(encoding="utf-8")
+    monkeypatch.setattr(classification, "load_instruments", lambda _p: {})
+    with pytest.raises(ConfigError, match="round-trip check failed"):
+        classification._write_instruments(rt_path, {"ACME": Instrument(tab="Stocks")})
+    assert rt_path.read_text(encoding="utf-8") == before_rt

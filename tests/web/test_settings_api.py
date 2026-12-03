@@ -1380,3 +1380,183 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
         ).status_code
         == 404
     )
+
+
+def test_settings_api_edge_cases_and_fallbacks(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    # _sync_people with rules=None and imports=None, plus _configured_people / _benchmarks /
+    # _configured_account_labels / _instruments error fallbacks.
+    bare = site.app(config_path=None, benchmarks=benchmark.DEFAULT)
+    assert bare.get("/api/settings/accounts").json()["labels"] == []
+    assert bare.get("/api/settings/benchmarks").json()["configured"] is False
+    assert bare.get("/api/settings/instruments").json()["entries"] == []
+
+    # Account labels from state.account_labels when imports is None.
+    with_labels = site.app()
+    with_labels.app.state.account_labels = {"Migros": "Migros Bank"}  # type: ignore[attr-defined]  # Starlette TestClient exposes app.state
+    assert with_labels.get("/api/settings/accounts").json()["labels"] == [
+        {"account_id": "Migros", "label": "Migros Bank"}
+    ]
+
+    # Corrupted scrooge.yaml / instruments.yaml surface errors on GET endpoints.
+    cfg = site.folder / "scrooge.yaml"
+    cfg.write_text("owners: [\n", encoding="utf-8")
+    broken_cfg = site.app(config_path=cfg)
+    assert broken_cfg.get("/api/settings/people").json()["errors"]
+    assert broken_cfg.get("/api/settings/accounts").json()["errors"]
+    assert broken_cfg.get("/api/settings/benchmarks").json()["errors"]
+    _write_people_config(site)
+
+    inst_file = site.folder / "instruments.yaml"
+    inst_file.write_text("instruments: [\n", encoding="utf-8")
+    broken_inst = site.app(imports=dataclasses.replace(site.setup, instruments=inst_file))
+    assert broken_inst.get("/api/settings/instruments").json()["errors"]
+
+    # _test_person_pattern timeout notices when tried/sample are incomplete.
+    monkeypatch.setattr(
+        settings,
+        "try_counterparty_pattern",
+        lambda *_a, **_kw: settings.CounterpartyTest(
+            tried=settings.Tried(count=0, rows=[], tried=1, complete=False),
+            sample_matched=None,
+            sample_complete=False,
+        ),
+    )
+    timeout_res = site.client.get(
+        "/api/settings/people/test",
+        params={"match": "KONSUM", "sample": "KONSUM"},
+        headers={"x-token": site.token},
+    )
+    assert timeout_res.status_code == 200
+    assert len(timeout_res.json()["errors"]) == 2
+
+    # Validation errors on default-owner, update-person, remove-person, account-labels, frozen,
+    # and instrument removal.
+    cfg_client = _app(site, config_path=cfg)
+    cfg_token = cfg_client.get("/api/session").json()["token"]
+    assert _post(site, "people/default", {"owner": ""}, client=cfg_client).status_code == 400
+    assert (
+        cfg_client.post(
+            "/api/settings/people/default",
+            json={"owner": ""},
+            headers={"x-token": cfg_token},
+        ).status_code
+        == 400
+    )
+    assert (
+        cfg_client.post(
+            "/api/settings/people/update",
+            json={"name": OWNER, "patterns": ["[bad"]},
+            headers={"x-token": cfg_token},
+        ).status_code
+        == 400
+    )
+    assert (
+        cfg_client.post(
+            "/api/settings/people/remove",
+            json={"name": ""},
+            headers={"x-token": cfg_token},
+        ).status_code
+        == 400
+    )
+    assert (
+        cfg_client.post(
+            "/api/settings/accounts/frozen",
+            json={"frozen": [{"account": 123}]},
+            headers={"x-token": cfg_token},
+        ).status_code
+        == 400
+    )
+
+    # Removing a person with staged statements fails with 409.
+    monkeypatch.setattr(settings, "owner_usage", lambda _conn, _name: (0, 2, 0))
+    staged_err = cfg_client.post(
+        "/api/settings/people/remove",
+        json={"name": OWNER},
+        headers={"x-token": cfg_token},
+    )
+    assert staged_err.status_code == 409
+    assert "staged statements" in staged_err.json()["errors"][0]
+
+    # Mapping payload for account_labels is accepted; updates work when imports is None.
+    _check_settings_api_post_fallbacks(site, cfg, cfg_client, cfg_token, inst_file)
+
+
+def _check_settings_api_post_fallbacks(
+    site: Site, cfg: Path, cfg_client: TestClient, cfg_token: str, inst_file: Path
+) -> None:
+    no_imports = site.app(config_path=cfg, rules=None, imports=None)
+    no_imp_token = no_imports.get("/api/session").json()["token"]
+    no_imp_hdr = {"x-token": no_imp_token}
+    assert (
+        no_imports.post(
+            "/api/settings/accounts/labels",
+            json={"labels": {"Migros": "Migros CHF"}},
+            headers=no_imp_hdr,
+        ).status_code
+        == 200
+    )
+    assert (
+        no_imports.post(
+            "/api/settings/people/add",
+            json={"name": "Max", "patterns": []},
+            headers=no_imp_hdr,
+        ).status_code
+        == 200
+    )
+    assert (
+        cfg_client.post(
+            "/api/settings/categories/unmatched",
+            json={"unmatched": None},
+            headers={"x-token": cfg_token},
+        ).status_code
+        == 200
+    )
+    # Also test _update_unmatched when imports is None.
+    only_rules = site.app(
+        config_path=cfg,
+        rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE),
+        imports=None,
+    )
+    only_rules_token = only_rules.get("/api/session").json()["token"]
+    assert (
+        only_rules.post(
+            "/api/settings/categories/unmatched",
+            json={"unmatched": None},
+            headers={"x-token": only_rules_token},
+        ).status_code
+        == 200
+    )
+
+    # _update_unmatched with categories_file=None falls back to imports.categories_file.
+    no_cat_app = site.app(config_path=cfg, imports=site.setup)
+    no_cat_app.app.state.categories_file = None  # type: ignore[attr-defined]  # Starlette TestClient exposes app.state
+    no_cat_token = no_cat_app.get("/api/session").json()["token"]
+    assert (
+        no_cat_app.post(
+            "/api/settings/categories/unmatched",
+            json={"unmatched": None},
+            headers={"x-token": no_cat_token},
+        ).status_code
+        == 200
+    )
+
+    # _change_instruments with invalid JSON body and _remove_instrument with invalid symbol.
+    inst_file.write_text("instruments: {}\n", encoding="utf-8")
+    inst_client = site.app(imports=dataclasses.replace(site.setup, instruments=inst_file))
+    inst_token = inst_client.get("/api/session").json()["token"]
+    assert (
+        inst_client.post(
+            "/api/settings/instruments/save",
+            content=b"not json",
+            headers={"x-token": inst_token, "content-type": "application/json"},
+        ).status_code
+        == 400
+    )
+    assert (
+        inst_client.post(
+            "/api/settings/instruments/remove",
+            json={"symbol": ""},
+            headers={"x-token": inst_token},
+        ).status_code
+        == 400
+    )

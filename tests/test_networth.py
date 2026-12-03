@@ -1399,3 +1399,17 @@ def test_total_and_cuts_round_once_from_exact_sums_regardless_of_frozen(
             assert tuple(sum(values) for values in zip(*parts, strict=True)) == worth.total
     empty = networth.NetWorth("EUR", (), (networth.Line(OWNER, CASH, ()),), ())
     assert empty.by("asset") == {CASH: ()}
+
+
+def test_carried_handles_unsorted_and_short_day_sequences() -> None:
+    points = [(day(5), D("10")), (day(15), D("20")), (day(25), D("30"))]
+    assert networth.carried(points, [day(1), day(15)]) == [D("10"), D("20")]
+    asked = [day(1), day(5), day(20), day(10), day(30), day(2)]
+    assert networth.carried(points, asked) == [
+        D("10"),
+        D("10"),
+        D("20"),
+        D("10"),
+        D("30"),
+        D("10"),
+    ]

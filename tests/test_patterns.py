@@ -45,3 +45,22 @@ def test_a_pattern_that_takes_for_ever_is_stopped() -> None:
 def test_work_that_fails_is_not_complete() -> None:
     got, complete = patterns.bounded(patterns.matching, ("(", "", [KONSUM]), 10)
     assert (got, complete) == ([], False)
+
+
+def test_matches_sample_and_child_sentinel() -> None:
+    out: list[bool] = []
+    patterns.matches_sample(out.append, "konsum", "KONSUM BERN")
+    patterns.matches_sample(out.append, "migros", "KONSUM BERN")
+    assert out == [True, False]
+
+    class _FakeQueue:
+        def __init__(self) -> None:
+            self.items: list[object] = []
+
+        def put(self, item: object) -> None:
+            self.items.append(item)
+
+    q = _FakeQueue()
+    patterns._child(patterns.matches_sample, ("konsum", "KONSUM BERN"), q)  # type: ignore[arg-type]  # lightweight queue double for unit test
+    assert q.items[0] is True
+    assert isinstance(q.items[1], patterns._Done)

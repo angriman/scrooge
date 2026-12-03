@@ -41,11 +41,16 @@ Verify:
      and avoids regressions in responsive/mobile or read-only views.
    - `extractor`: Follows all 5 `CONTRIBUTING.md` steps (fixture + `expected.json`,
      pure module, `SOURCE`, `router.py`, golden + refusal tests).
-3. **Test quality**: Tests assert meaningful behavior and failure modes rather
-   than tautologies or over-mocked stubs.
-4. **Scope discipline**: Diff is focused on the issue — no unrelated refactors,
+3. **Test quality & coverage**: New or modified behavior, edge cases, and failure
+   modes are covered by focused tests (including Vitest `*.test.ts` for
+   `frontend/` logic). Tests assert meaningful behavior rather than tautologies
+   or over-mocked stubs.
+4. **Maintainability & conciseness**: Code is concise, readable, and
+   well-structured — small single-purpose functions, shallow nesting, no
+   duplicated logic where an existing or shared helper fits.
+5. **Scope discipline**: Diff is focused on the issue — no unrelated refactors,
    stray debug files, or unrequested behavior changes.
-5. **Commit hygiene**: Clear imperative commit message(s) describing what
+6. **Commit hygiene**: Clear imperative commit message(s) describing what
    changed and why.
 
 ---

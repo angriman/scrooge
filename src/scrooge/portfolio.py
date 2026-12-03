@@ -406,8 +406,32 @@ def positions_of(
     """`run` for what `networth.value` already worked out."""
     if valued is None:
         return Portfolio(currency, None, (), ())
+    last_rates = networth.rates_on(conn, valued.days[-1:])
+    return _build_portfolio(conn, valued, currency, last_rates, (today, pensions))
+
+
+def positions_with_rates(
+    conn: sqlite3.Connection,
+    valued: networth.Valued | None,
+    currency: str,
+    rates: Mapping[str, Sequence[Decimal]],
+) -> Portfolio:
+    """`positions_of` reusing already-loaded daily `rates` (ending on `valued.days[-1]`)."""
+    if valued is None:
+        return Portfolio(currency, None, (), ())
+    last_rates = {code: series[-1:] for code, series in rates.items()}
+    return _build_portfolio(conn, valued, currency, last_rates, (None, True))
+
+
+def _build_portfolio(
+    conn: sqlite3.Connection,
+    valued: networth.Valued,
+    currency: str,
+    last_rates: Mapping[str, Sequence[Decimal]],
+    options: tuple[date | None, bool],
+) -> Portfolio:
+    today, pensions = options
     last = valued.days[-1:]
-    rates = networth.rates_on(conn, last)
     held = [
         s
         for s in valued.series
@@ -422,7 +446,7 @@ def positions_of(
     values = [Decimal(0)] * len(held)
     for members in groups.values():
         exact = [
-            networth.convert(held[n].values[-1:], held[n].currency, currency, rates)[0]
+            networth.convert(held[n].values[-1:], held[n].currency, currency, last_rates)[0]
             for n in members
         ]
         for n, value in zip(members, shared_out(exact), strict=True):
@@ -526,7 +550,7 @@ def positions_of(
     for series in valued.series:
         if series.asset == networth.PENSION:
             pension[series.owner] += networth.convert(
-                series.values[-1:], series.currency, currency, rates
+                series.values[-1:], series.currency, currency, last_rates
             )[0]
     cash = sum((line.quantize(_CENT) for line in pension.values()), Decimal(0)) - sum(
         (p.value for p in positions if p.asset == networth.PENSION), Decimal(0)

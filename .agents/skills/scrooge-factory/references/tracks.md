@@ -3,6 +3,17 @@
 Every factory issue is classified into one of four tracks. Follow the track's
 exact procedure in addition to all rules in `GEMINI.md` and `CONTRIBUTING.md`.
 
+## Code & Test Quality (All Tracks)
+
+- **Concise, well-maintainable code**: Write clean, idiomatic code with small,
+  single-purpose functions, shallow nesting, and early returns. Reuse existing
+  helpers and patterns instead of duplicating logic, and avoid unnecessary
+  complexity or over-engineering.
+- **Tests required**: Every code change must include focused tests covering the
+  new or modified behavior, edge cases, and failure modes (Python `pytest` /
+  Hypothesis under `tests/`, and Vitest `*.test.ts` when changing `frontend/`
+  logic).
+
 ---
 
 ## Track 1: `feature` (Backend / Domain / CLI)

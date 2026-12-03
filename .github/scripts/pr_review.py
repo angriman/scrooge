@@ -1,10 +1,9 @@
 """Automated PR triage and review orchestrator for GitHub Actions.
 
 Selects up to N open same-repo PRs from collaborators (ordered bottom-of-stack
-first), asks authors to fix failing CI, or runs `agy -p` with model adaptation
-(Hydrogen High for large/critical logic PRs, Hydrogen Medium otherwise) to post
-reviews, push verified small fixes, or squash-merge high-confidence non-critical
-approvals targeting `main`.
+first), asks authors to fix failing CI, or runs `agy -p` with Gemini 4 Hydrogen
+Medium to post reviews, push verified small fixes, or squash-merge
+high-confidence non-critical approvals targeting `main`.
 """
 
 from __future__ import annotations
@@ -23,8 +22,7 @@ from typing import Any
 
 LOG = logging.getLogger("pr_review")
 
-SMALL_MODEL = "gemini-4-hydrogen-medium"
-LARGE_MODEL = "gemini-4-hydrogen-high"
+REVIEW_MODEL = "gemini-4-hydrogen-medium"
 MARKER_PREFIX = "<!-- scrooge-auto-review:"
 ALLOWED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
@@ -43,8 +41,6 @@ CRITICAL_FILES = frozenset(
         "src/scrooge/web/app.py",
     }
 )
-LOGIC_PREFIXES = ("src/scrooge/", "frontend/src/")
-LOGIC_SUFFIXES = (".py", ".ts", ".svelte")
 AUTO_MERGE_EXCLUDED_PREFIXES = (*CRITICAL_PREFIXES, ".github/workflows/")
 
 REVIEW_SCHEMA = json.dumps(
@@ -175,31 +171,6 @@ def summarize_check_runs(
     if failed:
         return CheckSummary(state="failed", failed_checks=failed)
     return CheckSummary(state="passed", failed_checks=[])
-
-
-def select_model(files: list[dict[str, object]]) -> tuple[str, str]:
-    """Choose Hydrogen High for large/critical logic PRs and Hydrogen Medium otherwise."""
-    total_lines = 0
-    paths: list[str] = []
-    for entry in files:
-        additions = entry.get("additions", 0)
-        deletions = entry.get("deletions", 0)
-        total_lines += (additions if isinstance(additions, int) else 0) + (
-            deletions if isinstance(deletions, int) else 0
-        )
-        paths.append(str(entry.get("path", "")))
-
-    touches_logic = any(
-        (p.startswith(LOGIC_PREFIXES) and p.endswith(LOGIC_SUFFIXES)) or p == "pyproject.toml"
-        for p in paths
-    )
-    touches_critical = any(p in CRITICAL_FILES or p.startswith(CRITICAL_PREFIXES) for p in paths)
-
-    if touches_critical and total_lines >= 80:
-        return LARGE_MODEL, f"critical logic ({total_lines} lines across {len(paths)} files)"
-    if touches_logic and (total_lines >= 250 or len(paths) >= 8):
-        return LARGE_MODEL, f"large logic PR ({total_lines} lines across {len(paths)} files)"
-    return SMALL_MODEL, f"focused/small PR ({total_lines} lines across {len(paths)} files)"
 
 
 def _exe(name: str) -> str:
@@ -694,8 +665,8 @@ def process_pr(
         return "ci_failed_commented"
 
     files = pr_files(repo, pr.number)
-    model, reason = select_model(files)
-    LOG.info("Reviewing #%d with %s (%s)", pr.number, model, reason)
+    model = REVIEW_MODEL
+    LOG.info("Reviewing #%d with %s (%d files)", pr.number, model, len(files))
 
     git = _exe("git")
     _run([git, "fetch", "origin", pr.head_ref, pr.base_ref], cwd=repo_root)
