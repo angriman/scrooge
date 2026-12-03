@@ -36,6 +36,7 @@ waits.
 		staged: Inbox,
 		behind: Clock,
 		differ: Scale,
+		missing_cost: CircleAlert,
 		uncategorised: Tags,
 		up: TrendingUp,
 		new: Repeat
@@ -51,6 +52,10 @@ waits.
 				checks: (() => {
 					const query = pick(here(), ['owner', 'currency']).toString();
 					return `${resolve('/accounts')}${query ? `?${query}` : ''}#checks`;
+				})(),
+				investments: (() => {
+					const query = pick(here(), ['owner', 'currency']).toString();
+					return `${resolve('/investments')}${query ? `?${query}` : ''}`;
 				})(),
 				// The rows, in the currency of the page: the person is the line's own.
 				transactions: (fields) => {

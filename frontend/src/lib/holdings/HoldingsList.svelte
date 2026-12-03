@@ -8,13 +8,14 @@ year. Choosing a row opens its details in the side panel.
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { HeldInstrument } from '#lib/types.js';
+	import type { HeldInstrument, Position } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Change from '#lib/ui/Change.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { defaultCostTarget } from './costBasis.js';
 	import {
 		holdingDue,
 		holdingName,
@@ -40,9 +41,11 @@ year. Choosing a row opens its details in the side panel.
 		selected?: string | null;
 		/** Called when a holding row is chosen. */
 		onchoose: (holding: HeldInstrument) => void;
+		/** Called when the user clicks "Set cost basis" on a missing-cost holding; null in read-only mode. */
+		oneditcost?: ((holding: HeldInstrument, position: Position) => void) | null;
 	}
 
-	let { holdings, logos, currency, selected = null, onchoose }: Props = $props();
+	let { holdings, logos, currency, selected = null, onchoose, oneditcost = null }: Props = $props();
 
 	let sort = $state<Sort>('value');
 
@@ -139,6 +142,13 @@ year. Choosing a row opens its details in the side panel.
 										title={t('holdings.lastTradePriceTitle')}
 										>{t('holdings.lastTradePriceBadge')}</span
 									>{/if}
+								{#if holding.cost_source === 'unknown'}<span
+										class="shrink-0 rounded-mark bg-caution-soft px-1.5 py-0.25 text-caption text-caution"
+										title={t('holdings.missingCostTitle')}>{t('holdings.missingCostBadge')}</span
+									>{:else if holding.cost_source === 'manual' || holding.cost_source === 'mixed'}<span
+										class="shrink-0 rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
+										title={t('holdings.manualCostTitle')}>{t('holdings.manualCostBadge')}</span
+									>{/if}
 							</span>
 						</span>
 					</span>
@@ -170,6 +180,23 @@ year. Choosing a row opens its details in the side panel.
 						aria-hidden="true"
 					/>
 				</button>
+				{#if holding.cost_source === 'unknown' && oneditcost}
+					<div
+						class="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 bg-caution-soft/50 px-4 py-1.5 text-caption"
+					>
+						<span class="text-ink-secondary">{t('holdings.missingCostRowHint')}</span>
+						<button
+							type="button"
+							onclick={() => {
+								const target = defaultCostTarget(holding);
+								oneditcost(target.holding, target.position);
+							}}
+							class="font-medium text-brand hover:text-brand-hover"
+						>
+							{t('holdings.setCostBasis')}
+						</button>
+					</div>
+				{/if}
 			</li>
 		{/each}
 	</ul>

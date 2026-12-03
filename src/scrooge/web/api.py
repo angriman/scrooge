@@ -39,6 +39,7 @@ from scrooge import (
     classification,
     closing,
     context,
+    costbasis,
     costs,
     holding_detail,
     holding_returns,
@@ -430,6 +431,7 @@ class _AttentionData:
     checks: tuple[networth.Check, ...]
     unsorted: tuple[attention.Uncategorised, ...]
     changed: attention.Changes | None
+    unknown_cost: int
     errors: tuple[str, ...]
 
 
@@ -437,8 +439,9 @@ def _attention(request: Request) -> Response:
     """What waits for `owner`, or for everyone: statements staged and not committed, accounts
     whose statements end well before the person's others, lines of statements whose figures
     differ from those worked out here, rows still in the category of those no rule matched,
-    and, with `recurring=1`, recurring payments that went up or started lately, in
-    `currency`: they read every committed row, which only the first page needs."""
+    holdings missing a cost basis, and, with `recurring=1`, recurring payments that went up or
+    started lately, in `currency`: they read every committed row, which only the first page
+    needs."""
     asked = forms.holdings_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
@@ -454,6 +457,14 @@ def _attention(request: Request) -> Response:
         lines = together.lines(conn, owner)
         checks = wire.unless_rate_missing(errs, lambda: _checks(request, conn, owner, stamp), ())
         unsorted = attention.uncategorised(conn, owner, unmatched)
+        unknown_cost = 0
+        valued = _valued(request, conn, owner, stamp)
+        if valued is not None:
+            with contextlib.suppress(networth.MissingRateError):
+                held = portfolio.positions_cached(
+                    conn, valued, asked.currency, _market(request, conn, stamp)
+                )
+                unknown_cost = held.unknown_cost
         changed = (
             attention.changes(
                 conn,
@@ -466,7 +477,7 @@ def _attention(request: Request) -> Response:
             else None
         )
         errs += [] if changed is None else [wire.sentence(exc) for exc in changed.errors]
-        return _AttentionData(people, lines, checks, unsorted, changed, tuple(errs))
+        return _AttentionData(people, lines, checks, unsorted, changed, unknown_cost, tuple(errs))
 
     with db.reading(request.app.state.database) as conn:
         found = _cached(
@@ -486,6 +497,7 @@ def _attention(request: Request) -> Response:
                 if late
             ],
             "differ": sum(1 for check in found.checks if check.difference and not check.explained),
+            "unknown_cost": found.unknown_cost,
             "errors": list(found.errors),
         }
     )
@@ -552,6 +564,138 @@ def _holding_detail(request: Request) -> Response:
         else [wire.sentence(networth.MissingRateError(detail.series_error))]
     )
     return JSONResponse({"detail": wire.holding_detail(detail, label, kept), "errors": errors})
+
+
+@dataclass(frozen=True, slots=True)
+class _CostRequest:
+    owner: str
+    account: str
+    symbol: str
+    currency: str | None
+    cost: str
+    basis: costbasis.Basis
+    day: date | None
+    note: str
+
+
+def _parse_cost_target(sent: dict[str, object] | None) -> tuple[str, str, str, str | None] | None:
+    if sent is None:
+        return None
+    owner, account, symbol = sent.get("owner"), sent.get("account"), sent.get("symbol")
+    currency = sent.get("currency")
+    if (
+        not isinstance(owner, str)
+        or not isinstance(account, str)
+        or not isinstance(symbol, str)
+        or (currency is not None and not isinstance(currency, str))
+    ):
+        return None
+    return owner, account, symbol, currency
+
+
+def _parse_optional_day(raw: object) -> tuple[date | None, str | None]:
+    if raw is None or raw == "":
+        return None, None
+    if not isinstance(raw, str):
+        return None, 'Send "date" as YYYY-MM-DD or null.'
+    try:
+        return date.fromisoformat(raw.strip()), None
+    except ValueError:
+        return None, f"{raw!r} is not a day like 2026-10-31."
+
+
+def _parse_cost_request(sent: dict[str, object] | None) -> _CostRequest | str:
+    target = _parse_cost_target(sent)
+    if sent is None or target is None:
+        return 'Send {"owner", "account", "symbol", "cost"} as JSON.'
+    raw_cost = sent.get("cost")
+    if not isinstance(raw_cost, str) or not raw_cost.strip():
+        return 'Send "cost" as a decimal text string.'
+    raw_basis = sent.get("basis", "total")
+    if raw_basis not in costbasis.BASES:
+        return 'Send "basis" as "total" or "per_share".'
+    basis: costbasis.Basis = "per_share" if raw_basis == "per_share" else "total"
+    when, date_err = _parse_optional_day(sent.get("date"))
+    if date_err is not None:
+        return date_err
+    raw_note = sent.get("note", "")
+    if raw_note is not None and not isinstance(raw_note, str):
+        return 'Send "note" as text.'
+    owner, account, symbol, currency = target
+    return _CostRequest(owner, account, symbol, currency, raw_cost, basis, when, raw_note or "")
+
+
+async def _set_holding_cost(request: Request) -> Response:
+    """Set or update the manual cost basis for a position:
+    `{"owner", "account", "symbol", "currency"?, "cost", "basis"?, "date"?, "note"?}`."""
+    sent = await _sent(request)
+    parsed = _parse_cost_request(sent)
+    if isinstance(parsed, str):
+        return _refused((parsed,))
+    state = request.app.state
+
+    def act() -> costbasis.Entry:
+        conn = db.connect(state.database)
+        try:
+            return costbasis.set_cost(
+                conn,
+                owner=parsed.owner,
+                account=parsed.account,
+                symbol=parsed.symbol,
+                amount=parsed.cost,
+                currency=parsed.currency,
+                basis=parsed.basis,
+                day=parsed.day,
+                note=parsed.note,
+                now=state.clock(),
+            )
+        finally:
+            conn.close()
+
+    try:
+        entry = await run_in_threadpool(act)
+    except costbasis.CostBasisError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse(
+        {
+            "entry": {
+                "owner": entry.owner,
+                "account": entry.account,
+                "symbol": entry.symbol,
+                "currency": entry.currency,
+                "cost": wire.number(entry.cost),
+                "date": wire.day(entry.day),
+                "note": entry.note,
+            },
+            "errors": [],
+        }
+    )
+
+
+async def _clear_holding_cost(request: Request) -> Response:
+    """Clear the manual cost basis override for a position (`{"owner", "account", "symbol",
+    "currency"?}`) so it falls back to automatic FIFO lots."""
+    sent = await _sent(request)
+    target = _parse_cost_target(sent)
+    if target is None:
+        return _refused(('Send {"owner", "account", "symbol"} as JSON.',))
+    owner, account, symbol, currency = target
+    state = request.app.state
+
+    def act() -> tuple[str, str]:
+        conn = db.connect(state.database)
+        try:
+            return costbasis.clear_cost(
+                conn, owner=owner, account=account, symbol=symbol, currency=currency
+            )
+        finally:
+            conn.close()
+
+    try:
+        cleared_symbol, cleared_currency = await run_in_threadpool(act)
+    except costbasis.CostBasisError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"symbol": cleared_symbol, "currency": cleared_currency, "errors": []})
 
 
 def _logos_now(request: Request) -> Response:
@@ -2064,6 +2208,13 @@ routes = [
     Route("/attention", _attention, name="api_attention"),
     Route("/holdings", _holdings, name="api_holdings"),
     Route("/holdings/detail", _holding_detail, name="api_holding_detail"),
+    Route("/holdings/cost", _set_holding_cost, methods=["POST"], name="api_set_holding_cost"),
+    Route(
+        "/holdings/cost/clear",
+        _clear_holding_cost,
+        methods=["POST"],
+        name="api_clear_holding_cost",
+    ),
     Route("/logos", _set_logo, methods=["POST"], name="api_set_logo"),
     Route("/logos/remove", _remove_logo, methods=["POST"], name="api_remove_logo"),
     Route("/statements", _statements, name="api_statements"),

@@ -26,6 +26,7 @@ over each range, its latest committed transactions, and its logo.
 	import { cn } from '#lib/ui/cn.js';
 	import HoldingReturns from './HoldingReturns.svelte';
 	import LogoControl from './LogoControl.svelte';
+	import { defaultCostTarget } from './costBasis.js';
 	import {
 		chartGeometry,
 		detailParams,
@@ -49,6 +50,8 @@ over each range, its latest committed transactions, and its logo.
 		token?: string | null;
 		/** Called once a logo is changed. */
 		onlogo?: () => void | Promise<void>;
+		/** Called when the user sets or edits a position's manual cost basis; null in read-only mode. */
+		oneditcost?: ((holding: HeldInstrument, position: Position) => void) | null;
 	}
 
 	let {
@@ -59,7 +62,8 @@ over each range, its latest committed transactions, and its logo.
 		people,
 		owner = null,
 		token = null,
-		onlogo = () => {}
+		onlogo = () => {},
+		oneditcost = null
 	}: Props = $props();
 
 	const CHART_W = 420;
@@ -169,6 +173,18 @@ over each range, its latest committed transactions, and its logo.
 	<div class="text-left sm:text-right">
 		{#if holding.gain === null}
 			<p class="text-small text-ink-muted">{t('holdings.costNotKnown')}</p>
+			{#if oneditcost}
+				<button
+					type="button"
+					onclick={() => {
+						const target = defaultCostTarget(holding);
+						oneditcost(target.holding, target.position);
+					}}
+					class="mt-1 text-caption font-medium text-brand hover:text-brand-hover"
+				>
+					{t('holdings.setCostBasis')}
+				</button>
+			{/if}
 		{:else}
 			<p class="text-caption text-ink-muted">{t('investments.sinceBought')}</p>
 			<Change amount={holding.gain} percent={holding.return_percent} class="mt-0.5 text-body" />
@@ -332,7 +348,42 @@ over each range, its latest committed transactions, and its logo.
 						<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
 					</td>
 					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
-						{position.cost_native === null ? t('common.notKnown') : money(position.cost_native)}
+						<div>
+							{position.cost_native === null ? t('common.notKnown') : money(position.cost_native)}
+						</div>
+						{#if position.cost_source === 'manual'}
+							<span
+								class="block text-caption text-ink-muted"
+								title={position.cost_note || t('holdings.manualCostTitle')}
+							>
+								{t('holdings.manualCostBadge')}{#if position.cost_date}
+									· {day(position.cost_date)}{/if}
+							</span>
+						{/if}
+						{#if oneditcost}
+							<button
+								type="button"
+								onclick={() => oneditcost(holding, position)}
+								aria-label={t(
+									position.cost_source === 'unknown'
+										? 'holdings.setCostBasisAria'
+										: 'holdings.editCostBasisAria',
+									{ symbol: holding.symbol, account: position.account }
+								)}
+								class={cn(
+									'mt-0.5 text-caption font-medium',
+									position.cost_source === 'unknown'
+										? 'text-brand hover:text-brand-hover'
+										: 'text-ink-secondary hover:text-brand'
+								)}
+							>
+								{t(
+									position.cost_source === 'unknown'
+										? 'holdings.setCostBasis'
+										: 'holdings.editCostBasis'
+								)}
+							</button>
+						{/if}
 					</td>
 					<td class="py-2 pl-3 text-right whitespace-nowrap">
 						<Change amount={position.gain_native} percent={position.gain_percent} />

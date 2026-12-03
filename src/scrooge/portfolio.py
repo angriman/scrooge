@@ -64,6 +64,8 @@ from scrooge.storage.money import from_nano
 _CENT = Decimal("0.01")
 _LADDER = ("bill", "bond")  # the types of instrument that are repaid on a day
 Split = tuple[date, int, int]  # the day, and so many new shares for so many old ones
+CostSource = Literal["trades", "manual", "unknown"]
+HoldingCostSource = Literal["trades", "manual", "mixed", "unknown"]
 shared_out = networth.shared_out
 
 
@@ -94,6 +96,9 @@ class Position:
     cost: Decimal | None = None
     gain: Decimal | None = None  # `value` less `cost`
     option: OptionContract | None = None  # contract metadata when `type == "option"`
+    cost_source: CostSource = "unknown"  # "trades" (FIFO), "manual" (override), or "unknown"
+    cost_date: date | None = None  # acquisition date of a manual cost basis, if given
+    cost_note: str = ""  # note attached to a manual cost basis, if any
 
     @property
     def gain_percent(self) -> Decimal | None:
@@ -170,10 +175,23 @@ class Holding:
     maturity: date | None = None  # bills and bonds
     option: OptionContract | None = None  # options
     price_is_trade: bool = False  # any open position valued from a trade price instead of a close
+    cost_source: HoldingCostSource = "unknown"
 
     @property
     def return_percent(self) -> Decimal | None:
         return _percent(self.gain, self.cost)
+
+
+def _holding_cost_source(parts: Sequence[Position]) -> HoldingCostSource:
+    """Aggregate `Position.cost_source` across every account holding one instrument."""
+    sources = {p.cost_source for p in parts}
+    if "unknown" in sources or not sources:
+        return "unknown"
+    if sources == {"trades"}:
+        return "trades"
+    if sources == {"manual"}:
+        return "manual"
+    return "mixed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +287,7 @@ class Portfolio:
                     maturity=next((p.maturity for p in parts if p.maturity is not None), None),
                     option=next((p.option for p in parts if p.option is not None), None),
                     price_is_trade=any(p.price_is_trade for p in parts),
+                    cost_source=_holding_cost_source(parts),
                 )
             )
         return tuple(sorted(holdings, key=lambda h: (-h.value, h.symbol)))
@@ -439,6 +458,34 @@ def positions_with_rates(
     return _build_portfolio(conn, valued, currency, last_rates, (None, True, None))
 
 
+def _position_cost(
+    override: store.ManualCost | None,
+    its_lots: Sequence[tuple[date, Decimal]] | None,
+    native: str,
+    into: str,
+    rates: tuple[
+        Mapping[str, Sequence[Decimal]],
+        Mapping[str, Sequence[Decimal]],
+        Mapping[date, int],
+    ],
+) -> tuple[Decimal | None, Decimal | None, CostSource, date | None, str]:
+    """Resolve `(cost_native, cost, cost_source, cost_date, cost_note)` for one position."""
+    on_days, last_rates, index = rates
+    if override is not None:
+        cost_native = override.cost.quantize(_CENT)
+        converted = (
+            _converted([(override.day, override.cost)], native, into, on_days, index)
+            if override.day is not None
+            else networth.convert([override.cost], native, into, last_rates)[0].quantize(_CENT)
+        )
+        return cost_native, converted, "manual", override.day, override.note
+    if its_lots is not None:
+        cost_native = sum((c for _, c in its_lots), Decimal(0)).quantize(_CENT)
+        converted = _converted(its_lots, native, into, on_days, index)
+        return cost_native, converted, "trades", None, ""
+    return None, None, "unknown", None, ""
+
+
 def _build_portfolio(
     conn: sqlite3.Connection,
     valued: networth.Valued,
@@ -477,28 +524,36 @@ def _build_portfolio(
     }
     trades = networth.lot_trades(conn) if market is None else market.lots
     splits = splits_through(conn, last[0])
+    manual_costs = store.position_costs(conn)
     held_ids = [series.instrument_id for series in held if series.instrument_id is not None]
+    overrides = [manual_costs.get((s.account_id, i)) for s, i in zip(held, held_ids, strict=True)]
     traded = [
         [t for t in trades.get((s.account_id, i), ()) if t.day <= valued.through[s.owner]]
         for s, i in zip(held, held_ids, strict=True)
     ]
     lots = [
-        _lots(
+        None
+        if override is not None
+        else _lots(
             made_of,
             splits[i],
             s.quantity or Decimal(0),
             last[0],
             allow_short=instruments[i][2] == "option",
         )
-        for s, i, made_of in zip(held, held_ids, traded, strict=True)
+        for s, i, made_of, override in zip(held, held_ids, traded, overrides, strict=True)
     ]
-    bought = sorted({day for each in lots for day, _ in each or ()})
+    bought = sorted(
+        {day for each in lots for day, _ in each or ()}
+        | {o.day for o in overrides if o is not None and o.day is not None}
+    )
     on_days = networth.rates_on(conn, bought, market=market) if bought else {}
     index = {day: n for n, day in enumerate(bought)}
+    rate_bundle = (on_days, last_rates, index)
     positions: list[Position] = []
     bills: list[tuple[Position, list[networth.LotTrade]]] = []
-    for series, instrument, value, made_of, its_lots in zip(
-        held, held_ids, values, traded, lots, strict=True
+    for series, instrument, value, made_of, its_lots, override in zip(
+        held, held_ids, values, traded, lots, overrides, strict=True
     ):
         (
             symbol,
@@ -524,13 +579,8 @@ def _build_portfolio(
         quote = series.quote
         quantity = series.quantity or Decimal(0)
         worth = series.values[-1].quantize(_CENT)
-        cost = (
-            None if its_lots is None else sum((c for _, c in its_lots), Decimal(0)).quantize(_CENT)
-        )
-        converted = (
-            None
-            if its_lots is None
-            else _converted(its_lots, series.currency, currency, on_days, index)
+        cost, converted, cost_source, cost_date, cost_note = _position_cost(
+            override, its_lots, series.currency, currency, rate_bundle
         )
         positions.append(
             Position(
@@ -553,6 +603,9 @@ def _build_portfolio(
                 cost=converted,
                 gain=None if converted is None else value - converted,
                 option=option,
+                cost_source=cost_source,
+                cost_date=cost_date,
+                cost_note=cost_note,
             )
         )
         if kind in _LADDER:

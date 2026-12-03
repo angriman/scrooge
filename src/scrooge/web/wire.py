@@ -369,6 +369,9 @@ def _position(position: portfolio.Position) -> JSON:
         "cost_native": number(position.cost_native),
         "gain_native": number(position.gain_native),
         "gain_percent": number(position.gain_percent),
+        "cost_source": position.cost_source,
+        "cost_date": day(position.cost_date),
+        "cost_note": position.cost_note,
     }
 
 
@@ -448,6 +451,7 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
                 "cost": number(h.cost),
                 "gain": number(h.gain),
                 "return_percent": number(h.return_percent),
+                "cost_source": h.cost_source,
                 "returns": _returns(returned.holdings.get((h.symbol, h.currency, h.asset))),
                 "positions": [
                     {**_position(p), "returns": _returns(returned.positions.get(p))}

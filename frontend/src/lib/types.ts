@@ -221,6 +221,8 @@ export interface Attention {
 	behind: Account[];
 	/** Lines of statements whose figures differ from those worked out here. */
 	differ: number;
+	/** Open positions missing a cost basis (`cost_source === 'unknown'`). */
+	unknown_cost?: number;
 	/** What `RecurringChange.change` is in. */
 	currency: string;
 	/** The category of the rows no rule matched (`unmatched` in the config); null: none. */
@@ -251,6 +253,12 @@ export interface RecurringChange {
 	alone: boolean;
 }
 
+/** How a position's cost basis was determined. */
+export type CostSource = 'trades' | 'manual' | 'unknown';
+
+/** How a holding's aggregated cost basis was determined across its accounts. */
+export type HoldingCostSource = 'trades' | 'manual' | 'mixed' | 'unknown';
+
 /** One instrument in one account (src/scrooge/portfolio.py `Position`). Native figures are in
  * the instrument's currency; `value` is in the currency asked for. */
 export interface Position {
@@ -267,6 +275,9 @@ export interface Position {
 	cost_native: Amount | null;
 	gain_native: Amount | null;
 	gain_percent: Amount | null;
+	cost_source: CostSource;
+	cost_date: Day | null;
+	cost_note: string;
 	/** What it returned, in the currency asked for. */
 	returns: HoldingReturns | null;
 }
@@ -301,6 +312,7 @@ export interface HeldInstrument {
 	cost: Amount | null;
 	gain: Amount | null;
 	return_percent: Amount | null;
+	cost_source: HoldingCostSource;
 	/** What it returned, every account together, in the currency asked for. */
 	returns: HoldingReturns | null;
 	positions: Position[];

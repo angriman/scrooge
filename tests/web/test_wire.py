@@ -79,3 +79,39 @@ def test_securities_worth_nothing_in_all_have_shares_of_zero() -> None:
     assert sent["holdings"] == []
     assert sent["spread"] == {by: [] for by in portfolio.SPREADS}
     assert wire._of_securities([Decimal(5), Decimal(-5)], Decimal(0)) == ["0", "0"]
+
+
+def test_position_and_holding_wire_include_cost_source_date_and_note() -> None:
+    pos = portfolio.Position(
+        owner="Lukas",
+        account="IBKR USD",
+        symbol="WIDG",
+        name="Widget",
+        type="etf",
+        asset=networth.ETFS,
+        currency="USD",
+        quantity=Decimal(10),
+        price=Decimal(55),
+        price_day=date(2026, 9, 30),
+        price_is_trade=False,
+        maturity=None,
+        value_native=Decimal("550.00"),
+        value=Decimal("440.00"),
+        cost_native=Decimal("500.00"),
+        gain_native=Decimal("50.00"),
+        cost=Decimal("400.00"),
+        gain=Decimal("40.00"),
+        cost_source="manual",
+        cost_date=date(2025, 6, 1),
+        cost_note="opening lot",
+    )
+    held = portfolio.Portfolio("CHF", date(2026, 9, 30), (pos,), ())
+    sent = wire.holdings(held)
+    holdings_list = sent["holdings"]
+    assert isinstance(holdings_list, list)
+    [item] = holdings_list
+    assert item["cost_source"] == "manual"
+    [wired_pos] = item["positions"]
+    assert wired_pos["cost_source"] == "manual"
+    assert wired_pos["cost_date"] == "2025-06-01"
+    assert wired_pos["cost_note"] == "opening lot"

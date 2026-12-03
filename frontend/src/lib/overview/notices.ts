@@ -5,7 +5,8 @@ import { t } from '#lib/i18n/index.svelte.js';
 import type { Attention, RecurringChange } from '#lib/types.js';
 
 /** What a line is about: its icon goes by it. */
-export type NoticeKind = 'staged' | 'behind' | 'differ' | 'uncategorised' | 'up' | 'new';
+export type NoticeKind =
+	'staged' | 'behind' | 'differ' | 'missing_cost' | 'uncategorised' | 'up' | 'new';
 
 /** One line of the strip: what waits, and where it is dealt with. */
 export interface NoticeLine {
@@ -29,6 +30,7 @@ export interface NoticeOptions {
 export interface NoticeLinks {
 	importing: (owner: string) => string;
 	checks: string;
+	investments?: string;
 	transactions: (query: Record<string, string>) => string;
 }
 
@@ -102,6 +104,22 @@ export function noticeLines(
 				count: attention.differ
 			}),
 			action: { label: t('notices.reviewThem'), href: links.checks }
+		});
+	}
+	if (attention.unknown_cost) {
+		lines.push({
+			key: 'missing_cost',
+			kind: 'missing_cost',
+			tone: 'caution',
+			text: t(attention.unknown_cost === 1 ? 'notices.missingCostOne' : 'notices.missingCostMany', {
+				count: attention.unknown_cost
+			}),
+			action: links.investments
+				? {
+						label: t(options.readOnly ? 'notices.seeThem' : 'notices.setCostBasis'),
+						href: links.investments
+					}
+				: undefined
 		});
 	}
 	const unmatched = attention.unmatched ?? t('notices.uncategorisedFallback');

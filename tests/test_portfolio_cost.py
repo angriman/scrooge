@@ -10,8 +10,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from scrooge import categories, networth, portfolio
-from scrooge.models import Holding, Kind, OptionContract, SecurityTrade
+from scrooge import categories, costbasis, holding_returns, networth, portfolio, staging
+from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, TypedHolding
 from scrooge.networth import BILLS, ETFS, OPTIONS, PENSION, STOCKS, LotTrade
 from scrooge.portfolio import Portfolio, Position
 from scrooge.storage import db, holdings, store
@@ -700,3 +700,142 @@ def test_short_and_long_options_value_with_multiplier_and_positive_short_gain_pe
     in_chf = portfolio.run(conn, currency="CHF")
     assert in_chf.total == D("-204.00")
     assert in_chf.gain == D("204.00")  # (+105 + +150) * 0.80 = +204 CHF
+
+
+# -------------------------------------------------------------------- manual cost basis
+
+
+def test_manual_cost_basis_resolves_unknown_opening_typed_and_in_kind_positions(
+    conn: sqlite3.Connection,
+) -> None:
+    # 1. Opening shares before history (4 bought, 10 printed -> unknown FIFO cost)
+    base = ibkr(bought("WIDG", "4", "-200", day(15)))
+    printed = (Holding("IBKR USD", "WIDG", "USD", D(10), D(55), D(550), "ETFs"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    # 2. Typed manual position (no trades at all -> unknown FIFO cost)
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=day(15),
+        holding=TypedHolding("TYPD", D(5), "USD"),
+    )
+    price(conn, "TYPD", day(30), "40")
+    rate(conn, "USD", day(1), "0.80")
+    rate(conn, "USD", day(25), "0.90")
+
+    before = portfolio.run(conn, currency="CHF")
+    assert before.unknown_cost == 2
+    assert {p.symbol: p.cost_source for p in before.positions} == {
+        "WIDG": "unknown",
+        "TYPD": "unknown",
+    }
+    assert {h.symbol: h.cost_source for h in before.holdings} == {
+        "WIDG": "unknown",
+        "TYPD": "unknown",
+    }
+
+    # Set manual cost with date (converts at day(1) rate 0.80) and without date (valuation day 0.90)
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="WIDG",
+        amount="500",
+        day=day(5),
+        note="opening lot",
+        now=NOW,
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        symbol="TYPD",
+        amount="30",
+        basis="per_share",
+        now=NOW,
+    )
+
+    after = agrees_with_net_worth(conn, None, "CHF")
+    assert after.unknown_cost == 0
+    by_sym = {p.symbol: p for p in after.positions}
+    # WIDG: value 550 * 0.90 = 495 CHF; cost 500 * 0.80 = 400 CHF -> gain +95 CHF
+    assert by_sym["WIDG"].cost_source == "manual"
+    assert by_sym["WIDG"].cost_date == day(5)
+    assert by_sym["WIDG"].cost_note == "opening lot"
+    assert (by_sym["WIDG"].cost_native, by_sym["WIDG"].gain_native) == (D("500.00"), D("50.00"))
+    assert (by_sym["WIDG"].cost, by_sym["WIDG"].gain) == (D("400.00"), D("95.00"))
+    # TYPD: qty 5 * 30 = 150 USD; no cost_date -> converted at valuation day rate 0.90 = 135 CHF
+    assert by_sym["TYPD"].cost_source == "manual"
+    assert by_sym["TYPD"].cost_date is None
+    assert (by_sym["TYPD"].cost_native, by_sym["TYPD"].cost) == (D("150.00"), D("135.00"))
+    assert after.cost == D("535.00")
+    assert after.gain == D("140.00")
+    assert after.return_percent == D("26.17")
+
+    # Holding returns picks up unrealised gain from manual cost
+    valued = networth.value(conn, None)
+    returned = holding_returns.run(conn, valued, after)
+    assert returned.positions[by_sym["WIDG"]].unrealised == D("95.00")
+    assert returned.positions[by_sym["TYPD"]].unrealised == D("45.00")
+
+    # Clearing reverts cleanly back to unknown
+    costbasis.clear_cost(conn, owner=OWNER, account="IBKR USD", symbol="WIDG")
+    reverted = portfolio.run(conn, currency="CHF")
+    assert reverted.unknown_cost == 1
+    assert {p.symbol: p.cost_source for p in reverted.positions}["WIDG"] == "unknown"
+
+
+def test_manual_cost_basis_multi_account_holding_cost_source_and_bill_interest(
+    conn: sqlite3.Connection,
+) -> None:
+    base = ibkr(bought("WIDG", "4", "-200", day(15)), bill("10000", "-9850", day(15)))
+    printed = (
+        Holding("IBKR USD", "WIDG", "USD", D(10), D(55), D(550), "ETFs"),
+        Holding("IBKR USD", "912797ZZ1", "USD", D(10000), D("98.725"), D("9872.50"), "Bonds"),
+    )
+    close(
+        conn,
+        replace(base, extraction=replace(base.extraction, holdings=printed)),
+        account(
+            "revolut",
+            "Revolut USD",
+            "USD",
+            "100",
+            bought("WIDG", "2", "-100", day(15), account="Revolut USD"),
+        ),
+    )
+    price(conn, "WIDG", day(30), "55")
+
+    before = portfolio.run(conn, currency="USD")
+    by_h = {h.symbol: h for h in before.holdings}
+    assert by_h["WIDG"].cost_source == "unknown"
+    assert by_h["WIDG"].cost is None
+    assert by_h["912797ZZ1"].cost_source == "trades"
+
+    # Fix IBKR USD WIDG -> Revolut USD is "trades", IBKR USD is "manual" -> Holding is "mixed"
+    costbasis.set_cost(conn, owner=OWNER, account="IBKR USD", symbol="WIDG", amount="480", now=NOW)
+    # Also override bill cost to check Rung.interest picks it up
+    costbasis.set_cost(
+        conn, owner=OWNER, account="IBKR USD", symbol="912797ZZ1", amount="9800", now=NOW
+    )
+    after = portfolio.run(conn, currency="USD")
+    by_h = {h.symbol: h for h in after.holdings}
+    assert by_h["WIDG"].cost_source == "mixed"
+    assert (by_h["WIDG"].cost, by_h["WIDG"].gain) == (D("580.00"), D("80.00"))
+    assert by_h["912797ZZ1"].cost_source == "manual"
+    assert after.ladder[0].interest == D("200.00")
+
+    # Override Revolut USD too -> all manual -> Holding is "manual"
+    costbasis.set_cost(
+        conn, owner=OWNER, account="Revolut USD", symbol="WIDG", amount="110", now=NOW
+    )
+    both_manual = {h.symbol: h for h in portfolio.run(conn, currency="USD").holdings}
+    assert both_manual["WIDG"].cost_source == "manual"
+    assert both_manual["WIDG"].cost == D("590.00")
+
+    # Clearing bill override restores FIFO trades cost & interest
+    costbasis.clear_cost(conn, owner=OWNER, account="IBKR USD", symbol="912797ZZ1")
+    restored = portfolio.run(conn, currency="USD")
+    assert restored.ladder[0].interest == D("150.00")
+    assert {h.symbol: h for h in restored.holdings}["912797ZZ1"].cost_source == "trades"

@@ -1,6 +1,6 @@
-"""`scrooge init | import | commit | statements | uncommit | discard | balance | position | close |
-keep | logo | prices | query | serve | password | publish | migrate-files | doctor | migrate |
-backup`: the database from the terminal.
+"""`scrooge init | import | commit | statements | uncommit | discard | balance | position | cost |
+close | keep | logo | prices | query | serve | password | publish | migrate-files | doctor |
+migrate | backup`: the database from the terminal.
 
     scrooge init              first run: ask who you are and make your setup in users/<name>/,
                               its database too (--container: for the app in a container, its
@@ -16,7 +16,9 @@ backup`: the database from the terminal.
                               between its certificates, held on a day (--remove: take it back)
     scrooge position <account> <YYYY-MM-DD> <symbol> <quantity> <currency>
                               type how many shares of one stock or ETF it held on a day
-                              (--remove: take it back)
+                              (--remove: take it back; --cost: set its manual cost basis)
+    scrooge cost [<account> <symbol> [<amount> [<currency>]]]
+                              list, view, set or clear (--remove) a manual cost basis
     scrooge close <account> <YYYY-MM-DD>
                               close an account on a day it held nothing at the end of: its
                               history stays, listed apart (--reopen: open it again)
@@ -163,6 +165,7 @@ from scrooge import (
     classification,
     closing,
     configfile,
+    costbasis,
     doctor,
     dryrun,
     importing,
@@ -171,6 +174,7 @@ from scrooge import (
     networth,
     onboarding,
     pipeline,
+    portfolio,
     prices,
     publish,
     query,
@@ -198,6 +202,7 @@ COMMANDS = (
     "discard",
     "balance",
     "position",
+    "cost",
     "close",
     "keep",
     "logo",
@@ -314,29 +319,8 @@ def _parser() -> argparse.ArgumentParser:
     typed.add_argument(
         "--remove", action="store_true", help="remove the balance typed for that day instead"
     )
-    held = commands.add_parser(
-        "position", parents=[shared], help="type how many shares an account held"
-    )
-    held.add_argument(
-        "account",
-        help="an account without statements, or one an export that states no holdings feeds "
-        "(Schwab)",
-    )
-    held.add_argument("day", type=date.fromisoformat, help="the day, as YYYY-MM-DD")
-    held.add_argument("symbol", help="the ticker, as Yahoo knows it (e.g. AAPL, NESN.SW)")
-    held.add_argument(
-        "quantity", type=_quantity, nargs="?", help="shares held at the end of that day; 0: none"
-    )
-    held.add_argument("currency", nargs="?", help="the currency it trades in: USD, CHF, ...")
-    held.add_argument(
-        "--remove", action="store_true", help="remove what was typed of it that day instead"
-    )
-    held.add_argument(
-        "--tab",
-        choices=("Stocks", "ETFs"),
-        help="for an instrument not known yet (default: Stocks); a known one keeps its own",
-    )
-    _rules_flags(held)
+    _position_parser(commands, shared)
+    _cost_parser(commands, shared)
     _close_parser(commands, shared)
     keep = commands.add_parser("keep", parents=[files], help="keep the files of stored statements")
     keep.add_argument(
@@ -382,6 +366,84 @@ def _parser() -> argparse.ArgumentParser:
     )
     _care_parsers(commands, setup, files)
     return parser
+
+
+def _position_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser], shared: argparse.ArgumentParser
+) -> None:
+    held = commands.add_parser(
+        "position", parents=[shared], help="type how many shares an account held"
+    )
+    held.add_argument(
+        "account",
+        help="an account without statements, or one an export that states no holdings feeds "
+        "(Schwab)",
+    )
+    held.add_argument("day", type=date.fromisoformat, help="the day, as YYYY-MM-DD")
+    held.add_argument("symbol", help="the ticker, as Yahoo knows it (e.g. AAPL, NESN.SW)")
+    held.add_argument(
+        "quantity", type=_quantity, nargs="?", help="shares held at the end of that day; 0: none"
+    )
+    held.add_argument("currency", nargs="?", help="the currency it trades in: USD, CHF, ...")
+    held.add_argument(
+        "--remove", action="store_true", help="remove what was typed of it that day instead"
+    )
+    held.add_argument(
+        "--tab",
+        choices=("Stocks", "ETFs"),
+        help="for an instrument not known yet (default: Stocks); a known one keeps its own",
+    )
+    held.add_argument(
+        "--cost",
+        help="optional manual total cost basis in the position's currency",
+    )
+    held.add_argument(
+        "--cost-date",
+        type=date.fromisoformat,
+        help="acquisition date for --cost FX conversion, as YYYY-MM-DD",
+    )
+    held.add_argument(
+        "--cost-note",
+        default="",
+        help="optional note stored alongside --cost",
+    )
+    _rules_flags(held)
+
+
+def _cost_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser], shared: argparse.ArgumentParser
+) -> None:
+    cost = commands.add_parser(
+        "cost", parents=[shared], help="set, view or clear a manual cost basis"
+    )
+    cost.add_argument("account", nargs="?", help="the account holding the position")
+    cost.add_argument("symbol", nargs="?", help="the instrument symbol (e.g. AAPL, WIDG)")
+    cost.add_argument(
+        "amount",
+        nargs="?",
+        help="total cost (or average cost per share with --per-share) in the holding's currency",
+    )
+    cost.add_argument(
+        "currency",
+        nargs="?",
+        help="currency code (optional unless the symbol exists in multiple currencies)",
+    )
+    cost.add_argument(
+        "--per-share",
+        action="store_true",
+        help="interpret amount as average cost per share instead of total cost",
+    )
+    cost.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        help="acquisition date for FX conversion, as YYYY-MM-DD",
+    )
+    cost.add_argument("--note", default="", help="optional note for this manual cost basis")
+    cost.add_argument(
+        "--remove",
+        action="store_true",
+        help="remove the manual cost basis and fall back to automatic FIFO lots",
+    )
 
 
 def _close_parser(
@@ -933,17 +995,17 @@ def _check_copy(path: Path) -> None:
 
 def _for_owner(session: _Session, args: argparse.Namespace, config: dict[str, object]) -> int:
     """The commands about one person's statements."""
-    if args.command == "import":
-        return _import(session, args, config)
-    if args.command == "commit":
-        return _commit(session)
-    if args.command == "statements":
-        return _statements(session)
-    if args.command in ("uncommit", "discard"):
-        return _take_back(session, args)
-    if args.command == "close":
-        return _close(session, args)
-    return _typed(session, args, config)
+    handlers: dict[str, Callable[[], int]] = {
+        "import": lambda: _import(session, args, config),
+        "commit": lambda: _commit(session),
+        "statements": lambda: _statements(session),
+        "uncommit": lambda: _take_back(session, args),
+        "discard": lambda: _take_back(session, args),
+        "close": lambda: _close(session, args),
+        "cost": lambda: _cost(session, args),
+    }
+    handler = handlers.get(args.command)
+    return handler() if handler is not None else _typed(session, args, config)
 
 
 def _take_back(session: _Session, args: argparse.Namespace) -> int:
@@ -983,6 +1045,91 @@ def _close(session: _Session, args: argparse.Namespace) -> int:
     return OK
 
 
+def _cost(session: _Session, args: argparse.Namespace) -> int:
+    """`cost`: list, view, set or clear a manual cost basis override."""
+    conn, owner, out = session.conn, session.owner, session.console.out
+    if args.account is None:
+        if args.remove or args.per_share or args.date is not None or args.note:
+            msg = "`cost` needs an account and symbol with those flags"
+            raise costbasis.CostBasisError(msg)
+        return _list_costs(conn, owner, out)
+    if args.symbol is None:
+        msg = "`cost` needs both account and symbol"
+        raise costbasis.CostBasisError(msg)
+    if args.remove:
+        if args.amount is not None:
+            msg = "`cost --remove` takes no amount: it removes the manual cost basis"
+            raise costbasis.CostBasisError(msg)
+        symbol, currency = costbasis.clear_cost(
+            conn, owner=owner, account=args.account, symbol=args.symbol, currency=args.currency
+        )
+        out.write(
+            f"Removed manual cost basis for {symbol} ({currency}) in {args.account} of {owner}.\n"
+        )
+        return OK
+    if args.amount is None:
+        found = costbasis.get_cost(
+            conn, owner=owner, account=args.account, symbol=args.symbol, currency=args.currency
+        )
+        if found is None:
+            out.write(f"No manual cost basis set for {args.symbol} in {args.account} of {owner}.\n")
+            return OK
+        _print_cost_entry(found, out)
+        return OK
+    entry = costbasis.set_cost(
+        conn,
+        owner=owner,
+        account=args.account,
+        symbol=args.symbol,
+        amount=args.amount,
+        currency=args.currency,
+        basis="per_share" if args.per_share else "total",
+        day=args.date,
+        note=args.note,
+        now=session.now,
+    )
+    on = f" (as of {entry.day})" if entry.day is not None else ""
+    out.write(
+        f"{entry.account} of {entry.owner}: cost basis for {entry.symbol} set to "
+        f"{entry.cost:,.2f} {entry.currency}{on}.\n"
+    )
+    return OK
+
+
+def _list_costs(conn: sqlite3.Connection, owner: str, out: TextIO) -> int:
+    entries = costbasis.list_costs(conn, owner=owner) if store.owner_id(conn, owner) else ()
+    missing: list[portfolio.Position] = []
+    if store.owner_id(conn, owner) is not None:
+        try:
+            held = portfolio.run(conn, owner=owner, currency=networth.BASE)
+            missing = [p for p in held.positions if p.cost_source == "unknown"]
+        except networth.MissingRateError:
+            missing = []
+    if not entries and not missing:
+        out.write(f"No manual cost bases and no missing-cost positions for {owner}.\n")
+        return OK
+    if entries:
+        out.write(f"Manual cost bases for {owner}:\n")
+        for entry in entries:
+            out.write("  ")
+            _print_cost_entry(entry, out)
+    if missing:
+        out.write(f"Positions missing cost basis for {owner}:\n")
+        out.writelines(
+            f"  {pos.account}  {pos.symbol}  ({pos.quantity} {pos.currency})\n" for pos in missing
+        )
+    return OK
+
+
+def _print_cost_entry(entry: costbasis.Entry, out: TextIO) -> None:
+    parts = [f"{entry.account}  {entry.symbol}  {entry.cost:,.2f} {entry.currency}"]
+    if entry.day is not None:
+        parts.append(f"date={entry.day}")
+    if entry.note:
+        parts.append(f"note={entry.note!r}")
+    out.write("  ".join(parts) + "\n")
+
+
 def _typed(session: _Session, args: argparse.Namespace, config: dict[str, object]) -> int:
     """`balance` and `position`: what an account held on a day, where no statement says it.
 
@@ -993,7 +1140,7 @@ def _typed(session: _Session, args: argparse.Namespace, config: dict[str, object
     figure = args.quantity if position else args.amount
     where = typed.Where(owner, args.account, args.day)
     if args.remove:
-        if figure is not None:
+        if figure is not None or (position and args.cost is not None):
             msg = f"`{args.command} --remove` takes no figure: it removes the one typed"
             raise StagingError(msg)
         symbol = ""
@@ -1010,8 +1157,28 @@ def _typed(session: _Session, args: argparse.Namespace, config: dict[str, object
         raise StagingError(msg)
     today = session.now.date()
     if position:
+        if args.cost is None and (args.cost_date is not None or args.cost_note):
+            msg = "`--cost-date` and `--cost-note` require `--cost`"
+            raise StagingError(msg)
         holding = TypedHolding(args.symbol, args.quantity, args.currency, args.tab)
         kept = typed.position(conn, where, holding, today, _instruments(args, config))
+        if args.cost is not None:
+            entry = costbasis.set_cost(
+                conn,
+                owner=owner,
+                account=args.account,
+                symbol=kept.symbol,
+                amount=args.cost,
+                currency=kept.currency,
+                day=args.cost_date,
+                note=args.cost_note,
+                now=session.now,
+            )
+            out.write(
+                f"{args.account} of {owner}: {args.quantity} {kept.symbol} on {args.day} "
+                f"(cost basis {entry.cost:,.2f} {entry.currency}).\n"
+            )
+            return OK
         out.write(f"{args.account} of {owner}: {args.quantity} {kept.symbol} on {args.day}.\n")
         return OK
     currency = typed.balance(conn, where, args.amount, args.currency, today)
