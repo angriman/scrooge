@@ -207,6 +207,63 @@ def test_the_holdings_beyond_the_largest_are_one_line(conn: sqlite3.Connection) 
     assert overview.TOP == 10
 
 
+def test_holdings_below_one_percent_are_folded_into_rest_without_crowding_larger_positions(
+    conn: sqlite3.Connection,
+) -> None:
+    # Total net worth = 10,000 USD:
+    # BIG (+2000, +20%), TINY_POS (+50, +0.5%), TINY_NEG (-40, -0.4%), BIG_NEG (-200, -2.0%).
+    close(
+        conn,
+        ibkr(
+            bought("BIG", "20", "-2000", day(15)),
+            bought("TINY_POS", "1", "-50", day(15), asset_tab="Stocks"),
+            bought("TINY_NEG", "-1", "40", day(15), asset_tab="Stocks"),
+            bought("BIG_NEG", "-2", "200", day(15), asset_tab="Stocks"),
+            opening="10000",
+        ),
+    )
+    price(conn, "BIG", day(30), "100")
+    price(conn, "TINY_POS", day(30), "50")
+    price(conn, "TINY_NEG", day(30), "40")
+    price(conn, "BIG_NEG", day(30), "100")
+    shown = overview.run(conn, currency="USD", top=2)
+    assert shown.total == D("10000.00")
+    # Sub-1% rows do not crowd out BIG_NEG (-2.00%) even when top=2.
+    assert [(h.symbol, h.value, h.share) for h in shown.top] == [
+        ("BIG", D("2000.00"), D("20.00")),
+        ("BIG_NEG", D("-200.00"), D("-2.00")),
+    ]
+    assert shown.rest == Rest(2, D("10.00"), D("0.10"))
+    assert sum(h.value for h in shown.top) + shown.rest.value == shown.securities.value
+    assert sum(h.share or 0 for h in shown.top) + (shown.rest.share or 0) == shown.securities.share
+
+
+def test_holdings_fall_back_when_every_holding_is_below_one_percent(
+    conn: sqlite3.Connection,
+) -> None:
+    # Total net worth = 10,000 USD; both holdings are <1% (+0.60% and +0.30%).
+    close(
+        conn,
+        ibkr(
+            bought("SMAL", "1", "-60", day(15)),
+            bought("TINY", "1", "-30", day(15), asset_tab="Stocks"),
+            opening="10000",
+        ),
+    )
+    price(conn, "SMAL", day(30), "60")
+    price(conn, "TINY", day(30), "30")
+    shown = overview.run(conn, currency="USD")
+    assert [(h.symbol, h.share) for h in shown.top] == [
+        ("SMAL", D("0.60")),
+        ("TINY", D("0.30")),
+    ]
+    assert shown.rest is None
+    # Top limit still applies on the all-<1% fallback.
+    capped = overview.run(conn, currency="USD", top=1)
+    assert [h.symbol for h in capped.top] == ["SMAL"]
+    assert capped.rest == Rest(1, D("30.00"), D("0.30"))
+
+
 def test_what_is_worth_nothing_on_the_last_day_is_not_listed(conn: sqlite3.Connection) -> None:
     close(
         conn,

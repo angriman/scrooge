@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Holding } from '#lib/types.js';
 import Holdings from './Holdings.svelte';
-import { allHoldingsHref, holdingHref } from './holdings.js';
+import { allHoldingsHref, holdingHref, visibleHoldings } from './holdings.js';
 
 const address = (search = '') => new URL(`http://127.0.0.1/app${search}`);
 
@@ -53,6 +53,42 @@ describe('holdingHref', () => {
 	});
 });
 
+describe('visibleHoldings', () => {
+	const make = (symbol: string, share: string | null, value = '100.00'): Holding => ({
+		symbol,
+		name: symbol,
+		asset: 'Stocks',
+		type: 'stock',
+		currency: 'USD',
+		maturity: null,
+		value,
+		share
+	});
+
+	it('hides holdings with abs(share) < 1 while keeping >= 1%, <= -1%, and null shares', () => {
+		const items = [
+			make('BIG', '11.0', '1100.00'),
+			make('EDGE_POS', '1.0', '100.00'),
+			make('TINY_POS', '0.9', '90.00'),
+			make('TINY_NEG', '-0.9', '-90.00'),
+			make('EDGE_NEG', '-1.0', '-100.00'),
+			make('NULL_SHARE', null, '50.00')
+		];
+		expect(visibleHoldings(items).map((h) => h.symbol)).toEqual([
+			'BIG',
+			'EDGE_POS',
+			'EDGE_NEG',
+			'NULL_SHARE'
+		]);
+	});
+
+	it('falls back to all holdings when every holding is below 1%', () => {
+		const tiny = [make('A', '0.6', '60.00'), make('B', '-0.3', '-30.00')];
+		expect(visibleHoldings(tiny).map((h) => h.symbol)).toEqual(['A', 'B']);
+		expect(visibleHoldings([])).toEqual([]);
+	});
+});
+
 describe('Holdings.svelte rendering', () => {
 	const top: Holding[] = [
 		{
@@ -77,7 +113,7 @@ describe('Holdings.svelte rendering', () => {
 		}
 	];
 
-	it('omits the restSummary footer when rest is present while keeping title, count, Share bar, and lg:h-160', () => {
+	it('omits the restSummary footer when rest is present while keeping title, count, Share bar, and lg:max-h-160', () => {
 		const { body } = render(Holdings, {
 			props: {
 				top,
@@ -87,9 +123,11 @@ describe('Holdings.svelte rendering', () => {
 				url: address()
 			}
 		});
-		expect(body).toContain('lg:h-160');
+		expect(body).toContain('lg:max-h-160');
+		expect(body).not.toContain('lg:h-160');
 		expect(body).toContain('Largest holdings');
 		expect(body).toContain('2 of 3');
+		expect(body).toContain('All holdings');
 		expect(body).toContain('11.0%');
 		expect(body).toContain('−1.0%');
 		expect(body).toContain('w-20');
@@ -97,5 +135,63 @@ describe('Holdings.svelte rendering', () => {
 		expect(body).not.toContain('The other');
 		expect(body).not.toContain('−685');
 		expect(body).not.toContain('−1.9%');
+	});
+
+	it('hides sub-1% rows while keeping the shown-of-total count even when rest is null', () => {
+		const withTiny: Holding[] = [
+			...top,
+			{
+				symbol: 'DUST',
+				name: 'Tiny Position',
+				asset: 'Stocks',
+				type: 'stock',
+				currency: 'USD',
+				maturity: null,
+				value: '120.00',
+				share: '0.4'
+			}
+		];
+		const { body } = render(Holdings, {
+			props: {
+				top: withTiny,
+				rest: null,
+				logos: {},
+				currency: 'EUR',
+				url: address()
+			}
+		});
+		expect(body).toContain('Largest holdings');
+		expect(body).toContain('2 of 3');
+		expect(body).toContain('Acme Corp');
+		expect(body).toContain('Short Option');
+		expect(body).not.toContain('Tiny Position');
+		expect(body).toContain('All holdings');
+	});
+
+	it('falls back to showing holdings when all are below 1%', () => {
+		const allTiny: Holding[] = [
+			{
+				symbol: 'DUST',
+				name: 'Tiny Position',
+				asset: 'Stocks',
+				type: 'stock',
+				currency: 'USD',
+				maturity: null,
+				value: '120.00',
+				share: '0.4'
+			}
+		];
+		const { body } = render(Holdings, {
+			props: {
+				top: allTiny,
+				rest: null,
+				logos: {},
+				currency: 'EUR',
+				url: address()
+			}
+		});
+		expect(body).toContain('Holdings');
+		expect(body).toContain('Tiny Position');
+		expect(body).not.toContain('No securities held.');
 	});
 });
