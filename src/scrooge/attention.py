@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -108,19 +109,31 @@ def _changed(
     return "up", rise, since
 
 
-def changes(conn: sqlite3.Connection, *, owner: str | None, currency: str) -> Changes:
+def changes(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None,
+    currency: str,
+    active: Sequence[recurring.Payment] | None = None,
+    market: networth.MarketData | None = None,
+) -> Changes:
     """The recurring payments of `owner`, or of everyone, still paid that went up or started
     lately, with what changed in `currency`."""
     last = {person.name: person.last for person in query.people(conn)}
+    payments = (
+        recurring.run(conn, owner=owner, currency=currency).active if active is None else active
+    )
     found = [
         (each, changed)
-        for each in recurring.run(conn, owner=owner, currency=currency).active
+        for each in payments
         if (changed := _changed(each.found, last.get(each.found.owner) or each.found.through))
     ]
     listed: list[Change] = []
     errors: dict[str, networth.MissingRateError] = {}
     if found:
-        rates = networth.rates_on(conn, [max(each.found.through for each, _ in found)])
+        rates = networth.rates_on(
+            conn, [max(each.found.through for each, _ in found)], market=market
+        )
         for each, (kind, paid, since) in found:
             group = each.found
             amount: Decimal | None

@@ -367,7 +367,41 @@ def _accounts(
     }
 
 
-def value(conn: sqlite3.Connection, owner: str | None) -> Valued | None:
+@dataclass(frozen=True, slots=True)
+class MarketData:
+    """Owner-independent market series and committed holdings shared across valuations."""
+
+    closes: Mapping[int, Sequence[tuple[date, int, Decimal]]]
+    close_pairs: Mapping[int, Sequence[tuple[date, Decimal]]]
+    fx_points: Mapping[str, Sequence[tuple[date, Decimal]]]
+    splits: Mapping[int, Sequence[tuple[date, Decimal, Decimal]]]
+    lots: Mapping[tuple[int, int], Sequence[LotTrade]]
+    held: tuple[holdings.Holding, ...]
+    instruments: Mapping[int, tuple[str, str, str, date | None, Decimal]]
+    priced_through: tuple[date, ...]
+
+
+def load_market_data(conn: sqlite3.Connection) -> MarketData:
+    """Load owner-independent closes, FX rates, splits, lot trades, and committed holdings."""
+    closes = _closes(conn)
+    close_pairs = {
+        inst_id: [(day, close) for day, _, close in points] for inst_id, points in closes.items()
+    }
+    return MarketData(
+        closes=closes,
+        close_pairs=close_pairs,
+        fx_points=_fx_points(conn),
+        splits=_splits(conn),
+        lots=lot_trades(conn),
+        held=tuple(holdings.held(conn, committed=True)),
+        instruments=_instruments(conn),
+        priced_through=tuple(_priced_through(conn)),
+    )
+
+
+def value(
+    conn: sqlite3.Connection, owner: str | None, *, market: MarketData | None = None
+) -> Valued | None:
     """Every series of `owner`, or of everyone, up to the newest close or rate stored, or the
     last day committed when that is later; each person carried from their own last day.
 
@@ -378,15 +412,17 @@ def value(conn: sqlite3.Connection, owner: str | None) -> Valued | None:
     typed = _typed_days(conn, owner)
     if not last_days and not typed:
         return None
+    resolved = load_market_data(conn) if market is None else market
     certified = _certified_days(conn, owner)
     accounts = _accounts(conn, last_days, typed, certified)
     through = {account.id: account.through for account in accounts.values()}
     flows = _flows(conn, through)
     anchors = _anchors(conn, through)
-    splits = _splits(conn)
     held = [
-        _carried_from(holding, through[holding.account_id], splits.get(holding.instrument_id, []))
-        for holding in holdings.held(conn, committed=True)
+        _carried_from(
+            holding, through[holding.account_id], resolved.splits.get(holding.instrument_id, ())
+        )
+        for holding in resolved.held
         if holding.account_id in accounts
         and holding.steps
         and holding.steps[0].day <= through[holding.account_id]
@@ -401,7 +437,7 @@ def value(conn: sqlite3.Connection, owner: str | None) -> Valued | None:
             *last_days.values(),
             *(day for _, day in typed.values()),
             *(day for _, day in certified.values()),
-            *_priced_through(conn),
+            *resolved.priced_through,
         ]
     )
     days = _days(min(starts), last)
@@ -413,9 +449,7 @@ def value(conn: sqlite3.Connection, owner: str | None) -> Valued | None:
     ]
     series = _cash(accounts, flows, anchors, days, notes)
     security_notes: list[str] = []
-    series += _securities(conn, accounts, held, days, security_notes)
-    # How far each person is known: their statements; with certificates alone, the later of
-    # those and the figures typed.
+    series += _securities(accounts, held, days, security_notes, resolved)
     known = {name: last_days[name] for name in certificates_only}
     for name, typed_day in typed.values():
         known[name] = max(typed_day, known.get(name, typed_day))
@@ -456,8 +490,10 @@ def _flows(conn: sqlite3.Connection, through: Mapping[int, date]) -> dict[int, d
     fed_by_another = {int(r[0]) for r in rows if not r[4]}
     flows: dict[int, dict[date, _Flow]] = defaultdict(dict)
     for account, day_text, nano, kind, own in rows:
+        if account not in through:
+            continue
         day = date.fromisoformat(day_text)
-        if account not in through or day > through[account]:
+        if day > through[account]:
             continue
         flow = flows[account].get(day, _Flow())
         if not own:
@@ -483,8 +519,10 @@ def _anchors(conn: sqlite3.Connection, through: Mapping[int, date]) -> dict[int,
     ).fetchall()
     anchors: dict[int, dict[date, int]] = defaultdict(dict)
     for account, day_text, nano in rows:
+        if account not in through:
+            continue
         day = date.fromisoformat(day_text)
-        if account in through and day <= through[account]:
+        if day <= through[account]:
             anchors[account][day] = int(nano)
     return anchors
 
@@ -602,14 +640,8 @@ def _carried_from(
     return replace(holding, steps=tuple(steps))
 
 
-def _securities(
-    conn: sqlite3.Connection,
-    accounts: Mapping[int, _Account],
-    held: Sequence[holdings.Holding],
-    days: Sequence[date],
-    notes: list[str],
-) -> list[Series]:
-    instruments = {
+def _instruments(conn: sqlite3.Connection) -> dict[int, tuple[str, str, str, date | None, Decimal]]:
+    return {
         int(r[0]): (
             str(r[1]),
             str(r[2]),
@@ -621,38 +653,52 @@ def _securities(
             "SELECT id, symbol, type, currency, maturity, multiplier FROM instruments"
         )
     }
-    closes = _closes(conn)
-    lots = lot_trades(conn)
+
+
+def _quote_on(points: Sequence[tuple[date, int, Decimal]], target: date) -> Quote | None:
+    if not points:
+        return None
+    if points[-1][0] <= target:
+        day, rank, close = points[-1]
+        return Quote(day, close, rank == _TRADE_PRICE)
+    idx = max(bisect_right([d for d, _, _ in points], target) - 1, 0)
+    day, rank, close = points[idx]
+    return Quote(day, close, rank == _TRADE_PRICE)
+
+
+def _securities(
+    accounts: Mapping[int, _Account],
+    held: Sequence[holdings.Holding],
+    days: Sequence[date],
+    notes: list[str],
+    market: MarketData,
+) -> list[Series]:
     unpriced: set[str] = set()
     series: list[Series] = []
     for holding in held:
         account = accounts[holding.account_id]
-        symbol, kind, currency, maturity, multiplier = instruments[holding.instrument_id]
+        symbol, kind, currency, maturity, multiplier = market.instruments[holding.instrument_id]
         quote = None
         if kind in {"bill", "bond"}:
             trades = [
                 trade
-                for trade in lots.get((holding.account_id, holding.instrument_id), [])
+                for trade in market.lots.get((holding.account_id, holding.instrument_id), ())
                 if trade.day <= account.through
             ]
             values = bill_values(trades, maturity, days)
             if not trades and any(step.quantity for step in holding.steps):
                 notes.append(f"{symbol} was bought before the history starts: it is not counted.")
         else:
-            points = closes.get(holding.instrument_id, [])
-            values = _share_values(
-                holding, [(day, close) for day, _, close in points], days, multiplier=multiplier
-            )
-            quoted = [(day, Quote(day, close, rank == _TRADE_PRICE)) for day, rank, close in points]
-            quote = carried(quoted, days[-1:])[0] if quoted else None
+            points = market.closes.get(holding.instrument_id, ())
+            pairs = market.close_pairs.get(holding.instrument_id, ())
+            values = _share_values(holding, pairs, days, multiplier=multiplier)
+            quote = _quote_on(points, days[-1])
             if any(values) and all(rank == _TRADE_PRICE for _, rank, _ in points):
                 unpriced.add(symbol)
             if not points and any(step.quantity for step in holding.steps):
                 notes.append(f"{symbol} has no price at all: it is not counted.")
         if not any(values):
             continue
-        # Shares (and options, long or short) held before the history starts come into view with
-        # what they are worth on its first day; those opened then do not.
         arrival = None
         start = holding.steps[0]
         has_opening = holding.opening != 0 if kind == "option" else holding.opening > 0
@@ -706,9 +752,15 @@ def _closes(conn: sqlite3.Connection) -> dict[int, list[tuple[date, int, Decimal
     }
 
 
-def closes_on(conn: sqlite3.Connection, days: Sequence[date]) -> dict[int, list[Decimal]]:
+def closes_on(
+    conn: sqlite3.Connection, days: Sequence[date], *, market: MarketData | None = None
+) -> dict[int, list[Decimal]]:
     """instrument -> the close it is valued at on each of `days`, as for net worth: the last
     one on or before the day, the first standing in before it."""
+    if market is not None:
+        return {
+            instrument: carried(pairs, days) for instrument, pairs in market.close_pairs.items()
+        }
     return {
         instrument: carried([(day, close) for day, _, close in points], days)
         for instrument, points in _closes(conn).items()
@@ -828,8 +880,7 @@ def bill_values(
 # ----------------------------------------------------------------------------- currencies
 
 
-def rates_on(conn: sqlite3.Connection, days: Sequence[date]) -> dict[str, list[Decimal]]:
-    """currency -> francs per unit on each day: the last rate on or before it."""
+def _fx_points(conn: sqlite3.Connection) -> dict[str, list[tuple[date, Decimal]]]:
     best: dict[str, dict[date, tuple[int, Decimal]]] = defaultdict(dict)
     rows = conn.execute(
         "SELECT currency, date, rate_to_chf, CASE source WHEN 'manual' THEN 0 ELSE 2 END "
@@ -840,10 +891,18 @@ def rates_on(conn: sqlite3.Connection, days: Sequence[date]) -> dict[str, list[D
         known = best[currency].get(day)
         if known is None or rank < known[0]:
             best[currency][day] = (rank, Decimal(rate))
-    rates = {
-        currency: carried([(day, rate) for day, (_, rate) in sorted(points.items())], days)
+    return {
+        currency: [(day, rate) for day, (_, rate) in sorted(points.items())]
         for currency, points in best.items()
     }
+
+
+def rates_on(
+    conn: sqlite3.Connection, days: Sequence[date], *, market: MarketData | None = None
+) -> dict[str, list[Decimal]]:
+    """currency -> francs per unit on each day: the last rate on or before it."""
+    source = _fx_points(conn) if market is None else market.fx_points
+    rates = {currency: carried(points, days) for currency, points in source.items()}
     rates[BASE] = [Decimal(1)] * len(days)
     return rates
 

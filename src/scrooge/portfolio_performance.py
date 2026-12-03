@@ -33,6 +33,7 @@ from scrooge.performance import (
     DEFAULT_RANGE,
     Days,
     Point,
+    Prepared,
     floors,
     measure,
     on_day,
@@ -206,6 +207,7 @@ class _Span:
     wanted_baselines: tuple[str, ...] = ()
     offered_baselines: tuple[benchmark.BaselineSpec, ...] = ()
     conflicts: frozenset[tuple[str, str]] = frozenset()
+    market: networth.MarketData | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +254,17 @@ def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, 
     return (*kept, others)
 
 
+@dataclass(frozen=True, slots=True)
+class Spec:
+    """Parameters for a `portfolio_performance` query."""
+
+    currency: str = DEFAULT_CURRENCY
+    range_: str = DEFAULT_RANGE
+    selected: Collection[str] | None = None
+    compare: Sequence[str] = ()
+    extra_benchmarks: Sequence[str] = ()
+
+
 def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts and baselines
     conn: sqlite3.Connection,
     *,
@@ -263,18 +276,32 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
     extra_benchmarks: Sequence[str] = (),
 ) -> PortfolioPerformance:
     """Measure portfolio cumulative gain and returns over `range_`, by account and by holding."""
-    offered = benchmark.available(extra_benchmarks)
-    wanted_baselines = benchmark.validate_requested(conn, compare, extra_benchmarks)
-    valued = networth.value(conn, owner)
+    benchmark.validate_requested(conn, compare, extra_benchmarks)
+    return from_valued(
+        conn,
+        Prepared(networth.value(conn, owner)),
+        Spec(currency, range_, selected, compare, extra_benchmarks),
+    )
+
+
+def from_valued(
+    conn: sqlite3.Connection,
+    prepared: Prepared,
+    spec: Spec,
+) -> PortfolioPerformance:
+    """`run` reusing a pre-computed `Prepared` valuation and FX rates."""
+    offered = benchmark.available(spec.extra_benchmarks)
+    wanted_baselines = benchmark.validate_requested(conn, spec.compare, spec.extra_benchmarks)
+    valued = prepared.valued
     all_accounts = _load_accounts(conn)
     conflicts = _conflicting_stems(conn, all_accounts)
     known_keys = _all_account_keys(all_accounts, conflicts)
-    if selected is not None and ALL_ACCOUNTS not in selected:
-        _validate_selected(selected, known_keys)
+    if spec.selected is not None and ALL_ACCOUNTS not in spec.selected:
+        _validate_selected(spec.selected, known_keys)
     if valued is None:
         return PortfolioPerformance(
-            currency,
-            range_,
+            spec.currency,
+            spec.range_,
             None,
             None,
             None,
@@ -289,8 +316,8 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
     grouped = _group_accounts(all_accounts, valued.series, conflicts)
     if not grouped:
         return PortfolioPerformance(
-            currency,
-            range_,
+            spec.currency,
+            spec.range_,
             None,
             None,
             None,
@@ -302,15 +329,15 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
             (),
             available_baselines=offered,
         )
-    choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, selected)
+    choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, spec.selected)
     days = valued.days
-    bounds = range_bounds(range_, days[0], days[-1])
+    bounds = range_bounds(spec.range_, days[0], days[-1])
     through = _covered_through(valued, active_groups)
     if not active_groups or bounds is None:
         base = None if bounds is None else bounds[0]
         return PortfolioPerformance(
-            currency=currency,
-            range=range_,
+            currency=spec.currency,
+            range=spec.range_,
             first=None if base is None else base + _ONE_DAY,
             base=base,
             last=None if bounds is None else bounds[1],
@@ -328,21 +355,24 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, accounts an
     first = base + _ONE_DAY
     start = (base - days[0]).days
     stop = (last_day - days[0]).days + 1
-    rates = rates_on(conn, days)
+    rates = (
+        rates_on(conn, days, market=prepared.market) if prepared.rates is None else prepared.rates
+    )
     span = _Span(
         valued=valued,
         accounts=all_accounts,
         rates=rates,
-        currency=currency,
+        currency=spec.currency,
         start=start,
         stop=stop,
         first=first,
         last=last_day,
-        floor=floors(currency, rates, days).slice(start, stop).values,
-        range_=range_,
+        floor=floors(spec.currency, rates, days).slice(start, stop).values,
+        range_=spec.range_,
         wanted_baselines=wanted_baselines,
         offered_baselines=offered,
         conflicts=frozenset(conflicts),
+        market=prepared.market,
     )
     return _compute(conn, span, choices, active_groups)
 
@@ -572,7 +602,7 @@ def _compute(
     active_groups: Sequence[tuple[AccountChoice, list[int]]],
 ) -> PortfolioPerformance:
     days = span.valued.days
-    ext_flows = _external_flows(conn, active_groups, days)
+    ext_flows = _external_flows(conn, active_groups, days, span_market=span.market)
     by_account_series: dict[int, list[Series]] = defaultdict(list)
     for each in span.valued.series:
         by_account_series[each.account_id].append(each)
@@ -694,7 +724,14 @@ def _compute_baselines(
     if not span.wanted_baselines:
         return (), ()
     twr_start = 0 if totals.since is None else (totals.since - range_days[0]).days - 1
-    fx = rates_on(conn, range_days)
+    fx = (
+        {
+            code: [vals[span.start], *vals[span.start + 1 : span.stop]]
+            for code, vals in span.rates.items()
+        }
+        if span.start >= 0
+        else rates_on(conn, range_days, market=span.market)
+    )
     money = [every.values[0], *every.flows[1:]]
     found: list[Baseline] = []
     missing: list[str] = []
@@ -745,6 +782,8 @@ def _external_flows(
     conn: sqlite3.Connection,
     active_groups: Sequence[tuple[AccountChoice, list[int]]],
     days: Sequence[date],
+    *,
+    span_market: networth.MarketData | None = None,
 ) -> dict[int, list[_Flow]]:
     ids = {member for _, members in active_groups for member in members}
     if not ids:
@@ -787,7 +826,7 @@ def _external_flows(
         if kind == "fx" and len(fx_signs[member_holder[acct], str(day_text)]) > 1:
             continue
         found[acct].append(_Flow(date.fromisoformat(day_text), str(row_currency), from_nano(nano)))
-    _add_in_kind_flows(conn, encoded_ids, days, found)
+    _add_in_kind_flows(conn, encoded_ids, days, found, market=span_market)
     _add_pillar2_step_flows(conn, active_groups, days, found)
     return found
 
@@ -797,6 +836,8 @@ def _add_in_kind_flows(
     encoded_ids: str,
     days: Sequence[date],
     found: dict[int, list[_Flow]],
+    *,
+    market: networth.MarketData | None = None,
 ) -> None:
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "
@@ -811,7 +852,7 @@ def _add_in_kind_flows(
         (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
     ).fetchall()
     when = sorted({date.fromisoformat(r[1]) for r in moved})
-    closes = closes_on(conn, when) if when else {}
+    closes = closes_on(conn, when, market=market) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
     for account_id, day_text, instrument_id, inst_currency, quantity, cost_nano, mult in moved:
         booked = date.fromisoformat(day_text)
@@ -1095,7 +1136,7 @@ def _security_flows(
     ).fetchall()
     unlotted_bills = _unlotted_bill_disposals(trade_rows, instruments)
     when = sorted({date.fromisoformat(r[3]) for r in trade_rows if r[6]})
-    closes = closes_on(conn, when) if when else {}
+    closes = closes_on(conn, when, market=span.market) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
     holding_flows: dict[tuple[str, str, str], list[_Flow]] = defaultdict(list)
     bill_flows: list[_Flow] = []

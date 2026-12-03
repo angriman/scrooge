@@ -12,6 +12,7 @@ the transactions page can list its rows by that name, when no other payee shares
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -61,6 +62,17 @@ def _category_label(row: query.Row, label: categories.Labels) -> str | None:
     return label(key)
 
 
+@dataclass(frozen=True, slots=True)
+class Inputs:
+    """Pre-loaded transaction rows, detected recurrences, and counted cash-flow rows."""
+
+    rows: Sequence[query.Row]
+    recurrences: Sequence[query.Recurrence]
+    counted: Sequence[cashflow.Counted]
+    market: networth.MarketData | None = None
+    by_owner: Mapping[str, Sequence[cashflow.Counted]] | None = None
+
+
 def run(
     conn: sqlite3.Connection,
     *,
@@ -71,21 +83,33 @@ def run(
     """The recurring payments of `owner`, or of everyone, with their monthly cost in
     `currency`."""
     rows = query.run(conn, query.Filter(owner=owner)).rows
+    inputs = Inputs(rows, query.recurrences(rows), cashflow.counted(conn, owner))
+    return from_inputs(conn, inputs, owner=owner, currency=currency, language=language)
+
+
+def from_inputs(
+    conn: sqlite3.Connection,
+    inputs: Inputs,
+    *,
+    owner: str | None,
+    currency: str,
+    language: str = categories.LANGUAGE,
+) -> Recurring:
+    """`run` reusing pre-loaded `inputs`."""
     dismissed = store.dismissed_recurrences(conn, owner)
     dismissed_ids = {each.id for each in dismissed}
-    # For everyone, what the two pay each other is not counted; for one person it is spent.
-    spent = {row.id for row in cashflow.counted(conn, owner) if spending.is_spent(row)}
+    spent = {row.id for row in inputs.counted if spending.is_spent(row)}
     found = [
         group
-        for group in query.recurrences(rows)
+        for group in inputs.recurrences
         if group.id not in dismissed_ids and group.latest.amount < 0 and group.latest.id in spent
     ]
-    through = max((row.date for row in rows), default=None)
+    through = max((row.date for row in inputs.rows), default=None)
     errors: dict[str, networth.MissingRateError] = {}
     payments = []
     if found and through is not None:
-        rates = networth.rates_on(conn, [through])
-        alone = _alone(conn, found)
+        rates = networth.rates_on(conn, [through], market=inputs.market)
+        alone = _alone(conn, found, inputs.by_owner)
         label = store.category_labels(conn, language=language)
         for group in found:
             cost: Decimal | None
@@ -139,13 +163,22 @@ def restore(conn: sqlite3.Connection, recurrence_id: str) -> None:
             raise RecurringError(msg)
 
 
-def _alone(conn: sqlite3.Connection, found: list[query.Recurrence]) -> set[str]:
+def _alone(
+    conn: sqlite3.Connection,
+    found: list[query.Recurrence],
+    by_owner: Mapping[str, Sequence[cashflow.Counted]] | None = None,
+) -> set[str]:
     """The ids of the groups whose rows the transactions page lists by merchant, account and
     person: those whose name no other counterparty of that account is paid under. A name that is
     the account's own is never one: every expense that names nobody is given it."""
     payees: dict[tuple[str, str, str], set[str]] = {}
     for whose in {group.owner for group in found}:
-        for row in cashflow.counted(conn, whose):
+        rows = (
+            by_owner[whose]
+            if by_owner is not None and whose in by_owner
+            else cashflow.counted(conn, whose)
+        )
+        for row in rows:
             if spending.is_expense(row):
                 key = (whose, row.account, spending.merchant(row).casefold())
                 payees.setdefault(key, set()).add(row.counterparty.strip().casefold())

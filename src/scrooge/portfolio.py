@@ -407,7 +407,21 @@ def positions_of(
     if valued is None:
         return Portfolio(currency, None, (), ())
     last_rates = networth.rates_on(conn, valued.days[-1:])
-    return _build_portfolio(conn, valued, currency, last_rates, (today, pensions))
+    return _build_portfolio(conn, valued, currency, last_rates, (today, pensions, None))
+
+
+def positions_cached(
+    conn: sqlite3.Connection,
+    valued: networth.Valued | None,
+    currency: str,
+    market: networth.MarketData,
+    today: date | None = None,
+) -> Portfolio:
+    """`positions_of(..., pensions=False)` reusing cached `market` data."""
+    if valued is None:
+        return Portfolio(currency, None, (), ())
+    last_rates = networth.rates_on(conn, valued.days[-1:], market=market)
+    return _build_portfolio(conn, valued, currency, last_rates, (today, False, market))
 
 
 def positions_with_rates(
@@ -420,7 +434,7 @@ def positions_with_rates(
     if valued is None:
         return Portfolio(currency, None, (), ())
     last_rates = {code: series[-1:] for code, series in rates.items()}
-    return _build_portfolio(conn, valued, currency, last_rates, (None, True))
+    return _build_portfolio(conn, valued, currency, last_rates, (None, True, None))
 
 
 def _build_portfolio(
@@ -428,9 +442,9 @@ def _build_portfolio(
     valued: networth.Valued,
     currency: str,
     last_rates: Mapping[str, Sequence[Decimal]],
-    options: tuple[date | None, bool],
+    options: tuple[date | None, bool, networth.MarketData | None],
 ) -> Portfolio:
-    today, pensions = options
+    today, pensions, market = options
     last = valued.days[-1:]
     held = [
         s
@@ -459,12 +473,11 @@ def _build_portfolio(
             "underlying, expiry, strike, put_call, multiplier FROM instruments"
         )
     }
-    trades = networth.lot_trades(conn)
+    trades = networth.lot_trades(conn) if market is None else market.lots
     splits = splits_through(conn, last[0])
     held_ids = [series.instrument_id for series in held if series.instrument_id is not None]
-    # What was held on the last day a person's statements cover is carried after it.
     traded = [
-        [t for t in trades.get((s.account_id, i), []) if t.day <= valued.through[s.owner]]
+        [t for t in trades.get((s.account_id, i), ()) if t.day <= valued.through[s.owner]]
         for s, i in zip(held, held_ids, strict=True)
     ]
     lots = [
@@ -478,7 +491,7 @@ def _build_portfolio(
         for s, i, made_of in zip(held, held_ids, traded, strict=True)
     ]
     bought = sorted({day for each in lots for day, _ in each or ()})
-    on_days = networth.rates_on(conn, bought)
+    on_days = networth.rates_on(conn, bought, market=market) if bought else {}
     index = {day: n for n, day in enumerate(bought)}
     positions: list[Position] = []
     bills: list[tuple[Position, list[networth.LotTrade]]] = []
@@ -561,7 +574,7 @@ def _build_portfolio(
         tuple(positions),
         valued.security_notes,
         cash if pension and pensions else None,
-        *_ladder(conn, bills, currency, max(today or last[0], last[0])),
+        *_ladder(conn, bills, currency, max(today or last[0], last[0]), market=market),
         through=valued.covered,
     )
 
@@ -571,10 +584,14 @@ def _ladder(
     bills: Sequence[tuple[Position, Sequence[networth.LotTrade]]],
     currency: str,
     on: date,
+    *,
+    market: networth.MarketData | None = None,
 ) -> tuple[tuple[Rung, ...], date | None]:
     """The bills held, each with the lots it is made of, as they stand on `on`; no day when
     there are none."""
-    rates = networth.rates_on(conn, [on])
+    if not bills:
+        return (), None
+    rates = networth.rates_on(conn, [on], market=market)
     rungs = []
     for position, trades in bills:
         [worth] = networth.bill_values(trades, position.maturity, [on])

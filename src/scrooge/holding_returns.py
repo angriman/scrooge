@@ -117,13 +117,20 @@ class _Trade:
     multiplier: Decimal = Decimal(1)
 
 
-def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfolio) -> Found:
+def run(
+    conn: sqlite3.Connection,
+    valued: networth.Valued | None,
+    held: Portfolio,
+    *,
+    rates: Mapping[str, Sequence[Decimal]] | None = None,
+    market: networth.MarketData | None = None,
+) -> Found:
     """What each position of `held`, and each holding, returned (see the module); `valued` is
     what `held` was worked out from."""
     if valued is None or held.day is None:
         return Found()
     days, currency = valued.days, held.currency
-    rates = rates_on(conn, days)
+    resolved_rates = rates_on(conn, days, market=market) if rates is None else rates
     accounts = store.account_names(conn)
     symbols = store.symbols(conn)
     positions = {(p.owner, p.account, p.symbol, p.currency, p.asset): p for p in held.positions}
@@ -149,7 +156,7 @@ def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfoli
         if (trade.account, trade.instrument) in ids:
             by_position[ids[trade.account, trade.instrument]].append(trade)
     when = sorted({t.lot.day for t in trades if t.in_kind and (t.account, t.instrument) in ids})
-    closes = networth.closes_on(conn, when) if when else {}
+    closes = networth.closes_on(conn, when, market=market) if when else {}
     for key, its in by_position.items():
         of, native = made_of[key], key[3]
         for trade in its:
@@ -161,14 +168,14 @@ def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfoli
             )
             of.moved.append((trade.lot.day, native, worth, trade.in_kind))
         of.realised, of.sold = _realised(
-            its, splits[its[0].instrument], days, native, currency=currency, rates=rates
+            its, splits[its[0].instrument], days, native, currency=currency, rates=resolved_rates
         )
-    _paid(conn, days, made_of, currency, rates)
+    _paid(conn, days, made_of, currency, resolved_rates)
     found = Found()
     for key, of in made_of.items():
         position = positions[key]
         found.positions[position] = _returns(
-            [of], position.gain, days, currency=currency, rates=rates
+            [of], position.gain, days, currency=currency, rates=resolved_rates
         )
     for holding in held.holdings:
         parts = [
@@ -177,7 +184,7 @@ def run(conn: sqlite3.Connection, valued: networth.Valued | None, held: Portfoli
             if (key[2], key[3], key[4]) == (holding.symbol, holding.currency, holding.asset)
         ]
         found.holdings[holding.symbol, holding.currency, holding.asset] = _returns(
-            parts, holding.gain, days, currency=currency, rates=rates
+            parts, holding.gain, days, currency=currency, rates=resolved_rates
         )
     return found
 
