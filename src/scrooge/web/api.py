@@ -394,6 +394,8 @@ def _month(request: Request) -> Response:
 
     def compute(conn: sqlite3.Connection) -> recap.Recap | None:
         worth = _worth(request, conn, asked.owner, asked.currency, stamp=stamp)
+        if not worth.days:
+            return None
         counted = _counted_rows(request, conn, asked.owner, stamp)
         market = _market(request, conn, stamp)
         return recap.from_worth(

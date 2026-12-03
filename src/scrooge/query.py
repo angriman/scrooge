@@ -1,7 +1,7 @@
 """Find stored transactions: the one function behind `scrooge query` and the transactions page.
 
-Only committed statements are read (the `committed_transactions` view). Amounts stay in their
-own currency, so every total is per currency: nothing is converted here.
+Only committed statements (and rows typed by hand) are read. Amounts stay in their own
+currency, so every total is per currency: nothing is converted here.
 """
 
 from __future__ import annotations

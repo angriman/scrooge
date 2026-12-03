@@ -240,7 +240,7 @@ def time_weighted_series(
     return series
 
 
-def twr_and_series(  # values, flows, first day, and optional late/floor series
+def twr_and_series(
     values: Sequence[Decimal],
     flows: Sequence[Decimal],
     first: date,
@@ -779,7 +779,7 @@ def instrument_ranges(  # noqa: PLR0913  # the shares, what moved, the ranges, h
     of the day before it and counting from its first day: a return over a part of it would
     read as one over all of it. `all` runs from the day before anything was first held or
     moved, and is None when no day ever counts. Here `since` is always the first day the
-    time-weighted return counts.
+    time-weighted return counts; `mwr` is left None.
     """
     flows = {0: [_Flow(*each) for each in moved]}
     daily = daily_worth([0], {0: series}, flows, days, currency=currency, rates=rates)
