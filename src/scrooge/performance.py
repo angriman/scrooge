@@ -425,7 +425,11 @@ class Days:
 
 
 def external_flows(
-    conn: sqlite3.Connection, ids: set[int], days: Sequence[date]
+    conn: sqlite3.Connection,
+    ids: set[int],
+    days: Sequence[date],
+    *,
+    market: networth.MarketData | None = None,
 ) -> dict[int, list[_Flow]]:
     """account -> each row of the accounts `ids` within `days` that is money put in or taken
     out, and each move of shares in kind, valued (see the module). Shared with `pensions`.
@@ -454,10 +458,8 @@ def external_flows(
         f"WHERE {accounts} AND t.kind = 'transfer' AND {committed_or_typed('t.statement_file_id')}",
         within,
     ).fetchall()
-    # Only on the days shares moved in kind: the closes are read again, as net worth reads
-    # them, for those days alone.
     when = sorted({date.fromisoformat(row[1]) for row in moved})
-    closes = networth.closes_on(conn, when) if when else {}
+    closes = networth.closes_on(conn, when, market=market) if when else {}
     for account, day, instrument, currency, quantity, cost, mult in moved:
         on = closes.get(instrument)
         at = when.index(date.fromisoformat(day))
@@ -468,6 +470,15 @@ def external_flows(
 
 
 # -------------------------------------------------------------------------------- results
+
+
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    """Pre-computed valuation and optional daily rates/market data shared across views."""
+
+    valued: networth.Valued | None
+    rates: Mapping[str, Sequence[Decimal]] | None = None
+    market: networth.MarketData | None = None
 
 
 def run(  # noqa: PLR0913  # who, in what currency, over what range, and which baselines
@@ -482,8 +493,27 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
     """What the investment accounts of `owner`, or of everyone, returned over `range_` (one of
     RANGES, ending with the last day net worth is known for), in `currency`; and beside them
     the `benchmarks`, by symbol or preset key (`benchmark.follow`)."""
+    return from_valued(
+        conn,
+        Prepared(networth.value(conn, owner)),
+        currency=currency,
+        range_=range_,
+        baselines=(benchmarks, extra_benchmarks),
+    )
+
+
+def from_valued(
+    conn: sqlite3.Connection,
+    prepared: Prepared,
+    *,
+    currency: str = networth.DEFAULT_CURRENCY,
+    range_: str = DEFAULT_RANGE,
+    baselines: tuple[Sequence[str], Sequence[str]] = ((), ()),
+) -> Performance:
+    """`run` reusing a pre-computed `Prepared` valuation and FX rates."""
+    benchmarks, extra_benchmarks = baselines
     offered = benchmark.available(extra_benchmarks)
-    valued = networth.value(conn, owner)
+    valued = prepared.valued
     accounts = {
         int(r[0]): _Account(int(r[0]), str(r[1]), str(r[2]), str(r[3]), r[4], r[5])
         for r in conn.execute(
@@ -512,8 +542,15 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
     base, last_day = bounds
     start = (base - days[0]).days
     stop = (last_day - days[0]).days + 1
-    rates = rates_on(conn, days)
-    flows = external_flows(conn, {i for members in holders.values() for i in members}, days)
+    rates = (
+        rates_on(conn, days, market=prepared.market) if prepared.rates is None else prepared.rates
+    )
+    flows = external_flows(
+        conn,
+        {i for members in holders.values() for i in members},
+        days,
+        market=prepared.market,
+    )
     by_account: dict[int, list[Series]] = defaultdict(list)
     for each in valued.series:
         by_account[each.account_id].append(each)
@@ -549,8 +586,13 @@ def run(  # noqa: PLR0913  # who, in what currency, over what range, and which b
     floor = floors(currency, rates, days).slice(start, stop).values
     totals = _rounded(_measure(every, base + _ONE_DAY, floor))
     range_days = [base, *days[start + 1 : stop]]
+    range_fx = (
+        {code: [vals[start], *vals[start + 1 : stop]] for code, vals in rates.items()}
+        if start >= 0
+        else (rates_on(conn, range_days, market=prepared.market) if benchmarks else {})
+    )
     followed, unbenchmarked, missing_benchmarks = _followed(
-        conn, benchmarks, range_days, every, totals=totals, currency=currency
+        conn, benchmarks, range_days, every, totals=totals, currency=currency, fx=range_fx
     )
     twr_series = time_weighted_series(every.values, every.flows, late=every.late, floor=floor)
     invested, points = total[0], []
@@ -598,11 +640,12 @@ def _followed(  # noqa: PLR0913  # the benchmarks, and the days and money of the
     *,
     totals: Measured,
     currency: str,
+    fx: Mapping[str, Sequence[Decimal]] | None = None,
 ) -> tuple[list[benchmark.Followed], list[str], list[str]]:
     """Each benchmark over the range's `days`, its return counted from where the time-weighted
     return is; why each one that cannot be is left out; and those symbols."""
     start = 0 if totals.since is None else (totals.since - days[0]).days - 1
-    fx = rates_on(conn, days) if symbols else {}
+    resolved_fx = (rates_on(conn, days) if symbols else {}) if fx is None else fx
     followed: list[benchmark.Followed] = []
     unbenchmarked: list[str] = []
     missing_benchmarks: list[str] = []
@@ -618,7 +661,7 @@ def _followed(  # noqa: PLR0913  # the benchmarks, and the days and money of the
                     currency=currency,
                     late=every.late,
                     start=start,
-                    rates=fx,
+                    rates=resolved_fx,
                 )
             )
         except (benchmark.BenchmarkError, MissingRateError) as exc:

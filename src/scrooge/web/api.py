@@ -16,6 +16,7 @@ import contextlib
 import secrets
 import sqlite3
 from collections.abc import Callable, Hashable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import TypeVar
@@ -88,13 +89,26 @@ def _cached(
     return read_cache.get_or_compute(stamp, key, compute)
 
 
+def _market(
+    request: Request,
+    conn: sqlite3.Connection,
+    stamp: tuple[object, ...],
+) -> networth.MarketData:
+    return _cached(request, ("market",), lambda: networth.load_market_data(conn), stamp)
+
+
 def _valued(
     request: Request,
     conn: sqlite3.Connection,
     owner: str | None,
     stamp: tuple[object, ...],
 ) -> networth.Valued | None:
-    return _cached(request, ("valued", owner), lambda: networth.value(conn, owner), stamp)
+    return _cached(
+        request,
+        ("valued", owner),
+        lambda: networth.value(conn, owner, market=_market(request, conn, stamp)),
+        stamp,
+    )
 
 
 def _rates(
@@ -106,9 +120,88 @@ def _rates(
     return _cached(
         request,
         ("rates", days[0], days[-1], len(days)),
-        lambda: networth.rates_on(conn, days),
+        lambda: networth.rates_on(conn, days, market=_market(request, conn, stamp)),
         stamp,
     )
+
+
+def _prepared_worth(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> performance.Prepared:
+    market = _market(request, conn, stamp)
+    valued = _valued(request, conn, owner, stamp)
+    rates = None if valued is None else _rates(request, conn, valued.days, stamp)
+    return performance.Prepared(valued, rates, market)
+
+
+def _query_result(
+    request: Request,
+    conn: sqlite3.Connection,
+    wanted: query.Filter,
+    stamp: tuple[object, ...],
+) -> query.Result:
+    return _cached(request, ("query", wanted), lambda: query.run(conn, wanted), stamp)
+
+
+def _counted_rows(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> tuple[cashflow.Counted, ...]:
+    return _cached(request, ("counted", owner), lambda: tuple(cashflow.counted(conn, owner)), stamp)
+
+
+def _recurrences(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> tuple[query.Recurrence, ...]:
+    return _cached(
+        request,
+        ("recurrences", owner),
+        lambda: query.recurrences(
+            _query_result(request, conn, query.Filter(owner=owner), stamp).rows
+        ),
+        stamp,
+    )
+
+
+def _recurring_view(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    currency: str,
+    stamp: tuple[object, ...],
+) -> recurring.Recurring:
+    language = language_of(request)
+
+    def compute() -> recurring.Recurring:
+        query.check_names(conn, query.Filter(owner=owner))
+        rows = _query_result(request, conn, query.Filter(owner=owner), stamp).rows
+        groups = _recurrences(request, conn, owner, stamp)
+        counted = _counted_rows(request, conn, owner, stamp)
+        owners = {group.owner for group in groups}
+        by_owner = {
+            whose: counted if whose == owner else _counted_rows(request, conn, whose, stamp)
+            for whose in owners
+        }
+        inputs = recurring.Inputs(
+            rows,
+            groups,
+            counted,
+            market=_market(request, conn, stamp),
+            by_owner=by_owner,
+        )
+        return recurring.from_inputs(
+            conn, inputs, owner=owner, currency=currency, language=language
+        )
+
+    return _cached(request, ("recurring", owner, currency, language), compute, stamp)
 
 
 def _worth(
@@ -183,9 +276,11 @@ def language_of(request: Request) -> str:
 
 def logos(request: Request, conn: sqlite3.Connection) -> dict[str, str]:
     """Symbol -> the address of its logo, which changes with the image."""
+    stamp = cache.db_stamp(request.app.state.database)
+    digests = _cached(request, ("logo_digests",), lambda: store.logo_digests(conn), stamp)
     return {
         symbol: str(request.url_for("logo", symbol=symbol).include_query_params(v=digest[:_DIGEST]))
-        for symbol, digest in store.logo_digests(conn).items()
+        for symbol, digest in digests.items()
     }
 
 
@@ -294,21 +389,41 @@ def _month(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     stamp = cache.db_stamp(request.app.state.database)
+    frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
+
+    def compute(conn: sqlite3.Connection) -> recap.Recap | None:
+        worth = _worth(request, conn, asked.owner, asked.currency, stamp=stamp)
+        return recap.from_worth(
+            conn,
+            worth,
+            owner=asked.owner,
+            month=asked.month,
+            ytd=asked.ytd,
+        )
+
     with db.reading(request.app.state.database) as conn:
         try:
-            worth = _worth(request, conn, asked.owner, asked.currency, stamp=stamp)
-            shown = recap.from_worth(
-                conn,
-                worth,
-                owner=asked.owner,
-                month=asked.month,
-                ytd=asked.ytd,
+            shown = _cached(
+                request,
+                ("month", asked.owner, asked.currency, asked.month, asked.ytd, frozen),
+                lambda: compute(conn),
+                stamp,
             )
         except networth.MissingRateError as exc:
             return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
         label = store.category_labels(conn, language=language_of(request))
     month = None if shown is None else wire.month(shown, label)
     return JSONResponse({"month": month, "errors": []})
+
+
+@dataclass(frozen=True, slots=True)
+class _AttentionData:
+    people: tuple[query.Person, ...]
+    lines: tuple[months.Coverage, ...]
+    checks: tuple[networth.Check, ...]
+    unsorted: tuple[attention.Uncategorised, ...]
+    changed: attention.Changes | None
+    errors: tuple[str, ...]
 
 
 def _attention(request: Request) -> Response:
@@ -321,32 +436,50 @@ def _attention(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     owner = asked.owner
-    errors: list[str] = []
+    unmatched: str = request.app.state.unmatched
+    want_recurring = request.query_params.get("recurring") == "1"
+    lang = language_of(request)
     stamp = cache.db_stamp(request.app.state.database)
-    with db.reading(request.app.state.database) as conn:
-        people = [p for p in query.people(conn) if owner in (None, p.name)]
+
+    def compute(conn: sqlite3.Connection) -> _AttentionData:
+        errs: list[str] = []
+        people = tuple(p for p in query.people(conn) if owner in (None, p.name))
         lines = together.lines(conn, owner)
-        checks = wire.unless_rate_missing(errors, lambda: _checks(request, conn, owner, stamp), ())
-        unmatched: str = request.app.state.unmatched
+        checks = wire.unless_rate_missing(errs, lambda: _checks(request, conn, owner, stamp), ())
         unsorted = attention.uncategorised(conn, owner, unmatched)
-        label = store.category_labels(conn, language=language_of(request))
         changed = (
-            attention.changes(conn, owner=owner, currency=asked.currency)
-            if request.query_params.get("recurring") == "1"
+            attention.changes(
+                conn,
+                owner=owner,
+                currency=asked.currency,
+                active=_recurring_view(request, conn, owner, asked.currency, stamp).active,
+                market=_market(request, conn, stamp),
+            )
+            if want_recurring
             else None
         )
-    errors += [] if changed is None else [wire.sentence(exc) for exc in changed.errors]
+        errs += [] if changed is None else [wire.sentence(exc) for exc in changed.errors]
+        return _AttentionData(people, lines, checks, unsorted, changed, tuple(errs))
+
+    with db.reading(request.app.state.database) as conn:
+        found = _cached(
+            request,
+            ("attention", owner, asked.currency, unmatched, want_recurring, lang),
+            lambda: compute(conn),
+            stamp,
+        )
+        label = store.category_labels(conn, language=lang)
     return JSONResponse(
         {
-            **wire.needs_a_look(asked.currency, unmatched, unsorted, changed, label),
-            "staged": [{"owner": p.name, "count": p.staged} for p in people if p.staged],
+            **wire.needs_a_look(asked.currency, unmatched, found.unsorted, found.changed, label),
+            "staged": [{"owner": p.name, "count": p.staged} for p in found.people if p.staged],
             "behind": [
                 wire.account(line)
-                for line, late in zip(lines, months.behind(lines), strict=True)
+                for line, late in zip(found.lines, months.behind(found.lines), strict=True)
                 if late
             ],
-            "differ": sum(1 for check in checks if check.difference and not check.explained),
-            "errors": errors,
+            "differ": sum(1 for check in found.checks if check.difference and not check.explained),
+            "errors": list(found.errors),
         }
     )
 
@@ -359,12 +492,24 @@ def _holdings(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     today = request.app.state.clock().date()
+    stamp = cache.db_stamp(request.app.state.database)
+
+    def compute(conn: sqlite3.Connection) -> tuple[portfolio.Portfolio, holding_returns.Found]:
+        market = _market(request, conn, stamp)
+        valued = _valued(request, conn, asked.owner, stamp)
+        held = portfolio.positions_cached(conn, valued, asked.currency, market, today)
+        rates = None if valued is None else _rates(request, conn, valued.days, stamp)
+        returned = holding_returns.run(conn, valued, held, rates=rates, market=market)
+        return held, returned
+
     with db.reading(request.app.state.database) as conn:
         try:
-            valued = networth.value(conn, asked.owner)
-            # The 3a accounts are in the pensions (`/api/pensions`), one figure each.
-            held = portfolio.positions_of(conn, valued, asked.currency, today, pensions=False)
-            returned = holding_returns.run(conn, valued, held)
+            held, returned = _cached(
+                request,
+                ("holdings", asked.owner, asked.currency, today),
+                lambda: compute(conn),
+                stamp,
+            )
         except networth.MissingRateError as exc:
             return JSONResponse({"holdings": None, "logos": {}, "errors": [wire.sentence(exc)]})
         found = logos(request, conn)
@@ -462,6 +607,46 @@ async def _remove_logo(request: Request) -> Response:
     return _logos_now(request)
 
 
+@dataclass(frozen=True, slots=True)
+class _StatementsData:
+    held: dict[tuple[str, str], holds.Holds]
+    checks: tuple[networth.Check, ...]
+    rows: tuple[together.Row, ...]
+    coverage_lines: tuple[months.Coverage, ...]
+    typed_by_account: dict[tuple[str, str], tuple[typed.Figure, ...]]
+    manuals: tuple[typed.ManualAccount, ...]
+    errors: tuple[str, ...]
+
+
+def _statements_data(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    currency: str,
+    stamp: tuple[object, ...],
+) -> _StatementsData:
+    def compute() -> _StatementsData:
+        query.check_names(conn, query.Filter(owner=owner))
+        errs: list[str] = []
+        try:
+            market = _market(request, conn, stamp)
+            valued = _valued(request, conn, owner, stamp)
+            held = holds.of(conn, valued, currency, market=market)
+            checks = _checks(request, conn, owner, stamp)
+        except networth.MissingRateError as exc:
+            errs.append(wire.sentence(exc))
+            held, checks = {}, ()
+        rows = together.service_rows(conn, owner, held)
+        coverage_lines = together.lines(conn, owner)
+        typed_by_account = typed.figures(conn, owner)
+        manuals = typed.manual_accounts(conn, owner)
+        return _StatementsData(
+            held, checks, rows, coverage_lines, typed_by_account, manuals, tuple(errs)
+        )
+
+    return _cached(request, ("statements", owner, currency), compute, stamp)
+
+
 def _statements(request: Request) -> Response:
     """Every account a source feeds, of `owner` or of everyone: how far its statements go, what
     it holds now in `currency` (its cash by currency, its securities, its last month-ends:
@@ -474,22 +659,16 @@ def _statements(request: Request) -> Response:
         return _refused(asked.errors)
     state = request.app.state
     folder = originals.folder_of(state.database)
-    errors: list[str] = []
+    stamp = cache.db_stamp(state.database)
     with db.reading(state.database) as conn:
-        query.check_names(conn, query.Filter(owner=asked.owner))
-        try:
-            held = holds.of(conn, networth.value(conn, asked.owner), asked.currency)
-            checks = networth.checks(conn, owner=asked.owner)
-        except networth.MissingRateError as exc:
-            errors.append(wire.sentence(exc))
-            held, checks = {}, ()
-        # Multi-currency services (brokers and banks like Revolut) aggregate into one row with
-        # expandable per-currency `sub_accounts`, while `together.lines` keeps statement-sharing
-        # coverage for `covered` consistent with `/api/session` and `/api/attention`.
-        rows = together.service_rows(conn, asked.owner, held)
-        coverage_lines = together.lines(conn, asked.owner)
-        typed_by_account = typed.figures(conn, asked.owner)
-        manuals = typed.manual_accounts(conn, asked.owner)
+        data = _statements_data(request, conn, asked.owner, asked.currency, stamp)
+    held, checks, rows = data.held, data.checks, data.rows
+    coverage_lines, typed_by_account, manuals = (
+        data.coverage_lines,
+        data.typed_by_account,
+        data.manuals,
+    )
+    errors = list(data.errors)
 
     def listed(statement: months.Statement) -> wire.JSON:
         kept = originals.find(folder, statement.sha256, statement.filename)
@@ -562,6 +741,42 @@ def _originals(
     return kept
 
 
+def _recurring_map(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> dict[str, str]:
+    def compute() -> dict[str, str]:
+        ignored = store.dismissed_recurrence_ids(conn, owner)
+        return {
+            row.id: group.every
+            for group in _recurrences(request, conn, owner, stamp)
+            if group.id not in ignored
+            for row in group.rows
+        }
+
+    return _cached(request, ("recurring_map", owner), compute, stamp)
+
+
+def _spent_merchants(
+    request: Request,
+    conn: sqlite3.Connection,
+    owner: str | None,
+    stamp: tuple[object, ...],
+) -> dict[str, str]:
+    return _cached(
+        request,
+        ("spent_merchants", owner),
+        lambda: {
+            counted_row.id: spending.merchant(counted_row)
+            for counted_row in _counted_rows(request, conn, owner, stamp)
+            if spending.is_expense(counted_row)
+        },
+        stamp,
+    )
+
+
 def _transactions(request: Request) -> Response:
     """The committed rows that match the filter of the transactions page, newest first,
     `limit` of them from `offset`; what all that match add up to, in all and by category; how
@@ -571,30 +786,20 @@ def _transactions(request: Request) -> Response:
     if parsed.errors:
         return _refused(parsed.errors)
     wanted = parsed.wanted
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            result = query.run(conn, wanted)
+            result = _query_result(request, conn, wanted, stamp)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        every = query.recurring(
-            query.run(conn, query.Filter(owner=wanted.owner)).rows,
-            dismissed=store.dismissed_recurrence_ids(conn, wanted.owner),
-        )
+        every = _recurring_map(request, conn, wanted.owner, stamp)
         found = query.choices(conn, wanted.owner, language=language_of(request))
         ranks = store.category_ranks(conn)
         offset = _count(params, "offset", 0, len(result.rows))
         limit = _count(params, "limit", _PAGE, _MOST)
         newest = result.rows[::-1][offset : offset + limit]
         kept = _originals(request, conn, (row.file for row in newest))
-        spent_merchants = (
-            {
-                counted_row.id: spending.merchant(counted_row)
-                for counted_row in cashflow.counted(conn, wanted.owner)
-                if spending.is_expense(counted_row)
-            }
-            if newest
-            else {}
-        )
+        spent_merchants = _spent_merchants(request, conn, wanted.owner, stamp) if newest else {}
     return JSONResponse(
         {
             "count": len(result.rows),
@@ -1390,7 +1595,7 @@ def _cashflow(request: Request) -> Response:
     asked = forms.analysis_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
-    errors: list[str] = []
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
             query.check_names(conn, query.Filter(owner=asked.owner))
@@ -1403,17 +1608,30 @@ def _cashflow(request: Request) -> Response:
             first, last = _period_bounds(asked.range or "ytd", through, earliest)
         elif earliest is not None and (last is None or last >= earliest):
             first = earliest if first is None else max(first, earliest)
-        shown = wire.unless_rate_missing(
-            errors,
-            lambda: report.run(
-                conn,
-                first=first,
-                last=last,
-                owner=asked.owner,
-                grouping=asked.grouping,
-                currency=asked.currency,
-            ),
-            None,
+
+        def compute() -> tuple[report.Report | None, tuple[str, ...]]:
+            errs: list[str] = []
+            counted = _counted_rows(request, conn, asked.owner, stamp)
+            shown = wire.unless_rate_missing(
+                errs,
+                lambda: report.run(
+                    conn,
+                    first=first,
+                    last=last,
+                    owner=asked.owner,
+                    grouping=asked.grouping,
+                    currency=asked.currency,
+                    counted_rows=counted,
+                ),
+                None,
+            )
+            return shown, tuple(errs)
+
+        shown, errs = _cached(
+            request,
+            ("cashflow", asked.owner, asked.currency, first, last, asked.grouping),
+            compute,
+            stamp,
         )
         label = store.category_labels(conn, language=language_of(request))
     return JSONResponse(
@@ -1425,7 +1643,7 @@ def _cashflow(request: Request) -> Response:
             "ranges": (
                 _ranges(through, earliest.year, include_years=True) if through and earliest else []
             ),
-            "errors": errors,
+            "errors": list(errs),
         }
     )
 
@@ -1437,6 +1655,7 @@ def _income(request: Request) -> Response:
     asked = forms.analysis_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
             query.check_names(conn, query.Filter(owner=asked.owner))
@@ -1449,8 +1668,13 @@ def _income(request: Request) -> Response:
             first, last = _period_bounds(asked.range, through, earliest)
         elif earliest is not None and (last is None or last >= earliest):
             first = earliest if first is None else max(first, earliest)
-        shown = payouts.run(
-            conn, first=first, last=last, owner=asked.owner, currency=asked.currency
+        shown = _cached(
+            request,
+            ("income", asked.owner, asked.currency, first, last),
+            lambda: payouts.run(
+                conn, first=first, last=last, owner=asked.owner, currency=asked.currency
+            ),
+            stamp,
         )
         found = logos(request, conn)
     return JSONResponse(
@@ -1473,16 +1697,33 @@ def _performance(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     state = request.app.state
+    stamp = cache.db_stamp(state.database)
+
+    def compute(conn: sqlite3.Connection) -> performance.Performance:
+        wanted = benchmark.validate_requested(conn, asked.compare, state.benchmarks)
+        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        return performance.from_valued(
+            conn,
+            prepared,
+            currency=asked.currency,
+            range_=asked.range,
+            baselines=(wanted, state.benchmarks),
+        )
+
     with db.reading(state.database) as conn:
         try:
-            wanted = benchmark.validate_requested(conn, asked.compare, state.benchmarks)
-            shown = performance.run(
-                conn,
-                owner=asked.owner,
-                currency=asked.currency,
-                range_=asked.range,
-                benchmarks=wanted,
-                extra_benchmarks=state.benchmarks,
+            shown = _cached(
+                request,
+                (
+                    "performance",
+                    asked.owner,
+                    asked.currency,
+                    asked.range,
+                    asked.compare,
+                    state.benchmarks,
+                ),
+                lambda: compute(conn),
+                stamp,
             )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
@@ -1499,16 +1740,35 @@ def _portfolio_performance(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     state = request.app.state
+    stamp = cache.db_stamp(state.database)
+
+    def compute(conn: sqlite3.Connection) -> portfolio_performance.PortfolioPerformance:
+        benchmark.validate_requested(conn, asked.compare, state.benchmarks)
+        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        spec = portfolio_performance.Spec(
+            currency=asked.currency,
+            range_=asked.range,
+            selected=None if asked.selected is None else set(asked.selected),
+            compare=asked.compare,
+            extra_benchmarks=state.benchmarks,
+        )
+        return portfolio_performance.from_valued(conn, prepared, spec)
+
     with db.reading(state.database) as conn:
         try:
-            shown = portfolio_performance.run(
-                conn,
-                owner=asked.owner,
-                currency=asked.currency,
-                range_=asked.range,
-                selected=None if asked.selected is None else set(asked.selected),
-                compare=asked.compare,
-                extra_benchmarks=state.benchmarks,
+            shown = _cached(
+                request,
+                (
+                    "portfolio_perf",
+                    asked.owner,
+                    asked.currency,
+                    asked.range,
+                    asked.selected,
+                    asked.compare,
+                    state.benchmarks,
+                ),
+                lambda: compute(conn),
+                stamp,
             )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
@@ -1579,9 +1839,15 @@ def _costs(request: Request) -> Response:
     asked = forms.holdings_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = costs.run(conn, owner=asked.owner, currency=asked.currency)
+            shown = _cached(
+                request,
+                ("costs", asked.owner, asked.currency),
+                lambda: costs.run(conn, owner=asked.owner, currency=asked.currency),
+                stamp,
+            )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
@@ -1594,14 +1860,12 @@ def _recurring(request: Request) -> Response:
     asked = forms.analysis_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            query.check_names(conn, query.Filter(owner=asked.owner))
+            found = _recurring_view(request, conn, asked.owner, asked.currency, stamp)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        found = recurring.run(
-            conn, owner=asked.owner, currency=asked.currency, language=language_of(request)
-        )
     return JSONResponse(wire.recurring_payments(found))
 
 
@@ -1726,17 +1990,19 @@ def _networth_months(request: Request) -> Response:
     currencies = [*configured, *(() if asked.currency in configured else (asked.currency,))]
     frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
     errors: list[str] = []
+    stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         errors += networth.frozen_notes(conn, frozen)
-        valued = networth.value(conn, asked.owner)
-
-        def unconverted(exc: networth.MissingRateError) -> None:
-            # A currency without rates is said and left out; the others are still sent. An
-            # account held in such a currency fails every one alike: that is said once.
-            if (said := wire.sentence(exc)) not in errors:
-                errors.append(said)
-
-        ends = networth.month_ends(conn, valued, currencies, unconverted, frozen=frozen)
+        valued = _valued(request, conn, asked.owner, stamp)
+        worths: list[networth.NetWorth] = []
+        if valued is not None:
+            for ccy in currencies:
+                try:
+                    worths.append(_worth(request, conn, asked.owner, ccy, stamp=stamp))
+                except networth.MissingRateError as exc:
+                    if (said := wire.sentence(exc)) not in errors:
+                        errors.append(said)
+        ends = networth.by_month(worths)
     return JSONResponse(
         {
             "currencies": currencies,
@@ -1753,9 +2019,21 @@ def _pensions(request: Request) -> Response:
     asked = forms.holdings_view(_asked(request))
     if asked.errors:
         return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
+
+    def compute(conn: sqlite3.Connection) -> pensions.Pensions:
+        valued = _valued(request, conn, asked.owner, stamp)
+        rates = None if valued is None else _rates(request, conn, valued.days, stamp)
+        return pensions.from_valued(conn, valued, currency=asked.currency, rates=rates)
+
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = pensions.run(conn, owner=asked.owner, currency=asked.currency)
+            shown = _cached(
+                request,
+                ("pensions", asked.owner, asked.currency),
+                lambda: compute(conn),
+                stamp,
+            )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]

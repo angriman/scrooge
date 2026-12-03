@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -94,7 +95,17 @@ def run(
     currency: str = networth.DEFAULT_CURRENCY,
 ) -> Pensions:
     """The pension accounts of `owner`, or of everyone, in `currency`."""
-    valued = networth.value(conn, owner)
+    return from_valued(conn, networth.value(conn, owner), currency=currency)
+
+
+def from_valued(
+    conn: sqlite3.Connection,
+    valued: networth.Valued | None,
+    *,
+    currency: str = networth.DEFAULT_CURRENCY,
+    rates: Mapping[str, Sequence[Decimal]] | None = None,
+) -> Pensions:
+    """`run` reusing an already-computed `valued` and optional `rates`."""
     if valued is None:
         return Pensions(currency, None, ())
     by_account: dict[int, list[Series]] = defaultdict(list)
@@ -104,14 +115,12 @@ def run(
     if not by_account:
         return Pensions(currency, valued.days[-1], ())
     days = valued.days
-    rates = networth.rates_on(conn, days)
-    # Measured as the performance view measures an investment account: the same flows, and
-    # the same days of return.
+    resolved_rates = networth.rates_on(conn, days) if rates is None else rates
     flows = performance.external_flows(conn, set(by_account), days)
-    floor = performance.floors(currency, rates, days)
+    floor = performance.floors(currency, resolved_rates, days)
     names = store.account_names(conn)
     figures = _figures(conn, set(by_account))
-    on_last = {code: values[-1:] for code, values in rates.items()}
+    on_last = {code: values[-1:] for code, values in resolved_rates.items()}
     found: list[Pension] = []
     missing: set[str] = set()
     left_out: list[str] = []
@@ -119,7 +128,12 @@ def run(
         holder, pillar = series[0].owner, series[0].asset
         try:
             daily = performance.daily_worth(
-                [account_id], {account_id: series}, flows, days, currency=currency, rates=rates
+                [account_id],
+                {account_id: series},
+                flows,
+                days,
+                currency=currency,
+                rates=resolved_rates,
             )
         except MissingRateError as exc:
             missing.add(str(exc))

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import TypeVar, cast
 
 _T = TypeVar("_T")
-_MAX_ENTRIES = 128
+_MAX_ENTRIES = 256
 _CHANGE_COUNTER_OFFSET = 24
 _CHANGE_COUNTER_BYTES = 4
 
@@ -38,12 +39,13 @@ class ReadCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._stamp: tuple[object, ...] = ()
-        self._entries: dict[Hashable, object] = {}
+        self._entries: OrderedDict[Hashable, object] = OrderedDict()
         self._inflight: dict[Hashable, threading.Lock] = {}
 
     def _sync_stamp(self, stamp: tuple[object, ...]) -> None:
         if stamp != self._stamp or not stamp:
             self._entries.clear()
+            self._inflight = {k: lk for k, lk in self._inflight.items() if lk.locked()}
             self._stamp = stamp
 
     def get_or_compute(
@@ -55,17 +57,21 @@ class ReadCache:
         with self._lock:
             self._sync_stamp(stamp)
             if key in self._entries:
+                self._entries.move_to_end(key)
                 return cast(_T, self._entries[key])
             key_lock = self._inflight.setdefault(key, threading.Lock())
         with key_lock:
             with self._lock:
                 self._sync_stamp(stamp)
                 if key in self._entries:
+                    self._entries.move_to_end(key)
                     return cast(_T, self._entries[key])
             value = compute()
             with self._lock:
                 if stamp == self._stamp:
-                    if len(self._entries) >= _MAX_ENTRIES:
-                        self._entries.clear()
+                    if key in self._entries:
+                        self._entries.move_to_end(key)
+                    elif len(self._entries) >= _MAX_ENTRIES:
+                        self._entries.popitem(last=False)
                     self._entries[key] = value
             return value

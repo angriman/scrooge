@@ -68,7 +68,11 @@ def ends(days: Sequence[date]) -> list[int]:
 
 
 def of(
-    conn: sqlite3.Connection, valued: networth.Valued | None, currency: str
+    conn: sqlite3.Connection,
+    valued: networth.Valued | None,
+    currency: str,
+    *,
+    market: networth.MarketData | None = None,
 ) -> dict[tuple[str, str], Holds]:
     """What every account of `valued` holds, in `currency`; by its owner and name, as
     `networth.balances` has it, whose balances this gives too: a page that shows both reads the
@@ -78,9 +82,7 @@ def of(
     names = store.account_names(conn)
     kept = ends(valued.days)[-MONTHS:]
     days = [valued.days[index] for index in kept]
-    # Only the month-ends are converted: the rates are carried to those days alone. The last
-    # of them is the last day, whose rates the balance is converted at.
-    rates = networth.rates_on(conn, days)
+    rates = networth.rates_on(conn, days, market=market)
     cash: dict[tuple[str, str], dict[tuple[str, str], list[Decimal]]] = defaultdict(dict)
     securities: dict[tuple[str, str], Decimal] = {}
     history: dict[tuple[str, str], list[Decimal]] = {}

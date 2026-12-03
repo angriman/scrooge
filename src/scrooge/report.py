@@ -10,6 +10,7 @@ look at most: the calendar years of the statements, and all of them.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -45,6 +46,7 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
     owner: str | None = None,
     grouping: Grouping = Grouping.MONTH,
     currency: str = DEFAULT_CURRENCY,
+    counted_rows: Sequence[cashflow.Counted] | None = None,
 ) -> Report:
     """The three views of `owner` (of everyone) from `first` to `last`, in `currency`; for
     everyone, who paid too."""
@@ -55,7 +57,7 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
         first = analysis.add_months(through, -11)
     if earliest is not None:
         first = earliest if first is None else max(first, earliest)
-    counted = cashflow.counted(conn, owner)
+    counted = cashflow.counted(conn, owner) if counted_rows is None else counted_rows
     prepared = analysis.prepare(conn, counted, currency, through)
     return Report(
         savings.run(
