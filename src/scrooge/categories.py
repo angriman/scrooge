@@ -6,7 +6,7 @@ language or a label written better is a change of that table, never of the store
 
 A small set of built-in categories (`SYSTEM`) power investment, payout and cost tracking and
 stay fixed (`Banking: [Fees, Withholding tax]`, `Investments: [Trading, Investments]`, and
-income `Salary`, `RSU / Stock vesting`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`).
+income `Salary`, `RSU`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`).
 Every other category starts from the default seed below and lives in `categories.yaml`, where each
 setup can add, rename, move, merge or remove expenses, income and transfers freely:
 
@@ -225,7 +225,7 @@ LABELS_EN: dict[str, str] = {
     TRADING: "Trading",
     INVESTMENTS: "Investments",
     SALARY: "Salary",
-    STOCK_VESTING: "RSU / Stock vesting",
+    STOCK_VESTING: "RSU",
     DIVIDENDS: "Dividends",
     INTEREST: "Interest",
     CASHBACK: "Cashback",
@@ -290,7 +290,7 @@ LABELS_IT: dict[str, str] = {
     TRADING: "Trading",
     INVESTMENTS: "Investimenti",
     SALARY: "Stipendio",
-    STOCK_VESTING: "Vesting RSU / azioni",
+    STOCK_VESTING: "RSU",
     DIVIDENDS: "Dividendi",
     INTEREST: "Interessi",
     CASHBACK: "Cashback",
@@ -305,10 +305,16 @@ LABELS_IT: dict[str, str] = {
 LABELS: dict[str, dict[str, str]] = {"en": LABELS_EN, "it": LABELS_IT}
 LANGUAGES: tuple[str, ...] = tuple(LABELS)
 LANGUAGE = "en"  # what the pages and the terminal show
+# Legacy display labels kept so existing YAML rules/categories still resolve to their key.
+_LEGACY_LABELS: dict[str, str] = {
+    "RSU / Stock vesting": STOCK_VESTING,
+    "Vesting RSU / azioni": STOCK_VESTING,
+}
 # The key of every label a file may name a built-in category by. The Italian ones can go
 # once `scrooge migrate-files` has been out for a release or two: then only the English.
 _BY_LABEL: dict[str, str] = {
-    label: key for table in (LABELS_IT, LABELS_EN) for key, label in table.items()
+    **_LEGACY_LABELS,
+    **{label: key for table in (LABELS_IT, LABELS_EN) for key, label in table.items()},
 }
 _BY_ENGLISH: dict[str, str] = {label: key for key, label in LABELS_EN.items()}
 

@@ -80,8 +80,60 @@ export interface FlowTooltipPosition {
 	top: number;
 }
 
+const WORK_SHADES = [100, 82, 72] as const;
+
+interface IncomeNode {
+	id: string;
+	label: string;
+	amount: Amount;
+	value: number;
+	fill: string;
+}
+
 function isPositive(value: Amount): boolean {
 	return approximate(value) > 0;
+}
+
+function workLeafColor(index: number): string {
+	const strength = WORK_SHADES[Math.min(index, WORK_SHADES.length - 1)];
+	return `color-mix(in srgb, var(--gain) ${strength}%, var(--surface-panel))`;
+}
+
+/** Collect positive left-hand income nodes in display order: Work leaves directly (e.g. Salary,
+ * RSU), with Investments and Other grouped. */
+function collectIncomeNodes(sources: CashFlowReport['sources']): IncomeNode[] {
+	const nodes: IncomeNode[] = [];
+	for (const group of GROUPS) {
+		const groupSources = sources.filter((s) => s.group === group);
+		if (!groupSources.length) continue;
+		if (group === 'Work') {
+			let workIndex = 0;
+			for (const source of groupSources) {
+				if (!isPositive(source.total)) continue;
+				nodes.push({
+					id: source.name,
+					label: source.name,
+					amount: source.total,
+					value: approximate(source.total),
+					fill: workLeafColor(workIndex++)
+				});
+			}
+			continue;
+		}
+		// A source can lose money (trading): it counts against its group, which is drawn only
+		// when it comes to more than nothing.
+		const total = sum(groupSources.map((s) => s.total));
+		if (isPositive(total)) {
+			nodes.push({
+				id: group,
+				label: incomeGroupName(group),
+				amount: total,
+				value: approximate(total),
+				fill: incomeColor(group)
+			});
+		}
+	}
+	return nodes;
 }
 
 /** Build the Sankey graph for a cash flow report without mutating the input report. */
@@ -89,13 +141,7 @@ export function buildFlowGraph(
 	report: CashFlowReport,
 	colors: ReadonlyMap<string, string>
 ): FlowGraph {
-	const earned = new Map<string, number>();
-	// A source can lose money (trading): it counts against its group, which is drawn only
-	// when it comes to more than nothing.
-	for (const source of report.sources) {
-		earned.set(source.group, (earned.get(source.group) ?? 0) + approximate(source.total));
-	}
-	for (const [group, value] of earned) earned.set(group, Math.max(0, value));
+	const incomeNodes = collectIncomeNodes(report.sources);
 	const spent = report.categories.map((c) => ({
 		name: c.name,
 		value: Math.max(0, approximate(c.spent))
@@ -105,16 +151,12 @@ export function buildFlowGraph(
 		...spent.slice(0, SHOWN),
 		...(rest > 0 ? [{ name: OTHERS, value: rest }] : [])
 	].filter((c) => c.value > 0);
-	const income = [...earned.values()].reduce((total, v) => total + v, 0);
+	const income = incomeNodes.reduce((total, node) => total + node.value, 0);
 	const out = outs.reduce((total, c) => total + c.value, 0);
 	// What was saved is the lead's figure: income less spending once paid back.
 	const saved = approximate(report.totals?.saved ?? '0');
 	const nodes: FlowNode[] = [
-		...GROUPS.filter((g) => (earned.get(g) ?? 0) > 0).map((g) => ({
-			id: g,
-			label: incomeGroupName(g),
-			fill: incomeColor(g)
-		})),
+		...incomeNodes.map(({ id, label, fill }) => ({ id, label, fill })),
 		...(out > income
 			? [{ id: FLOW_DRAWN, label: t('cashflow.flowDrawn'), fill: 'var(--caution)' }]
 			: []),
@@ -127,11 +169,7 @@ export function buildFlowGraph(
 		...(saved > 0 ? [{ id: FLOW_SAVED, label: t('cashflow.saved'), fill: 'var(--brand)' }] : [])
 	];
 	const links: FlowLink[] = [
-		...GROUPS.filter((g) => (earned.get(g) ?? 0) > 0).map((g) => ({
-			source: g,
-			target: FLOW_IN,
-			value: earned.get(g)!
-		})),
+		...incomeNodes.map(({ id, value }) => ({ source: id, target: FLOW_IN, value })),
 		...(out > income ? [{ source: FLOW_DRAWN, target: FLOW_IN, value: out - income }] : []),
 		...outs.map((c) => ({ source: FLOW_IN, target: c.name, value: c.value })),
 		...(saved > 0 ? [{ source: FLOW_IN, target: FLOW_SAVED, value: saved }] : [])
@@ -143,16 +181,8 @@ export function buildFlowGraph(
 export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, FlowNodeDetail> {
 	const details = new Map<string, FlowNodeDetail>();
 
-	const positiveGroups: { id: string; amount: Amount }[] = [];
-	for (const group of GROUPS) {
-		const sources = report.sources.filter((s) => s.group === group);
-		if (!sources.length) continue;
-		const total = sum(sources.map((s) => s.total));
-		if (isPositive(total)) {
-			positiveGroups.push({ id: group, amount: total });
-		}
-	}
-	const drawnIncome = positiveGroups.length ? sum(positiveGroups.map((g) => g.amount)) : '0';
+	const incomeNodes = collectIncomeNodes(report.sources);
+	const drawnIncome = incomeNodes.length ? sum(incomeNodes.map((n) => n.amount)) : '0';
 
 	const shownExpenses = report.categories
 		.slice(0, SHOWN)
@@ -184,15 +214,15 @@ export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, Fl
 			? drawnIncome
 			: '0';
 
-	for (const group of positiveGroups) {
-		details.set(group.id, {
-			id: group.id,
-			label: incomeGroupName(group.id),
+	for (const node of incomeNodes) {
+		details.set(node.id, {
+			id: node.id,
+			label: node.label,
 			role: 'income',
-			amount: group.amount,
-			pctOfIncome: percentOf(group.amount, drawnIncome, 1),
+			amount: node.amount,
+			pctOfIncome: percentOf(node.amount, drawnIncome, 1),
 			pctOfSpent: null,
-			pctOfFlow: percentOf(group.amount, totalFlow, 1)
+			pctOfFlow: percentOf(node.amount, totalFlow, 1)
 		});
 	}
 

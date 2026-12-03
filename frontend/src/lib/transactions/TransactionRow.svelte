@@ -7,12 +7,12 @@ details in the side panel; changing a row's category opens a modal dialog.
 <script lang="ts">
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Pencil from '@lucide/svelte/icons/pencil';
-	import Repeat from '@lucide/svelte/icons/repeat';
 	import { day, dayOfYear } from '#lib/format/date.js';
 	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Transaction } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import CadenceChip from '#lib/ui/CadenceChip.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { formatDetail, type DetailKind } from './detail.js';
 	import { kindName } from './filter.js';
@@ -119,24 +119,11 @@ details in the side panel; changing a row's category opens a modal dialog.
 			</div>
 
 			{#if row.recurring}
-				<span
-					class={cn(
-						'inline-flex shrink-0 items-center gap-0.5 justify-self-end rounded-full bg-sunken px-1.5 py-px text-caption text-ink-secondary',
-						what && 'md:row-span-2'
-					)}
-					title={t(
-						row.recurring === 'monthly'
-							? 'transactions.repeatsMonthlyTitle'
-							: 'transactions.repeatsYearlyTitle'
-					)}
-				>
-					<Repeat class="size-2.5" aria-hidden="true" />
-					<span class="sr-only sm:not-sr-only">
-						{t(
-							row.recurring === 'monthly' ? 'cashflow.recurringMonthly' : 'cashflow.recurringYearly'
-						)}
-					</span>
-				</span>
+				<CadenceChip
+					every={row.recurring}
+					compact
+					class={cn('justify-self-end', what && 'md:row-span-2')}
+				/>
 			{/if}
 
 			{#if what}

@@ -93,7 +93,7 @@ describe('the recurring payments of the cash flow', () => {
 		}
 	});
 
-	it('matches top places to recurring cadences case-insensitively with active and monthly precedence', () => {
+	it('matches top payees to recurring cadences case-insensitively with active and monthly precedence', () => {
 		const list: Recurring = {
 			currency: 'CHF',
 			through: '2026-10-31',

@@ -1,7 +1,39 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { Transaction } from '#lib/types.js';
+import TransactionRow from './TransactionRow.svelte';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const source = readFileSync(new URL('./TransactionRow.svelte', import.meta.url), 'utf8');
+
+function makeTransaction(overrides: Partial<Transaction> = {}): Transaction {
+	return {
+		id: 'tx-1',
+		date: '2026-09-12',
+		booking_date: '2026-09-12',
+		owner: 'Anna',
+		account: 'Migros',
+		description: 'Subscription invoice',
+		counterparty: 'Streamio',
+		amount: '-14.90',
+		currency: 'CHF',
+		kind: 'expense',
+		category: 'Digital subscriptions',
+		category_parent: 'Subscriptions',
+		category_context: true,
+		merchant: 'Streamio',
+		file: null,
+		recurring: 'monthly',
+		changeable: true,
+		original: null,
+		...overrides
+	};
+}
 
 function extractAccountBlock(): string {
 	const match = source.match(/<!-- 4\. Account[\s\S]*?(?=<!-- 5\. Amount)/);
@@ -66,5 +98,64 @@ describe('TransactionRow statement download alignment', () => {
 		expect(linkTag).toContain(
 			"aria-label={t('transactions.statementFileAria', { account: row.account })}"
 		);
+	});
+});
+
+describe('TransactionRow recurring CadenceChip rendering', () => {
+	it('renders the shared compact CadenceChip in EN and IT and spans subtitle rows on desktop', () => {
+		expect(source).toContain("import CadenceChip from '#lib/ui/CadenceChip.svelte';");
+
+		const enBody = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ recurring: 'monthly' }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: true,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(enBody).toContain('border-brand/20');
+		expect(enBody).toContain('bg-brand-soft');
+		expect(enBody).toContain('sr-only sm:not-sr-only');
+		expect(enBody).toContain('justify-self-end');
+		expect(enBody).toContain('md:row-span-2');
+		expect(enBody).toContain('Monthly');
+
+		setLanguage('it');
+		const itBody = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ recurring: 'yearly', description: 'Streamio' }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: true,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(itBody).toContain('Annuale');
+		expect(itBody).not.toContain('md:row-span-2');
+	});
+
+	it('omits CadenceChip when the transaction is not recurring', () => {
+		const { body } = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ recurring: null }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: true,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		});
+		expect(body).not.toContain('border-brand/20');
+		expect(body).not.toContain('Monthly');
+		expect(body).not.toContain('Yearly');
 	});
 });

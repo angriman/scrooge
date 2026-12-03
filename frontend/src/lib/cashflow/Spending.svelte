@@ -1,21 +1,21 @@
 <!--
 @component
-Where the money went: full-width Categories | Top places tabs. Categories show aligned desktop
-columns (name + count, bar, total, / month, vs usual, vs year before); Top places show each
-merchant with its category, visit count, recurring Monthly/Yearly badge when applicable, and total
-spent. Choosing a category or merchant opens its details in the side panel.
+Where the money went: full-width Categories | Top payees tabs. Categories show aligned desktop
+columns (name + count, bar, total, / month, vs usual, vs year before); Top payees show each
+payee with its category, visit count, recurring Monthly/Yearly badge when applicable, and total
+spent. Choosing a category or payee opens its details in the side panel.
 -->
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import Repeat from '@lucide/svelte/icons/repeat';
 	import { approximate, signedPercent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowReport, RecurringPayment } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import CadenceChip from '#lib/ui/CadenceChip.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { against, barWidth, changeTone, INSIGHT_GRID, PLACES_GRID } from './bars.js';
+	import { against, barWidth, changeTone, INSIGHT_GRID, PAYEES_GRID } from './bars.js';
 	import { spendingPartName } from './names.js';
 	import { merchantKey } from './recurring.js';
 
@@ -45,25 +45,25 @@ spent. Choosing a category or merchant opens its details in the side panel.
 	}: Props = $props();
 
 	const largest = $derived(Math.max(1, ...report.categories.map((c) => approximate(c.spent))));
-	let tab = $state<'categories' | 'places'>('categories');
+	let tab = $state<'categories' | 'payees'>('categories');
 	$effect.pre(() => {
 		void report;
 		tab = 'categories';
 	});
 
-	const hasPlaces = $derived(report.merchants.length > 0);
-	const activeTab = $derived(tab === 'places' && hasPlaces ? 'places' : 'categories');
+	const hasPayees = $derived(report.merchants.length > 0);
+	const activeTab = $derived(tab === 'payees' && hasPayees ? 'payees' : 'categories');
+	const hasRecurrence = $derived(
+		Boolean(recurrences && report.merchants.some((m) => recurrences.has(merchantKey(m.name))))
+	);
 	const tabOptions = $derived([
 		{ value: 'categories' as const, label: t('cashflow.tabCategories') },
-		{ value: 'places' as const, label: t('cashflow.tabTopPlaces') }
+		{ value: 'payees' as const, label: t('cashflow.tabTopPayees') }
 	]);
-	const note = $derived(
-		activeTab === 'places' ? t('cashflow.topPlacesNote') : t('cashflow.spendingNote')
-	);
 </script>
 
-<Panel title={t('cashflow.spendingTitle')} {note}>
-	{#if hasPlaces}
+<Panel title={t('cashflow.spendingTitle')}>
+	{#if hasPayees}
 		<div class="mb-4">
 			<Segmented
 				fullWidth
@@ -89,13 +89,22 @@ spent. Choosing a category or merchant opens its details in the side panel.
 				<span>{t('cashflow.colCategory')}</span>
 				<span></span>
 				<span class="text-right">{t('cashflow.colTotal')}</span>
-				<span class="text-right" title={t('cashflow.colPerMonthTitle')}>
+				<span
+					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+					title={t('cashflow.colPerMonthTitle')}
+				>
 					{t('cashflow.colPerMonth')}
 				</span>
-				<span class="text-right" title={t('cashflow.colVsUsualTitle')}>
+				<span
+					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+					title={t('cashflow.colVsUsualTitle')}
+				>
 					{t('cashflow.colVsUsual')}
 				</span>
-				<span class="text-right" title={t('cashflow.colVsYearBeforeTitle')}>
+				<span
+					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+					title={t('cashflow.colVsYearBeforeTitle')}
+				>
 					{t('cashflow.colVsYearBefore')}
 				</span>
 				<span></span>
@@ -123,7 +132,9 @@ spent. Choosing a category or merchant opens its details in the side panel.
 							)}
 						>
 							<!-- 1. Category swatch + name + count -->
-							<span class="flex min-w-0 items-center gap-2 text-body">
+							<span
+								class="flex min-w-0 items-center gap-2 text-body md:grid md:grid-cols-[auto_minmax(0,1fr)_auto]"
+							>
 								<span
 									class="size-2 shrink-0 rounded-[2px]"
 									style:background={color}
@@ -132,7 +143,7 @@ spent. Choosing a category or merchant opens its details in the side panel.
 								<span class={cn('truncate', active ? 'font-medium text-brand' : 'text-ink')}>
 									{label}
 								</span>
-								<span class="shrink-0 text-caption text-ink-muted tabular-nums">
+								<span class="shrink-0 text-caption text-ink-muted tabular-nums md:text-right">
 									{category.count}×
 								</span>
 							</span>
@@ -228,10 +239,10 @@ spent. Choosing a category or merchant opens its details in the side panel.
 			aria-hidden="true"
 			class={cn(
 				'mb-1 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
-				PLACES_GRID
+				PAYEES_GRID
 			)}
 		>
-			<span>{t('cashflow.colPlace')}</span>
+			<span>{t('cashflow.colPayee')}</span>
 			<span>{t('cashflow.colCategory')}</span>
 			<span class="text-right">{t('cashflow.colVisits')}</span>
 			<span class="text-right">{t('cashflow.colTotal')}</span>
@@ -251,31 +262,22 @@ spent. Choosing a category or merchant opens its details in the side panel.
 						title={t('transactions.merchantDetailsTitle', { merchant: merchant.name })}
 						class={cn(
 							'group grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-control px-2 py-2.5 text-left transition-colors md:min-h-0 md:gap-y-0 md:py-2 lg:gap-x-4',
-							PLACES_GRID,
+							PAYEES_GRID,
 							active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 						)}
 					>
-						<!-- 1. Place name + recurring tag -->
-						<span class="flex min-w-0 items-center gap-2 text-body">
+						<!-- 1. Payee name + aligned recurring chip -->
+						<span
+							class={cn(
+								'flex min-w-0 items-center gap-2 text-body',
+								hasRecurrence && 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)]'
+							)}
+						>
 							<span class={cn('truncate', active ? 'font-medium text-brand' : 'text-ink')}>
 								{merchant.name}
 							</span>
 							{#if every}
-								<span
-									class="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand/20 bg-brand-soft px-2 py-px text-caption font-medium text-brand"
-									title={t(
-										every === 'monthly'
-											? 'transactions.repeatsMonthlyTitle'
-											: 'transactions.repeatsYearlyTitle'
-									)}
-								>
-									<Repeat class="size-2.5" aria-hidden="true" />
-									<span>
-										{t(
-											every === 'monthly' ? 'cashflow.recurringMonthly' : 'cashflow.recurringYearly'
-										)}
-									</span>
-								</span>
+								<CadenceChip {every} class="md:justify-self-start" />
 							{/if}
 						</span>
 

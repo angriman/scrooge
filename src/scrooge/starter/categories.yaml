@@ -3,7 +3,7 @@
 #
 # Built-in categories used for investment and cost tracking stay fixed and are not listed
 # here: Banking (Fees, Withholding tax), Investments (Trading, Investments), and income
-# (Salary, RSU / Stock vesting, Dividends, Interest, Trading, Fees, Investments). You can
+# (Salary, RSU, Dividends, Interest, Trading, Fees, Investments). You can
 # still add your own expense categories under Banking or Investments.
 categories:
   expenses:

@@ -31,7 +31,7 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 	const largest = $derived(Math.max(1, ...report.sources.map((s) => approximate(s.total))));
 </script>
 
-<Panel title={t('cashflow.incomeTitle')} note={t('cashflow.spendingNote')}>
+<Panel title={t('cashflow.incomeTitle')}>
 	{#if !groups.length}
 		<p class="text-body text-ink-secondary">{t('cashflow.nothingCameIn')}</p>
 	{:else}
@@ -45,13 +45,22 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 			<span>{t('cashflow.colSource')}</span>
 			<span></span>
 			<span class="text-right">{t('cashflow.colTotal')}</span>
-			<span class="text-right" title={t('cashflow.colPerMonthTitle')}>
+			<span
+				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+				title={t('cashflow.colPerMonthTitle')}
+			>
 				{t('cashflow.colPerMonth')}
 			</span>
-			<span class="text-right" title={t('cashflow.colVsUsualTitle')}>
+			<span
+				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+				title={t('cashflow.colVsUsualTitle')}
+			>
 				{t('cashflow.colVsUsual')}
 			</span>
-			<span class="text-right" title={t('cashflow.colVsYearBeforeTitle')}>
+			<span
+				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
+				title={t('cashflow.colVsYearBeforeTitle')}
+			>
 				{t('cashflow.colVsYearBefore')}
 			</span>
 			<span></span>
@@ -111,11 +120,13 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 									)}
 								>
 									<!-- 1. Source name + count (indented under group header) -->
-									<span class="flex min-w-0 items-center gap-2 pl-4 text-body">
+									<span
+										class="flex min-w-0 items-center gap-2 pl-4 text-body md:grid md:grid-cols-[minmax(0,1fr)_auto]"
+									>
 										<span class={cn('truncate', active ? 'font-medium text-brand' : 'text-ink')}>
 											{source.name}
 										</span>
-										<span class="shrink-0 text-caption text-ink-muted tabular-nums">
+										<span class="shrink-0 text-caption text-ink-muted tabular-nums md:text-right">
 											{source.count}×
 										</span>
 									</span>
