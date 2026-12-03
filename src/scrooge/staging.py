@@ -60,6 +60,8 @@ _CARRIED_FLAT = "manual"
 # what was held before its first row is typed, once, after the import (decided 2026-11-21).
 _TYPED_INTO = frozenset({"schwab"})
 _RATES_IN = "CHF"
+_FINPENSION_SOURCE = "finpension"
+_FINPENSION_ACCOUNT = "Finpension 3a"
 # How many days apart an older import may have booked a row it shares with a newer one.
 _MOVED = timedelta(days=7)
 
@@ -183,6 +185,7 @@ def stage(conn: sqlite3.Connection, batch: Batch, now: datetime) -> Staged:
         by_file: dict[str, list[Transaction]] = {s.filename: [] for s in statements}
         for txn in batch.month.transactions:
             by_file[txn.source_file].append(txn)
+        statements, by_file = _match_finpension(conn, owner, owner_id, statements, by_file)
         accounts = {
             s.filename: _accounts(conn, owner_id, s, by_file[s.filename]) for s in statements
         }
@@ -1568,14 +1571,149 @@ def _refuse_duplicates(
         raise DuplicateStatementError(_both(other, statement, account))
 
 
-def twins(statements: Sequence[Statement], rows: Sequence[Transaction]) -> dict[str, str]:
+def _is_unnumbered_finpension(statement: Statement, rows: Sequence[Transaction]) -> bool:
+    return statement.source == _FINPENSION_SOURCE and {
+        name for name, _ in _named(statement, rows)
+    } == {_FINPENSION_ACCOUNT}
+
+
+def _relabel_finpension(
+    statement: Statement, rows: Sequence[Transaction], account: str
+) -> tuple[Statement, list[Transaction]]:
+    extraction = statement.extraction
+    relabelled = replace(
+        extraction,
+        transactions=tuple(replace(txn, account=account) for txn in extraction.transactions),
+        balances=tuple(replace(bal, account=account) for bal in extraction.balances),
+    )
+    return (
+        replace(statement, extraction=relabelled),
+        [replace(txn, account=account) for txn in rows],
+    )
+
+
+def _matches_finpension_account(
+    conn: sqlite3.Connection,
+    owner: str,
+    statement: Statement,
+    rows: Sequence[Transaction],
+    account: tuple[int, str],
+) -> bool:
+    account_id, account_name = account
+    first, last = statement.extraction.period
+    stored = store.statement_rows(
+        conn, _FINPENSION_SOURCE, [account_id], (date.min, date.max), committed_only=True
+    )
+    first_booked = min((row.booked for row in stored.values()), default=date.max)
+    if not (first <= first_booked <= last):
+        return False
+    renamed = [replace(txn, account=account_name) for txn in rows]
+    ids = transaction_ids(owner, [(_FINPENSION_SOURCE, txn) for txn in renamed])
+    numbered = list(zip(ids, renamed, strict=True))
+    spans = store.committed_spans(conn, _FINPENSION_SOURCE, account_id)
+    in_committed = {
+        tid for tid, txn in numbered if any(low <= txn.booking_date <= high for low, high in spans)
+    }
+    expected = {tid for tid, row in stored.items() if row.booked <= last}
+    if in_committed != expected:
+        return False
+    return all(
+        _balance_on(replace(balance, account=account_name), renamed, day) == standing
+        for balance in statement.extraction.balances
+        for day, standing in store.committed_balances(
+            conn, account_id, (first - timedelta(days=1), last)
+        )
+    )
+
+
+def _resolve_finpension_account(
+    conn: sqlite3.Connection,
+    owner: str,
+    owner_id: int,
+    statement: Statement,
+    rows: Sequence[Transaction],
+) -> str:
+    known = store.committed_accounts(conn, owner_id, _FINPENSION_SOURCE)
+    if not known:
+        return _FINPENSION_ACCOUNT
+    matches = [
+        account[1]
+        for account in known
+        if _matches_finpension_account(conn, owner, statement, rows, account)
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        msg = (
+            f"{statement.filename} matches more than one finpension portfolio "
+            f"({', '.join(matches)}): number the file (e.g. -1, -2) to say which one it is"
+        )
+        raise StagingError(msg)
+    if [name for _, name in known] == [_FINPENSION_ACCOUNT]:
+        stored = store.statement_rows(
+            conn, _FINPENSION_SOURCE, [known[0][0]], (date.min, date.max), committed_only=True
+        )
+        first_booked = min((row.booked for row in stored.values()), default=date.max)
+        first, last = statement.extraction.period
+        if first <= first_booked <= last:
+            return _FINPENSION_ACCOUNT
+    names_list = ", ".join(name for _, name in known)
+    msg = (
+        f"{statement.filename} does not match any committed finpension portfolio "
+        f"({names_list}): number the file (e.g. -1, -2) to name its portfolio"
+    )
+    raise StagingError(msg)
+
+
+def _match_finpension(
+    conn: sqlite3.Connection,
+    owner: str,
+    owner_id: int,
+    statements: Sequence[Statement],
+    by_file: Mapping[str, list[Transaction]],
+) -> tuple[list[Statement], dict[str, list[Transaction]]]:
+    matched_statements: list[Statement] = []
+    matched_rows: dict[str, list[Transaction]] = {}
+    for statement in statements:
+        rows = by_file[statement.filename]
+        resolved = statement
+        if _is_unnumbered_finpension(statement, rows):
+            target = _resolve_finpension_account(conn, owner, owner_id, statement, rows)
+            resolved, rows = _relabel_finpension(statement, rows, target)
+        matched_statements.append(resolved)
+        matched_rows[statement.filename] = rows
+    return matched_statements, matched_rows
+
+
+def _twin_accounts(
+    statement: Statement,
+    rows: Sequence[Transaction],
+    conn: sqlite3.Connection | None,
+    owner: str,
+    owner_id: int | None,
+) -> set[str]:
+    if conn is not None and owner_id is not None and _is_unnumbered_finpension(statement, rows):
+        try:
+            return {_resolve_finpension_account(conn, owner, owner_id, statement, rows)}
+        except StagingError:
+            return set()
+    return {name for name, _ in _named(statement, rows)}
+
+
+def twins(
+    statements: Sequence[Statement],
+    rows: Sequence[Transaction],
+    conn: sqlite3.Connection | None = None,
+    owner: str = "",
+) -> dict[str, str]:
     """Why each statement is refused that shares days of an account with another of the same
     import, by file: neither can be told from the other, so none is taken. What the
     database holds is not looked at: a file imported again replaces the one it is."""
+    owner_id = store.owner_id(conn, owner) if conn is not None and owner else None
     named: dict[str, set[str]] = {}
     for statement in statements:
         mine = [txn for txn in rows if txn.source_file == statement.filename]
-        named[statement.filename] = {name for name, _ in _named(statement, mine)}
+        named[statement.filename] = _twin_accounts(statement, mine, conn, owner, owner_id)
     problems: dict[str, str] = {}
     for other, statement, account in _overlaps(statements, named):
         msg = _both(other, statement, account)
