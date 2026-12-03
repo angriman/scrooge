@@ -8,6 +8,7 @@ export interface InstrumentDraft {
 	ticker: string;
 	maturity: string;
 	price_symbol: string;
+	unpriced: boolean;
 }
 
 export function emptyInstrumentDraft(symbol = ''): InstrumentDraft {
@@ -16,7 +17,8 @@ export function emptyInstrumentDraft(symbol = ''): InstrumentDraft {
 		tab: '',
 		ticker: '',
 		maturity: '',
-		price_symbol: ''
+		price_symbol: '',
+		unpriced: false
 	};
 }
 
@@ -26,14 +28,23 @@ export function draftFromEntry(entry: InstrumentConfigEntry): InstrumentDraft {
 		tab: entry.tab ?? '',
 		ticker: entry.ticker ?? '',
 		maturity: entry.maturity ?? '',
-		price_symbol: entry.price_symbol ?? ''
+		price_symbol: entry.price_symbol ?? '',
+		unpriced: entry.unpriced
 	};
 }
 
 export function hasAnyMetadata(draft: InstrumentDraft): boolean {
 	return Boolean(
-		draft.tab.trim() || draft.ticker.trim() || draft.maturity.trim() || draft.price_symbol.trim()
+		draft.tab.trim() ||
+		draft.ticker.trim() ||
+		draft.maturity.trim() ||
+		draft.price_symbol.trim() ||
+		draft.unpriced
 	);
+}
+
+export function hasUnpricedConflict(draft: InstrumentDraft): boolean {
+	return Boolean(draft.unpriced && draft.price_symbol.trim());
 }
 
 export function toSavePayload(
@@ -46,6 +57,7 @@ export function toSavePayload(
 	ticker: string | null;
 	maturity: string | null;
 	price_symbol: string | null;
+	unpriced: boolean;
 } {
 	return {
 		symbol: draft.symbol.trim(),
@@ -53,7 +65,8 @@ export function toSavePayload(
 		tab: draft.tab.trim() || null,
 		ticker: draft.ticker.trim() || null,
 		maturity: draft.maturity.trim() || null,
-		price_symbol: draft.price_symbol.trim() || null
+		price_symbol: draft.price_symbol.trim() || null,
+		unpriced: draft.unpriced
 	};
 }
 

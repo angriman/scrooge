@@ -1007,7 +1007,7 @@ def _instruments(request: Request) -> Response:
 
 
 _INSTRUMENT_KEYS = frozenset(
-    {"symbol", "previous_symbol", "tab", "ticker", "maturity", "price_symbol"}
+    {"symbol", "previous_symbol", "tab", "ticker", "maturity", "price_symbol", "unpriced"}
 )
 
 
@@ -1032,6 +1032,7 @@ def _parse_instrument_save(
             ticker=sent.get("ticker"),
             maturity=sent.get("maturity"),
             price_symbol=sent.get("price_symbol"),
+            unpriced=sent.get("unpriced", False),
         )
     except ConfigError as exc:
         raise _UnreadableError(wire.sentence(exc)) from None

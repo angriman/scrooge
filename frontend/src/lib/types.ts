@@ -1330,6 +1330,7 @@ export interface InstrumentConfigEntry {
 	ticker: string | null;
 	maturity: Day | null;
 	price_symbol: string | null;
+	unpriced: boolean;
 }
 
 export interface KnownInstrumentInfo {

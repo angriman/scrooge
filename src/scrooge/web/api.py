@@ -1433,9 +1433,12 @@ async def _fetch_prices(request: Request) -> Response:
 
     def fetch() -> marketdata.Refreshed:
         typed_instruments = (
-            classification.load_instruments(state.imports.instruments) if state.imports else {}
+            classification.read_instruments(state.instruments_path)
+            if state.instruments_path is not None
+            else {}
         )
         symbols = {symbol: entry.price_symbol for symbol, entry in typed_instruments.items()}
+        unpriced = classification.unpriced_symbols(typed_instruments)
         now = state.clock()
         through = now.date() - timedelta(days=1)
         conn = db.connect(state.database)
@@ -1451,6 +1454,7 @@ async def _fetch_prices(request: Request) -> Response:
                 symbols=symbols,
                 currencies=networth.CURRENCIES,
                 benchmarks=wanted_benchmarks,
+                unpriced=unpriced,
             )
         finally:
             conn.close()

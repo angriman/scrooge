@@ -56,7 +56,16 @@ class _Fetched:
     asked: date  # the first day asked for
 
 
-def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and three local overrides
+@dataclass(frozen=True, slots=True)
+class _Options:
+    """Local overrides for `_closes`: symbol remaps, benchmark tickers, and unpriced opt-outs."""
+
+    symbols: Mapping[str, str]
+    benchmarks: Collection[str]
+    unpriced: Collection[str]
+
+
+def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and local overrides
     conn: sqlite3.Connection,
     source: PriceSource,
     *,
@@ -65,17 +74,20 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and thre
     symbols: Mapping[str, str] | None = None,
     currencies: Collection[str] = (),
     benchmarks: Collection[str] = (),
+    unpriced: Collection[str] = (),
 ) -> Refreshed:
     """Fetch what is missing up to `through` and store it.
 
-    Closes are fetched for every share, ETF and fund ever held, over the days it was held,
-    and for each of `benchmarks` (symbols as the source knows them) from the first day
-    anything is known; rates for every currency of the database and for `currencies`, from
-    that day too. `symbols` says where an instrument's prices are found when that is not
-    under its own symbol (`price_symbol` in `instruments.yaml`).
+    Closes are fetched for every share, ETF and fund ever held, over the days it was held
+    (skipping instruments in `unpriced` and closed instruments whose trades and statement
+    positions are all zero-valued), and for each of `benchmarks` (symbols as the source knows
+    them) from the first day anything is known; rates for every currency of the database and
+    for `currencies`, from that day too. `symbols` says where an instrument's prices are found
+    when that is not under its own symbol (`price_symbol` in `instruments.yaml`).
     """
     problems: list[str] = []
-    fetched = _closes(conn, source, through, (symbols or {}, benchmarks), problems)
+    options = _Options(symbols or {}, benchmarks, unpriced)
+    fetched = _closes(conn, source, through, options, problems)
     rates = _rates(conn, source, through, currencies, problems)
     stamp, name = db.timestamp(now), f"fetched:{source.name}"
     added = [0, 0, 0, 0]
@@ -102,16 +114,28 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and thre
     return Refreshed(added[0], added[1], added[2], tuple(problems), added[3])
 
 
-def stale(conn: sqlite3.Connection, today: date, currencies: Collection[str] = ()) -> list[str]:
+def stale(
+    conn: sqlite3.Connection,
+    today: date,
+    currencies: Collection[str] = (),
+    *,
+    unpriced: Collection[str] = (),
+) -> list[str]:
     """What `refresh` would bring up to yesterday and has not: each share, ETF or fund still
-    held, and each currency of the database and of `currencies`, whose newest close or rate
-    stored is more than `STALE` before yesterday, or that has none. Nothing is fetched."""
+    held (excluding `unpriced`), and each currency of the database and of `currencies`, whose
+    newest close or rate stored is more than `STALE` before yesterday, or that has none.
+    Nothing is fetched."""
     through = today - timedelta(days=1)
     oldest = through - STALE
     found: list[str] = []
+    skipped = frozenset(unpriced)
     spans = _held_spans(conn, through)
     for instrument in store.instruments(conn):
-        if instrument.type not in PRICED or spans.get(instrument.id, (through, None))[1] != through:
+        if (
+            instrument.type not in PRICED
+            or instrument.symbol in skipped
+            or spans.get(instrument.id, (through, None))[1] != through
+        ):
             continue
         newest = store.newest_price(conn, instrument.id)
         if newest is None or newest < oldest:
@@ -133,21 +157,28 @@ def _closes(
     conn: sqlite3.Connection,
     source: PriceSource,
     through: date,
-    wanted_as: tuple[Mapping[str, str], Collection[str]],
+    options: _Options,
     problems: list[str],
 ) -> list[_Fetched]:
-    """The closes of what is held and of the benchmarks (`wanted_as`: the typed symbols, and
-    the benchmarks' symbols)."""
-    symbols = wanted_as[0]
+    """The closes of what is held and of the benchmarks (`options`: typed symbols, benchmark
+    symbols, and unpriced opt-outs)."""
     name = f"fetched:{source.name}"
     spans = _held_spans(conn, through)
     instruments = store.instruments(conn)
-    new = _benchmark_spans(conn, instruments, wanted_as, through, spans)
+    new = _benchmark_spans(conn, instruments, (options.symbols, options.benchmarks), through, spans)
+    skipped = frozenset(options.unpriced)
+    zero_valued = store.zero_valued_instruments(conn)
     fetched: list[_Fetched] = []
     for instrument in instruments:
-        if instrument.type not in PRICED or instrument.id not in spans:
+        if (
+            instrument.type not in PRICED
+            or instrument.id not in spans
+            or instrument.symbol in skipped
+        ):
             continue
         first, last = spans[instrument.id]
+        if last < through and instrument.id in zero_valued:
+            continue
         stored = store.price_days(conn, instrument.id, name)
         asked = store.asked_from(conn, _close_series(instrument.id), name)
         div_asked = store.asked_from(conn, _dividend_series(instrument.id), name)
@@ -156,7 +187,7 @@ def _closes(
         if not wanted:
             continue
         try:
-            price_symbol = _price_symbol(instrument, symbols, source)
+            price_symbol = _price_symbol(instrument, options.symbols, source)
             history = _history(source, price_symbol, wanted)
         except PriceError as exc:
             problems.append(f"{instrument.symbol}: no prices ({exc})")
@@ -291,7 +322,8 @@ def _held_spans(conn: sqlite3.Connection, through: date) -> dict[int, tuple[date
         if holding.opening == 0 and all(step.quantity == 0 for step in steps):
             continue
         first = next(s.day for s in steps if holding.opening != 0 or s.quantity != 0)
-        last = through if steps[-1].quantity != 0 else min(steps[-1].day, through)
+        last_held = next((i for i in range(len(steps) - 1, -1, -1) if steps[i].quantity != 0), -1)
+        last = through if last_held == len(steps) - 1 else min(steps[last_held + 1].day, through)
         if first > through:
             continue
         known = spans.get(holding.instrument_id, (first, last))

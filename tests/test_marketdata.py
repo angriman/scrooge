@@ -10,7 +10,7 @@ import pytest
 
 from scrooge import marketdata, staging
 from scrooge.marketdata import Refreshed
-from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade
+from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade, TypedHolding
 from scrooge.prices import Dividend, Split
 from scrooge.storage import db, store
 from tests.fakes import FakeMaturities, FakeSource
@@ -431,3 +431,176 @@ def test_stale_lists_what_is_held_or_counted_in_without_a_close_or_rate_of_the_l
         "USD: the newest rate is of 2026-09-30",
     ]
     assert "GONE: no close stored" not in marketdata.stale(conn, date(2026, 10, 9))
+
+
+def test_unpriced_instruments_are_skipped_by_refresh_and_stale(conn: sqlite3.Connection) -> None:
+    fund = bought("CH0000000001", "2.5", day(15), asset_tab="Funds")
+    hold(
+        conn,
+        bought("WIDG", "10", day(15)),
+        bought("ACME.RTS", "100", day(15), asset_tab="Stocks"),
+        fund,
+    )
+    source = FakeSource({"WIDG": WEEK, "USDCHF=X": USD})
+    done = marketdata.refresh(
+        conn,
+        source,
+        through=END,
+        now=NOW,
+        unpriced={"ACME.RTS", "CH0000000001"},
+    )
+    assert done == Refreshed(closes=4, rates=2, splits=0, problems=())
+    assert shares(source) == ["WIDG"]
+    assert marketdata.stale(conn, date(2026, 10, 1), unpriced={"ACME.RTS", "CH0000000001"}) == []
+
+
+def test_closed_zero_valued_instruments_are_automatically_skipped(
+    conn: sqlite3.Connection,
+) -> None:
+    # Closed zero-valued rights held across August and closed in September:
+    # Aug statement grants 100 ACME.RTS at 0 price/cost and prints a 0 price/value open position;
+    # Sep statement expires them (-100) at 0 price/cost.
+    cash = [CashBalance("IBKR USD", "USD", D(0), D(0))]
+    aug_grant = bought(
+        "ACME.RTS", "100", day(20, 8), asset_tab="Stocks", price=D(0), source_file="aug.csv"
+    )
+    aug_base = statement("ibkr", [aug_grant], cash, filename="aug.csv", month=AUGUST)
+    aug_held = (Holding("IBKR USD", "ACME.RTS", "USD", D(100), D(0), D(0), "Stocks"),)
+    staging.stage(
+        conn,
+        batch(
+            replace(aug_base, extraction=replace(aug_base.extraction, holdings=aug_held)),
+            month=AUGUST,
+        ),
+        NOW,
+    )
+    sep_expire = bought(
+        "ACME.RTS", "-100", day(10, 9), asset_tab="Stocks", price=D(0), source_file="sep.csv"
+    )
+    sep_still_held_zero = bought(
+        "OPEN.RTS", "50", day(10, 9), asset_tab="Stocks", price=D(0), source_file="sep.csv"
+    )
+    sep_nonzero_price = bought(
+        "SOLD", "10", day(5, 9), asset_tab="Stocks", price=D(10), source_file="sep.csv"
+    )
+    sep_nonzero_price_close = bought(
+        "SOLD", "-10", day(12, 9), asset_tab="Stocks", price=D(10), source_file="sep.csv"
+    )
+    sep_inkind = bought(
+        "INKD", "10", day(5, 9), asset_tab="Stocks", price=None, source_file="sep.csv"
+    )
+    sep_inkind_close = bought(
+        "INKD", "-10", day(12, 9), asset_tab="Stocks", price=D(0), source_file="sep.csv"
+    )
+    sep_nonzero_cost = trade(
+        "-5",
+        "COST",
+        "10",
+        date=day(5, 9),
+        asset_tab="Stocks",
+        price=D(0),
+        source_file="sep.csv",
+        source_ref="COST1",
+    )
+    sep_nonzero_cost_close = trade(
+        "5",
+        "COST",
+        "-10",
+        date=day(12, 9),
+        asset_tab="Stocks",
+        price=D(0),
+        source_file="sep.csv",
+        source_ref="COST2",
+    )
+    sep_txns = [
+        sep_expire,
+        sep_still_held_zero,
+        sep_nonzero_price,
+        sep_nonzero_price_close,
+        sep_inkind,
+        sep_inkind_close,
+        sep_nonzero_cost,
+        sep_nonzero_cost_close,
+    ]
+    sep_base = statement("ibkr", sep_txns, cash, filename="sep.csv", month=SEPTEMBER)
+    sep_held = (Holding("IBKR USD", "OPEN.RTS", "USD", D(50), D(0), D(0), "Stocks"),)
+    staging.stage(
+        conn,
+        batch(replace(sep_base, extraction=replace(sep_base.extraction, holdings=sep_held))),
+        NOW,
+    )
+
+    # Also a closed instrument with a non-zero statement position and a closed instrument with a
+    # manual (typed) position must NOT be skipped.
+    owner = store.ensure_owner(conn, "Lukas")
+    manual_acct = store.ensure_account(
+        conn, owner, name="Manual", kind="manual", currency="USD", source=None
+    )
+    store.set_typed_holding(
+        conn, manual_acct, day(5, 9), TypedHolding("MANU", D(10), "USD", "Stocks")
+    )
+    store.set_typed_holding(
+        conn, manual_acct, day(12, 9), TypedHolding("MANU", D(0), "USD", "Stocks")
+    )
+    # Non-zero statement position on a closed zero-trade instrument:
+    stmt_acct = store.ensure_account(
+        conn, owner, name="Other", kind="broker_cash", currency="USD", source="ibkr"
+    )
+    stmt_file = store.statement_files(conn)[0].id
+    store.set_holding(
+        conn,
+        stmt_acct,
+        day(5, 9),
+        Holding("Other", "STMT", "USD", D(10), D(1), D(10), "Stocks"),
+        stmt_file,
+    )
+    store.set_holding(
+        conn,
+        stmt_acct,
+        day(12, 9),
+        Holding("Other", "STMT", "USD", D(0), D(0), D(0), "Stocks"),
+        stmt_file,
+    )
+
+    full_month = [(day(5), "50"), (day(12), "51"), *WEEK]
+    source = FakeSource(
+        {
+            "OPEN.RTS": full_month,
+            "SOLD": full_month,
+            "INKD": full_month,
+            "COST": full_month,
+            "MANU": full_month,
+            "STMT": full_month,
+            "USDCHF=X": USD,
+        }
+    )
+    done = marketdata.refresh(conn, source, through=END, now=NOW)
+    assert done.problems == ()
+    fetched_symbols = set(shares(source))
+    assert "ACME.RTS" not in fetched_symbols
+    assert fetched_symbols == {"OPEN.RTS", "SOLD", "INKD", "COST", "MANU", "STMT"}
+    assert "ACME.RTS: no close stored" not in marketdata.stale(conn, date(2026, 10, 1))
+
+    # A closed zero-valued instrument configured as an active benchmark is widened to
+    # last == through and continues to be fetched unless marked unpriced.
+    bench_source = FakeSource({"ACME.RTS": WEEK, "USDCHF=X": USD})
+    bench_done = marketdata.refresh(
+        conn, bench_source, through=END, now=NOW, benchmarks=["ACME.RTS"]
+    )
+    assert bench_done.problems == ()
+    assert shares(bench_source) == ["ACME.RTS"]
+
+    # When marked unpriced, even a benchmark-matching instrument is skipped.
+    skip_bench_source = FakeSource(
+        {"OPEN.RTS": [(date(2026, 10, 5), "55")], "USDCHF=X": [(date(2026, 10, 5), "0.81")]}
+    )
+    skip_bench_done = marketdata.refresh(
+        conn,
+        skip_bench_source,
+        through=date(2026, 10, 5),
+        now=LATER,
+        benchmarks=["ACME.RTS"],
+        unpriced={"ACME.RTS"},
+    )
+    assert skip_bench_done.problems == ()
+    assert "ACME.RTS" not in shares(skip_bench_source)

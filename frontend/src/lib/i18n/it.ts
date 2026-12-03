@@ -1203,7 +1203,7 @@ export const it: Messages = {
 		'Nessun file scrooge.yaml in uso: impossibile salvare i benchmark da qui.',
 	'settings.instrumentsTitle': 'Strumenti',
 	'settings.instrumentsNote':
-		'Voci personalizzate in instruments.yaml per categoria titolo, ticker di visualizzazione, simbolo prezzi Yahoo e scadenze T-bill.',
+		'Voci personalizzate in instruments.yaml per categoria titolo, ticker di visualizzazione, simbolo prezzi Yahoo, titoli non quotati e scadenze T-bill.',
 	'settings.instrumentsEmpty': 'Nessuna voce personalizzata in instruments.yaml ancora.',
 	'settings.instrumentsCount': '{count} configurati',
 	'settings.instrumentsAddSummary': 'Aggiungi uno strumento',
@@ -1217,15 +1217,21 @@ export const it: Messages = {
 	'settings.instrumentsPriceSymbolPlaceholder': 'es. WIDG.DE (opzionale)',
 	'settings.instrumentsMaturityLabel': 'Data di scadenza',
 	'settings.instrumentsMaturityHint': 'AAAA-MM-GG (T-bill / obbligazioni)',
+	'settings.instrumentsUnpricedLabel': 'Nessun prezzo di mercato (delistato / non quotato)',
+	'settings.instrumentsUnpricedHint':
+		'Salta i prezzi da Yahoo Finance e valuta con le chiusure degli estratti conto o gli scambi.',
 	'settings.instrumentsAddButton': 'Aggiungi voce',
 	'settings.instrumentsEditAria': 'Modifica {symbol}',
 	'settings.instrumentsRemoveAria': 'Rimuovi {symbol}',
 	'settings.instrumentsConfirmRemove': 'Rimuovere {symbol} da instruments.yaml?',
 	'settings.instrumentsNeedFieldError':
-		'Imposta almeno un campo tra categoria titolo, ticker visualizzato, simbolo Yahoo o scadenza.',
+		'Imposta almeno un campo tra categoria titolo, ticker visualizzato, simbolo Yahoo, scadenza o nessun prezzo di mercato.',
+	'settings.instrumentsUnpricedConflictError':
+		'Svuota il simbolo prezzi Yahoo prima di segnare lo strumento come senza prezzi di mercato.',
 	'settings.instrumentsBadgeTicker': 'Ticker: {ticker}',
 	'settings.instrumentsBadgePrice': 'Yahoo: {symbol}',
 	'settings.instrumentsBadgeMaturity': 'Scade il {date}',
+	'settings.instrumentsBadgeUnpriced': 'Nessun prezzo di mercato',
 	'settings.instrumentsKnownTitle': 'Strumenti nel database',
 	'settings.instrumentsKnownNote':
 		'Titoli presenti negli estratti conto senza ancora una voce in instruments.yaml.',

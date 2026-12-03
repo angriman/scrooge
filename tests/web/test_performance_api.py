@@ -409,6 +409,38 @@ def test_posting_prices_enforces_auth_read_only_source_and_instruments_config(
     assert malformed.status_code == 409
     assert malformed.json()["errors"]
 
+
+def test_posting_prices_skips_unpriced_instruments_from_instruments_yaml(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        ibkr(bought("WIDG", "10", "-500", day(15)), bought("ACME.RTS", "100", "0", day(15))),
+    )
+    conn.close()
+    instruments = tmp_path / "instruments.yaml"
+    instruments.write_text("instruments:\n  ACME.RTS: {unpriced: true}\n", encoding="utf-8")
+    source = FakeSource(
+        {
+            "WIDG": [(day(15), "50"), (day(30), "55")],
+            **_fx_closes(day(30, 8)),
+        }
+    )
+    app = webapp.create_app(
+        path,
+        clock=lambda: datetime(2026, 10, 1, 12, tzinfo=UTC),
+        instruments_path=instruments,
+        price_source=source,
+        benchmarks=(),
+    )
+    web = TestClient(app, base_url=SITE)
+    token = web.get("/api/session").json()["token"]
+    fetched = web.post("/api/prices", headers={"X-Token": token})
+    assert fetched.status_code == 200
+    assert fetched.json() == {"closes": 2, "rates": 4, "splits": 0, "dividends": 0, "errors": []}
+    assert not any(sym == "ACME.RTS" for sym, _, _ in source.asked)
+
     # Password-protected app without sign-in cookie: 401.
     locked = TestClient(
         webapp.create_app(path, password=STORED, price_source=FakeSource()), base_url=SITE
