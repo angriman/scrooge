@@ -693,7 +693,7 @@ def _securities(
             pairs = market.close_pairs.get(holding.instrument_id, ())
             values = _share_values(holding, pairs, days, multiplier=multiplier)
             quote = _quote_on(points, days[-1])
-            if any(values) and all(rank == _TRADE_PRICE for _, rank, _ in points):
+            if values[-1] and all(rank == _TRADE_PRICE for _, rank, _ in points):
                 unpriced.add(symbol)
             if not points and any(step.quantity for step in holding.steps):
                 notes.append(f"{symbol} has no price at all: it is not counted.")

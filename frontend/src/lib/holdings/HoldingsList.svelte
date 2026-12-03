@@ -134,6 +134,11 @@ year. Choosing a row opens its details in the side panel.
 								{#if holding.positions.length > 1}<span class="shrink-0"
 										>{t('holdings.inAccounts', { count: holding.positions.length })}</span
 									>{/if}
+								{#if holding.price_is_trade}<span
+										class="shrink-0 rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
+										title={t('holdings.lastTradePriceTitle')}
+										>{t('holdings.lastTradePriceBadge')}</span
+									>{/if}
 							</span>
 						</span>
 					</span>

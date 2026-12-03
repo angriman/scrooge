@@ -6,8 +6,6 @@
 	import { errorMessage, send } from '#lib/api.js';
 	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import { day } from '#lib/format/date.js';
-	import { percent, percentOf, sum } from '#lib/format/number.js';
 	import Bills from '#lib/holdings/Bills.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
@@ -44,9 +42,8 @@
 	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
 	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
 	import type { HeldInstrument, PortfolioPerformanceResponse, UIPreferences } from '#lib/types.js';
-	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import Performance from '#lib/ui/Performance.svelte';
+	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
@@ -86,17 +83,48 @@
 				: t('investments.householdSecuritiesTitle')
 	);
 
-	// What the gain since bought is of, when some costs are not known: it would read as the
-	// whole otherwise. It adds up the positions whose cost is known, as the gain does, so a
-	// holding whose cost is known in one account only counts with that account's part.
-	const costed = $derived.by(() => {
-		if (!held) return null;
-		const known = held.holdings.map((holding) =>
-			holding.positions.filter((position) => position.cost_native !== null)
+	const securitiesSummary = $derived(
+		held
+			? t(
+					held.accounts === 1
+						? 'investments.holdingsSummaryOneAccount'
+						: 'investments.holdingsSummaryManyAccounts',
+					{
+						holdings: held.holdings.length,
+						accounts: held.accounts
+					}
+				)
+			: ''
+	);
+
+	// Coverage badge when only part of securities have a known cost basis.
+	const totalPositions = $derived(
+		held ? held.holdings.reduce((total, holding) => total + holding.positions.length, 0) : 0
+	);
+	const knownPositions = $derived(held ? Math.max(0, totalPositions - held.unknown_cost) : 0);
+	const allCostUnknown = $derived(
+		Boolean(held && held.unknown_cost > 0 && (held.cost === '0' || knownPositions === 0))
+	);
+	const coverageLabel = $derived.by(() => {
+		if (!held || held.unknown_cost === 0 || allCostUnknown) return null;
+		const knownHoldings = held.holdings.filter((holding) =>
+			holding.positions.every((position) => position.cost_native !== null)
+		).length;
+		const hasSplitHolding = held.holdings.some(
+			(holding) =>
+				holding.positions.some((position) => position.cost_native !== null) &&
+				holding.positions.some((position) => position.cost_native === null)
 		);
-		const share = percentOf(sum(known.flat().map((position) => position.value)), held.total, 0);
-		const count = known.filter((positions) => positions.length).length;
-		return share === null ? null : { count, share };
+		if (hasSplitHolding || knownHoldings === held.holdings.length) {
+			return t('investments.gainCoveragePositions', {
+				known: knownPositions,
+				total: totalPositions
+			});
+		}
+		return t('investments.gainCoverage', {
+			known: knownHoldings,
+			total: held.holdings.length
+		});
 	});
 
 	// Two views: Holdings (default, folding in the Performance hero & accounts breakdown; legacy
@@ -475,53 +503,30 @@
 			)}
 			aria-labelledby="securities"
 		>
-			<div
-				class="grid grid-cols-1 gap-x-10 [grid-template-areas:'title'_'figure'_'when'_'span'_'moved'] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_span'_'figure_moved'_'when_note']"
+			<HeroHeader
+				id="securities"
+				headingTag={showHero ? 'h2' : 'h1'}
+				prominence={showHero ? 'section' : 'hero'}
+				{title}
+				value={held.total}
+				currency={held.currency}
+				amount={allCostUnknown ? null : held.gain}
+				percent={allCostUnknown ? null : held.return_percent}
+				suffix={allCostUnknown ? undefined : t('holdings.sinceBoughtLower')}
+				emptyText={t('holdings.costNotKnown')}
+				asideText={securitiesSummary}
 			>
-				<svelte:element
-					this={showHero ? 'h2' : 'h1'}
-					id="securities"
-					class="text-small text-ink-secondary [grid-area:title]"
-				>
-					{title}
-				</svelte:element>
-				<p
-					class={cn(
-						'mt-1 font-medium tracking-tight text-ink [grid-area:figure]',
-						showHero ? 'text-figure' : 'text-hero'
-					)}
-				>
-					<Amount value={held.total} currency={held.currency} />
-				</p>
-				<p class="mt-1 text-small text-ink-muted [grid-area:when]">
-					{t(
-						held.accounts === 1
-							? 'investments.holdingsSummaryOneAccount'
-							: 'investments.holdingsSummaryManyAccounts',
-						{
-							holdings: held.holdings.length,
-							accounts: held.accounts,
-							date: day(held.day!)
-						}
-					)}
-				</p>
-				<p class="mt-4 text-small text-ink-secondary [grid-area:span] sm:mt-0 sm:text-right">
-					{t('investments.sinceBought')}
-				</p>
-				<Performance
-					amount={held.cost === '0' && held.unknown_cost ? null : held.gain}
-					percent={held.return_percent}
-					class="mt-1 [grid-area:moved] sm:justify-end"
-				/>
-				{#if held.unknown_cost && costed}
-					<p class="mt-1 text-small text-ink-muted [grid-area:note] sm:text-right">
-						{t(costed.count === 1 ? 'investments.unknownCostOne' : 'investments.unknownCostMany', {
-							count: costed.count,
-							share: percent(costed.share, 0)
-						})}
-					</p>
-				{/if}
-			</div>
+				{#snippet deltaExtra()}
+					{#if coverageLabel}
+						<span
+							class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption text-ink-muted"
+							title={t('investments.gainCoverageTitle')}
+						>
+							{coverageLabel}
+						</span>
+					{/if}
+				{/snippet}
+			</HeroHeader>
 			<div class="mt-5">
 				<HoldingsMap holdings={held.holdings} currency={held.currency} onchoose={chooseFromMap} />
 			</div>
@@ -624,12 +629,6 @@
 
 	<!-- 6. Pensions -->
 	{@render pensionGroup()}
-
-	{#if hasSecurities && held && held.notes.length}
-		<div class="mt-8 grid gap-1 text-small text-ink-muted">
-			{#each held.notes as note (note)}<p>{note}</p>{/each}
-		</div>
-	{/if}
 {/if}
 
 {#snippet pensionGroup()}

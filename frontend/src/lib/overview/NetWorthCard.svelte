@@ -18,8 +18,7 @@ dialog.
 	import { short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths, Series } from '#lib/types.js';
-	import Amount from '#lib/ui/Amount.svelte';
-	import Performance from '#lib/ui/Performance.svelte';
+	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
@@ -211,33 +210,20 @@ dialog.
 </script>
 
 <section class="rounded-lead border border-line bg-panel" aria-labelledby="net-worth">
-	<div
-		class="grid grid-cols-1 content-start gap-x-6 px-5 pt-5 [grid-template-areas:'title'_'figure'_'moved'_'when'] sm:h-[7.75rem] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']"
-		data-hero-header
-	>
-		<h1 id="net-worth" class="truncate text-small text-ink-secondary [grid-area:title]">
-			{shownTitle}
-		</h1>
-		<p
-			class="mt-1 text-hero font-medium tracking-tight text-ink [grid-area:figure]"
-			aria-live="polite"
-		>
-			<Amount value={headline} {currency} />
-		</p>
-		<Performance
-			amount={change?.amount ?? null}
-			percent={change?.percent ?? null}
-			size="compact"
-			suffix={rangePhrase(range, series.first)}
-			class="mt-1.5 min-h-6 [grid-area:moved]"
-		/>
-		<p
-			class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
-			title={whenTitle}
-		>
-			{whenText}
-		</p>
-	</div>
+	<HeroHeader
+		id="net-worth"
+		title={shownTitle}
+		value={headline}
+		{currency}
+		live
+		amount={change?.amount ?? null}
+		percent={change?.percent ?? null}
+		suffix={rangePhrase(range, series.first)}
+		asideText={whenText}
+		asideTitle={whenTitle}
+		fixedHeight
+		class="px-5 pt-5"
+	/>
 
 	<div
 		class="mt-4 flex flex-col gap-2 px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:h-9 lg:flex-nowrap"

@@ -844,12 +844,19 @@ def test_what_is_held_is_sent_with_each_instrument_its_positions_and_its_spread(
     # Each instrument, largest first, with its positions account by account; its share to
     # the tenth the app shows, shared out of the exact values so that they add up to 100.
     assert [
-        (h["symbol"], h["type"], h["maturity"], h["share"], len(h["positions"]))
+        (
+            h["symbol"],
+            h["type"],
+            h["maturity"],
+            h["share"],
+            h["price_is_trade"],
+            len(h["positions"]),
+        )
         for h in held["holdings"]
     ] == [
-        ("912797ZZ1", "bill", "2026-12-24", "84.6", 1),
-        ("GADG", "stock", None, "7.7", 1),
-        ("WIDG", "etf", None, "7.7", 3),
+        ("912797ZZ1", "bill", "2026-12-24", "84.6", False, 1),
+        ("GADG", "stock", None, "7.7", False, 1),
+        ("WIDG", "etf", None, "7.7", False, 3),
     ]
     widget = held["holdings"][2]["positions"]
     assert [(p["owner"], p["account"], p["value"]) for p in widget] == [
@@ -861,6 +868,33 @@ def test_what_is_held_is_sent_with_each_instrument_its_positions_and_its_spread(
     assert held["spread"]["currency"] == [{"name": "USD", "value": "11672.50", "share": "100.0"}]
     [bill] = held["ladder"]
     assert (bill["maturity"], bill["face"], bill["interest"]) == ("2026-12-24", "10000", "150.00")
+
+
+def test_holdings_api_marks_trade_priced_open_holding_and_omits_closed_warning(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "trade-priced.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        ibkr(
+            bought("WIDG", "10", "-500", day(10)),
+            bought("GADG", "3", "-900", day(16), asset_tab="Stocks"),
+            bought("OLDX", "5", "-250", day(10), asset_tab="Stocks"),
+            bought("OLDX", "-5", "270", day(18), asset_tab="Stocks"),
+        ),
+    )
+    price(conn, "WIDG", day(30), "55")
+    conn.close()
+
+    api_client = TestClient(webapp.create_app(path, currency="USD"), base_url=SITE)
+    held = api_client.get("/api/holdings", params={"currency": "USD"}).json()["holdings"]
+    assert [(h["symbol"], h["price_is_trade"]) for h in held["holdings"]] == [
+        ("GADG", True),
+        ("WIDG", False),
+    ]
+    assert held["notes"] == ["No close is stored for GADG: valued at the price of the last trade."]
 
 
 def test_what_is_held_without_a_rate_says_so(client: TestClient, tmp_path: Path) -> None:

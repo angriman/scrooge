@@ -623,6 +623,56 @@ def test_shares_sold_before_any_close_leave_no_note(conn: sqlite3.Connection) ->
     assert result.notes == ()
 
 
+def test_closed_historical_position_or_expired_option_without_close_leaves_no_note(
+    conn: sqlite3.Connection,
+) -> None:
+    # Held across several days with only trade prices, then closed/expired before period end.
+    opt = OptionContract("ACME", day(18), D(100), "put", D(100))
+    close(
+        conn,
+        ibkr(
+            bought("WIDG", "10", "-500", day(10)),
+            bought("WIDG", "-10", "540", day(20)),
+            bought(
+                "ACME 18SEP26 100 P",
+                "-1",
+                "150",
+                day(5),
+                price=D("1.5"),
+                asset_tab="Options",
+                option=opt,
+                position_effect="open",
+            ),
+            bought(
+                "ACME 18SEP26 100 P",
+                "1",
+                "-20",
+                day(18),
+                price=D("0.2"),
+                asset_tab="Options",
+                option=opt,
+                position_effect="close",
+            ),
+        ),
+    )
+    valued = networth.value(conn, None)
+    assert valued is not None
+    assert valued.security_notes == ()
+    assert networth.run(conn, currency="USD").notes == ()
+
+
+def test_unpriced_symbol_warns_only_when_still_open_in_an_account(
+    conn: sqlite3.Connection,
+) -> None:
+    # Closed for OWNER, still open for PARTNER: household and PARTNER warn once; OWNER is clean.
+    close(conn, ibkr(bought("WIDG", "10", "-500", day(10)), bought("WIDG", "-10", "520", day(20))))
+    close(conn, ibkr(bought("WIDG", "5", "-260", day(15))), owner=PARTNER)
+    expected = ("No close is stored for WIDG: valued at the price of the last trade.",)
+    assert networth.run(conn, owner=OWNER, currency="USD").notes == ()
+    assert networth.run(conn, owner=PARTNER, currency="USD").notes == expected
+    assert networth.run(conn, currency="USD").notes == expected
+
+
 def test_shares_moved_in_without_a_price_are_not_counted_and_a_note_says_so(
     conn: sqlite3.Connection,
 ) -> None:

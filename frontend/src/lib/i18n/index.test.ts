@@ -126,6 +126,49 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('provides clean Securities sublabels, TWR info aria, and Last trade price copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('investments.holdingsSummaryOneAccount', { holdings: 7 })).toBe(
+			'7 holdings in 1 account'
+		);
+		expect(t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })).toBe(
+			'7 holdings in 2 accounts'
+		);
+		expect(
+			t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })
+		).not.toContain('as of');
+		expect(t('investments.gainCoverage', { known: 6, total: 7 })).toBe(
+			'Gain covers 6 of 7 holdings'
+		);
+		expect(t('investments.gainCoveragePositions', { known: 7, total: 8 })).toBe(
+			'Gain covers 7 of 8 positions'
+		);
+		expect(t('investments.gainCoverageTitle')).toContain('excluded from gain and return');
+		expect(t('investments.twrInfoAria')).toContain('time-weighted return');
+		expect(t('holdings.lastTradePriceBadge')).toBe('Last trade price');
+		expect(t('holdings.lastTradePriceTitle')).toContain('last trade');
+
+		setLanguage('it');
+		expect(t('investments.holdingsSummaryOneAccount', { holdings: 7 })).toBe(
+			'7 posizioni in 1 conto'
+		);
+		expect(t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })).toBe(
+			'7 posizioni in 2 conti'
+		);
+		expect(t('investments.gainCoverage', { known: 6, total: 7 })).toBe(
+			'Guadagno su 6 di 7 posizioni'
+		);
+		expect(t('investments.gainCoveragePositions', { known: 7, total: 8 })).toBe(
+			'Guadagno su 7 di 8 posizioni nei conti'
+		);
+		expect(t('investments.gainCoverageTitle')).toContain('escluse da guadagno e rendimento');
+		expect(t('investments.twrInfoAria')).toContain('rendimento ponderato per il tempo');
+		expect(t('holdings.lastTradePriceBadge')).toBe('Ultimo prezzo scambiato');
+		expect(t('holdings.lastTradePriceTitle')).toContain('ultimo prezzo di scambio');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

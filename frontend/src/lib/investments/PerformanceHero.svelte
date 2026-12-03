@@ -25,6 +25,7 @@ with a segmented toggle between:
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import AccountsPicker from './AccountsPicker.svelte';
@@ -146,6 +147,7 @@ with a segmented toggle between:
 	let legendHovered = $state<string | null>(null);
 	let topOpen = $state(false);
 	let notesOpen = $state(false);
+	let twrInfoOpen = $state(false);
 
 	$effect.pre(() => {
 		void by;
@@ -339,13 +341,28 @@ with a segmented toggle between:
 	const hoveredDay = $derived(
 		hovering && active ? active.day : attrHovering && attrHovered ? attrHovered.day : null
 	);
-	const sublineText = $derived(
+	const isPartialAttribution = $derived(
+		mode === 'attribution' && attrHidden.size > 0 && activeTwr === null
+	);
+	const isNotInvested = $derived(
+		Boolean(totals) &&
+			!anyHovering &&
+			activeTwr === null &&
+			(mode !== 'attribution' || attrHidden.size === 0)
+	);
+	const deltaAmount = $derived(totals === null || isNotInvested ? null : activeGain);
+	const deltaPercent = $derived(totals === null || isNotInvested ? null : activeTwr);
+	const deltaEmptyText = $derived(totals === null ? '–' : t('investments.notInvested'));
+	const deltaSuffix = $derived(
 		hoveredDay
 			? t('investments.asOfDate', { date: day(hoveredDay) })
 			: totals && span
-				? `${t('overview.twrSpan', { span })}${sinceNote ? ` · ${sinceNote}` : ''}`
-				: ''
+				? activeTwr !== null
+					? t('overview.twrSpan', { span })
+					: span
+				: undefined
 	);
+	const showTwrInfo = $derived(Boolean(totals) && !isPartialAttribution);
 
 	const weekly = $derived(series.length > 2 && daysBetween(series[1].day, series[2].day) > 1);
 
@@ -452,17 +469,20 @@ with a segmented toggle between:
 	aria-labelledby="portfolio-performance"
 	data-chart-mode={mode}
 >
-	<header
-		class="flex flex-wrap items-center justify-between gap-2 lg:h-9 lg:flex-nowrap"
-		data-hero-header
+	<HeroHeader
+		id="portfolio-performance"
+		title={shownTitle}
+		value={activeValue}
+		{currency}
+		places={0}
+		live
+		busy={loading}
+		amount={deltaAmount}
+		percent={deltaPercent}
+		suffix={deltaSuffix}
+		emptyText={deltaEmptyText}
 	>
-		<h1
-			id="portfolio-performance"
-			class="min-w-0 truncate text-small font-medium text-ink-secondary"
-		>
-			{shownTitle}
-		</h1>
-		<div class="flex flex-wrap items-center justify-end gap-2 lg:shrink-0 lg:flex-nowrap">
+		{#snippet controls()}
 			<Segmented
 				label={t('investments.chartModeAria')}
 				value={mode}
@@ -485,46 +505,44 @@ with a segmented toggle between:
 					onchange={onrange}
 				/>
 			{/if}
-		</div>
-	</header>
+		{/snippet}
+		{#snippet deltaExtra()}
+			{#if showTwrInfo}
+				<Popover.Root bind:open={twrInfoOpen}>
+					<Popover.Trigger
+						aria-label={t('investments.twrInfoAria')}
+						title={t('investments.twrInfoAria')}
+						class="inline-flex size-5 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
+					>
+						<Info class="size-3.5" aria-hidden="true" />
+					</Popover.Trigger>
+					<Popover.Portal>
+						<Popover.Content
+							sideOffset={6}
+							align="start"
+							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+						>
+							<div class="grid gap-1.5 text-caption text-ink-secondary">
+								<p>
+									{t('investments.twrChartNote', {
+										weekly: weekly ? t('investments.weeklyNote') : ''
+									})}
+								</p>
+								{#if baselines.length > 0}
+									<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
+								{/if}
+								{#if sinceNote}
+									<p>{sinceNote}</p>
+								{/if}
+							</div>
+						</Popover.Content>
+					</Popover.Portal>
+				</Popover.Root>
+			{/if}
+		{/snippet}
+	</HeroHeader>
 
 	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
-		<!-- Merged headline summary: portfolio value + TWR % return (fixed desktop height) -->
-		<div class="mt-3 sm:h-[4.25rem]">
-			<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 sm:flex-nowrap">
-				<p class="truncate text-hero font-medium tracking-tight text-ink tabular-nums">
-					{#if activeValue !== null}
-						<Amount value={activeValue} {currency} places={0} />
-					{:else}
-						–
-					{/if}
-				</p>
-				{#if activeTwr !== null}
-					<p
-						class={cn(
-							'shrink-0 text-figure font-medium tracking-tight tabular-nums',
-							tone(activeTwr, 1)
-						)}
-					>
-						{signedPercent(activeTwr)}
-					</p>
-				{:else if !anyHovering && totals && (mode !== 'attribution' || attrHidden.size === 0)}
-					<p class="truncate text-body text-ink-muted">{t('investments.notInvested')}</p>
-				{:else}
-					<p class="shrink-0 text-figure text-ink-muted tabular-nums">–</p>
-				{/if}
-			</div>
-			<p class="mt-1 truncate text-small text-ink-muted" title={sublineText || undefined}>
-				{#if hoveredDay}
-					<span class="font-medium text-ink-secondary">{sublineText}</span>
-				{:else if sublineText}
-					{sublineText}
-				{:else}
-					<span aria-hidden="true">&nbsp;</span>
-				{/if}
-			</p>
-		</div>
-
 		<!-- KPI strip: Gain, Net flows, MWR, At the start / Invested (fixed desktop height) -->
 		<dl
 			class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:h-[3.75rem] sm:grid-cols-4"
@@ -1216,14 +1234,6 @@ with a segmented toggle between:
 						</span>
 					{/each}
 				</div>
-				<p class="mt-1.5 text-caption text-ink-muted">
-					{t('investments.twrChartNote', {
-						weekly: weekly ? t('investments.weeklyNote') : ''
-					})}
-					{#if baselines.length > 0}
-						{' '}{t('investments.benchmarkPriceNote', { currency: unit })}
-					{/if}
-				</p>
 			{:else if totals && mode === 'absolute' && absDrawn}
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
 					<span class="flex items-center gap-1.5">
