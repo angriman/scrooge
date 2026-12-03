@@ -49,7 +49,7 @@ from scrooge import networth
 from scrooge.categories import DIVIDENDS, WITHHOLDING_TAX
 from scrooge.networth import LotTrade, Series, rates_on
 from scrooge.payouts import holding_of, named_instruments
-from scrooge.performance import instrument_ranges, on_day
+from scrooge.performance import Days, floors, instrument_ranges, on_day
 from scrooge.portfolio import Portfolio, Position, Split, lot_events, splits_through
 from scrooge.storage import store
 from scrooge.storage.bills import Event, fifo_costs, order_trades
@@ -171,11 +171,12 @@ def run(
             its, splits[its[0].instrument], days, native, currency=currency, rates=resolved_rates
         )
     _paid(conn, days, made_of, currency, resolved_rates)
+    floor = floors(currency, resolved_rates, days)
     found = Found()
     for key, of in made_of.items():
         position = positions[key]
         found.positions[position] = _returns(
-            [of], position.gain, days, currency=currency, rates=resolved_rates
+            [of], position.gain, days, currency=currency, rates=resolved_rates, floor=floor
         )
     for holding in held.holdings:
         parts = [
@@ -184,18 +185,19 @@ def run(
             if (key[2], key[3], key[4]) == (holding.symbol, holding.currency, holding.asset)
         ]
         found.holdings[holding.symbol, holding.currency, holding.asset] = _returns(
-            parts, holding.gain, days, currency=currency, rates=resolved_rates
+            parts, holding.gain, days, currency=currency, rates=resolved_rates, floor=floor
         )
     return found
 
 
-def _returns(
+def _returns(  # noqa: PLR0913  # positions, unrealised gain, days, currency, rates, and shared floor
     parts: Sequence[_Of],
     unrealised: Decimal | None,
     days: Sequence[date],
     *,
     currency: str,
     rates: Mapping[str, Sequence[Decimal]],
+    floor: Days | None = None,
 ) -> Returns:
     """The returns of the positions `parts` together."""
     measured = instrument_ranges(
@@ -205,6 +207,7 @@ def _returns(
         PERIODS,
         currency=currency,
         rates=rates,
+        floor_days=floor,
     )
     periods = {
         name: None

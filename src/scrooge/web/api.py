@@ -394,12 +394,16 @@ def _month(request: Request) -> Response:
 
     def compute(conn: sqlite3.Connection) -> recap.Recap | None:
         worth = _worth(request, conn, asked.owner, asked.currency, stamp=stamp)
+        counted = _counted_rows(request, conn, asked.owner, stamp)
+        market = _market(request, conn, stamp)
         return recap.from_worth(
             conn,
             worth,
             owner=asked.owner,
             month=asked.month,
             ytd=asked.ytd,
+            counted_rows=counted,
+            market=market,
         )
 
     with db.reading(request.app.state.database) as conn:
@@ -1613,6 +1617,7 @@ def _cashflow(request: Request) -> Response:
         def compute() -> tuple[report.Report | None, tuple[str, ...]]:
             errs: list[str] = []
             counted = _counted_rows(request, conn, asked.owner, stamp)
+            market = _market(request, conn, stamp)
             shown = wire.unless_rate_missing(
                 errs,
                 lambda: report.run(
@@ -1623,6 +1628,7 @@ def _cashflow(request: Request) -> Response:
                     grouping=asked.grouping,
                     currency=asked.currency,
                     counted_rows=counted,
+                    market=market,
                 ),
                 None,
             )

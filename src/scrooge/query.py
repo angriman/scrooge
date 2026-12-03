@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -69,6 +69,7 @@ ACCOUNTS: dict[str, tuple[str, ...]] = {
 }
 
 _FEES = frozenset({Kind.COMMISSION, Kind.TAX, Kind.INTEREST})
+_KINDS = {kind.value: kind for kind in Kind}
 
 
 def merchant(kind: Kind, account: str, counterparty: str) -> str:
@@ -354,11 +355,9 @@ def span(text: str) -> tuple[date, date]:
     return day, day
 
 
-# A row's category and top-level one as the cash flow counts them: interest charged
-# (`categories.charged`, here in SQL) as the leaf INTEREST_CHARGED of Banking.
-_CHARGED = f"(category = '{categories.INTEREST}' AND amount_nano < 0)"
-_CATEGORY = f"CASE WHEN {_CHARGED} THEN '{categories.INTEREST_CHARGED}' ELSE category END"
-_PARENT = f"CASE WHEN {_CHARGED} THEN '{categories.GROUP_BANKING}' ELSE category_parent END"
+_CHARGED = f"(c.key = '{categories.INTEREST}' AND t.amount_nano < 0)"
+_CATEGORY = f"CASE WHEN {_CHARGED} THEN '{categories.INTEREST_CHARGED}' ELSE c.key END"
+_PARENT = f"CASE WHEN {_CHARGED} THEN '{categories.GROUP_BANKING}' ELSE p.key END"
 
 
 def category_key(conn: sqlite3.Connection, name: str) -> str:
@@ -367,6 +366,99 @@ def category_key(conn: sqlite3.Connection, name: str) -> str:
     if categories.key(name) == categories.INTEREST_CHARGED:
         return categories.INTEREST_CHARGED
     return store.category_key(conn, name)
+
+
+def _fetch_rows(
+    conn: sqlite3.Connection,
+    wanted: Filter,
+    resolved_accounts: tuple[str, ...] | None,
+    column: str,
+) -> list[sqlite3.Row]:
+    conditions: list[tuple[str, object]] = [
+        (f"t.{column} >= ?", wanted.first and wanted.first.isoformat()),
+        (f"t.{column} <= ?", wanted.last and wanted.last.isoformat()),
+        ("o.name = ?", wanted.owner),
+        (
+            "a.name IN (SELECT value FROM json_each(?))",
+            json.dumps(list(resolved_accounts)) if resolved_accounts is not None else None,
+        ),
+        (f"? IN ({_CATEGORY}, {_PARENT})", wanted.category),
+        ("t.kind = ?", wanted.kind and wanted.kind.value),
+        (
+            "t.kind IN (SELECT value FROM json_each(?))",
+            json.dumps([kind.value for kind in wanted.kinds]) if wanted.kinds else None,
+        ),
+        (
+            "a.kind IN (SELECT value FROM json_each(?))",
+            json.dumps(list(wanted.account_kinds)) if wanted.account_kinds else None,
+        ),
+        ("abs(t.amount_nano) >= ?", None if wanted.at_least is None else to_nano(wanted.at_least)),
+        ("abs(t.amount_nano) <= ?", None if wanted.at_most is None else to_nano(wanted.at_most)),
+    ]
+    used = [(sql, value) for sql, value in conditions if value is not None]
+    where = " AND ".join(
+        ["(t.statement_file_id IS NULL OR f.committed_at IS NOT NULL)", *(sql for sql, _ in used)]
+    )
+    return conn.execute(
+        "SELECT t.id, o.name, a.name, t.date, t.booking_date, t.amount_nano, t.currency, "  # noqa: S608  # only fixed conditions above are interpolated
+        "t.description, t.counterparty, t.kind, c.key, p.key, co.name, "
+        "t.statement_file_id, c.side "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "LEFT JOIN statement_files f ON f.id = t.statement_file_id "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        "LEFT JOIN categories p ON p.id = c.parent_id "
+        "LEFT JOIN owners co ON co.id = t.counterparty_owner_id "
+        f"WHERE {where} ORDER BY t.{column}, t.id",
+        [value for _, value in used],
+    ).fetchall()
+
+
+def _parse_day(text: str, seen: dict[str, date]) -> date:
+    found = seen.get(text)
+    if found is None:
+        found = date.fromisoformat(text)
+        seen[text] = found
+    return found
+
+
+def _hydrate_rows(found: Sequence[sqlite3.Row], needle: str) -> tuple[Row, ...]:
+    seen_days: dict[str, date] = {}
+    out: list[Row] = []
+    for r in found:
+        description = str(r[7])
+        counterparty = str(r[8])
+        if (
+            needle
+            and needle not in counterparty.casefold()
+            and needle not in description.casefold()
+        ):
+            continue
+        d_str = str(r[3])
+        b_str = str(r[4])
+        tx_date = _parse_day(d_str, seen_days)
+        bk_date = tx_date if b_str == d_str else _parse_day(b_str, seen_days)
+        out.append(
+            Row(
+                id=r[0],
+                owner=r[1],
+                account=r[2],
+                date=tx_date,
+                booking_date=bk_date,
+                amount=from_nano(r[5]),
+                currency=r[6],
+                description=description,
+                counterparty=counterparty,
+                kind=_KINDS[r[9]],
+                category=r[10],
+                category_parent=r[11],
+                counterparty_owner=r[12],
+                file=r[13],
+                category_side=r[14],
+            )
+        )
+    return tuple(out)
 
 
 def run(conn: sqlite3.Connection, wanted: Filter) -> Result:
@@ -381,59 +473,12 @@ def run(conn: sqlite3.Connection, wanted: Filter) -> Result:
         resolve_accounts(conn, wanted.account, wanted.owner) if wanted.account is not None else None
     )
     column = "booking_date" if wanted.booking else "date"
-    conditions: list[tuple[str, object]] = [
-        (f"{column} >= ?", wanted.first and wanted.first.isoformat()),
-        (f"{column} <= ?", wanted.last and wanted.last.isoformat()),
-        ("owner = ?", wanted.owner),
-        (
-            "account IN (SELECT value FROM json_each(?))",
-            json.dumps(list(resolved_accounts)) if resolved_accounts is not None else None,
-        ),
-        (f"? IN ({_CATEGORY}, {_PARENT})", wanted.category),
-        ("kind = ?", wanted.kind and wanted.kind.value),
-        (
-            "kind IN (SELECT value FROM json_each(?))",
-            json.dumps([kind.value for kind in wanted.kinds]) if wanted.kinds else None,
-        ),
-        (
-            (
-                "(SELECT a.kind FROM transactions t JOIN accounts a ON a.id = t.account_id "
-                "WHERE t.id = committed_transactions.id) IN (SELECT value FROM json_each(?))"
-            ),
-            json.dumps(list(wanted.account_kinds)) if wanted.account_kinds else None,
-        ),
-        ("abs(amount_nano) >= ?", None if wanted.at_least is None else to_nano(wanted.at_least)),
-        ("abs(amount_nano) <= ?", None if wanted.at_most is None else to_nano(wanted.at_most)),
-    ]
-    used = [(sql, value) for sql, value in conditions if value is not None]
-    where = " AND ".join(["1", *(sql for sql, _ in used)])
-    found = conn.execute(
-        "SELECT id, owner, account, date, booking_date, amount_nano, currency, description, "  # noqa: S608  # only the fixed conditions above are interpolated
-        "counterparty, kind, category, category_parent, counterparty_owner, "
-        "(SELECT t.statement_file_id FROM transactions t "
-        "WHERE t.id = committed_transactions.id) AS file, category_side "
-        f"FROM committed_transactions WHERE {where} ORDER BY {column}, id",
-        [value for _, value in used],
-    ).fetchall()
-    # SQLite folds the case of ASCII letters only: the text is matched here instead.
-    needle = wanted.text.casefold()
-    rows = tuple(
-        _row(r)
-        for r in found
-        if needle in r["counterparty"].casefold() or needle in r["description"].casefold()
-    )
+    found = _fetch_rows(conn, wanted, resolved_accounts, column)
+    rows = _hydrate_rows(found, wanted.text.casefold())
     if wanted.merchant is not None:
         rows = _spent_at(conn, wanted.merchant, wanted.owner, rows)
-
-    def day(row: Row) -> date:
-        return row.booking_date if wanted.booking else row.date
-
-    return Result(
-        rows,
-        totals=_sums(rows, lambda _: ""),
-        by_year=_sums(rows, lambda row: f"{day(row):%Y}"),
-        by_month=_sums(rows, lambda row: f"{day(row):%Y-%m}"),
-    )
+    totals, by_year, by_month = _all_sums(rows, wanted.booking)
+    return Result(rows, totals=totals, by_year=by_year, by_month=by_month)
 
 
 def check_names(conn: sqlite3.Connection, wanted: Filter) -> None:
@@ -469,34 +514,28 @@ def _spent_at(
     return tuple(row for row in rows if row.id in spent)
 
 
-def _row(r: sqlite3.Row) -> Row:
-    return Row(
-        id=r["id"],
-        owner=r["owner"],
-        account=r["account"],
-        date=date.fromisoformat(r["date"]),
-        booking_date=date.fromisoformat(r["booking_date"]),
-        amount=from_nano(r["amount_nano"]),
-        currency=r["currency"],
-        description=r["description"],
-        counterparty=r["counterparty"],
-        kind=Kind(r["kind"]),
-        category=r["category"],
-        category_parent=r["category_parent"],
-        counterparty_owner=r["counterparty_owner"],
-        file=r["file"],
-        category_side=r["category_side"],
-    )
-
-
-def _sums(rows: Iterable[Row], period: Callable[[Row], str]) -> tuple[Sum, ...]:
-    """One `Sum` per period and currency, in that order."""
-    groups: dict[tuple[str, str], list[Decimal]] = {}
+def _all_sums(
+    rows: Sequence[Row], booking: bool
+) -> tuple[tuple[Sum, ...], tuple[Sum, ...], tuple[Sum, ...]]:
+    """Compute `(totals, by_year, by_month)` in a single pass."""
+    totals: dict[str, tuple[int, Decimal]] = {}
+    years: dict[tuple[int, str], tuple[int, Decimal]] = {}
+    months: dict[tuple[int, int, str], tuple[int, Decimal]] = {}
     for row in rows:
-        groups.setdefault((period(row), row.currency), []).append(row.amount)
-    return tuple(
-        Sum(key[0], key[1], len(amounts), sum(amounts, Decimal(0)))
-        for key, amounts in sorted(groups.items())
+        on = row.booking_date if booking else row.date
+        ccy, amt = row.currency, row.amount
+        tc, tt = totals.get(ccy, (0, Decimal(0)))
+        totals[ccy] = (tc + 1, tt + amt)
+        yk = (on.year, ccy)
+        yc, yt = years.get(yk, (0, Decimal(0)))
+        years[yk] = (yc + 1, yt + amt)
+        mk = (on.year, on.month, ccy)
+        mc, mt = months.get(mk, (0, Decimal(0)))
+        months[mk] = (mc + 1, mt + amt)
+    return (
+        tuple(Sum("", ccy, *totals[ccy]) for ccy in sorted(totals)),
+        tuple(Sum(f"{y:04d}", ccy, *years[y, ccy]) for y, ccy in sorted(years)),
+        tuple(Sum(f"{y:04d}-{m:02d}", ccy, *months[y, m, ccy]) for y, m, ccy in sorted(months)),
     )
 
 

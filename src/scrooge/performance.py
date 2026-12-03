@@ -240,6 +240,22 @@ def time_weighted_series(
     return series
 
 
+def twr_and_series(  # values, flows, first day, and optional late/floor series
+    values: Sequence[Decimal],
+    flows: Sequence[Decimal],
+    first: date,
+    *,
+    late: Sequence[Decimal] = (),
+    floor: Sequence[Decimal] = (),
+) -> tuple[Decimal | None, date | None, tuple[Decimal | None, ...]]:
+    """Return `(twr, since, series)` from a single `_link_returns` pass."""
+    returned, since_idx, series = _link_returns(values, flows, late=late, floor=floor)
+    if not since_idx:
+        return None, None, series
+    since_day = first + timedelta(days=since_idx - 1) if since_idx > 1 else None
+    return _percent(returned), since_day, series
+
+
 def money_weighted(dated: Sequence[tuple[int, Decimal]], period: int = _YEAR) -> Decimal | None:
     """The rate over `period` days at which `dated`, amounts on days counted from the first,
     add up to nothing: what goes in is negative, what comes out positive. None when there is
@@ -750,6 +766,7 @@ def instrument_ranges(  # noqa: PLR0913  # the shares, what moved, the ranges, h
     *,
     currency: str,
     rates: Mapping[str, Sequence[Decimal]],
+    floor_days: Days | None = None,
 ) -> dict[str, Measured | None]:
     """What the shares of `series` (one instrument, in one account or several) returned over
     each of `ranges` (of RANGES) ending with the last of `days`, in `currency`: measured as an
@@ -766,7 +783,7 @@ def instrument_ranges(  # noqa: PLR0913  # the shares, what moved, the ranges, h
     """
     flows = {0: [_Flow(*each) for each in moved]}
     daily = daily_worth([0], {0: series}, flows, days, currency=currency, rates=rates)
-    floor = floors(currency, rates, days)
+    floor = floors(currency, rates, days) if floor_days is None else floor_days
     active = next(
         (
             n
@@ -781,10 +798,21 @@ def instrument_ranges(  # noqa: PLR0913  # the shares, what moved, the ranges, h
         if range_ == "all":
             start = max(start, active - 1)
         part, first = daily.after(start), days[0] + timedelta(days=start + 1)
-        measured = _rounded(_measure(part, first, floor.after(start).values))
-        whole = range_ == "all" or (part.values[0] > 0 and measured.since is None)
-        if measured.twr is not None and whole:
-            found[range_] = replace(measured, since=measured.since or first)
+        if range_ != "all" and part.values[0] <= 0:
+            found[range_] = None
+            continue
+        linked = time_weighted(
+            part.values, part.flows, late=part.late, floor=floor.after(start).values
+        )
+        if linked is not None and (range_ == "all" or linked[1] == 1):
+            found[range_] = Measured(
+                part.values[0].quantize(_CENT),
+                part.values[-1].quantize(_CENT),
+                sum(part.flows[1:], Decimal(0)).quantize(_CENT),
+                _percent(linked[0]),
+                None,
+                since=first + timedelta(days=linked[1] - 1),
+            )
         else:
             found[range_] = None
     return found

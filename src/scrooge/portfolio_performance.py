@@ -40,6 +40,7 @@ from scrooge.performance import (
     range_bounds,
     sampled,
     time_weighted_series,
+    twr_and_series,
 )
 from scrooge.storage.bills import Event, fifo_costs
 from scrooge.storage.money import from_nano
@@ -955,15 +956,12 @@ def _build_account_slices(
     exact_items: list[_ExactSlice] = []
     for choice, _, daily in measured_accounts:
         is_pillar2 = choice.kind == PILLAR2_KIND
-        measured = (
-            None
+        twr, twr_since, slice_returns = (
+            (None, None, ())
             if is_pillar2
-            else measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
-        )
-        slice_returns = (
-            ()
-            if is_pillar2
-            else time_weighted_series(daily.values, daily.flows, late=daily.late, floor=span.floor)
+            else twr_and_series(
+                daily.values, daily.flows, span.first, late=daily.late, floor=span.floor
+            )
         )
         exact_items.append(
             _ExactSlice(
@@ -972,8 +970,8 @@ def _build_account_slices(
                 name=choice.name,
                 owner=choice.owner,
                 exact=_cumulative_gains(daily),
-                twr=None if measured is None else measured.twr,
-                twr_since=None if measured is None else measured.since,
+                twr=twr,
+                twr_since=twr_since,
                 returns=slice_returns,
             )
         )
@@ -995,9 +993,8 @@ def _build_holding_slices(
         daily = _series_days(item_series, holding_flows[symbol, inst_currency, asset], span)
         if not _has_range_activity(daily):
             continue
-        measured = measure(daily.values, daily.flows, span.first, late=daily.late, floor=span.floor)
-        slice_returns = time_weighted_series(
-            daily.values, daily.flows, late=daily.late, floor=span.floor
+        twr, twr_since, slice_returns = twr_and_series(
+            daily.values, daily.flows, span.first, late=daily.late, floor=span.floor
         )
         inst_name = _instrument_label(instruments, symbol, inst_currency)
         exact_items.append(
@@ -1009,24 +1006,18 @@ def _build_holding_slices(
                 asset=asset,
                 currency=inst_currency,
                 exact=_cumulative_gains(daily),
-                twr=measured.twr,
-                twr_since=measured.since,
+                twr=twr,
+                twr_since=twr_since,
                 returns=slice_returns,
             )
         )
     if bill_series or bill_flows:
         daily_bills = _series_days(bill_series, bill_flows, span)
         if _has_range_activity(daily_bills):
-            measured_bills = measure(
+            bills_twr, bills_since, bills_returns = twr_and_series(
                 daily_bills.values,
                 daily_bills.flows,
                 span.first,
-                late=daily_bills.late,
-                floor=span.floor,
-            )
-            bills_returns = time_weighted_series(
-                daily_bills.values,
-                daily_bills.flows,
                 late=daily_bills.late,
                 floor=span.floor,
             )
@@ -1037,8 +1028,8 @@ def _build_holding_slices(
                     name=BILLS,
                     asset=BILLS,
                     exact=_cumulative_gains(daily_bills),
-                    twr=measured_bills.twr,
-                    twr_since=measured_bills.since,
+                    twr=bills_twr,
+                    twr_since=bills_since,
                     returns=bills_returns,
                 )
             )

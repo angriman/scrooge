@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
 
-from scrooge import cashflow, query
+from scrooge import cashflow, networth, query
 from scrooge.cashflow import Counted, Grouping
 from scrooge.extractors.common import month_end
 from scrooge.networth import convert, rates_on
@@ -102,14 +102,18 @@ def _from_converted(converted: Sequence[Converted], through_day: date | None) ->
 
 
 def _convert_rows(
-    conn: sqlite3.Connection, selected: Iterable[Counted], currency: str
+    conn: sqlite3.Connection,
+    selected: Iterable[Counted],
+    currency: str,
+    *,
+    market: networth.MarketData | None = None,
 ) -> list[Converted]:
     found: dict[str, list[Counted]] = defaultdict(list)
     for row in selected:
         found[row.currency].append(row)
     converted: list[Converted] = []
     for native, members in found.items():
-        rates = rates_on(conn, [row.day for row in members])
+        rates = rates_on(conn, [row.day for row in members], market=market)
         amounts = convert([from_nano(row.amount_nano) for row in members], native, currency, rates)
         converted.extend(map(Converted, members, amounts))
     converted.sort(key=lambda each: each.day)
@@ -122,6 +126,7 @@ class Prepared:
 
     converted: tuple[Converted, ...]
     through: date | None
+    market: networth.MarketData | None = None
 
     def select(self, wanted: Callable[[Counted], bool]) -> Rows:
         return _from_converted([each for each in self.converted if wanted(each.row)], self.through)
@@ -132,9 +137,13 @@ def prepare(
     counted: Sequence[Counted],
     currency: str,
     through_day: date | None,
+    *,
+    market: networth.MarketData | None = None,
 ) -> Prepared:
     """Convert `counted` into `currency` once so several views can share it."""
-    return Prepared(tuple(_convert_rows(conn, counted, currency)), through_day)
+    return Prepared(
+        tuple(_convert_rows(conn, counted, currency, market=market)), through_day, market
+    )
 
 
 def rows(
