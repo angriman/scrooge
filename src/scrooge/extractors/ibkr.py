@@ -118,6 +118,7 @@ def extract(content: str, source_file: str) -> Extraction:
         opt_by_symbol=opt_by_symbol,
         opt_by_underlying=opt_by_underlying,
         opt_expiries=opt_expiries,
+        ignored_rights=_ignored_rights(info_rows, pos_rows, trade_rows),
     )
     parser = _Parser(source_file, start, end, instruments)
 
@@ -281,6 +282,45 @@ def _asset_tabs(rows: list[_Row]) -> dict[str, str]:
         if tab:
             tabs.update(dict.fromkeys(row["Symbol"].split(", "), tab))
     return tabs
+
+
+def _corpact_right_groups(rows: list[_Row]) -> list[frozenset[str]]:
+    """Symbol alias groups for non-transferable CORPACT subscription rights."""
+    return [
+        frozenset(part.strip() for part in row["Symbol"].split(",") if part.strip())
+        for row in rows
+        if _asset_category(row) == "Stocks"
+        and row.get("Type", "").strip() == "RIGHT"
+        and row.get("Listing Exch", "").strip() == "CORPACT"
+    ]
+
+
+def _ignored_rights(
+    info_rows: list[_Row], pos_rows: list[_Row], trade_rows: list[_Row]
+) -> frozenset[str]:
+    """Non-transferable CORPACT rights that were never traded and carry zero value."""
+    groups = _corpact_right_groups(info_rows)
+    candidates = frozenset().union(*groups)
+    if not candidates:
+        return frozenset()
+    traded = {
+        row["Symbol"].strip()
+        for row in trade_rows
+        if _asset_category(row) == "Stocks" and row["Symbol"].strip() in candidates
+    }
+    valued = {
+        row["Symbol"].strip()
+        for row in pos_rows
+        if row["DataDiscriminator"] == "Summary"
+        and _asset_category(row) == "Stocks"
+        and row["Symbol"].strip() in candidates
+        and (
+            parse_decimal(row["Close Price"], "Open Positions close price") != 0
+            or parse_decimal(row["Value"], "Open Positions value") != 0
+        )
+    }
+    active = traded | valued
+    return frozenset().union(*(group for group in groups if group.isdisjoint(active)))
 
 
 def _parse_option_symbol(
@@ -521,6 +561,8 @@ def _holdings(rows: list[_Row], instruments: _Instruments) -> tuple[Holding, ...
         is_option = category in _OPTION_CATEGORIES
         # A bill is listed as "<CUSIP> - <description>".
         symbol = row["Symbol"].split(maxsplit=1)[0] if bill else row["Symbol"]
+        if category == "Stocks" and symbol.strip() in instruments.ignored_rights:
+            continue
         option: OptionContract | None = None
         if is_option:
             mult = parse_decimal(row["Mult"], "Open Positions multiplier")
@@ -594,6 +636,7 @@ class _Instruments:
     opt_by_symbol: dict[str, Decimal]
     opt_by_underlying: dict[str, Decimal]
     opt_expiries: dict[str, date]
+    ignored_rights: frozenset[str]
 
 
 class _Parser:
@@ -796,6 +839,8 @@ class _Parser:
         if quantity == 0:
             return None
         kind_label, symbol = found[1], found[2].strip()
+        if symbol in self._instruments.ignored_rights:
+            return None
         currency = row["Currency"]
         return SecurityTrade(
             date=self._in_period(parse_iso_date(row["Report Date"], "Corporate Actions"), ref),
