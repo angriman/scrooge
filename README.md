@@ -13,9 +13,11 @@ Sources: Migros Bank, Revolut, Revolut Savings, IBKR, Tastytrade, Swisscard, Mor
 stock plan, Charles Schwab Equity Awards, finpension 3a, and the scanned pension certificates
 of AXA and Servisa.
 
-![The overview: net worth over the past year by kind of asset, how it moved and what was spent last month, what is held and the largest holdings](.github/screenshots/overview.png)
+![The overview: net worth over the past year by kind of asset, how it moved and what was spent this year, what is held and the largest holdings](.github/screenshots/overview.png)
 
-![The investments: every security as a map and in a sortable list, with its value, share and gain since bought](.github/screenshots/investments.png)
+![The investments: time-weighted portfolio return, every security as a map and in a sortable list, allocation, accounts and pensions](.github/screenshots/investments.png)
+
+![The cash flow: money in, spent and saved over the year to date, and the Sankey flow from where it came from to each category and what was saved](.github/screenshots/cashflow.png)
 
 The screenshots show `make demo`: two invented people and two years of invented statements.
 
