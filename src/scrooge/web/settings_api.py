@@ -174,6 +174,27 @@ def _seen(request: Request, sent: dict[str, object]) -> settings.Seen:
     return settings.Seen(file.path, position, _text(sent, "version"))
 
 
+async def _add_rule(request: Request) -> Response:
+    """Add a rule to a configured rules file: `{"file", "match", "category", "direction",
+    "first"}`."""
+
+    def act(sent: dict[str, object]) -> None:
+        target = _file(request, _text(sent, "file"))
+        raw_first = sent.get("first", False)
+        if not isinstance(raw_first, bool):
+            msg = "Send 'first' as true or false."
+            raise _UnreadableError(msg)
+        rule = settings.NewRule(
+            match=_text(sent, "match"),
+            category=_text(sent, "category"),
+            direction=_text(sent, "direction"),
+            first=raw_first,
+        )
+        settings.add_rule(target.path, rule, _categories_file(request))
+
+    return await _change(request, act)
+
+
 async def _edit_rule(request: Request) -> Response:
     """Give a rule another pattern, category or direction: `{"file", "position", "version",
     "match", "category", "direction"}`."""
@@ -1077,6 +1098,7 @@ async def _remove_instrument(request: Request) -> Response:
 routes = [
     Route("/rules", _rules, name="api_settings_rules"),
     Route("/rules/test", _test, name="api_settings_rules_test"),
+    Route("/rules/add", _add_rule, methods=["POST"], name="api_settings_rules_add"),
     Route("/rules/edit", _edit_rule, methods=["POST"], name="api_settings_rules_edit"),
     Route("/rules/remove", _remove_rule, methods=["POST"], name="api_settings_rules_remove"),
     Route("/rules/move", _move_rule, methods=["POST"], name="api_settings_rules_move"),
