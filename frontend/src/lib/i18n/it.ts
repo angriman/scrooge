@@ -531,6 +531,7 @@ export const it: Messages = {
 	'investments.perfByHolding': 'Per posizione',
 	'investments.perfByAccount': 'Per conto',
 	'investments.perfTrading': 'Trading',
+	'investments.perfOptionsOf': 'Opzioni {symbol}',
 	'investments.perfCash': 'Liquidità, interessi e commissioni',
 	'investments.perfTopButton': 'Primi {count}',
 	'investments.perfTopAria': 'Numero di voci principali mostrate',

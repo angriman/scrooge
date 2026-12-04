@@ -524,6 +524,7 @@ export const en = {
 	'investments.perfByHolding': 'By holding',
 	'investments.perfByAccount': 'By account',
 	'investments.perfTrading': 'Trading',
+	'investments.perfOptionsOf': '{symbol} options',
 	'investments.perfCash': 'Cash, interest & fees',
 	'investments.perfTopButton': 'Top {count}',
 	'investments.perfTopAria': 'Number of largest slices shown',

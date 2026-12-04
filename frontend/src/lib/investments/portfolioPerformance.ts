@@ -203,6 +203,10 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 }
 
 function baseHoldingLabel(slice: PortfolioSlice): string {
+	// Every option on one underlying is a single slice, kept apart from its shares.
+	if (slice.asset === 'Options' && slice.symbol) {
+		return t('investments.perfOptionsOf', { symbol: slice.symbol });
+	}
 	if (slice.symbol && ISIN.test(slice.symbol) && slice.name) return slice.name;
 	return slice.symbol ?? slice.name;
 }

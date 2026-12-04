@@ -294,6 +294,14 @@ describe('portfolioPerformance helpers', () => {
 		expect(sliceLabel(isinFund, [isinFund, trading], true)).toBe('Alpha World');
 		expect(sliceLabel(trading, [isinFund, trading], true)).toBe('Trading');
 
+		const shares = makeSlice({ key: 'h3', kind: 'holding', symbol: 'WIDG', asset: 'ETFs' });
+		const options = makeSlice({ key: 'h4', kind: 'holding', symbol: 'WIDG', asset: 'Options' });
+		expect(sliceLabel(shares, [shares, options], false)).toBe('WIDG');
+		expect(sliceLabel(options, [shares, options], false)).toBe('WIDG options');
+		setLanguage('it');
+		expect(sliceLabel(options, [shares, options], false)).toBe('Opzioni WIDG');
+		setLanguage('en');
+
 		const report: PortfolioPerformanceReport = {
 			currency: 'CHF',
 			range: 'ytd',
