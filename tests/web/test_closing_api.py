@@ -1,4 +1,5 @@
-"""Closing an account and opening it again, through `/api/accounts/close` and `.../reopen`."""
+"""Closing an account and opening it again, through `/api/accounts/close` and `.../reopen`, and
+marking one quiet through `/api/accounts/quiet`."""
 
 from datetime import date
 from decimal import Decimal
@@ -181,7 +182,7 @@ def test_only_these_pages_may_change_an_account(site: Site) -> None:
     _bank(site, "100", "-100")
     sent = {"owner": OWNER, "account": "Migros", "day": END}
     copy = site.app(read_only=True)
-    for what in ("close", "reopen"):
+    for what in ("close", "reopen", "quiet"):
         path = f"/api/accounts/{what}"
         assert site.client.post(path, json=sent).status_code == 403
         assert site.client.post(path, json=sent, headers={"X-Token": "other"}).status_code == 403
@@ -190,3 +191,50 @@ def test_only_these_pages_may_change_an_account(site: Site) -> None:
         assert site.client.get(path).status_code == 405
         assert copy.post(path, json=sent, headers={"X-Token": site.token}).status_code == 403
     assert _closed(site) == [("Migros", None)]
+
+
+def _quiet(site: Site) -> list[tuple[str, bool]]:
+    conn = db.connect(site.database)
+    try:
+        return [(line.account, line.quiet) for line in months.coverage(conn, OWNER)]
+    finally:
+        conn.close()
+
+
+def test_a_currency_is_marked_quiet_alone_and_a_broker_with_all_of_them(site: Site) -> None:
+    _broker(site, "100", "50")
+    usd = {"owner": OWNER, "account": "ACME USD"}
+    assert _post(site, "quiet", **usd, quiet=True).json() == {**usd, "errors": []}
+    assert _quiet(site) == [("ACME CHF", False), ("ACME USD", True)]
+    [listed] = site.client.get("/api/statements").json()["accounts"]
+    assert listed["quiet"] is False
+    assert [(sub["account"], sub["quiet"]) for sub in listed["sub_accounts"]] == [
+        ("ACME CHF", False),
+        ("ACME USD", True),
+    ]
+    broker = {"owner": OWNER, "account": "ACME"}
+    assert _post(site, "quiet", **broker, quiet=True).json() == {**broker, "errors": []}
+    assert _quiet(site) == [("ACME CHF", True), ("ACME USD", True)]
+    assert site.client.get("/api/statements").json()["accounts"][0]["quiet"] is True
+    again = _post(site, "quiet", **broker, quiet=True)
+    assert again.status_code == 409
+    assert "ACME CHF of Lukas is quiet already" in again.json()["errors"][0]
+    assert _post(site, "quiet", **broker, quiet=False).json() == {**broker, "errors": []}
+    assert _quiet(site) == [("ACME CHF", False), ("ACME USD", False)]
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"owner": OWNER, "account": "Migros"},
+        {"owner": OWNER, "account": "Migros", "quiet": "yes"},
+        {"owner": OWNER, "quiet": True},
+        {"account": "Migros", "quiet": True},
+    ],
+)
+def test_a_quiet_without_an_owner_an_account_and_true_or_false_is_refused(
+    site: Site, sent: dict[str, object]
+) -> None:
+    refused = _post(site, "quiet", **sent)
+    assert refused.status_code == 400
+    assert "Send the owner, the account and quiet" in refused.json()["errors"][0]

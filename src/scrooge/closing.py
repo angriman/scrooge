@@ -10,6 +10,11 @@ counts them from what is committed and typed. A pension fund left without a cert
 says so takes a zero typed for that day first (`scrooge balance`, plan decision 39). After that
 day nothing may be booked, stated or typed for it but none (`staging.refuse_after_closing`),
 until it is opened again.
+
+An account still open can be quiet instead: used now and then, not every month, such as a
+second currency or a savings pot. Its statements end on its last row, so a quiet stretch leaves
+nothing newer to import: it is behind only after `months.QUIET` days, and the day every
+statement is in does not wait for it (`months.monthly`).
 """
 
 from __future__ import annotations
@@ -85,6 +90,20 @@ def _reopen(conn: sqlite3.Connection, owner: str, account: str) -> date:
         raise ClosingError(msg)
     store.set_closed(conn, found.id, None)
     return found.closed
+
+
+def quiet(conn: sqlite3.Connection, *, owner: str, accounts: Sequence[str], on: bool) -> None:
+    """Mark each of `accounts` of `owner` as quiet (`on`) or as expected every month again, in
+    one transaction; refused when none of them would change."""
+    with db.transaction(conn):
+        found = [_account(conn, owner, account) for account in accounts]
+        changed = [account for _, account in found if account.quiet != on]
+        if not changed:
+            said = "quiet already" if on else "not quiet"
+            msg = f"{accounts[0]} of {owner} is {said}"
+            raise ClosingError(msg)
+        for account in changed:
+            store.set_quiet(conn, account.id, on)
 
 
 def booked_as(conn: sqlite3.Connection, owner: str, account: str) -> tuple[str, ...]:

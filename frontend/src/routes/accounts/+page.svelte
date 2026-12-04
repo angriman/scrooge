@@ -117,6 +117,8 @@
 	const close = (account: StatementsAccount, when: string) =>
 		change(account, 'close', { day: when });
 	const reopen = (account: StatementsAccount) => change(account, 'reopen', {});
+	const quiet = (account: StatementsAccount, on: boolean) =>
+		change(account, 'quiet', { quiet: on });
 
 	async function afterTyped() {
 		await invalidateAll();
@@ -285,6 +287,7 @@
 					onremove={data.session.read_only ? undefined : remove}
 					onclose={data.session.read_only ? undefined : (when) => close(panelAccount, when)}
 					onreopen={data.session.read_only ? undefined : () => reopen(panelAccount)}
+					onquiet={data.session.read_only ? undefined : (on) => quiet(panelAccount, on)}
 					ontyped={afterTyped}
 				/>
 			{/key}

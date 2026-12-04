@@ -371,6 +371,25 @@ def test_a_closed_account_is_never_behind_and_holds_nothing_back() -> None:
     assert months.behind((lines[0], later)) == (False, False)
 
 
+def test_a_quiet_account_is_behind_only_after_half_a_year_and_holds_nothing_back() -> None:
+    newest = date(2026, 10, 31)
+
+    def quiet(account: str, days: int, source: str = "revolut") -> Coverage:
+        return Coverage("Anna", account, source, newest - timedelta(days=days), None, quiet=True)
+
+    lines = (
+        _line("Anna", "Migros", newest),
+        quiet("Revolut USD", months.QUIET),
+        quiet("Revolut GBP", months.QUIET + 1),
+        quiet("Finpension 3a", 400, source="finpension"),  # its source allows more: it keeps it
+    )
+    assert months.behind(lines) == (False, False, True, False)
+    assert [months.monthly(line) for line in lines] == [True, False, False, False]
+    # A quiet account that ends long before does not hold back the day every statement is in.
+    assert months.covered(lines) == newest
+    assert months.covered(lines[1:]) is None
+
+
 def test_draft_exposes_per_file_readiness_without_tainting_unrelated_clean_files(
     conn: sqlite3.Connection,
 ) -> None:

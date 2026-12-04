@@ -338,6 +338,9 @@ export const en = {
 	'accounts.closing': 'Closing…',
 	'accounts.closeAccount': 'Close account',
 	'accounts.cancel': 'Cancel',
+	'accounts.quiet': 'Used now and then, not every month',
+	'accounts.quietNote':
+		'Used now and then, so it counts as behind only after half a year without a statement.',
 
 	'checks.title': 'Balances against the statements',
 	'checks.differSummary': '{differing} of {total} differ from what is worked out here',

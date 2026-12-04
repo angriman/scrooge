@@ -191,6 +191,7 @@ class Coverage:
     committed: date | None  # the last day committed; None: nothing is
     staged: date | None  # the last day staged beyond it; None: nothing is
     closed: date | None = None  # the day it was closed (`closing`); None while it is open
+    quiet: bool = False  # used now and then, not every month (`closing.quiet`)
 
     @property
     def label(self) -> str:
@@ -292,7 +293,7 @@ def coverage(conn: sqlite3.Connection, owner: str | None = None) -> tuple[Covera
     found = conn.execute(
         "SELECT o.name, a.name, f.source, "
         "max(f.period_end) FILTER (WHERE f.committed_at IS NOT NULL), "
-        "max(f.period_end) FILTER (WHERE f.committed_at IS NULL), a.closed_on "
+        "max(f.period_end) FILTER (WHERE f.committed_at IS NULL), a.closed_on, a.quiet "
         "FROM statement_accounts s JOIN statement_files f ON f.id = s.statement_file_id "
         "JOIN accounts a ON a.id = s.account_id JOIN owners o ON o.id = a.owner_id "
         "WHERE o.name = coalesce(?, o.name) "
@@ -300,11 +301,12 @@ def coverage(conn: sqlite3.Connection, owner: str | None = None) -> tuple[Covera
         (owner,),
     ).fetchall()
     lines: list[Coverage] = []
-    for name, account, source, committed, staged, closed in found:
+    for name, account, source, committed, staged, closed, quiet in found:
         last = committed and _day(committed)
         ahead = staged and _day(staged)
         later = ahead if ahead and (not last or ahead > last) else None
-        lines.append(Coverage(name, account, source, last, later, closed and _day(closed)))
+        shut = closed and _day(closed)
+        lines.append(Coverage(name, account, source, last, later, shut, bool(quiet)))
     return tuple(lines)
 
 
@@ -318,18 +320,30 @@ NOT_MONTHLY = frozenset(CERTIFICATE_SOURCES)
 # day it was made, which a quiet quarter may leave far back; Morgan Stanley's statements are
 # quarterly. Long after that, a file is probably missing all the same.
 _SLOWER = {"finpension": 400, "tastytrade": 100, "schwab": 100, "morganstanley": 100}
+# Days a quiet account (`closing.quiet`) may end before its person's newest. Such an account is
+# used now and then, and a statement of one ends on its last row: a currency spent once a
+# quarter has nothing newer to import. Past half a year, a file is probably missing all the same.
+QUIET = 200
 
 
 def monthly(line: Coverage) -> bool:
     """Whether `line` reports every month up to the end of its period: until it has, the month
-    is not complete. The others say nothing of a month by having nothing after a day."""
-    return line.source not in NOT_MONTHLY and line.source not in _SLOWER
+    is not complete. The others, quiet accounts among them, say nothing of a month by having
+    nothing after a day."""
+    return not line.quiet and line.source not in NOT_MONTHLY and line.source not in _SLOWER
+
+
+def _allowed(line: Coverage) -> int:
+    """The days `line` may end before its person's newest before it is behind."""
+    allowed = _SLOWER.get(line.source, BEHIND)
+    return max(QUIET, allowed) if line.quiet else allowed
 
 
 def behind(lines: Sequence[Coverage]) -> tuple[bool, ...]:
     """Of each of `lines`, whether what is committed of it ends further before the newest of
-    its person's accounts than its source may (`BEHIND` days for one that reports monthly): a
-    statement is probably missing. A closed account never is."""
+    its person's accounts than its source may (`BEHIND` days for one that reports monthly,
+    `QUIET` at least for a quiet one): a statement is probably missing. A closed account never
+    is."""
     newest: dict[str, date] = {}
     for line in lines:
         if line.committed and line.closed is None and line.source not in NOT_MONTHLY:
@@ -338,7 +352,7 @@ def behind(lines: Sequence[Coverage]) -> tuple[bool, ...]:
         line.committed is not None
         and line.closed is None
         and line.source not in NOT_MONTHLY
-        and (newest[line.owner] - line.committed).days > _SLOWER.get(line.source, BEHIND)
+        and (newest[line.owner] - line.committed).days > _allowed(line)
         for line in lines
     )
 

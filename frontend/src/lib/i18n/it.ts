@@ -344,6 +344,8 @@ export const it: Messages = {
 	'accounts.closing': 'Chiusura…',
 	'accounts.closeAccount': 'Chiudi conto',
 	'accounts.cancel': 'Annulla',
+	'accounts.quiet': 'Usato di rado, non ogni mese',
+	'accounts.quietNote': 'Usato di rado: risulta in ritardo solo dopo sei mesi senza estratti.',
 
 	'checks.title': 'Saldi rispetto agli estratti',
 	'checks.differSummary': '{differing} su {total} differiscono dal calcolo',

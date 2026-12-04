@@ -323,13 +323,28 @@ def test_service_rows_propagates_unshared_behind_and_partial_closing() -> None:
         ("Revolut EUR", True, date(2026, 8, 31)),
     ]
 
-    # Closing only Revolut EUR leaves parent open and no longer behind.
     owner_id = store.owner_id(conn, OWNER)
     assert owner_id is not None
     eur_acct = store.account_of(conn, owner_id, "Revolut EUR")
     chf_acct = store.account_of(conn, owner_id, "Revolut CHF")
     assert eur_acct is not None
     assert chf_acct is not None
+
+    # A quiet Revolut EUR is not behind, nor is the parent, which stays not quiet.
+    store.set_quiet(conn, eur_acct.id, True)
+    [rev_quiet] = together.service_rows(conn, OWNER)
+    assert (rev_quiet.line.quiet, rev_quiet.behind, rev_quiet.line.committed) == (
+        False,
+        False,
+        date(2026, 10, 31),
+    )
+    assert [(s.line.quiet, s.behind) for s in rev_quiet.sub_rows] == [(False, False), (True, False)]
+    store.set_quiet(conn, chf_acct.id, True)
+    assert together.service_rows(conn, OWNER)[0].line.quiet
+    store.set_quiet(conn, chf_acct.id, False)
+    store.set_quiet(conn, eur_acct.id, False)
+
+    # Closing only Revolut EUR leaves parent open and no longer behind.
     store.set_closed(conn, eur_acct.id, date(2026, 8, 31))
     [rev_open] = together.service_rows(conn, OWNER)
     assert (rev_open.line.closed, rev_open.behind, rev_open.line.committed) == (
