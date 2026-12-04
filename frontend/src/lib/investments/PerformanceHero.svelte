@@ -21,7 +21,7 @@ with a segmented toggle between:
 	import { netWorthChartLabel, placeHoverReadout } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day, daysBetween } from '#lib/format/date.js';
-	import { currencySymbol, shortSigned, signedPercent, sum } from '#lib/format/number.js';
+	import { currencySymbol, percent, shortSigned, signedPercent, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -51,6 +51,7 @@ with a segmented toggle between:
 	} from './performance.js';
 	import {
 		clampTop,
+		gainShares,
 		isDefaultSelection,
 		MAX_TOP,
 		MIN_TOP,
@@ -197,14 +198,19 @@ with a segmented toggle between:
 			returns: baseline.returns
 		}))
 	);
+	const attrShares = $derived(gainShares(attrSlices, attrHidden, attrAt));
 	const attrLegendItems = $derived(
-		attrSlices.map((slice) => ({
-			key: slice.key,
-			label: attrNameOf(slice.key),
-			color: attrColors.get(slice.key) ?? 'var(--data-other)',
-			value: shortSigned(slice.values[attrAt]),
-			kind: 'line' as const
-		}))
+		attrSlices.map((slice) => {
+			const share = attrShares.get(slice.key);
+			return {
+				key: slice.key,
+				label: attrNameOf(slice.key),
+				color: attrColors.get(slice.key) ?? 'var(--data-other)',
+				value: shortSigned(slice.values[attrAt]),
+				note: share === undefined ? undefined : percent(share, 0),
+				kind: 'line' as const
+			};
+		})
 	);
 
 	const shownTitle = $derived(

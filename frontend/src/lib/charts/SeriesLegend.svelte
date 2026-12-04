@@ -15,6 +15,8 @@ or restores all when already isolated, and a "Show all" control resets any activ
 		label: string;
 		color: string;
 		value?: string;
+		/** Muted aside after the value, such as a share of the total (`38%`). */
+		note?: string;
 		kind?: 'swatch' | 'line';
 		swatchClass?: string;
 	}
@@ -144,6 +146,9 @@ or restores all when already isolated, and a "Show all" control resets any activ
 					</span>
 					{#if item.value !== undefined}
 						<span class="text-ink tabular-nums">{item.value}</span>
+					{/if}
+					{#if item.note !== undefined}
+						<span class="text-caption text-ink-muted tabular-nums">({item.note})</span>
 					{/if}
 				</button>
 			</li>

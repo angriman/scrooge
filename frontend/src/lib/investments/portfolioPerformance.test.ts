@@ -10,6 +10,7 @@ import {
 	accountsButtonLabel,
 	accountsParamFor,
 	choiceState,
+	gainShares,
 	isAllSelection,
 	isDefaultSelection,
 	parseTop,
@@ -259,6 +260,38 @@ describe('portfolioPerformance helpers', () => {
 		const colors = sliceColors(cut);
 		expect(colors.get('others')).toBe('var(--data-other)');
 		expect(colors.get('a')).toBe('var(--data-1)');
+	});
+
+	it('splits the shown gain into signed shares that follow hover and hidden slices', () => {
+		const slices = [
+			makeSlice({ key: 'a', kind: 'holding', values: ['10.00', '60.00'] }),
+			makeSlice({ key: 'b', kind: 'holding', values: ['-20.00', '-20.00'] }),
+			makeSlice({ key: 'c', kind: 'cash', values: ['0.00', '40.00'] })
+		];
+		expect(Object.fromEntries(gainShares(slices, new Set(), 1))).toEqual({
+			a: '75',
+			b: '-25',
+			c: '50'
+		});
+		// A loss on the shown day: shares keep their slice's sign and add up to -100.
+		expect(Object.fromEntries(gainShares(slices, new Set(), 0))).toEqual({
+			a: '100',
+			b: '-200',
+			c: '0'
+		});
+		// Hidden slices drop out and the rest share what is still shown.
+		expect(Object.fromEntries(gainShares(slices, new Set(['c']), 1))).toEqual({
+			a: '150',
+			b: '-50'
+		});
+		expect(gainShares(slices, new Set(['b', 'c']), 1).size).toBe(0);
+		expect(gainShares([], new Set(), 0).size).toBe(0);
+		const even = [
+			makeSlice({ key: 'x', kind: 'holding', values: ['5.00'] }),
+			makeSlice({ key: 'y', kind: 'holding', values: ['-5.00'] })
+		];
+		expect(gainShares(even, new Set(), 0).size).toBe(0);
+		expect(gainShares(even, new Set(), 3).size).toBe(0);
 	});
 
 	it('builds localized slice labels and resolves headline TWR on legend filtering', () => {
