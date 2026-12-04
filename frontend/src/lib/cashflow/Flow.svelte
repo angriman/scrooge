@@ -2,7 +2,9 @@
 @component
 The range as one flow: where the money came from on the left, all of it together in the
 middle, and where it went on the right, the categories and what was saved, each as thick as
-its amount. When more went out than came in, the difference comes from savings. Hovering,
+its amount. When more went out than came in, the difference comes from savings; what was paid
+back and refunds come in on the left, income groups that lost money go out on the right, so
+both sides of the middle always carry the same total. Hovering,
 tapping, or focusing a node or band highlights its path and shows its exact amount and share;
 the header button downloads the diagram as a 2× PNG matching the active theme.
 -->
@@ -19,6 +21,8 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 		buildFlowDetails,
 		buildFlowGraph,
 		FLOW_IN,
+		flowIncludesLine,
+		flowLabelPlacement,
 		flowLinkFocusId,
 		placeFlowTooltip,
 		resolveFlowHighlight,
@@ -45,7 +49,8 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 	};
 
 	const CHART_HEIGHT = 340;
-	const PADDING = { left: 120, right: 140, top: 6, bottom: 6 };
+	// Room at the top for the hub's label, which sits above the hub, off the bands.
+	const PADDING = { left: 120, right: 140, top: 22, bottom: 6 };
 
 	let { report, colors, rangeSlug, class: className }: Props = $props();
 
@@ -109,6 +114,11 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 	});
 
 	function detailLines(detail: FlowNodeDetail): string[] {
+		const includes = flowIncludesLine(detail.includes);
+		return includes ? [...shareLines(detail), includes] : shareLines(detail);
+	}
+
+	function shareLines(detail: FlowNodeDetail): string[] {
 		if (detail.role === 'expense') {
 			const lines: string[] = [];
 			if (detail.pctOfSpent !== null) {
@@ -119,7 +129,12 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 			}
 			return lines;
 		}
-		if (detail.role === 'drawn') {
+		if (
+			detail.role === 'drawn' ||
+			detail.role === 'paidBack' ||
+			detail.role === 'refunds' ||
+			detail.role === 'loss'
+		) {
 			return detail.pctOfFlow !== null
 				? [t('cashflow.flowOfTotalFlow', { pct: percent(detail.pctOfFlow) })]
 				: [];
@@ -310,6 +325,13 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 											highlight.activeId !== null && highlight.nodes.has(node.id)}
 										{@const isDimmed = highlight.activeId !== null && !isHighlighted}
 										{@const isFocused = focusedId === node.id && focusVisible}
+										{@const label = flowLabelPlacement({
+											x0,
+											x1,
+											y0,
+											y1,
+											side: isHub ? 'hub' : left ? 'left' : 'right'
+										})}
 										<g
 											role="button"
 											tabindex="0"
@@ -369,10 +391,10 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 												rx="2"
 											/>
 											<text
-												x={left ? x0 - 6 : x1 + 6}
-												y={midY}
-												dy="0.35em"
-												text-anchor={left ? 'end' : 'start'}
+												x={label.x}
+												y={label.y}
+												dy={label.dy}
+												text-anchor={label.anchor}
 												class="pointer-events-none fill-ink text-caption"
 											>
 												{node.label}
