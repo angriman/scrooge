@@ -182,6 +182,7 @@
 		{report}
 		{colors}
 		rangeSlug={flowRangeSlug(chosen || null, flow.first, flow.last)}
+		{transactions}
 		class="mt-6"
 	/>
 

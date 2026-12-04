@@ -300,7 +300,8 @@ describe('Cash Flow Sankey graph builder', () => {
 			pctOfIncome: '57.1',
 			pctOfSpent: null,
 			pctOfFlow: '57.1',
-			includes: []
+			includes: [],
+			category: 'Salary'
 		});
 		expect(details.get('RSU')).toEqual({
 			id: 'RSU',
@@ -310,7 +311,8 @@ describe('Cash Flow Sankey graph builder', () => {
 			pctOfIncome: '19.0',
 			pctOfSpent: null,
 			pctOfFlow: '19.0',
-			includes: []
+			includes: [],
+			category: 'RSU'
 		});
 		expect(details.get('Investments')?.amount).toBe('2000.00');
 		expect(details.get('Other')?.amount).toBe('500.00');
@@ -576,7 +578,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '75.0',
 			pctOfSpent: null,
 			pctOfFlow: '75.0',
-			includes: []
+			includes: [],
+			category: 'Salary'
 		});
 		expect(details.get('Investments')).toEqual({
 			id: 'Investments',
@@ -586,7 +589,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '25.0',
 			pctOfSpent: null,
 			pctOfFlow: '25.0',
-			includes: []
+			includes: [],
+			category: 'Dividends'
 		});
 		expect(details.get(FLOW_IN)).toEqual({
 			id: FLOW_IN,
@@ -596,7 +600,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '100.0',
 			pctOfSpent: null,
 			pctOfFlow: '100.0',
-			includes: []
+			includes: [],
+			category: null
 		});
 		expect(details.get('Housing')).toEqual({
 			id: 'Housing',
@@ -606,7 +611,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '26.2',
 			pctOfSpent: '70.0',
 			pctOfFlow: '26.2',
-			includes: []
+			includes: [],
+			category: 'Housing'
 		});
 		expect(details.get('Groceries')).toEqual({
 			id: 'Groceries',
@@ -616,7 +622,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '11.2',
 			pctOfSpent: '30.0',
 			pctOfFlow: '11.2',
-			includes: []
+			includes: [],
+			category: 'Groceries'
 		});
 		expect(details.get(FLOW_SAVED)).toEqual({
 			id: FLOW_SAVED,
@@ -626,7 +633,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: '62.5',
 			pctOfSpent: null,
 			pctOfFlow: '62.5',
-			includes: []
+			includes: [],
+			category: null
 		});
 		expect(details.has(FLOW_DRAWN)).toBe(false);
 	});
@@ -678,7 +686,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: null,
 			pctOfSpent: null,
 			pctOfFlow: '37.5',
-			includes: []
+			includes: [],
+			category: null
 		});
 		expect(details.get(FLOW_IN)).toEqual({
 			id: FLOW_IN,
@@ -688,7 +697,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: null,
 			pctOfSpent: null,
 			pctOfFlow: '100.0',
-			includes: []
+			includes: [],
+			category: null
 		});
 		expect(details.get('Salary')?.pctOfIncome).toBe('100.0');
 		expect(details.get('Salary')?.pctOfFlow).toBe('62.5');
@@ -813,7 +823,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfIncome: null,
 			pctOfSpent: null,
 			pctOfFlow: '4.8',
-			includes: []
+			includes: [],
+			category: null
 		});
 		expect(details.get(FLOW_IN)?.amount).toBe('8400.00');
 		expect(details.get(FLOW_IN)?.pctOfIncome).toBeNull();
@@ -982,6 +993,54 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		expect(flowIncludesLine([])).toBeNull();
 	});
 
+	it('names the one category behind a band, and none for a band of several', () => {
+		const categoryOf = (report: CashFlowReport) =>
+			Object.fromEntries([...buildFlowDetails(report)].map(([id, d]) => [id, d.category]));
+		const merged = makeReport({
+			paid_back: '120.00',
+			parts: ['Travel', OTHERS],
+			categories: [
+				category('Travel', '2500.00'),
+				category('Hobbies', '300.00'),
+				category('Books', '20.00'),
+				category('Gifts', '-30.00'),
+				category('Toys', '-10.00')
+			],
+			sources: [
+				source('Work', 'Salary', '3000.00'),
+				source('Work', 'Bonus', '-80.00'),
+				source('Investments', 'Dividends', '400.00'),
+				source('Investments', 'Trading', '100.00'),
+				source('Other', 'Lottery', '-60.00')
+			]
+		});
+		expect(categoryOf(merged)).toEqual({
+			Salary: 'Salary',
+			Investments: null,
+			[FLOW_PAID_BACK]: null,
+			[FLOW_REFUNDS]: null,
+			[FLOW_IN]: null,
+			Travel: 'Travel',
+			[OTHERS]: null,
+			'loss:Bonus': 'Bonus',
+			'loss:Other': 'Lottery',
+			[FLOW_SAVED]: null
+		});
+
+		const single = makeReport({
+			parts: ['Housing', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Hobbies', '300.00'),
+				category('Gifts', '-30.00')
+			]
+		});
+		const details = buildFlowDetails(single);
+		expect(details.get(OTHERS)?.category).toBe('Hobbies');
+		expect(details.get(FLOW_REFUNDS)?.category).toBe('Gifts');
+		expect(details.get('Investments')?.category).toBe('Dividends');
+	});
+
 	it('places the hub label above the hub, clear of the bands on either side', () => {
 		const hub = flowLabelPlacement({ x0: 300, x1: 312, y0: 22, y1: 340, side: 'hub' });
 		expect(hub).toEqual({ x: 306, y: 16, anchor: 'middle', dy: '0' });
@@ -1078,7 +1137,9 @@ describe('Cash Flow reactive component guards', () => {
 		expect(source).toContain('pinnedId = null;');
 		expect(source).toContain('focusedId = null;');
 		expect(source).toContain('sankeyLayout = null;');
-		expect(source).toContain('aria-pressed={pinnedId === node.id}');
+		expect(source).toContain('aria-pressed={href ? undefined : pinnedId === node.id}');
+		expect(source).toContain("this={href ? 'a' : 'g'}");
+		expect(source).toContain('onclick={() => activateBand(focusId)}');
 		expect(source).toContain('aria-live="polite"');
 		expect(source).toContain("event.key === 'Escape'");
 		expect(source).toContain('<Amount value={activeDetail.amount} currency={report.currency}');

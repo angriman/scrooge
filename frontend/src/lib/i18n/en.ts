@@ -413,6 +413,8 @@ export const en = {
 	'cashflow.flowLoss': '{name} (loss)',
 	'cashflow.flowIncludes': 'Includes {names}',
 	'cashflow.flowIncludesMore': 'Includes {names} and {count} more',
+	'cashflow.flowClickToOpen': 'Click to see its transactions',
+	'cashflow.flowTapToOpen': 'Tap again to see its transactions',
 	'cashflow.saved': 'Saved',
 	'cashflow.flowAria': 'Where the money came from and where it went',
 	'cashflow.flowOfMoneyIn': '{pct} of money in',

@@ -52,6 +52,9 @@ export interface FlowNodeDetail {
 	pctOfFlow: Amount | null;
 	/** The categories a merged node (Others, Refunds) stands for, largest first. */
 	includes: string[];
+	/** The one category whose transactions the node stands for, as the transactions page
+	 * filters by it; null for a node that stands for several, or for none. */
+	category: string | null;
 }
 
 export interface FlowHighlight {
@@ -107,6 +110,7 @@ interface FlowPart {
 	role: FlowNodeRole;
 	amount: Amount;
 	includes: string[];
+	category: string | null;
 }
 
 /** Both sides of the hub. Every amount is exact and `sum(ins) == sum(outs) == flow`. */
@@ -134,9 +138,15 @@ function part(
 	fill: string,
 	role: FlowNodeRole,
 	amount: Amount,
-	includes: string[] = []
+	includes: string[] = [],
+	category: string | null = null
 ): FlowPart {
-	return { id, label, fill, role, amount, includes };
+	return { id, label, fill, role, amount, includes, category };
+}
+
+/** The category of a band made of `names`: the one name, or null when there are several. */
+function only(names: readonly string[]): string | null {
+	return names.length === 1 ? names[0] : null;
 }
 
 function workLeafColor(index: number): string {
@@ -144,9 +154,9 @@ function workLeafColor(index: number): string {
 	return `color-mix(in srgb, var(--gain) ${strength}%, var(--surface-panel))`;
 }
 
-function loss(id: string, label: string, amount: Amount): FlowPart {
+function loss(id: string, label: string, amount: Amount, category: string | null): FlowPart {
 	const name = t('cashflow.flowLoss', { name: label });
-	return part(`${LOSS}${id}`, name, 'var(--loss)', 'loss', negate(amount));
+	return part(`${LOSS}${id}`, name, 'var(--loss)', 'loss', negate(amount), [], category);
 }
 
 /** The income in display order: Work leaves directly (e.g. Salary, RSU), with Investments and
@@ -167,9 +177,9 @@ function collectIncome(sources: CashFlowReport['sources']): {
 			for (const source of groupSources) {
 				if (isPositive(source.total)) {
 					const fill = workLeafColor(workIndex++);
-					gains.push(part(source.name, source.name, fill, 'income', source.total));
+					gains.push(part(source.name, source.name, fill, 'income', source.total, [], source.name));
 				} else if (isPositive(negate(source.total))) {
-					losses.push(loss(source.name, source.name, source.total));
+					losses.push(loss(source.name, source.name, source.total, source.name));
 				}
 			}
 			continue;
@@ -177,10 +187,11 @@ function collectIncome(sources: CashFlowReport['sources']): {
 		// A source can lose money (trading): it counts against its group.
 		const amount = total(groupSources.map((s) => s.total));
 		const label = incomeGroupName(group);
+		const category = only(groupSources.map((s) => s.name));
 		if (isPositive(amount)) {
-			gains.push(part(group, label, incomeColor(group), 'income', amount));
+			gains.push(part(group, label, incomeColor(group), 'income', amount, [], category));
 		} else if (isPositive(negate(amount))) {
-			losses.push(loss(group, label, amount));
+			losses.push(loss(group, label, amount, category));
 		}
 	}
 	return { gains, losses };
@@ -198,7 +209,8 @@ function cameBack(report: CashFlowReport): FlowPart[] {
 	if (negative.length) {
 		const amount = negate(total(negative.map((c) => c.spent)));
 		const names = negative.map((c) => c.name);
-		back.push(part(FLOW_REFUNDS, t('cashflow.flowRefunds'), BACK_FILL, 'refunds', amount, names));
+		const label = t('cashflow.flowRefunds');
+		back.push(part(FLOW_REFUNDS, label, BACK_FILL, 'refunds', amount, names, only(names)));
 	}
 	return back;
 }
@@ -217,12 +229,13 @@ function categoryParts(
 	const rest = positive.filter((c) => !shown.includes(c));
 	const fill = (name: string) => colors.get(name) ?? 'var(--data-other)';
 	const parts = shown.map((c) =>
-		part(c.name, spendingPartName(c.name), fill(c.name), 'expense', c.spent)
+		part(c.name, spendingPartName(c.name), fill(c.name), 'expense', c.spent, [], c.name)
 	);
 	if (rest.length) {
 		const amount = total(rest.map((c) => c.spent));
 		const names = rest.map((c) => c.name);
-		parts.push(part(OTHERS, spendingPartName(OTHERS), fill(OTHERS), 'expense', amount, names));
+		const label = spendingPartName(OTHERS);
+		parts.push(part(OTHERS, label, fill(OTHERS), 'expense', amount, names, only(names)));
 	}
 	return parts;
 }
@@ -293,7 +306,8 @@ export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, Fl
 		pctOfIncome: ofIncome(p),
 		pctOfSpent: p.role === 'expense' ? share(p.amount, spent) : null,
 		pctOfFlow: share(p.amount, flow),
-		includes: p.includes
+		includes: p.includes,
+		category: p.category
 	});
 
 	for (const p of ins) details.set(p.id, detail(p));
@@ -306,7 +320,8 @@ export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, Fl
 		pctOfIncome: onlyIncome ? '100.0' : null,
 		pctOfSpent: null,
 		pctOfFlow: isPositive(flow) ? '100.0' : null,
-		includes: []
+		includes: [],
+		category: null
 	});
 	for (const p of outs) details.set(p.id, detail(p));
 	return details;

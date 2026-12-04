@@ -418,6 +418,8 @@ export const it: Messages = {
 	'cashflow.flowLoss': '{name} (perdita)',
 	'cashflow.flowIncludes': 'Comprende {names}',
 	'cashflow.flowIncludesMore': 'Comprende {names} e altre {count}',
+	'cashflow.flowClickToOpen': 'Clicca per vedere i movimenti',
+	'cashflow.flowTapToOpen': 'Tocca di nuovo per vedere i movimenti',
 	'cashflow.saved': 'Risparmiato',
 	'cashflow.flowAria': 'Origine e destinazione dei flussi',
 	'cashflow.flowOfMoneyIn': '{pct} delle entrate',
