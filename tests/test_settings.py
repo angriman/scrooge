@@ -207,6 +207,79 @@ def _seen(places: settings.Places, position: int, path: Path | None = None) -> s
 
 
 @pytest.mark.usefixtures("conn")  # which adds the categories the other rules give
+def test_a_rule_added_writes_at_start_or_end_and_creates_missing_file(
+    places: settings.Places,
+) -> None:
+    # Existing shared file: add at top using an Italian label, and at bottom with direction.
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="COOP|MIGROS", category="Spesa", direction="out", first=True),
+        places.categories_file,
+    )
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="BONUS", category="Salary", direction="in", first=False),
+        places.categories_file,
+    )
+    _, entries = rulesfile.read(_shared(places))
+    assert (entries[0].match, entries[0].category, entries[0].direction) == (
+        "COOP|MIGROS",
+        categories.GROCERIES,
+        "out",
+    )
+    assert (entries[-1].match, entries[-1].category, entries[-1].direction) == (
+        "BONUS",
+        categories.SALARY,
+        "in",
+    )
+    # Missing personal file (Anna): created cleanly.
+    anna_file = places.rule_files[1]
+    assert not anna_file.exists()
+    settings.add_rule(
+        anna_file,
+        settings.NewRule(match="CAFE", category="Eating out"),
+        places.categories_file,
+    )
+    assert anna_file.read_text(encoding="utf-8") == (
+        "rules:\n  - {match: CAFE, category: Eating out}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("match", "category", "direction", "problem"),
+    [
+        (" ", categories.GROCERIES, "", "needs a pattern"),
+        ("[", categories.GROCERIES, "", "is no pattern"),
+        ("COOP", "Nothing", "", "no category 'Nothing'"),
+        ("COOP", categories.GROCERIES, "sideways", "direction"),
+    ],
+)
+def test_a_rule_add_that_cannot_be_made_leaves_disk_untouched(
+    places: settings.Places, match: str, category: str, direction: str, problem: str
+) -> None:
+    anna_file = places.rule_files[1]
+    with pytest.raises(settings.SettingsError, match=problem):
+        settings.add_rule(
+            anna_file,
+            settings.NewRule(match=match, category=category, direction=direction),
+            None,
+        )
+    assert not anna_file.exists()
+
+
+def test_a_rule_add_refuses_broken_yaml_and_leaves_file(places: settings.Places) -> None:
+    broken = "rules: [\n"
+    _shared(places).write_text(broken, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match=r"rules\.yaml"):
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="COOP", category=categories.GROCERIES),
+            None,
+        )
+    assert _shared(places).read_text(encoding="utf-8") == broken
+
+
+@pytest.mark.usefixtures("conn")  # which adds the categories the other rules give
 def test_a_rule_edited_keeps_the_comments_of_its_file(places: settings.Places) -> None:
     settings.edit_rule(
         _seen(places, 1),

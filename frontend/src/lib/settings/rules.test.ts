@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Rule, RulesFile } from '#lib/types.js';
 import {
+	addRuleTargets,
+	addedRulePayload,
 	byFile,
 	changes,
+	defaultRuleFile,
 	directionName,
 	draftOf,
 	edited,
@@ -159,5 +162,37 @@ describe('testQuery', () => {
 	it('leaves out what is not set', () => {
 		expect(testQuery('acme', '', '').toString()).toBe('match=acme');
 		expect(testQuery('a b', 'in', 'Anna').toString()).toBe('match=a+b&direction=in&owner=Anna');
+	});
+});
+
+describe('add rule helpers', () => {
+	it('deduplicates extra shared files when choosing targets for new rules', () => {
+		expect(addRuleTargets([own, anna, shared, extraShared])).toEqual([own, anna, shared]);
+		expect(addRuleTargets([shared])).toEqual([shared]);
+	});
+
+	it('defaults to the filtered owner file, otherwise the shared file', () => {
+		expect(defaultRuleFile([own, anna, shared], 'Anna')).toBe('rules.anna.yaml');
+		expect(defaultRuleFile([own, anna, shared], '')).toBe('rules.yaml');
+		expect(defaultRuleFile([own, anna], '')).toBe('rules.lukas.yaml');
+		expect(defaultRuleFile([], '')).toBe('');
+	});
+
+	it('builds the /api/settings/rules/add payload', () => {
+		expect(
+			addedRulePayload({
+				file: 'rules.yaml',
+				match: 'KONSUM',
+				category: 'Groceries',
+				direction: 'out',
+				first: true
+			})
+		).toEqual({
+			file: 'rules.yaml',
+			match: 'KONSUM',
+			category: 'Groceries',
+			direction: 'out',
+			first: true
+		});
 	});
 });

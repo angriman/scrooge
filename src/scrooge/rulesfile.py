@@ -245,6 +245,24 @@ def _plain(value: str) -> bool:
     return loaded == ({"x": value}, {"x": value})
 
 
+def formatted_rule(
+    match: str,
+    category: str,
+    *,
+    direction: str = "",
+    account: str = "",
+) -> str:
+    """One rule line in flow style (`  - {match: ..., category: ...}\\n`), omitting empty keys."""
+    pairs = (
+        ("match", match),
+        ("category", category),
+        ("account", account),
+        ("direction", direction),
+    )
+    parts = [f"{name}: {_written(value, '')}" for name, value in pairs if value]
+    return f"  - {{{', '.join(parts)}}}\n"
+
+
 def removed(text: str, entry: Entry) -> str:
     """`text` without the lines of `entry`."""
     first, last = entry.lines

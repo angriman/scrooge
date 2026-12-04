@@ -6,6 +6,8 @@
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import SettingsList from '#lib/settings/SettingsList.svelte';
+	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
 		addFrozenEntry,
 		frozenKey,
@@ -17,8 +19,13 @@
 		upsertAccountLabel
 	} from '#lib/settings/accounts.js';
 	import type { AccountLabelEntry, FrozenAccountEntry } from '#lib/types.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { controlClass } from '#lib/ui/field.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -26,41 +33,95 @@
 	const settings = $derived(data.accounts);
 	const token = $derived(data.session.token);
 
-	// Frozen accounts state
-	let frozenAccount = $state('');
-	let frozenOwner = $state('');
-	let savingFrozen = $state(false);
-	let frozenProblem = $state<string | null>(null);
-
-	// Account labels state
-	let newAccountId = $state('');
-	let newLabel = $state('');
-	let savingLabels = $state(false);
-	let labelsProblem = $state<string | null>(null);
-
-	let editingId = $state<string | null>(null);
-	let editAccountId = $state('');
-	let editLabel = $state('');
-
 	const suggestedNames = $derived(suggestedAccountNames(settings.accounts));
 	const quickPickAccounts = $derived(
 		settings.accounts.filter((acct) => !acct.always_frozen && acct.closed === null)
 	);
 	const knownIdMap = $derived(new Map(settings.account_ids.map((item) => [item.account_id, item])));
 
-	async function saveFrozen(next: FrozenAccountEntry[]) {
-		if (!settings.editable || savingFrozen) return;
-		savingFrozen = true;
-		frozenProblem = null;
+	// Page-level errors for inline unfreeze action
+	let savingFrozen = $state(false);
+	let frozenProblem = $state<string | null>(null);
+
+	type AccountModal =
+		| { kind: 'freeze' }
+		| { kind: 'add-label' }
+		| { kind: 'edit-label'; entry: AccountLabelEntry }
+		| { kind: 'confirm-remove-label'; entry: AccountLabelEntry };
+
+	let modal = $state<AccountModal | null>(null);
+	let triggerRef = $state<HTMLElement | null>(null);
+	let freezeButtonRef = $state<HTMLButtonElement | null>(null);
+	let addLabelButtonRef = $state<HTMLButtonElement | null>(null);
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
+
+	// Form drafts
+	let frozenAccount = $state('');
+	let frozenOwner = $state('');
+	let labelAccountId = $state('');
+	let labelName = $state('');
+
+	const returnFocus = () => triggerRef;
+
+	function openFreeze() {
+		triggerRef = freezeButtonRef;
+		frozenAccount = '';
+		frozenOwner = '';
+		problem = null;
+		modal = { kind: 'freeze' };
+	}
+
+	function openAddLabel() {
+		triggerRef = addLabelButtonRef;
+		labelAccountId = '';
+		labelName = '';
+		problem = null;
+		modal = { kind: 'add-label' };
+	}
+
+	function openEditLabel(entry: AccountLabelEntry, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		labelAccountId = entry.account_id;
+		labelName = entry.label;
+		problem = null;
+		modal = { kind: 'edit-label', entry };
+	}
+
+	function openRemoveLabel(entry: AccountLabelEntry, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		problem = null;
+		modal = { kind: 'confirm-remove-label', entry };
+	}
+
+	function closeModal() {
+		if (busy) return;
+		modal = null;
+		problem = null;
+	}
+
+	async function saveFrozen(next: FrozenAccountEntry[], inModal: boolean): Promise<boolean> {
+		if (!settings.editable || savingFrozen || busy) return false;
+		if (inModal) {
+			busy = true;
+			problem = null;
+		} else {
+			savingFrozen = true;
+			frozenProblem = null;
+		}
 		try {
 			const done = await send('/api/settings/accounts/frozen', { frozen: next }, token);
 			if (!done.ok) {
-				frozenProblem = errorMessage(done);
-				return;
+				const msg = errorMessage(done);
+				if (inModal) problem = msg;
+				else frozenProblem = msg;
+				return false;
 			}
 			await invalidateAll();
+			return true;
 		} finally {
-			savingFrozen = false;
+			if (inModal) busy = false;
+			else savingFrozen = false;
 		}
 	}
 
@@ -68,96 +129,59 @@
 		event.preventDefault();
 		if (!frozenAccount.trim()) return;
 		const next = addFrozenEntry(settings.frozen, frozenAccount, frozenOwner || null);
-		await saveFrozen(next);
-		if (!frozenProblem) {
-			frozenAccount = '';
-			frozenOwner = '';
+		const ok = await saveFrozen(next, true);
+		if (ok) {
+			modal = null;
 		}
 	}
 
 	function removeFrozen(entry: FrozenAccountEntry) {
 		const next = removeFrozenEntry(settings.frozen, entry);
-		void saveFrozen(next);
+		void saveFrozen(next, false);
 	}
 
 	function toggleQuickAccount(owner: string, name: string) {
 		const next = toggleBookedFrozen(settings.frozen, owner, name);
-		void saveFrozen(next);
+		void saveFrozen(next, true);
 	}
 
 	async function saveLabels(next: AccountLabelEntry[]): Promise<boolean> {
-		if (!settings.editable || savingLabels) return false;
-		savingLabels = true;
-		labelsProblem = null;
+		if (!settings.editable || busy) return false;
+		busy = true;
+		problem = null;
 		try {
 			const done = await send('/api/settings/accounts/labels', { labels: next }, token);
 			if (!done.ok) {
-				labelsProblem = errorMessage(done);
+				problem = errorMessage(done);
 				return false;
 			}
+			modal = null;
 			await invalidateAll();
 			return true;
 		} finally {
-			savingLabels = false;
+			busy = false;
 		}
 	}
 
-	async function submitAddLabel(event: SubmitEvent) {
+	async function submitLabel(event: SubmitEvent) {
 		event.preventDefault();
-		const cleanedId = newAccountId.trim();
-		const cleanedLabel = newLabel.trim();
-		if (!cleanedId || !cleanedLabel) return;
-		if (settings.labels.some((item) => item.account_id === cleanedId)) {
-			labelsProblem = t('settings.labelsDuplicateError', { id: cleanedId });
+		const cleanedId = labelAccountId.trim();
+		const cleanedLabel = labelName.trim();
+		if (!cleanedId || !cleanedLabel || busy) return;
+		const previousId = modal?.kind === 'edit-label' ? modal.entry.account_id : null;
+		if (cleanedId !== previousId && settings.labels.some((item) => item.account_id === cleanedId)) {
+			problem = t('settings.labelsDuplicateError', { id: cleanedId });
 			return;
 		}
-		const next = upsertAccountLabel(settings.labels, cleanedId, cleanedLabel);
-		const ok = await saveLabels(next);
-		if (ok) {
-			newAccountId = '';
-			newLabel = '';
-		}
+		const next = upsertAccountLabel(settings.labels, cleanedId, cleanedLabel, previousId);
+		await saveLabels(next);
 	}
 
-	function startEditLabel(entry: AccountLabelEntry) {
-		editingId = entry.account_id;
-		editAccountId = entry.account_id;
-		editLabel = entry.label;
-		labelsProblem = null;
+	async function confirmRemoveLabel() {
+		if (modal?.kind !== 'confirm-remove-label' || busy) return;
+		const next = removeAccountLabel(settings.labels, modal.entry.account_id);
+		await saveLabels(next);
 	}
-
-	function cancelEditLabel() {
-		editingId = null;
-		labelsProblem = null;
-	}
-
-	async function submitEditLabel(event: SubmitEvent) {
-		event.preventDefault();
-		if (editingId === null) return;
-		const cleanedId = editAccountId.trim();
-		const cleanedLabel = editLabel.trim();
-		if (!cleanedId || !cleanedLabel) return;
-		if (cleanedId !== editingId && settings.labels.some((item) => item.account_id === cleanedId)) {
-			labelsProblem = t('settings.labelsDuplicateError', { id: cleanedId });
-			return;
-		}
-		const next = upsertAccountLabel(settings.labels, cleanedId, cleanedLabel, editingId);
-		const ok = await saveLabels(next);
-		if (ok) {
-			editingId = null;
-		}
-	}
-
-	function deleteLabel(accountId: string) {
-		const next = removeAccountLabel(settings.labels, accountId);
-		if (editingId === accountId) editingId = null;
-		void saveLabels(next);
-	}
-
-	const field =
-		'h-11 rounded-control border border-line bg-raised px-2.5 text-small text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8';
-	const iconBtn =
-		'inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent sm:size-7';
 </script>
 
 <svelte:head>
@@ -166,6 +190,15 @@
 
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.frozenTitle')} note={t('settings.frozenNote')}>
+		{#snippet actions()}
+			{#if settings.editable}
+				<Button bind:ref={freezeButtonRef} variant="primary" onclick={openFreeze}>
+					<Plus class="size-3.5" aria-hidden="true" />
+					{t('settings.frozenAddDialogButton')}
+				</Button>
+			{/if}
+		{/snippet}
+
 		{#each settings.errors as error (error)}
 			<p class="mb-2 text-small text-caution" role="status">{error}</p>
 		{/each}
@@ -182,11 +215,14 @@
 		{#if !settings.frozen.length}
 			<p class="text-body text-ink-secondary">{t('settings.frozenEmpty')}</p>
 		{:else}
-			<ul class="divide-y divide-line rounded-panel border border-line bg-page px-3">
+			<SettingsList>
 				{#each settings.frozen as entry (frozenKey(entry))}
-					<li class="flex items-center justify-between gap-3 py-2">
+					<SettingsRow>
+						{#snippet leading()}
+							<Snowflake class="size-3.5 text-brand" aria-hidden="true" />
+						{/snippet}
+
 						<div class="flex min-w-0 flex-wrap items-center gap-2">
-							<Snowflake class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
 							<span class="truncate text-body font-medium text-ink">{entry.account}</span>
 							<span
 								class="rounded-control border border-line bg-sunken px-1.5 py-0.5 text-caption text-ink-secondary"
@@ -194,91 +230,28 @@
 								{entry.owner ?? t('settings.frozenAllOwners')}
 							</span>
 						</div>
-						{#if settings.editable}
-							<button
-								type="button"
-								class={iconBtn}
-								disabled={savingFrozen}
-								aria-label={t('settings.frozenRemoveAria', {
-									name: entry.owner ? `${entry.owner} · ${entry.account}` : entry.account
-								})}
-								onclick={() => removeFrozen(entry)}
-							>
-								<Trash class="size-4" aria-hidden="true" />
-							</button>
-						{/if}
-					</li>
+
+						{#snippet actions()}
+							{#if settings.editable}
+								<Button
+									variant="danger-ghost"
+									size="icon"
+									disabled={savingFrozen}
+									aria-label={t('settings.frozenRemoveAria', {
+										name: entry.owner ? `${entry.owner} · ${entry.account}` : entry.account
+									})}
+									title={t('settings.frozenRemoveAria', {
+										name: entry.owner ? `${entry.owner} · ${entry.account}` : entry.account
+									})}
+									onclick={() => removeFrozen(entry)}
+								>
+									<Trash class="size-4" aria-hidden="true" />
+								</Button>
+							{/if}
+						{/snippet}
+					</SettingsRow>
 				{/each}
-			</ul>
-		{/if}
-
-		{#if settings.editable && quickPickAccounts.length}
-			<div class="mt-4">
-				<p class="text-caption font-medium text-ink-secondary">
-					{t('settings.frozenQuickPickLabel')}
-				</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.frozenQuickPickHint')}</p>
-				<div class="mt-2 flex flex-wrap gap-1.5">
-					{#each quickPickAccounts as acct (`${acct.owner}|${acct.name}`)}
-						{@const active = isBookedFrozen(settings.frozen, acct.owner, acct.name)}
-						<button
-							type="button"
-							disabled={savingFrozen}
-							aria-pressed={active}
-							onclick={() => toggleQuickAccount(acct.owner, acct.name)}
-							class={cn(
-								'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors disabled:opacity-50 sm:h-8',
-								active
-									? 'border-brand/50 bg-brand-soft font-medium text-brand'
-									: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink'
-							)}
-						>
-							<Snowflake class="size-3.5 shrink-0" aria-hidden="true" />
-							<span>{acct.owner} · {acct.name}</span>
-						</button>
-					{/each}
-				</div>
-			</div>
-		{/if}
-
-		{#if settings.editable}
-			<form onsubmit={submitFrozen} class="mt-4 flex flex-wrap items-end gap-2">
-				<label class="flex min-w-0 flex-1 basis-52 flex-col gap-1 text-caption text-ink-secondary">
-					{t('settings.frozenAccountLabel')}
-					<input
-						bind:value={frozenAccount}
-						list="frozen-account-names"
-						required
-						disabled={savingFrozen}
-						placeholder={t('settings.frozenAccountPlaceholder')}
-						class="{field} w-full"
-					/>
-				</label>
-				<datalist id="frozen-account-names">
-					{#each suggestedNames as name (name)}
-						<option value={name}></option>
-					{/each}
-				</datalist>
-
-				<label class="flex basis-44 flex-col gap-1 text-caption text-ink-secondary">
-					{t('settings.frozenOwnerLabel')}
-					<select bind:value={frozenOwner} disabled={savingFrozen} class={field}>
-						<option value="">{t('settings.frozenAllOwnersOption')}</option>
-						{#each settings.owners as owner (owner)}
-							<option value={owner}>{owner}</option>
-						{/each}
-					</select>
-				</label>
-
-				<button
-					type="submit"
-					disabled={savingFrozen || !frozenAccount.trim()}
-					class="inline-flex h-11 items-center gap-1.5 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-8"
-				>
-					<Plus class="size-3.5" aria-hidden="true" />
-					{t('settings.frozenAddButton')}
-				</button>
-			</form>
+			</SettingsList>
 		{/if}
 
 		{#if frozenProblem}
@@ -297,142 +270,60 @@
 	</Panel>
 
 	<Panel title={t('settings.labelsTitle')} note={t('settings.labelsNote')}>
+		{#snippet actions()}
+			{#if settings.editable}
+				<Button bind:ref={addLabelButtonRef} variant="primary" onclick={openAddLabel}>
+					<Plus class="size-3.5" aria-hidden="true" />
+					{t('settings.labelsAddButton')}
+				</Button>
+			{/if}
+		{/snippet}
+
 		{#if !settings.labels.length}
 			<p class="text-body text-ink-secondary">{t('settings.labelsEmpty')}</p>
 		{:else}
-			<ul class="divide-y divide-line rounded-panel border border-line bg-page px-3">
+			<SettingsList>
 				{#each settings.labels as entry (entry.account_id)}
 					{@const known = knownIdMap.get(entry.account_id)}
-					<li class="py-2.5">
-						{#if editingId === entry.account_id}
-							<form onsubmit={submitEditLabel} class="flex flex-wrap items-end gap-2">
-								<label
-									class="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-caption text-ink-secondary"
-								>
-									{t('settings.labelsIdLabel')}
-									<input
-										bind:value={editAccountId}
-										required
-										disabled={savingLabels}
-										spellcheck="false"
-										class="{field} w-full font-mono"
-									/>
-								</label>
-								<label
-									class="flex min-w-0 flex-1 basis-40 flex-col gap-1 text-caption text-ink-secondary"
-								>
-									{t('settings.labelsNameLabel')}
-									<input
-										bind:value={editLabel}
-										required
-										disabled={savingLabels}
-										class="{field} w-full"
-									/>
-								</label>
-								<div class="flex items-center gap-2">
-									<button
-										type="button"
-										onclick={cancelEditLabel}
-										class="h-11 rounded-control border border-line px-3 text-small text-ink-secondary hover:text-ink sm:h-8"
-									>
-										{t('accounts.cancel')}
-									</button>
-									<button
-										type="submit"
-										disabled={savingLabels || !editAccountId.trim() || !editLabel.trim()}
-										class="h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-8"
-									>
-										{savingLabels ? t('settings.saving') : t('settings.save')}
-									</button>
-								</div>
-							</form>
-						{:else}
-							<div class="flex items-center justify-between gap-3">
-								<div class="min-w-0">
-									<div class="flex flex-wrap items-baseline gap-2">
-										<span class="font-mono text-small text-ink">{entry.account_id}</span>
-										<span class="text-caption text-ink-muted" aria-hidden="true">→</span>
-										<span class="text-body font-medium text-ink">{entry.label}</span>
-									</div>
-									{#if known}
-										<p class="mt-0.5 text-caption text-ink-muted">
-											{known.owner} · {known.label}
-										</p>
-									{/if}
-								</div>
-								{#if settings.editable}
-									<div class="flex shrink-0 items-center gap-1">
-										<button
-											type="button"
-											class={iconBtn}
-											disabled={savingLabels}
-											aria-label={t('settings.labelsEditAria', { id: entry.account_id })}
-											onclick={() => startEditLabel(entry)}
-										>
-											<Pencil class="size-4" aria-hidden="true" />
-										</button>
-										<button
-											type="button"
-											class={iconBtn}
-											disabled={savingLabels}
-											aria-label={t('settings.labelsRemoveAria', { id: entry.account_id })}
-											onclick={() => deleteLabel(entry.account_id)}
-										>
-											<Trash class="size-4" aria-hidden="true" />
-										</button>
-									</div>
-								{/if}
-							</div>
+					<SettingsRow>
+						<div class="flex flex-wrap items-baseline gap-2">
+							<span class="font-mono text-small text-ink">{entry.account_id}</span>
+							<span class="text-caption text-ink-muted" aria-hidden="true">→</span>
+							<span class="text-body font-medium text-ink">{entry.label}</span>
+						</div>
+						{#if known}
+							<p class="mt-0.5 text-caption text-ink-muted">
+								{known.owner} · {known.label}
+							</p>
 						{/if}
-					</li>
+
+						{#snippet actions()}
+							{#if settings.editable}
+								<Button
+									variant="ghost"
+									size="icon"
+									disabled={busy}
+									aria-label={t('settings.labelsEditAria', { id: entry.account_id })}
+									title={t('settings.edit')}
+									onclick={(event) => openEditLabel(entry, event.currentTarget)}
+								>
+									<Pencil class="size-4" aria-hidden="true" />
+								</Button>
+								<Button
+									variant="danger-ghost"
+									size="icon"
+									disabled={busy}
+									aria-label={t('settings.labelsRemoveAria', { id: entry.account_id })}
+									title={t('accounts.remove')}
+									onclick={(event) => openRemoveLabel(entry, event.currentTarget)}
+								>
+									<Trash class="size-4" aria-hidden="true" />
+								</Button>
+							{/if}
+						{/snippet}
+					</SettingsRow>
 				{/each}
-			</ul>
-		{/if}
-
-		{#if settings.editable}
-			<form onsubmit={submitAddLabel} class="mt-4 flex flex-wrap items-end gap-2">
-				<label class="flex min-w-0 flex-1 basis-52 flex-col gap-1 text-caption text-ink-secondary">
-					{t('settings.labelsIdLabel')}
-					<input
-						bind:value={newAccountId}
-						list="known-account-ids"
-						required
-						disabled={savingLabels}
-						spellcheck="false"
-						placeholder={t('settings.labelsIdPlaceholder')}
-						class="{field} w-full font-mono"
-					/>
-				</label>
-				<datalist id="known-account-ids">
-					{#each settings.account_ids as item (`${item.account_id}|${item.owner}|${item.source}`)}
-						<option value={item.account_id}>{item.owner} · {item.label}</option>
-					{/each}
-				</datalist>
-
-				<label class="flex min-w-0 flex-1 basis-44 flex-col gap-1 text-caption text-ink-secondary">
-					{t('settings.labelsNameLabel')}
-					<input
-						bind:value={newLabel}
-						required
-						disabled={savingLabels}
-						placeholder={t('settings.labelsNamePlaceholder')}
-						class="{field} w-full"
-					/>
-				</label>
-
-				<button
-					type="submit"
-					disabled={savingLabels || !newAccountId.trim() || !newLabel.trim()}
-					class="inline-flex h-11 items-center gap-1.5 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-8"
-				>
-					<Plus class="size-3.5" aria-hidden="true" />
-					{t('settings.labelsAddButton')}
-				</button>
-			</form>
-		{/if}
-
-		{#if labelsProblem}
-			<p class="mt-3 text-small text-loss" role="alert">{labelsProblem}</p>
+			</SettingsList>
 		{/if}
 
 		<p class="mt-4 text-caption text-ink-muted">
@@ -446,3 +337,180 @@
 		</p>
 	</Panel>
 </div>
+
+<Dialog
+	open={modal?.kind === 'freeze'}
+	title={t('settings.frozenAddDialogTitle')}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+	class="sm:max-w-lg"
+>
+	{#if modal?.kind === 'freeze'}
+		<div class="flex flex-col gap-5">
+			{#if quickPickAccounts.length}
+				<div>
+					<p class="text-caption font-medium text-ink-secondary">
+						{t('settings.frozenQuickPickLabel')}
+					</p>
+					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.frozenQuickPickHint')}</p>
+					<div class="mt-2 flex flex-wrap gap-1.5">
+						{#each quickPickAccounts as acct (`${acct.owner}|${acct.name}`)}
+							{@const active = isBookedFrozen(settings.frozen, acct.owner, acct.name)}
+							<button
+								type="button"
+								disabled={busy}
+								aria-pressed={active}
+								onclick={() => toggleQuickAccount(acct.owner, acct.name)}
+								class={cn(
+									'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors disabled:opacity-50 sm:h-8',
+									active
+										? 'border-brand/50 bg-brand-soft font-medium text-brand'
+										: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink'
+								)}
+							>
+								<Snowflake class="size-3.5 shrink-0" aria-hidden="true" />
+								<span>{acct.owner} · {acct.name}</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			<form
+				onsubmit={submitFrozen}
+				class={cn('flex flex-col gap-4', quickPickAccounts.length && 'border-t border-line pt-4')}
+			>
+				{#if quickPickAccounts.length}
+					<p class="text-caption font-medium text-ink-secondary">
+						{t('settings.frozenCustomHeading')}
+					</p>
+				{/if}
+
+				<Field label={t('settings.frozenAccountLabel')}>
+					<input
+						bind:value={frozenAccount}
+						list="frozen-account-names"
+						required
+						disabled={busy}
+						placeholder={t('settings.frozenAccountPlaceholder')}
+						class={controlClass({ className: 'w-full' })}
+					/>
+				</Field>
+				<datalist id="frozen-account-names">
+					{#each suggestedNames as name (name)}
+						<option value={name}></option>
+					{/each}
+				</datalist>
+
+				<Field label={t('settings.frozenOwnerLabel')}>
+					<select
+						bind:value={frozenOwner}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('settings.frozenAllOwnersOption')}</option>
+						{#each settings.owners as owner (owner)}
+							<option value={owner}>{owner}</option>
+						{/each}
+					</select>
+				</Field>
+
+				{#if problem}
+					<p class="text-small text-loss" role="alert">{problem}</p>
+				{/if}
+
+				<div class="flex justify-end gap-2">
+					<Button variant="secondary" disabled={busy} onclick={closeModal}>
+						{t('settings.done')}
+					</Button>
+					<Button type="submit" variant="primary" disabled={busy || !frozenAccount.trim()}>
+						{busy ? t('settings.saving') : t('settings.frozenAddButton')}
+					</Button>
+				</div>
+			</form>
+		</div>
+	{/if}
+</Dialog>
+
+<Dialog
+	open={modal?.kind === 'add-label' || modal?.kind === 'edit-label'}
+	title={modal?.kind === 'edit-label'
+		? t('settings.labelsEditDialogTitle')
+		: t('settings.labelsAddDialogTitle')}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+>
+	{#if modal?.kind === 'add-label' || modal?.kind === 'edit-label'}
+		<form onsubmit={submitLabel} class="flex flex-col gap-4">
+			<Field label={t('settings.labelsIdLabel')}>
+				<input
+					bind:value={labelAccountId}
+					list="known-account-ids"
+					required
+					disabled={busy}
+					spellcheck="false"
+					placeholder={t('settings.labelsIdPlaceholder')}
+					class={controlClass({ mono: true, className: 'w-full' })}
+				/>
+			</Field>
+			<datalist id="known-account-ids">
+				{#each settings.account_ids as item (`${item.account_id}|${item.owner}|${item.source}`)}
+					<option value={item.account_id}>{item.owner} · {item.label}</option>
+				{/each}
+			</datalist>
+
+			<Field label={t('settings.labelsNameLabel')}>
+				<input
+					bind:value={labelName}
+					required
+					disabled={busy}
+					placeholder={t('settings.labelsNamePlaceholder')}
+					class={controlClass({ className: 'w-full' })}
+				/>
+			</Field>
+
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button
+					type="submit"
+					variant="primary"
+					disabled={busy || !labelAccountId.trim() || !labelName.trim()}
+				>
+					{#if busy}
+						{t('settings.saving')}
+					{:else if modal.kind === 'edit-label'}
+						{t('settings.save')}
+					{:else}
+						{t('settings.labelsAddButton')}
+					{/if}
+				</Button>
+			</div>
+		</form>
+	{/if}
+</Dialog>
+
+<ConfirmDialog
+	open={modal?.kind === 'confirm-remove-label'}
+	title={t('settings.labelsConfirmRemoveTitle')}
+	message={modal?.kind === 'confirm-remove-label'
+		? t('settings.labelsConfirmRemove', {
+				id: modal.entry.account_id,
+				label: modal.entry.label
+			})
+		: ''}
+	confirmLabel={t('accounts.remove')}
+	tone="danger"
+	{busy}
+	error={problem}
+	{returnFocus}
+	onconfirm={confirmRemoveLabel}
+	oncancel={closeModal}
+/>

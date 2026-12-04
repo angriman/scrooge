@@ -4,6 +4,7 @@
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Layers from '@lucide/svelte/icons/layers';
 	import ListFilter from '@lucide/svelte/icons/list-filter';
+	import Lock from '@lucide/svelte/icons/lock';
 	import SunMoon from '@lucide/svelte/icons/sun-moon';
 	import Tag from '@lucide/svelte/icons/tag';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
@@ -18,7 +19,9 @@
 		sectionByKey,
 		type SettingsSectionKey
 	} from '#lib/settings/sections.js';
+	import Notice from '#lib/ui/Notice.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { controlClass } from '#lib/ui/field.js';
 	import { here, pick } from '#lib/view.js';
 	import type { LayoutProps } from './$types';
 
@@ -52,21 +55,21 @@
 </script>
 
 <div class="flex flex-col gap-6">
-	<header>
+	<header class="flex flex-col gap-3">
 		<h1 class="text-heading font-medium text-ink">{t('settings.title')}</h1>
-		<p class="text-body text-ink-secondary">
-			{t('settings.subtitle')}{#if data.session.read_only}{t('settings.readOnlySuffix')}{/if}
-		</p>
+		{#if data.session.read_only}
+			<Notice tone="caution" icon={Lock}>{t('settings.readOnlyBanner')}</Notice>
+		{/if}
 	</header>
 
 	<div class="md:hidden">
-		<label class="flex flex-col gap-1 text-caption text-ink-secondary">
+		<label class="flex flex-col gap-1 text-caption font-medium text-ink-secondary">
 			{t('settings.sectionLabel')}
 			<select
 				aria-label={t('settings.sectionsAria')}
 				value={current}
 				onchange={pickSection}
-				class="h-9 w-full rounded-control border border-line bg-panel px-2.5 text-body text-ink focus:border-brand focus:outline-none"
+				class={controlClass({ className: 'w-full bg-panel text-body' })}
 			>
 				{#each SETTINGS_SECTIONS as section (section.key)}
 					<option value={section.key}>{t(section.labelKey)}</option>
