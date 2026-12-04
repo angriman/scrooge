@@ -42,9 +42,12 @@ can also be marked quiet: used now and then, so it is behind only after half a y
 
 	async function hush(event: Event) {
 		if (!onquiet) return;
+		const box = event.currentTarget as HTMLInputElement;
 		busy = true;
-		problem = await onquiet((event.currentTarget as HTMLInputElement).checked);
+		problem = await onquiet(box.checked);
 		busy = false;
+		// Refused: show what is stored, not what was clicked.
+		if (problem) box.checked = account.quiet;
 	}
 
 	async function reopen() {
