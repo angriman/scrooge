@@ -552,6 +552,7 @@ export const it: Messages = {
 	'investments.perfUseDefaultAccounts': 'Usa conti predefiniti',
 	'investments.perfLoading': 'Calcolo del rendimento del portafoglio…',
 	'investments.perfNotesAria': 'Note sul rendimento',
+	'investments.twrInfoAria': 'Informazioni sul rendimento ponderato per il tempo e sui benchmark',
 	'investments.portfolioValueLegend': 'Valore portafoglio',
 	'investments.netInvestedLegend': 'Capitale investito',
 	'investments.returnAxisLabel': 'Rendimento (%)',
@@ -575,13 +576,13 @@ export const it: Messages = {
 	'investments.noTwrReturnsBody':
 		'Il capitale investito era insufficiente per calcolare un rendimento TWR in questi giorni. Passa ad Assoluto per vedere il valore del portafoglio.',
 	'investments.switchToAbsolute': 'Passa ad Assoluto',
-	'investments.holdingsSummaryOneAccount': '{holdings} posizioni in 1 conto, al {date}',
-	'investments.holdingsSummaryManyAccounts': '{holdings} posizioni in {accounts} conti, al {date}',
+	'investments.holdingsSummaryOneAccount': '{holdings} posizioni in 1 conto',
+	'investments.holdingsSummaryManyAccounts': '{holdings} posizioni in {accounts} conti',
 	'investments.sinceBought': 'Dall’acquisto',
-	'investments.unknownCostOne':
-		'Su 1 posizione ({share} dei titoli): il costo delle altre non è noto',
-	'investments.unknownCostMany':
-		'Su {count} posizioni ({share} dei titoli): il costo delle altre non è noto',
+	'investments.gainCoverage': 'Guadagno su {known} di {total} posizioni',
+	'investments.gainCoveragePositions': 'Guadagno su {known} di {total} posizioni nei conti',
+	'investments.gainCoverageTitle':
+		'Le posizioni senza costo noto sono incluse nel valore totale ed escluse da guadagno e rendimento.',
 	'investments.returnFrom': 'rendimento dal {date}',
 	'investments.mwrYear': 'annuo',
 	'investments.mwrPeriod': 'nel periodo',
@@ -708,6 +709,9 @@ export const it: Messages = {
 		'{account}: valore sempre inferiore a 100 CHF a inizio giornata, troppo basso per calcolare il rendimento.',
 	'holdings.unheldNote': '– Non detenuto per tutto il periodo.',
 	'holdings.lastTradePrice': 'ultimo prezzo scambiato',
+	'holdings.lastTradePriceBadge': 'Ultimo prezzo scambiato',
+	'holdings.lastTradePriceTitle':
+		'Nessuna chiusura disponibile; valutato all’ultimo prezzo di scambio.',
 	'holdings.closeOf': 'chiusura del {date}',
 	'holdings.countOne': '1 posizione',
 	'holdings.countMany': '{count} posizioni',

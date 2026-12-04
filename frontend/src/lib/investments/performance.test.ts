@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { InvestedDay, MeasuredAccount } from '#lib/types.js';
+import type { InvestedDay, MeasuredAccount, PortfolioPerformanceReport } from '#lib/types.js';
+import PerformanceHero from './PerformanceHero.svelte';
 import {
 	absolutePlot,
 	benchmarkDelta,
@@ -587,12 +589,17 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain("t('investments.switchToTwr')");
 		expect(heroSource).toContain("t('investments.switchToAbsolute')");
 		expect(heroSource).toContain('data-chart-readout');
-		expect(heroSource).toContain('data-hero-header');
+		expect(heroSource).toContain('<HeroHeader');
+		expect(heroSource).toContain("t('investments.twrInfoAria')");
 		expect(heroSource).toContain('data-hero-toolbar');
 		expect(heroSource).toContain('data-chart-box');
 		expect(heroSource).toContain('data-legend-box');
 		expect(heroSource).toContain('h-[312px] rounded-panel border border-line bg-sunken/25 p-3');
 		expect(heroSource).toContain('mt-4 h-20 overflow-y-auto');
+		// TWR explanation prose lives in the (i) popover, not in the TWR footer.
+		const legendBox = heroSource.slice(heroSource.indexOf('data-legend-box'));
+		expect(legendBox).not.toContain('twrChartNote');
+		expect(legendBox).not.toContain('benchmarkPriceNote');
 		expect(heroSource).toContain("t('investments.portfolioValueLegend')");
 		expect(heroSource).toContain("t('investments.netInvestedLegend')");
 		expect(pickerSource).toContain('if (disabled && open) open = false;');
@@ -611,5 +618,112 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(perfChartSource).toContain('y0={() => 0}');
 		expect(perfChartSource).toContain('strokeWidth={14}');
 		expect(perfChartSource).toContain('data-chart-slice={s.key}');
+	});
+
+	it('renders PerformanceHero with unified HeroHeader, TWR info trigger, and clean TWR footer across edge states', () => {
+		const baseReport: PortfolioPerformanceReport = {
+			currency: 'CHF',
+			range: 'ytd',
+			first: '2026-01-01',
+			base: '2025-12-31',
+			last: '2026-09-30',
+			through: '2026-09-30',
+			history_first: '2026-01-01',
+			history_last: '2026-09-30',
+			totals: {
+				start: '10000.00',
+				end: '15000.00',
+				net_flows: '2000.00',
+				gain: '3000.00',
+				twr: '25.00',
+				mwr: '28.50',
+				mwr_a_year: false,
+				twr_since: null
+			},
+			series: richSeries,
+			values: ['0.00', '1500.00', '3000.00'],
+			returns: ['0.00', '14.50', '25.00'],
+			accounts: [
+				{
+					key: 'Lukas:IBKR',
+					owner: 'Lukas',
+					name: 'IBKR',
+					kind: 'investment',
+					accounts: ['IBKR USD'],
+					default_included: true,
+					included: true
+				}
+			],
+			by_holding: [],
+			by_account: [],
+			baselines: [],
+			available_baselines: [],
+			missing_baselines: [],
+			notes: []
+		};
+
+		const commonProps = {
+			range: 'ytd' as const,
+			ranges: [{ value: 'ytd', label: 'YTD' }],
+			selectedRange: 'ytd',
+			mode: 'twr' as const,
+			onmode: () => {},
+			by: 'holding' as const,
+			onby: () => {},
+			top: 6,
+			ontop: () => {},
+			onaccounts: () => {},
+			compareSelected: [],
+			owner: null,
+			peopleCount: 1,
+			onrange: () => {},
+			oncompare: () => {}
+		};
+
+		const normal = render(PerformanceHero, {
+			props: { ...commonProps, report: baseReport }
+		}).body;
+		expect(normal).toContain('data-hero-header');
+		expect(normal).toContain('15’000');
+		expect(normal).toContain('+3’000');
+		expect(normal).toContain('+25.0%');
+		expect(normal).toContain('Time-weighted return, this year');
+		expect(normal).toContain('About time-weighted return and benchmarks');
+		// Footer contains legend swatch without dense TWR explanation prose.
+		expect(normal).not.toContain('independently of deposits and withdrawals');
+
+		// Null totals renders a quiet dash rather than "Not known: the history is shorter".
+		const empty = render(PerformanceHero, {
+			props: { ...commonProps, report: { ...baseReport, totals: null, series: [] } }
+		}).body;
+		expect(empty).not.toContain('history is shorter');
+		expect(empty).not.toContain('About time-weighted return and benchmarks');
+
+		// Nothing invested renders investments.notInvested.
+		const notInvested = render(PerformanceHero, {
+			props: {
+				...commonProps,
+				report: {
+					...baseReport,
+					totals: { ...baseReport.totals!, twr: null, gain: '0.00' }
+				}
+			}
+		}).body;
+		expect(notInvested).toContain('Not known: nothing was invested');
+
+		// Opposing signs between gain and TWR % are colored independently.
+		const opposing = render(PerformanceHero, {
+			props: {
+				...commonProps,
+				report: {
+					...baseReport,
+					totals: { ...baseReport.totals!, gain: '-500.00', twr: '4.20' }
+				}
+			}
+		}).body;
+		expect(opposing).toContain('text-loss');
+		expect(opposing).toContain('−500');
+		expect(opposing).toContain('bg-gain-soft text-gain');
+		expect(opposing).toContain('+4.2%');
 	});
 });

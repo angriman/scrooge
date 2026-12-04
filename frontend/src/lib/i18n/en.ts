@@ -545,6 +545,7 @@ export const en = {
 	'investments.perfUseDefaultAccounts': 'Use default accounts',
 	'investments.perfLoading': 'Working out portfolio performance…',
 	'investments.perfNotesAria': 'Performance notes',
+	'investments.twrInfoAria': 'About time-weighted return and benchmarks',
 	'investments.portfolioValueLegend': 'Portfolio value',
 	'investments.netInvestedLegend': 'Net invested',
 	'investments.returnAxisLabel': 'Return (%)',
@@ -566,14 +567,13 @@ export const en = {
 	'investments.noTwrReturnsBody':
 		'Too little was invested to compute a time-weighted return over these days. Switch to Absolute to inspect portfolio value.',
 	'investments.switchToAbsolute': 'Switch to Absolute',
-	'investments.holdingsSummaryOneAccount': '{holdings} holdings in 1 account, as of {date}',
-	'investments.holdingsSummaryManyAccounts':
-		'{holdings} holdings in {accounts} accounts, as of {date}',
+	'investments.holdingsSummaryOneAccount': '{holdings} holdings in 1 account',
+	'investments.holdingsSummaryManyAccounts': '{holdings} holdings in {accounts} accounts',
 	'investments.sinceBought': 'Since bought',
-	'investments.unknownCostOne':
-		'On 1 holding, {share} of securities: the cost of the others is not known',
-	'investments.unknownCostMany':
-		'On {count} holdings, {share} of securities: the cost of the others is not known',
+	'investments.gainCoverage': 'Gain covers {known} of {total} holdings',
+	'investments.gainCoveragePositions': 'Gain covers {known} of {total} positions',
+	'investments.gainCoverageTitle':
+		'Holdings without a known cost are included in the total value and excluded from gain and return.',
 	'investments.returnFrom': 'return from {date}',
 	'investments.mwrYear': 'a year',
 	'investments.mwrPeriod': 'over the period',
@@ -696,6 +696,9 @@ export const en = {
 		'{account}: never worth 100 CHF at the start of a day, so too small for a return.',
 	'holdings.unheldNote': '– Not held through all of the range.',
 	'holdings.lastTradePrice': 'last trade price',
+	'holdings.lastTradePriceBadge': 'Last trade price',
+	'holdings.lastTradePriceTitle':
+		'No stored close is available; valued at the price of the last trade.',
 	'holdings.closeOf': 'close of {date}',
 	'holdings.countOne': '1 holding',
 	'holdings.countMany': '{count} holdings',

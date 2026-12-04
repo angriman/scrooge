@@ -7,6 +7,7 @@ import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
+const heroHeaderSource = readFileSync(new URL('../ui/HeroHeader.svelte', import.meta.url), 'utf8');
 const chartSource = readFileSync(
 	new URL('../charts/NetWorthChart.svelte', import.meta.url),
 	'utf8'
@@ -33,18 +34,22 @@ describe('NetWorthCard layout stability', () => {
 		expect(pageLoadSource).not.toContain('/api/portfolio-performance');
 	});
 
-	it('uses a fixed-height symmetric 3-row header grid with date on the right and omits the arrived footnote', () => {
+	it('uses the shared HeroHeader fixed-height 3-row grid with date on the right and omits the arrived footnote', () => {
 		const mobileGrid = "[grid-template-areas:'title'_'figure'_'moved'_'when']";
 		const desktopGrid = "sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']";
-		expect(source).toContain(mobileGrid);
-		expect(source).toContain(desktopGrid);
-		expect(source).toContain('sm:h-[7.75rem]');
-		expect(source).toContain('content-start');
+		expect(source).toContain('<HeroHeader');
+		expect(source).toContain('fixedHeight');
+		expect(source).toContain('suffix={rangePhrase(range, series.first)}');
+		expect(source).toContain('asideText={whenText}');
+		expect(source).toContain('asideTitle={whenTitle}');
+		expect(heroHeaderSource).toContain(mobileGrid);
+		expect(heroHeaderSource).toContain(desktopGrid);
+		expect(heroHeaderSource).toContain('sm:h-[7.75rem]');
+		expect(heroHeaderSource).toContain('content-start');
+		expect(heroHeaderSource).toContain('size="compact"');
+		expect(heroHeaderSource).toContain('[grid-area:moved]');
 		expect(source).not.toContain('leavesOutArrived');
 		expect(source).not.toContain('[grid-area:arrived]');
-		expect(source).toMatch(
-			/<Performance[\s\S]*?size="compact"[\s\S]*?suffix=\{rangePhrase\(range, series\.first\)\}[\s\S]*?\[grid-area:moved\]/
-		);
 	});
 
 	it('wraps NetWorthChart in a fixed-height bordered graph box with clear spacing above a fixed-height legend', () => {
@@ -85,7 +90,8 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain(
 			"t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })"
 		);
-		expect(source).toContain('title={whenTitle}');
+		expect(source).toContain('asideTitle={whenTitle}');
+		expect(heroHeaderSource).toContain('title={asideTitle ?? asideText}');
 	});
 
 	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and tooltip', () => {
