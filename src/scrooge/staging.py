@@ -36,7 +36,7 @@ from scrooge.models import CashBalance, Kind, Transaction, TypedHolding
 from scrooge.pipeline import Certificate, Month, Statement
 from scrooge.storage import bills, db, holdings, pairs, store
 from scrooge.storage.ids import transaction_ids
-from scrooge.storage.money import from_nano
+from scrooge.storage.money import from_nano, to_nano
 from scrooge.validation import (
     CertificatesDisagreeError,
     ChainMismatchError,
@@ -1592,13 +1592,13 @@ def _relabel_finpension(
     )
 
 
-def _matches_finpension_account(
+def _classify_finpension_match(
     conn: sqlite3.Connection,
     owner: str,
     statement: Statement,
     rows: Sequence[Transaction],
     account: tuple[int, str],
-) -> bool:
+) -> str | None:
     account_id, account_name = account
     first, last = statement.extraction.period
     stored = store.statement_rows(
@@ -1606,24 +1606,38 @@ def _matches_finpension_account(
     )
     first_booked = min((row.booked for row in stored.values()), default=date.max)
     if not (first <= first_booked <= last):
-        return False
+        return None
     renamed = [replace(txn, account=account_name) for txn in rows]
-    ids = transaction_ids(owner, [(_FINPENSION_SOURCE, txn) for txn in renamed])
-    numbered = list(zip(ids, renamed, strict=True))
-    spans = store.committed_spans(conn, _FINPENSION_SOURCE, account_id)
-    in_committed = {
-        tid for tid, txn in numbered if any(low <= txn.booking_date <= high for low, high in spans)
-    }
-    expected = {tid for tid, row in stored.items() if row.booked <= last}
-    if in_committed != expected:
-        return False
-    return all(
+    balances_ok = all(
         _balance_on(replace(balance, account=account_name), renamed, day) == standing
         for balance in statement.extraction.balances
         for day, standing in store.committed_balances(
             conn, account_id, (first - timedelta(days=1), last)
         )
     )
+    if not balances_ok:
+        return None
+    spans = store.committed_spans(conn, _FINPENSION_SOURCE, account_id)
+    ids = transaction_ids(owner, [(_FINPENSION_SOURCE, txn) for txn in renamed])
+    in_committed = {
+        tid
+        for tid, txn in zip(ids, renamed, strict=True)
+        if any(low <= txn.booking_date <= high for low, high in spans)
+    }
+    expected = {tid for tid, row in stored.items() if row.booked <= last}
+    if in_committed == expected:
+        return "exact"
+    found_flows = Counter(
+        (txn.booking_date, txn.date.isoformat(), txn.currency, to_nano(txn.amount))
+        for txn in renamed
+        if any(low <= txn.booking_date <= high for low, high in spans)
+    )
+    stored_flows = Counter(
+        (row.booked, row.same[0], row.same[1], row.same[2])
+        for row in stored.values()
+        if row.booked <= last
+    )
+    return "flows" if found_flows == stored_flows else None
 
 
 def _resolve_finpension_account(
@@ -1636,11 +1650,12 @@ def _resolve_finpension_account(
     known = store.committed_accounts(conn, owner_id, _FINPENSION_SOURCE)
     if not known:
         return _FINPENSION_ACCOUNT
-    matches = [
-        account[1]
-        for account in known
-        if _matches_finpension_account(conn, owner, statement, rows, account)
-    ]
+    by_kind: dict[str, list[str]] = {"exact": [], "flows": []}
+    for account in known:
+        kind = _classify_finpension_match(conn, owner, statement, rows, account)
+        if kind is not None:
+            by_kind[kind].append(account[1])
+    matches = by_kind["exact"] or by_kind["flows"]
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
@@ -1649,14 +1664,6 @@ def _resolve_finpension_account(
             f"({', '.join(matches)}): number the file (e.g. -1, -2) to say which one it is"
         )
         raise StagingError(msg)
-    if [name for _, name in known] == [_FINPENSION_ACCOUNT]:
-        stored = store.statement_rows(
-            conn, _FINPENSION_SOURCE, [known[0][0]], (date.min, date.max), committed_only=True
-        )
-        first_booked = min((row.booked for row in stored.values()), default=date.max)
-        first, last = statement.extraction.period
-        if first <= first_booked <= last:
-            return _FINPENSION_ACCOUNT
     names_list = ", ".join(name for _, name in known)
     msg = (
         f"{statement.filename} does not match any committed finpension portfolio "

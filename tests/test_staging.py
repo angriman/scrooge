@@ -4461,6 +4461,23 @@ def test_single_unnumbered_finpension_portfolio_reports_differences_and_refuses_
             LATER,
         )
 
+    overlapping_zero_cash = _pension_tsv(
+        ("2026-05-01", "Deposit", "", "", "", "", "500", "500"),
+        ("2026-05-02", "Buy", "OTHER Fund", "CH0000000029", "0.5", "1000", "-500", "0"),
+        ("2026-10-05", "Deposit", "", "", "", "", "400", "400"),
+    )
+    with pytest.raises(
+        staging.StagingError,
+        match=r"does not match any committed finpension portfolio \(Finpension 3a\)",
+    ):
+        staging.stage(
+            conn,
+            _pension_files_batch(
+                tmp_path / "overlapping", {"transaction_report (2).tsv": overlapping_zero_cash}
+            ),
+            LATER,
+        )
+
 
 def test_finpension_portfolio_match_checks_committed_balances(
     conn: sqlite3.Connection,
