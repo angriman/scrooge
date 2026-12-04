@@ -96,14 +96,21 @@ def _changed(
     the price before; its size a month is judged once converted."""
     if found.first > months_before(through, NEW_WITHIN):
         return "new", -found.latest.amount, found.first
-    # The payments at the latest price, back to the one before them.
+    # The payments at the latest price, back to the one before them; a payment in another
+    # currency (from another pocket of the card) says nothing about the price.
+    rows, latest = found.rows, found.latest
     same = 1
-    while same < len(found.rows) and found.rows[-same - 1].amount == found.latest.amount:
+    while same < len(rows) and (rows[-same - 1].amount, rows[-same - 1].currency) == (
+        latest.amount,
+        latest.currency,
+    ):
         same += 1
-    if same == len(found.rows) or (found.every == "monthly" and same < PAID_AT_NEW):
+    if same == len(rows) or rows[-same - 1].currency != latest.currency:
         return None
-    since, before = found.rows[-same].date, -found.rows[-same - 1].amount
-    rise = -found.latest.amount - before
+    if found.every == "monthly" and same < PAID_AT_NEW:
+        return None
+    since, before = rows[-same].date, -rows[-same - 1].amount
+    rise = -latest.amount - before
     if since <= months_before(through, UP_WITHIN) or rise < before * RISE_SHARE:
         return None
     return "up", rise, since
