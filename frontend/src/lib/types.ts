@@ -1000,7 +1000,8 @@ export interface PortfolioAccountChoice {
 	sub_accounts?: PortfolioSubAccountChoice[];
 }
 
-export type PortfolioSliceKind = 'account' | 'holding' | 'bills' | 'trading' | 'cash' | 'others';
+export type PortfolioSliceKind =
+	'account' | 'holding' | 'bills' | 'trading' | 'interest' | 'fees' | 'cash' | 'others';
 
 export interface PortfolioSlice {
 	key: string;
