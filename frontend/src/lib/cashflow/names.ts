@@ -1,7 +1,7 @@
 // The names the cash flow is cut by, as the API sends them and as the page says them.
 
 import { inOrder } from '#lib/design/data.js';
-import { day } from '#lib/format/date.js';
+import { day, dayOfYear } from '#lib/format/date.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { trailingFrom } from '#lib/investments/income.js';
 
@@ -82,4 +82,69 @@ export function rangeName(
 		return t('cashflow.fromTo', { first: day(first), last: day(last) });
 	}
 	return first ? t('cashflow.sinceDay', { date: day(first) }) : t('cashflow.overMonths');
+}
+
+function formatDateSpan(first: string, last: string): string {
+	if (first === last) return day(first);
+	const from = first.slice(0, 4) === last.slice(0, 4) ? dayOfYear(first) : day(first);
+	return t('cashflow.dateSpan', { from, to: day(last) });
+}
+
+function presetForLead(
+	label: string | null,
+	first: string | null,
+	through: string | null
+): { nominal: string | null; period: string } | null {
+	if (label === '1m') {
+		return { nominal: through ? monthsBackFrom(through, 0) : null, period: t('range.pastMonth') };
+	}
+	if (label === '6m') {
+		return { nominal: through ? monthsBackFrom(through, 5) : null, period: t('range.past6Months') };
+	}
+	if (label === '1y' || label === '12m' || label === 'Last 12 months') {
+		return { nominal: through ? trailingFrom(through) : null, period: t('range.pastYear') };
+	}
+	if (label === 'ytd' || label === 'Year to date') {
+		const year = (through ?? first)?.slice(0, 4);
+		return { nominal: year ? `${year}-01-01` : null, period: t('range.yearToDate') };
+	}
+	if (label === 'all' || label === 'All') {
+		return { nominal: null, period: t('range.all') };
+	}
+	return null;
+}
+
+/** Right-aligned period and concrete date span for the Cash Flow Lead card header.
+ * Makes overlapping spans (such as `YTD` and `1Y` in December) self-evident while avoiding
+ * redundant date repetition on full calendar years or clamped/custom spans. */
+export function leadRangeLabel(
+	label: string | null,
+	first: string | null,
+	last: string | null,
+	through: string | null = null
+): string {
+	const effectiveLast = last && through ? (last > through ? through : last) : (last ?? through);
+	const span =
+		first && effectiveLast && first <= effectiveLast ? formatDateSpan(first, effectiveLast) : null;
+
+	if (label && /^\d{4}$/.test(label)) {
+		if (first === `${label}-01-01` && effectiveLast === `${label}-12-31`) return label;
+		return span ?? label;
+	}
+
+	const preset = presetForLead(label, first, through);
+	if (preset) {
+		const clamped = Boolean(first && preset.nominal && first > preset.nominal);
+		if (!clamped) {
+			return span
+				? t('cashflow.rangeWithDates', { period: preset.period, dates: span })
+				: preset.period;
+		}
+		if (span) return span;
+		return first ? t('range.sinceDay', { date: day(first) }) : preset.period;
+	}
+
+	if (span) return span;
+	if (first) return t('range.sinceDay', { date: day(first) });
+	return label || t('cashflow.overMonths');
 }
