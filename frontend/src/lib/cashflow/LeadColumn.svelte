@@ -74,9 +74,9 @@ pill), and optional explanatory footnotes.
 					'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
 					headlinePillTone(change.tone)
 				)}
-				title={t('cashflow.colVsYearBeforeTitle')}
+				title={t('common.yoyTitle')}
 			>
-				{t('cashflow.pctVsYearBefore', { pct: change.formatted })}
+				{t('common.yoyPct', { pct: change.formatted })}
 			</span>
 		{/if}
 	</div>
@@ -97,9 +97,9 @@ pill), and optional explanatory footnotes.
 									'inline-flex items-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums dark:bg-raised',
 									row.yoy.tone
 								)}
-								title={t('cashflow.colVsYearBeforeTitle')}
+								title={t('common.yoyTitle')}
 							>
-								{t('cashflow.pointsVsYearBefore', { points: row.yoy.formatted })}
+								{t('common.yoyPoints', { points: row.yoy.formatted })}
 							</span>
 						{/if}
 					{:else}

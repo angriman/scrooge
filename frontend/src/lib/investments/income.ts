@@ -2,7 +2,15 @@
 // API sends added up, the columns of the chart, and the transactions behind a holding.
 
 import { month as monthOf } from '#lib/format/date.js';
-import { approximate, difference, negate, percentOf, sum } from '#lib/format/number.js';
+import {
+	approximate,
+	difference,
+	negate,
+	percent,
+	percentOf,
+	signedPercent,
+	sum
+} from '#lib/format/number.js';
 import type { Amount, PayingHolding, Payout, PayoutsReport, Person } from '#lib/types.js';
 
 /** The colour of dividends and of interest: shades of the colour of a gain, as income wears
@@ -36,6 +44,24 @@ export function change(
 	if (!before) return null;
 	const then = net(before);
 	return percentOf(difference(net(now), then), then, 1);
+}
+
+export type PayoutChangeTone = 'gain' | 'loss' | 'neutral';
+
+export interface PayoutChange {
+	/** Formatted percent change (`+28.6%`, `−17.6%`, `0.0%`). */
+	formatted: string;
+	tone: PayoutChangeTone;
+}
+
+/** Formats a year-over-year payout percent change with its semantic tone. */
+export function summarizePayoutChange(moved: string | null): PayoutChange | null {
+	if (moved === null) return null;
+	if (percent(moved, 1) === '0.0%') return { formatted: '0.0%', tone: 'neutral' };
+	return {
+		formatted: signedPercent(moved),
+		tone: moved.startsWith('-') ? 'loss' : 'gain'
+	};
 }
 
 /** What a column of the chart is called: `Mar`, of `2026-03`. */

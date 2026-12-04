@@ -9,7 +9,7 @@ opening its transactions.
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { day } from '#lib/format/date.js';
-	import { approximate, short, signedPercent } from '#lib/format/number.js';
+	import { approximate, short } from '#lib/format/number.js';
 	import { payingName } from '#lib/holdings/names.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { PayoutsReport } from '#lib/types.js';
@@ -26,8 +26,10 @@ opening its transactions.
 		net,
 		paid,
 		stack,
+		summarizePayoutChange,
 		transactionsOf,
-		withheld
+		withheld,
+		type PayoutChangeTone
 	} from './income.js';
 
 	interface Props {
@@ -46,8 +48,14 @@ opening its transactions.
 	const currency = $derived(income.currency);
 	const total = $derived(net(income.totals));
 	const beforeTax = $derived(paid(income.totals));
-	const moved = $derived(change(income.totals, income.year_before));
+	const moved = $derived(summarizePayoutChange(change(income.totals, income.year_before)));
 	const trailing = $derived(isTrailing(income, firstMonth) ? null : income.trailing);
+	const pillTone = (tone: PayoutChangeTone) =>
+		tone === 'gain'
+			? 'bg-gain-soft text-gain'
+			: tone === 'loss'
+				? 'bg-loss-soft text-loss'
+				: 'bg-sunken text-ink-secondary dark:bg-raised';
 
 	let width = $state(640);
 	const HEIGHT = 200;
@@ -82,18 +90,24 @@ opening its transactions.
 			<h1 id="paid" class="text-small text-ink-secondary">
 				{t('investments.paidLead', { range })}
 			</h1>
-			<p class="mt-1 text-hero font-medium tracking-tight text-ink">
-				<Amount value={total} {currency} places={0} />
-			</p>
-			<p class="mt-2 max-w-prose text-body text-ink-secondary">
+			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+				<p class="text-hero font-medium tracking-tight text-ink">
+					<Amount value={total} {currency} places={0} />
+				</p>
 				{#if moved !== null}
-					<span class={cn('font-medium', moved.startsWith('-') ? 'text-loss' : 'text-gain')}>
-						{signedPercent(moved)}
+					<span
+						class={cn(
+							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+							pillTone(moved.tone)
+						)}
+						title={t('common.yoyTitle')}
+					>
+						{t('common.yoyPct', { pct: moved.formatted })}
 					</span>
-					{t('investments.onYearBeforePct')}
-				{:else}
-					{t('investments.afterTaxNote')}
 				{/if}
+			</div>
+			<p class="mt-2 max-w-prose text-small text-ink-secondary">
+				{t('investments.afterTaxNote')}
 			</p>
 			{#if trailing}
 				<p class="mt-1 max-w-prose text-small text-ink-secondary">

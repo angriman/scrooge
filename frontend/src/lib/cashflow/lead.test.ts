@@ -516,8 +516,7 @@ describe('Lead.svelte contract', () => {
 		expect(columnSource).toContain(
 			'mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1'
 		);
-		const titleMatches =
-			columnSource.match(/title=\{t\('cashflow\.colVsYearBeforeTitle'\)\}/g) ?? [];
+		const titleMatches = columnSource.match(/title=\{t\('common\.yoyTitle'\)\}/g) ?? [];
 		expect(titleMatches).toHaveLength(2);
 
 		expect(source).toContain('bg-ink-muted');

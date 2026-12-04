@@ -425,3 +425,57 @@ def test_read_collects_unknown_holdings_and_trades_together(
         importing.read(OWNER, [folder / "IBKR.csv", folder / "tastytrade.csv"], setup)
     assert holdings_only.value.tickers == ("HOLDX",)
     assert holdings_only.value.bills == ()
+
+
+def test_unnumbered_finpension_downloads_stage_alongside_refused_and_detect_twins(
+    conn: sqlite3.Connection, setup: importing.Setup, tmp_path: Path
+) -> None:
+    database = tmp_path / "data" / "scrooge.db"
+    header = (
+        "Date\tCategory\tAsset Name\tISIN\tNumber of Shares\tAsset Currency\t"
+        "Currency Rate\tAsset Price in CHF\tCash Flow\tBalance\n"
+    )
+    p1 = header + "2025-03-10\tDeposit\t\t\t\tCHF\t1\t\t1200\t1200\n"
+    p2 = header + "2025-08-15\tDeposit\t\t\t\tCHF\t1\t\t800\t800\n"
+    initial = tmp_path / "initial"
+    initial.mkdir()
+    (initial / "transaction_report-1.tsv").write_text(p1, encoding="utf-8")
+    (initial / "transaction_report-2.tsv").write_text(p2, encoding="utf-8")
+    seeded = importing.stage(
+        conn, database, importing.read(OWNER, files_of(initial), setup), setup, NOW
+    )
+    assert seeded.refused == ()
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    p1_next = p1 + "2026-10-05\tInterests\t\t\t\tCHF\t1\t\t0.50\t1200.50\n"
+    p2_next = p2 + "2026-10-05\tInterests\t\t\t\tCHF\t1\t\t0.30\t800.30\n"
+    unknown = header + "2026-10-05\tDeposit\t\t\t\tCHF\t1\t\t400\t400\n"
+
+    mixed = tmp_path / "mixed"
+    mixed.mkdir()
+    (mixed / "transaction_report.tsv").write_text(p1_next, encoding="utf-8")
+    (mixed / "transaction_report (1).tsv").write_text(p2_next, encoding="utf-8")
+    (mixed / "transaction_report (2).tsv").write_text(unknown, encoding="utf-8")
+    done = importing.stage(
+        conn, database, importing.read(OWNER, files_of(mixed), setup), setup, NOW
+    )
+    assert [f.name for f in done.refused] == ["transaction_report (2).tsv"]
+    assert by_name(done)["transaction_report.tsv"].staged
+    assert by_name(done)["transaction_report (1).tsv"].staged
+
+    staging.discard_many(conn, owner=OWNER)
+
+    dups = tmp_path / "dups"
+    dups.mkdir()
+    (dups / "transaction_report.tsv").write_text(p1_next, encoding="utf-8")
+    (dups / "transaction_report (1).tsv").write_text(p2_next, encoding="utf-8")
+    (dups / "transaction_report (2).tsv").write_text(p2_next + "\n", encoding="utf-8")
+    dup_done = importing.stage(
+        conn, database, importing.read(OWNER, files_of(dups), setup), setup, NOW
+    )
+    assert [f.name for f in dup_done.refused] == [
+        "transaction_report (1).tsv",
+        "transaction_report (2).tsv",
+    ]
+    assert "Finpension 3a 2" in dup_done.refused[0].problem
+    assert by_name(dup_done)["transaction_report.tsv"].staged
