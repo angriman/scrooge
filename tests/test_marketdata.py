@@ -9,11 +9,11 @@ from decimal import Decimal as D
 import pytest
 
 from scrooge import marketdata, staging
-from scrooge.marketdata import Refreshed
+from scrooge.marketdata import LogosFetched, Refreshed
 from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade, TypedHolding
-from scrooge.prices import Dividend, Split
-from scrooge.storage import db, store
-from tests.fakes import FakeMaturities, FakeSource
+from scrooge.prices import Dividend, FetchedLogo, LogoTarget, Split
+from scrooge.storage import db, logos, store
+from tests.fakes import FakeLogoSource, FakeMaturities, FakeSource
 from tests.storage.helpers import AUGUST, SEPTEMBER, batch, rows, statement, trade
 
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
@@ -604,3 +604,137 @@ def test_closed_zero_valued_instruments_are_automatically_skipped(
     )
     assert skip_bench_done.problems == ()
     assert "ACME.RTS" not in shares(skip_bench_source)
+
+
+# ---------------------------------------------------------------- logo fetching
+
+SVG_A = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0"/></svg>'
+SVG_B = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M1 1"/></svg>'
+PNG_A = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+
+def test_fetch_logos_populates_missing_skips_bills_benchmarks_and_existing(
+    conn: sqlite3.Connection,
+) -> None:
+    bill = bought("912797ZZ1", "10000", day(9), asset_tab="Bonds", maturity=date(2026, 12, 24))
+    opt = bought(
+        "NQ 16OCT26 21500 P",
+        "-1",
+        day(9),
+        asset_tab="Options",
+        option=OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20)),
+    )
+    # Multi-currency duplicate symbol WIDG (USD without name, EUR with name & price_symbol)
+    widg_usd = bought("WIDG", "5", day(10), currency="USD", asset_tab="ETFs")
+    widg_eur = bought(
+        "WIDG",
+        "2",
+        day(11),
+        account="IBKR EUR",
+        currency="EUR",
+        asset_tab="ETFs",
+        name="Widget World ETF",
+    )
+    gadg = bought("GADG", "1", day(12), currency="USD", asset_tab="Stocks", name="Gadget Corp")
+    kept = bought("KEPT", "1", day(12), currency="USD", asset_tab="Stocks", name="Kept Co")
+    hold(conn, bill, opt, widg_usd, gadg, kept)
+    staging.stage(
+        conn,
+        batch(statement("ibkr", [widg_eur], [CashBalance("IBKR EUR", "EUR", D(0), D(0))])),
+        NOW,
+    )
+
+    # Set price_symbol on second WIDG row and create a benchmark-only row (never held/traded)
+    widg_eur_id = conn.execute(
+        "SELECT id FROM instruments WHERE symbol = 'WIDG' AND currency = 'EUR'"
+    ).fetchone()[0]
+    store.set_price_symbol(conn, int(widg_eur_id), "WIDG.DE")
+    store.ensure_currency(conn, "USD")
+    store.instrument_id(conn, "BENCH", "ETFs", "USD", name="Benchmark Only")
+    logos.add(conn, "KEPT", SVG_A, "manual.svg", NOW)
+
+    source = FakeLogoSource(
+        {"WIDG": FetchedLogo(PNG_A, "elbstream"), "KEPT": SVG_B, "BENCH": SVG_B},
+        provider="fake",
+    )
+    done = marketdata.fetch_logos(conn, source, now=LATER, symbols={"GADG": "GADG.US"})
+    assert done == LogosFetched(fetched=("WIDG",), not_found=("GADG",), errors=())
+    assert [target.symbol for target in source.asked] == ["GADG", "WIDG"]
+    assert source.asked[0] == LogoTarget("GADG", "GADG.US", "Gadget Corp", "stock")
+    assert source.asked[1] == LogoTarget("WIDG", "WIDG.DE", "Widget World ETF", "etf")
+
+    assert rows(conn, "SELECT symbol, source FROM logos ORDER BY symbol") == [
+        ("KEPT", "manual.svg"),
+        ("WIDG", "fetched:elbstream"),
+    ]
+    kept_logo = store.logo(conn, "KEPT")
+    assert kept_logo is not None
+    assert kept_logo.image == SVG_A
+
+
+def test_fetch_logos_fails_softly_per_symbol_and_handles_concurrent_upload(
+    conn: sqlite3.Connection,
+) -> None:
+    hold(
+        conn,
+        bought("GOOD", "1", day(10), asset_tab="Stocks"),
+        bought("BADB", "1", day(10), asset_tab="Stocks"),
+        bought("DOWN", "1", day(10), asset_tab="Stocks"),
+        bought("RACE", "1", day(10), asset_tab="Stocks"),
+    )
+
+    def upload_during_lookup(target: LogoTarget) -> None:
+        if target.symbol == "RACE":
+            logos.add(conn, "RACE", SVG_A, "concurrent.svg", NOW)
+
+    source = FakeLogoSource(
+        {"GOOD": SVG_B, "BADB": b"not a logo", "RACE": SVG_B},
+        failing={"DOWN": "timed out"},
+        provider="parqet",
+        on_lookup=upload_during_lookup,
+    )
+    done = marketdata.fetch_logos(conn, source, now=LATER)
+    assert done.fetched == ("GOOD",)
+    assert done.not_found == ()
+    assert len(done.errors) == 2
+    assert any(err.startswith("BADB:") and "neither a PNG nor an SVG" in err for err in done.errors)
+    assert any(err == "DOWN: timed out" for err in done.errors)
+
+    # Manual concurrent upload won and was not overwritten; GOOD was stored.
+    race_logo = store.logo(conn, "RACE")
+    assert race_logo is not None
+    assert race_logo.image == SVG_A
+    good_logo = store.logo(conn, "GOOD")
+    assert good_logo is not None
+    assert good_logo.image == SVG_B
+
+
+def test_fetch_logos_single_symbol_refreshes_preserves_on_miss_and_refuses_unknown(
+    conn: sqlite3.Connection,
+) -> None:
+    bill = bought("912797ZZ1", "10000", day(9), asset_tab="Bonds", maturity=date(2026, 12, 24))
+    hold(conn, bill, bought("WIDG", "1", day(10), asset_tab="Stocks"))
+    logos.add(conn, "WIDG", SVG_A, "manual.svg", NOW)
+
+    # Miss on single-symbol refresh keeps existing logo untouched.
+    miss = marketdata.fetch_logos(conn, FakeLogoSource({}), now=LATER, symbol="WIDG")
+    assert miss == LogosFetched(fetched=(), not_found=("WIDG",), errors=())
+    widg = store.logo(conn, "WIDG")
+    assert widg is not None
+    assert widg.image == SVG_A
+
+    # Hit replaces existing logo with fetched one.
+    hit = marketdata.fetch_logos(
+        conn, FakeLogoSource({"WIDG": SVG_B}, provider="elbstream"), now=LATER, symbol="WIDG"
+    )
+    assert hit == LogosFetched(fetched=("WIDG",), not_found=(), errors=())
+    widg_after = store.logo(conn, "WIDG")
+    assert widg_after is not None
+    assert widg_after.image == SVG_B
+    assert rows(conn, "SELECT source FROM logos WHERE symbol = 'WIDG'") == [("fetched:elbstream",)]
+
+    # Unknown symbol or bill symbol raises LogoError.
+    with pytest.raises(logos.LogoError, match="NOPE: no instrument has this symbol"):
+        marketdata.fetch_logos(conn, FakeLogoSource({}), now=LATER, symbol="NOPE")
+    with pytest.raises(logos.LogoError, match="912797ZZ1: no instrument has this symbol"):
+        marketdata.fetch_logos(conn, FakeLogoSource({}), now=LATER, symbol="912797ZZ1")

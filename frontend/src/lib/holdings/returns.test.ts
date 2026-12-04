@@ -319,6 +319,28 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(body).toContain('cost not known');
 	});
 
+	it('renders tinted monogram badges instead of blank spacers when some holdings have logos', () => {
+		const list = [
+			holding('WIDG', { asset: 'ETFs', name: 'Widget World ETF' }),
+			holding('GADG', { asset: 'Stocks', name: 'Gadget Corp' }),
+			holding('CH0000000001', { asset: 'Funds', type: 'fund', name: 'Finpension Global 100' })
+		];
+		const { body } = render(HoldingsList, {
+			props: {
+				holdings: list,
+				logos: { WIDG: '/logos/WIDG?v=abc123' },
+				currency: 'EUR',
+				onchoose: () => {}
+			}
+		});
+		expect(body).toContain('/logos/WIDG?v=abc123');
+		expect(body).toContain('var(--asset-stocks)');
+		expect(body).toContain('>GA<');
+		expect(body).toContain('var(--asset-funds)');
+		expect(body).toContain('>FG<');
+		expect(body).not.toContain('<span class="size-7 shrink-0" aria-hidden="true"></span>');
+	});
+
 	it('localizes fallback Gain / Return labels in Italian', () => {
 		setLanguage('it');
 		try {

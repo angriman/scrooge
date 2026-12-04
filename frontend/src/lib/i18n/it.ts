@@ -718,6 +718,9 @@ export const it: Messages = {
 	'holdings.logoLabel': 'Logo',
 	'holdings.logoAdd': 'Aggiungi',
 	'holdings.logoReplace': 'Sostituisci',
+	'holdings.logoFetch': 'Scarica',
+	'holdings.logoFetching': 'Scaricamento…',
+	'holdings.logoNotFound': 'Nessun logo trovato per {symbol}.',
 	'holdings.logoChooseAria': 'Scegli un logo per {symbol}',
 	'holdings.logoHint': 'PNG o SVG, fino a 256 KiB',
 	'holdings.logoConfirmRemove': 'Rimuovere il logo di {symbol}?',
@@ -1284,6 +1287,12 @@ export const it: Messages = {
 	'settings.logosNote':
 		'Immagini mostrate accanto ai titoli, salvate nel database. I buoni del Tesoro usano un’icona fissa.',
 	'settings.logosSummary': '{withLogo} su {total} con logo',
+	'settings.logosFetchMissing': 'Scarica mancanti',
+	'settings.logosFetching': 'Scaricamento…',
+	'settings.logosFetchedOne': '1 logo scaricato.',
+	'settings.logosFetchedMany': '{count} loghi scaricati.',
+	'settings.logosFetchedPartial': '{fetched} scaricati, {notFound} non trovati.',
+	'settings.logosFetchedNone': 'Nessun logo trovato ({notFound} provati).',
 	'settings.logosEmpty': 'Nessun titolo ancora.',
 	'settings.logosReadOnlyHint':
 		'Aggiungi i loghi da riga di comando con scrooge logo <SIMBOLO> <file>.',

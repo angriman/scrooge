@@ -1,9 +1,10 @@
 """A price source that never connects: tests hand it the closes it knows (D9)."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
-from scrooge.prices import Dividend, History, PriceError, Split
+from scrooge.prices import Dividend, FetchedLogo, History, LogoTarget, PriceError, Split
 
 
 class FakeSource:
@@ -57,3 +58,34 @@ class FakeMaturities:
             msg = "no answer from the price source: timed out"
             raise PriceError(msg)
         return self.known.get(cusip)
+
+
+class FakeLogoSource:
+    """Offline logo source for tests: maps symbol -> raw bytes or `FetchedLogo`."""
+
+    def __init__(
+        self,
+        known: dict[str, bytes | FetchedLogo] | None = None,
+        *,
+        failing: dict[str, str] | None = None,
+        provider: str = "fake",
+        on_lookup: Callable[[LogoTarget], None] | None = None,
+    ) -> None:
+        self.known = known or {}
+        self.failing = failing or {}
+        self.provider = provider
+        self.on_lookup = on_lookup
+        self.asked: list[LogoTarget] = []
+
+    def logo(self, instrument: LogoTarget) -> FetchedLogo | None:
+        self.asked.append(instrument)
+        if self.on_lookup is not None:
+            self.on_lookup(instrument)
+        if instrument.symbol in self.failing:
+            raise PriceError(self.failing[instrument.symbol])
+        found = self.known.get(instrument.symbol)
+        if found is None:
+            return None
+        if isinstance(found, FetchedLogo):
+            return found
+        return FetchedLogo(found, self.provider)
