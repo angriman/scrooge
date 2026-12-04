@@ -140,6 +140,11 @@ describe('Settings -> Logos page SSR rendering', () => {
 		expect(body).toContain('var(--asset-stocks)');
 		expect(body).toContain('>GA<');
 		expect(body).toContain('/logos/WIDG?v=abc123');
+		expect(body).toContain('Replace');
+		expect(body).toContain('Add');
+		expect(body).toContain('Remove logo for WIDG');
+		expect(body).not.toContain('Remove logo for GADG');
+		expect(body).toContain('PNG or SVG, up to 256 KiB');
 	});
 
 	it('hides Fetch missing when all instruments already have logos or in read-only mode', () => {
@@ -154,14 +159,20 @@ describe('Settings -> Logos page SSR rendering', () => {
 		);
 
 		const readOnly: SettingsLogos = {
-			instruments: [{ symbol: 'GADG', name: 'Gadget Corp', asset: 'Stocks', currencies: ['USD'] }],
-			logos: {},
+			instruments: [
+				{ symbol: 'WIDG', name: 'Widget ETF', asset: 'ETFs', currencies: ['USD'] },
+				{ symbol: 'GADG', name: 'Gadget Corp', asset: 'Stocks', currencies: ['USD'] }
+			],
+			logos: { WIDG: '/logos/WIDG?v=abc123' },
 			editable: false,
 			errors: []
 		};
 		const roBody = render(SettingsLogosPage, { props: pageProps(readOnly) }).body;
 		expect(roBody).not.toContain('Fetch missing');
 		expect(roBody).not.toContain('>Fetch<');
+		expect(roBody).not.toContain('Remove logo for WIDG');
+		expect(roBody).toContain('Logo set');
+		expect(roBody).toContain('No logo');
 		expect(roBody).toContain('var(--asset-stocks)');
 	});
 

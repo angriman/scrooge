@@ -1234,7 +1234,7 @@ export const it: Messages = {
 	'settings.benchmarksStatusEmpty':
 		'Elenco vuoto (benchmarks: []) — nessun ticker benchmark viene scaricato.',
 	'settings.benchmarksEmpty':
-		'Nessun ticker benchmark configurato. Ripristina i predefiniti o aggiungi simboli Yahoo Finance qui sotto.',
+		'Nessun ticker benchmark configurato. Ripristina i predefiniti o aggiungi un ticker Yahoo Finance.',
 	'settings.benchmarksInputLabel': 'Ticker Yahoo Finance',
 	'settings.benchmarksInputPlaceholder': 'es. VWRL.L, ^GSPC, BRK-B',
 	'settings.benchmarksAddButton': 'Aggiungi ticker',
@@ -1464,6 +1464,34 @@ export const it: Messages = {
 	'settings.labelsConfirmRemoveTitle': 'Rimuovere l’etichetta?',
 	'settings.labelsConfirmRemove':
 		'Rimuovere l’etichetta “{label}” per {id}? Le prossime importazioni useranno il nome conto predefinito.',
+	'settings.scopeBrowser': 'Questo browser',
+	'settings.scopeConfig': 'scrooge.yaml',
+	'settings.themeRowHint': 'Scegli chiaro, scuro o segui il sistema operativo.',
+	'settings.languageRowHint': 'Si applica a titoli, menu e nomi delle categorie.',
+	'settings.languageHint': 'Salvata in questo browser. Funziona anche in modalità sola lettura.',
+	'settings.currencyAddDialogButton': 'Aggiungi valuta',
+	'settings.currencyAddDialogTitle': 'Aggiungi valuta alla tabella',
+	'settings.currencyAddLabel': 'Valuta',
+	'settings.currencyConfirmRemoveTitle': 'Rimuovere {code}?',
+	'settings.currencyConfirmRemove':
+		'Rimuovere {code} dalle colonne della tabella patrimonio di fine mese?',
+	'settings.benchmarksAddDialogButton': 'Aggiungi benchmark',
+	'settings.benchmarksAddDialogTitle': 'Aggiungi benchmark',
+	'settings.benchmarksCustomHeading': 'Oppure inserisci un ticker Yahoo Finance',
+	'settings.benchmarksConfirmRemoveTitle': 'Rimuovere {symbol}?',
+	'settings.benchmarksConfirmRemove': 'Rimuovere {symbol} dall’elenco dei benchmark?',
+	'settings.benchmarksConfirmClearTitle': 'Svuotare tutti i benchmark?',
+	'settings.benchmarksConfirmClear':
+		'Rimuovere tutti i {count} ticker benchmark da scrooge.yaml? Non verranno scaricati prezzi benchmark finché non aggiungi nuovi ticker o ripristini i predefiniti.',
+	'settings.benchmarksConfirmResetTitle': 'Ripristinare i benchmark predefiniti?',
+	'settings.benchmarksConfirmReset':
+		'Sostituire l’elenco personalizzato con i benchmark predefiniti di scrooge?',
+	'settings.instrumentsAddDialogTitle': 'Aggiungi voce strumento',
+	'settings.instrumentsEditDialogTitle': 'Modifica {symbol}',
+	'settings.instrumentsConfigureDialogTitle': 'Configura {symbol}',
+	'settings.instrumentsConfirmRemoveTitle': 'Rimuovere {symbol}?',
+	'settings.logosRemoveAria': 'Rimuovi logo per {symbol}',
+	'settings.logosConfirmRemoveTitle': 'Rimuovere il logo di {symbol}?',
 
 	'typed.title': 'Registra saldo o posizione',
 	'typed.button': 'Registra saldo',

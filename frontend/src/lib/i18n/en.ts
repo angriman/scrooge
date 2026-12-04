@@ -1214,7 +1214,7 @@ export const en = {
 	'settings.benchmarksStatusEmpty':
 		'Empty list (benchmarks: []) — no benchmark tickers are fetched.',
 	'settings.benchmarksEmpty':
-		'No benchmark tickers configured. Restore defaults or add Yahoo Finance symbols below.',
+		'No benchmark tickers configured. Restore defaults or add a Yahoo Finance ticker.',
 	'settings.benchmarksInputLabel': 'Yahoo Finance ticker',
 	'settings.benchmarksInputPlaceholder': 'e.g. VWRL.L, ^GSPC, BRK-B',
 	'settings.benchmarksAddButton': 'Add ticker',
@@ -1443,6 +1443,33 @@ export const en = {
 	'settings.labelsConfirmRemoveTitle': 'Remove label?',
 	'settings.labelsConfirmRemove':
 		'Remove the label “{label}” for {id}? Future imports will use the default account name.',
+	'settings.scopeBrowser': 'This browser',
+	'settings.scopeConfig': 'scrooge.yaml',
+	'settings.themeRowHint': 'Choose light, dark, or follow your operating system.',
+	'settings.languageRowHint': 'Applies to headings, menus and category names.',
+	'settings.languageHint': 'Saved in this browser. Works even in read-only mode.',
+	'settings.currencyAddDialogButton': 'Add currency',
+	'settings.currencyAddDialogTitle': 'Add table currency',
+	'settings.currencyAddLabel': 'Currency',
+	'settings.currencyConfirmRemoveTitle': 'Remove {code}?',
+	'settings.currencyConfirmRemove': 'Remove {code} from the month-end net worth table columns?',
+	'settings.benchmarksAddDialogButton': 'Add benchmark',
+	'settings.benchmarksAddDialogTitle': 'Add benchmark',
+	'settings.benchmarksCustomHeading': 'Or enter a Yahoo Finance ticker',
+	'settings.benchmarksConfirmRemoveTitle': 'Remove {symbol}?',
+	'settings.benchmarksConfirmRemove': 'Remove {symbol} from your benchmark comparison list?',
+	'settings.benchmarksConfirmClearTitle': 'Clear all benchmarks?',
+	'settings.benchmarksConfirmClear':
+		'Remove all {count} benchmark tickers from scrooge.yaml? No benchmark prices will be fetched until you add tickers or reset defaults.',
+	'settings.benchmarksConfirmResetTitle': 'Reset benchmarks to defaults?',
+	'settings.benchmarksConfirmReset':
+		'Replace your custom benchmark list with scrooge’s built-in defaults?',
+	'settings.instrumentsAddDialogTitle': 'Add instrument entry',
+	'settings.instrumentsEditDialogTitle': 'Edit {symbol}',
+	'settings.instrumentsConfigureDialogTitle': 'Configure {symbol}',
+	'settings.instrumentsConfirmRemoveTitle': 'Remove {symbol}?',
+	'settings.logosRemoveAria': 'Remove logo for {symbol}',
+	'settings.logosConfirmRemoveTitle': 'Remove logo for {symbol}?',
 
 	'typed.title': 'Record balance or position',
 	'typed.button': 'Record balance',
