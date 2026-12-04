@@ -412,7 +412,7 @@ export const it: Messages = {
 	'cashflow.afterSettlingUpAria': 'Dopo i conguagli: {parts}',
 	'cashflow.flowDrawn': 'Dai risparmi',
 	'cashflow.flowIn': 'Entrate',
-	'cashflow.flowRefunds': 'Rimborsi',
+	'cashflow.flowRefunds': 'Spese rimborsate',
 	'cashflow.flowLoss': '{name} (perdita)',
 	'cashflow.flowIncludes': 'Comprende {names}',
 	'cashflow.flowIncludesMore': 'Comprende {names} e altre {count}',

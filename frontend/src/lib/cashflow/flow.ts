@@ -14,7 +14,8 @@ export const FLOW_IN = 'In';
 export const FLOW_SAVED = 'Saved';
 export const FLOW_DRAWN = 'From savings';
 export const FLOW_PAID_BACK = PAID_BACK;
-export const FLOW_REFUNDS = 'Refunds';
+// Not a category name: an income category is often called Refunds too.
+export const FLOW_REFUNDS = 'back:refunds';
 const LOSS = 'loss:';
 
 export interface FlowNode {

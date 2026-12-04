@@ -845,7 +845,7 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		const details = buildFlowDetails(report);
 		expect(details.get(FLOW_REFUNDS)).toMatchObject({
 			role: 'refunds',
-			label: 'Refunds',
+			label: 'Refunded spending',
 			amount: '150.25',
 			includes: ['Gifts']
 		});

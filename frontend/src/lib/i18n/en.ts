@@ -406,7 +406,7 @@ export const en = {
 	'cashflow.afterSettlingUpAria': 'After settling up: {parts}',
 	'cashflow.flowDrawn': 'From savings',
 	'cashflow.flowIn': 'Came in',
-	'cashflow.flowRefunds': 'Refunds',
+	'cashflow.flowRefunds': 'Refunded spending',
 	'cashflow.flowLoss': '{name} (loss)',
 	'cashflow.flowIncludes': 'Includes {names}',
 	'cashflow.flowIncludesMore': 'Includes {names} and {count} more',
