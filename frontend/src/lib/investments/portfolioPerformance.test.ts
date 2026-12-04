@@ -10,7 +10,7 @@ import {
 	accountsButtonLabel,
 	accountsParamFor,
 	choiceState,
-	gainShares,
+	contributionAt,
 	isAllSelection,
 	isDefaultSelection,
 	parseTop,
@@ -39,6 +39,7 @@ function makeSlice(
 		twr_since: null,
 		values: ['0.00', '0.00'],
 		returns: [],
+		contributions: [],
 		...overrides
 	};
 }
@@ -241,14 +242,16 @@ describe('portfolioPerformance helpers', () => {
 				kind: 'holding',
 				symbol: 'BBB',
 				gain: '40.25',
-				values: ['0.00', '10.10', '40.25']
+				values: ['0.00', '10.10', '40.25'],
+				contributions: ['0.00', '1.01', '4.03']
 			}),
 			makeSlice({
 				key: 'c',
 				kind: 'cash',
 				name: 'Cash',
 				gain: '-5.05',
-				values: ['0.00', '-2.00', '-5.05']
+				values: ['0.00', '-2.00', '-5.05'],
+				contributions: ['0.00', '-0.20', '-0.51']
 			})
 		];
 		const cut = topSlices(items, 2);
@@ -256,42 +259,35 @@ describe('portfolioPerformance helpers', () => {
 		expect(cut[2].values).toEqual(['0.00', '8.10', '35.20']);
 		expect(cut[2].gain).toBe('35.20');
 		expect(cut[2].returns).toEqual([]);
+		expect(cut[2].contributions).toEqual(['0.00', '0.81', '3.52']);
 
 		const colors = sliceColors(cut);
 		expect(colors.get('others')).toBe('var(--data-other)');
 		expect(colors.get('a')).toBe('var(--data-1)');
 	});
 
-	it('splits the shown gain into signed shares that follow hover and hidden slices', () => {
-		const slices = [
-			makeSlice({ key: 'a', kind: 'holding', values: ['10.00', '60.00'] }),
-			makeSlice({ key: 'b', kind: 'holding', values: ['-20.00', '-20.00'] }),
-			makeSlice({ key: 'c', kind: 'cash', values: ['0.00', '40.00'] })
-		];
-		expect(Object.fromEntries(gainShares(slices, new Set(), 1))).toEqual({
-			a: '75',
-			b: '-25',
-			c: '50'
+	it('writes a slice contribution in percentage points on days the portfolio has a return', () => {
+		setLanguage('en');
+		const report = { returns: [null, '0.00', '4.10'] } as unknown as PortfolioPerformanceReport;
+		const slice = makeSlice({
+			key: 'a',
+			kind: 'holding',
+			contributions: ['0.00', '0.00', '3.25']
 		});
-		// A loss on the shown day: shares keep their slice's sign and add up to -100.
-		expect(Object.fromEntries(gainShares(slices, new Set(), 0))).toEqual({
-			a: '100',
-			b: '-200',
-			c: '0'
-		});
-		// Hidden slices drop out and the rest share what is still shown.
-		expect(Object.fromEntries(gainShares(slices, new Set(['c']), 1))).toEqual({
-			a: '150',
-			b: '-50'
-		});
-		expect(gainShares(slices, new Set(['b', 'c']), 1).size).toBe(0);
-		expect(gainShares([], new Set(), 0).size).toBe(0);
-		const even = [
-			makeSlice({ key: 'x', kind: 'holding', values: ['5.00'] }),
-			makeSlice({ key: 'y', kind: 'holding', values: ['-5.00'] })
-		];
-		expect(gainShares(even, new Set(), 0).size).toBe(0);
-		expect(gainShares(even, new Set(), 3).size).toBe(0);
+		expect(contributionAt(report, slice, 2)).toBe('+3.2 pp');
+		expect(contributionAt(report, slice, 1)).toBe('+0.0 pp');
+		expect(contributionAt(report, slice, 0)).toBeUndefined();
+		expect(contributionAt(report, makeSlice({ key: 'b', kind: 'cash' }), 2)).toBeUndefined();
+		expect(
+			contributionAt(
+				report,
+				makeSlice({ key: 'c', kind: 'cash', contributions: ['0', '0', '-1.04'] }),
+				2
+			)
+		).toBe('−1.0 pp');
+		setLanguage('it');
+		expect(contributionAt(report, slice, 2)).toBe('+3.2 p.p.');
+		setLanguage('en');
 	});
 
 	it('builds localized slice labels and resolves headline TWR on legend filtering', () => {

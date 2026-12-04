@@ -176,10 +176,11 @@ def _link_returns(
     *,
     late: Sequence[Decimal] = (),
     floor: Sequence[Decimal] = (),
-) -> tuple[Decimal, int, tuple[Decimal | None, ...]]:
+) -> tuple[Decimal, int, tuple[Decimal | None, ...], tuple[Decimal, ...]]:
     put_in, started = values[0], values[0] > 0
     grown, since = Decimal(1), 0
     series: list[Decimal | None] = [None] * len(values)
+    weights = [Decimal(0)] * len(values)
     for day in range(1, len(values)):
         flow = flows[day]
         at_close = late[day] if late else Decimal(0)
@@ -188,13 +189,14 @@ def _link_returns(
         cash = flow - at_close
         invested = values[day - 1] + max(cash, Decimal(0))
         if started and invested >= (floor[day] if floor else FLOOR) and values[day] >= 0:
+            weights[day] = grown / invested
             grown *= (values[day] - min(cash, Decimal(0)) - at_close) / invested
             if not since:
                 since = day
                 series[day - 1] = Decimal("0.00")
         if since:
             series[day] = _percent(grown - 1)
-    return grown - 1, since, tuple(series)
+    return grown - 1, since, tuple(series), tuple(weights)
 
 
 def time_weighted(
@@ -222,7 +224,7 @@ def time_weighted(
     invested says that money put in is missing, not what was returned. None when every day is
     left out.
     """
-    returned, since, _ = _link_returns(values, flows, late=late, floor=floor)
+    returned, since, _, _ = _link_returns(values, flows, late=late, floor=floor)
     return (returned, since) if since else None
 
 
@@ -236,8 +238,36 @@ def time_weighted_series(
     """Cumulative time-weighted return in percent on each day of `values`, linked identically to
     `time_weighted`: None before `since - 1`, `0.00` at `since - 1`, and carried forward across
     any later skipped day."""
-    _, _, series = _link_returns(values, flows, late=late, floor=floor)
+    _, _, series, _ = _link_returns(values, flows, late=late, floor=floor)
     return series
+
+
+def contribution_weights(
+    values: Sequence[Decimal],
+    flows: Sequence[Decimal],
+    *,
+    late: Sequence[Decimal] = (),
+    floor: Sequence[Decimal] = (),
+) -> tuple[Decimal, ...]:
+    """What a unit of gain on each day of `values` adds to the return linked as in
+    `time_weighted`, as a fraction: the growth before the day over the money the day starts
+    with, and nothing on a day left out.
+
+    The gains of the parts of `values` on a day, each times that day's weight and added up
+    over the days, are what each part contributed to the return: together they make all of it.
+    """
+    return _link_returns(values, flows, late=late, floor=floor)[3]
+
+
+def contributions(gains: Sequence[Decimal], weights: Sequence[Decimal]) -> list[Decimal]:
+    """Cumulative contribution in percent, day by day, of a part whose cumulative gain is
+    `gains`, unrounded: each day's gain times its weight from `contribution_weights`."""
+    running = Decimal(0)
+    added = [running]
+    for day in range(1, len(gains)):
+        running += (gains[day] - gains[day - 1]) * weights[day] * 100
+        added.append(running)
+    return added
 
 
 def twr_and_series(
@@ -249,7 +279,7 @@ def twr_and_series(
     floor: Sequence[Decimal] = (),
 ) -> tuple[Decimal | None, date | None, tuple[Decimal | None, ...]]:
     """Return `(twr, since, series)` from a single `_link_returns` pass."""
-    returned, since_idx, series = _link_returns(values, flows, late=late, floor=floor)
+    returned, since_idx, series, _ = _link_returns(values, flows, late=late, floor=floor)
     if not since_idx:
         return None, None, series
     since_day = first + timedelta(days=since_idx - 1) if since_idx > 1 else None

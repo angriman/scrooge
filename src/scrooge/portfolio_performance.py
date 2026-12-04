@@ -35,6 +35,8 @@ from scrooge.performance import (
     Days,
     Point,
     Prepared,
+    contribution_weights,
+    contributions,
     floors,
     measure,
     on_day,
@@ -128,6 +130,9 @@ class Slice:
     twr: Decimal | None = None
     twr_since: date | None = None
     returns: tuple[Decimal | None, ...] = ()
+    # cumulative percentage points of the portfolio's time-weighted return, day by day: those
+    # of every slice of a breakdown add up to the portfolio's return
+    contributions: tuple[Decimal, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,12 +271,17 @@ def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, 
         sum(day_values, Decimal(0)).quantize(_CENT)
         for day_values in zip(*(item.values for item in rest), strict=True)
     )
+    added = tuple(
+        sum(day_points, Decimal(0)).quantize(_CENT)
+        for day_points in zip(*(item.contributions for item in rest), strict=True)
+    )
     others = Slice(
         key=SLICE_OTHERS,
         kind=SLICE_OTHERS,
         name="Others",
         gain=combined[-1] if combined else _ZERO,
         values=combined,
+        contributions=added,
     )
     return (*kept, others)
 
@@ -682,9 +692,10 @@ def _compute(
     range_days = [base, *days[span.start + 1 : span.stop]]
     baselines, missing_baselines = _compute_baselines(conn, span, range_days, every, totals)
     series = _build_series(range_days, every, daily_returns, baselines)
-    account_slices = _build_account_slices(measured_accounts, span, rounded_total)
+    weights = contribution_weights(every.values, every.flows, late=every.late, floor=span.floor)
+    account_slices = _build_account_slices(measured_accounts, span, weights)
     kept_ids = {member for _, members, _ in measured_accounts for member in members}
-    holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, rounded_total)
+    holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, weights)
     notes = _pillar2_notes(measured_accounts)
     return PortfolioPerformance(
         currency=span.currency,
@@ -972,7 +983,7 @@ def _cumulative_gains(daily: Days) -> list[Decimal]:
 def _build_account_slices(
     measured_accounts: Sequence[tuple[AccountChoice, list[int], Days]],
     span: _Span,
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
 ) -> tuple[Slice, ...]:
     exact_items: list[_ExactSlice] = []
     for choice, _, daily in measured_accounts:
@@ -996,7 +1007,7 @@ def _build_account_slices(
                 returns=slice_returns,
             )
         )
-    return _finalize_slices(exact_items, rounded_total, drop_zero_cash=False)
+    return _finalize_slices(exact_items, weights, drop_zero_cash=False)
 
 
 def _build_holding_slices(
@@ -1004,7 +1015,7 @@ def _build_holding_slices(
     span: _Span,
     kept_ids: set[int],
     exact_total: Sequence[Decimal],
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
 ) -> tuple[Slice, ...]:
     instruments = _load_instruments(conn)
     holding_series, bill_series = _partition_security_series(span, kept_ids, instruments)
@@ -1071,7 +1082,7 @@ def _build_holding_slices(
         )
     folded = _fold_others(exact_items, MAX_TOP)
     kept = [_with_returns(item, measured.get(item.key), span) for item in folded]
-    return _finalize_slices(kept, rounded_total, drop_zero_cash=True)
+    return _finalize_slices(kept, weights, drop_zero_cash=True)
 
 
 def _fold_others(items: Sequence[_ExactSlice], limit: int) -> list[_ExactSlice]:
@@ -1404,22 +1415,26 @@ def _trading_gains(conn: sqlite3.Connection, span: _Span, kept_ids: set[int]) ->
     return cumulative
 
 
+def _shared_by_day(per_item: Sequence[Sequence[Decimal]]) -> list[tuple[Decimal, ...]]:
+    """Each item's figures to the cent, shared out day by day so that they add up to the
+    rounded total of the day."""
+    by_day = [shared_out(list(day_values), _CENT) for day_values in zip(*per_item, strict=True)]
+    return list(zip(*by_day, strict=True))
+
+
 def _finalize_slices(
     items: Sequence[_ExactSlice],
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
     *,
     drop_zero_cash: bool,
 ) -> tuple[Slice, ...]:
     if not items:
         return ()
-    length = len(rounded_total)
-    by_day = [
-        shared_out([item.exact[day_idx] for item in items], _CENT) for day_idx in range(length)
-    ]
-    per_slice = list(zip(*by_day, strict=True))
+    per_slice = _shared_by_day([item.exact for item in items])
+    points = _shared_by_day([contributions(item.exact, weights) for item in items])
     slices: list[Slice] = []
-    for item, values in zip(items, per_slice, strict=True):
-        if drop_zero_cash and item.kind == SLICE_CASH and not any(values):
+    for item, values, added in zip(items, per_slice, points, strict=True):
+        if drop_zero_cash and item.kind == SLICE_CASH and not any(values) and not any(added):
             continue
         normalized = tuple(v + 0 for v in values)
         slices.append(
@@ -1436,6 +1451,7 @@ def _finalize_slices(
                 twr=item.twr,
                 twr_since=item.twr_since,
                 returns=item.returns,
+                contributions=tuple(point + 0 for point in added),
             )
         )
     slices.sort(key=lambda s: (s.kind == SLICE_OTHERS, -abs(s.gain), -s.gain, s.key))

@@ -15,7 +15,7 @@ or restores all when already isolated, and a "Show all" control resets any activ
 		label: string;
 		color: string;
 		value?: string;
-		/** Muted aside after the value, such as a share of the total (`38%`). */
+		/** Muted aside after the value, such as a contribution (`+3.2 pp`). */
 		note?: string;
 		kind?: 'swatch' | 'line';
 		swatchClass?: string;

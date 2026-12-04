@@ -1,5 +1,5 @@
 import { color, type Slot } from '#lib/design/data.js';
-import { negate, percentOf, sum } from '#lib/format/number.js';
+import { signed, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
 import type { Range } from '#lib/period.js';
@@ -182,8 +182,10 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 	const rest = slices.slice(limit);
 	const length = rest[0]?.values.length ?? 0;
 	const values: Amount[] = [];
+	const contributions: Amount[] = [];
 	for (let idx = 0; idx < length; idx++) {
 		values.push(sum(rest.map((item) => item.values[idx])));
+		contributions.push(sum(rest.map((item) => item.contributions[idx] ?? '0')));
 	}
 	const others: PortfolioSlice = {
 		key: 'others',
@@ -197,7 +199,8 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 		twr: null,
 		twr_since: null,
 		values,
-		returns: []
+		returns: [],
+		contributions
 	};
 	return [...kept, others];
 }
@@ -304,27 +307,16 @@ export function shownTwrAt(
 	return { twr: null, twrSince: null };
 }
 
-/**
- * Each shown slice's share of the gain shown on day `index`, in percent (`"38"`): its gain over
- * the size of the shown total, so shares carry their slice's sign and add up to 100 on a gain or
- * -100 on a loss. Empty when fewer than two slices are shown or the shown total is zero.
- */
-export function gainShares(
-	slices: readonly PortfolioSlice[],
-	hidden: ReadonlySet<string>,
+/** `+3.2 pp`: what `slice` added to the portfolio's return by day `index`, or undefined on a
+ * day the portfolio has no return. */
+export function contributionAt(
+	report: PortfolioPerformanceReport,
+	slice: PortfolioSlice,
 	index: number
-): Map<string, string> {
-	const shares = new Map<string, string>();
-	const visible = slices.filter((slice) => !hidden.has(slice.key));
-	if (visible.length < 2) return shares;
-	const total = sum(visible.map((slice) => slice.values[index] ?? '0'));
-	const size = total.startsWith('-') ? negate(total) : total;
-	for (const slice of visible) {
-		const share = percentOf(slice.values[index] ?? '0', size, 0);
-		if (share === null) return new Map();
-		shares.set(slice.key, share);
-	}
-	return shares;
+): string | undefined {
+	const points = slice.contributions[index];
+	if (points === undefined || (report.returns[index] ?? null) === null) return undefined;
+	return t('investments.points', { value: signed(points, 1) });
 }
 
 export function shownTwr(
