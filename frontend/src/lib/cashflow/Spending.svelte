@@ -97,15 +97,15 @@ spent. Choosing a category or payee opens its details in the side panel.
 				</span>
 				<span
 					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-					title={t('cashflow.colVsUsualTitle')}
+					title={t('common.vsUsualTitle')}
 				>
-					{t('cashflow.colVsUsual')}
+					{t('common.vsUsual')}
 				</span>
 				<span
 					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-					title={t('cashflow.colVsYearBeforeTitle')}
+					title={t('common.yoyTitle')}
 				>
-					{t('cashflow.colVsYearBefore')}
+					{t('common.yoy')}
 				</span>
 				<span></span>
 			</div>
@@ -225,7 +225,7 @@ spent. Choosing a category or payee opens its details in the side panel.
 								{/if}
 								{#if before !== null}
 									<span class={changeTone(before, 'down')}>
-										{t('cashflow.yearBeforeSuffix', { pct: signedPercent(before, 0) })}
+										{t('common.yoyPct', { pct: signedPercent(before, 0) })}
 									</span>
 								{/if}
 							</span>

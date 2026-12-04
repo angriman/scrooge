@@ -373,6 +373,20 @@ def link_accounts(conn: sqlite3.Connection, statement_file: int, accounts: Itera
     )
 
 
+def committed_accounts(conn: sqlite3.Connection, owner: int, source: str) -> list[tuple[int, str]]:
+    rows = conn.execute(
+        "SELECT a.id, a.name FROM accounts a "
+        "WHERE a.owner_id = ? AND a.source = ? "
+        "AND EXISTS ("
+        "SELECT 1 FROM statement_accounts s "
+        "JOIN statement_files f ON f.id = s.statement_file_id "
+        "WHERE s.account_id = a.id AND f.source = ? AND f.committed_at IS NOT NULL"
+        ") ORDER BY a.id",
+        (owner, source, source),
+    ).fetchall()
+    return [(int(r[0]), str(r[1])) for r in rows]
+
+
 def committed_spans(conn: sqlite3.Connection, source: str, account: int) -> list[tuple[date, date]]:
     """Merged committed date ranges of `source` for `account`, oldest first."""
     rows = conn.execute(

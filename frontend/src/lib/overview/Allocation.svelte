@@ -29,6 +29,7 @@ allocation of securities alone.
 		cashDivergingChartLabel,
 		hasNegativeCash,
 		isCashPart,
+		sortAllocationSlices,
 		visibleCashParts,
 		type AllocationMode,
 		type AllocationSlice
@@ -87,15 +88,23 @@ allocation of securities alone.
 				: t('overview.allocationNote')
 	);
 
-	const visibleCash = $derived(visibleCashParts(cash));
-	const visibleCashHeld = $derived(visibleCashParts(cashHeld));
+	const visibleCash = $derived(sortAllocationSlices(visibleCashParts(cash)));
+	const visibleCashHeld = $derived(sortAllocationSlices(visibleCashParts(cashHeld)));
 	const isDivergingCash = $derived(mode === 'cash' && hasNegativeCash(visibleCash));
 
 	const rows = $derived<readonly AllocationSlice[]>(
-		mode === 'liquidity' ? liquidity : mode === 'cash' ? visibleCash : assets
+		mode === 'liquidity'
+			? sortAllocationSlices(liquidity)
+			: mode === 'cash'
+				? visibleCash
+				: sortAllocationSlices(assets)
 	);
 	const currentHeld = $derived<readonly AllocationSlice[]>(
-		mode === 'liquidity' ? liquidityHeld : mode === 'cash' ? visibleCashHeld : held
+		mode === 'liquidity'
+			? sortAllocationSlices(liquidityHeld)
+			: mode === 'cash'
+				? visibleCashHeld
+				: sortAllocationSlices(held)
 	);
 
 	const positiveCashColors = $derived(
@@ -167,7 +176,7 @@ allocation of securities alone.
 	{/if}
 {/snippet}
 
-<Panel title={t('overview.allocationTitle')} {note} class="flex flex-col lg:h-160">
+<Panel title={t('overview.allocationTitle')} {note} class="flex flex-col lg:max-h-160">
 	{#snippet actions()}
 		<Segmented
 			value={mode}

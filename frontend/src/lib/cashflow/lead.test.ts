@@ -7,6 +7,7 @@ import Lead from './Lead.svelte';
 import { summarizeLead } from './lead.js';
 
 const source = readFileSync(new URL('./Lead.svelte', import.meta.url), 'utf8');
+const columnSource = readFileSync(new URL('./LeadColumn.svelte', import.meta.url), 'utf8');
 
 function makeSaved(overrides: Partial<Saved> = {}): Saved {
 	return {
@@ -315,7 +316,7 @@ describe('summarizeLead', () => {
 			formatted: '+16.2',
 			tone: 'text-gain'
 		});
-		// Income +20% (gain), Spent -8% (gain)
+		// Income +20% (gain), Spent -8% (gain), Saved +71% (gain)
 		expect(improved.incomeChange).toEqual({
 			change: '20',
 			formatted: '+20%',
@@ -324,6 +325,11 @@ describe('summarizeLead', () => {
 		expect(improved.spentChange).toEqual({
 			change: '-8',
 			formatted: '−8%',
+			tone: 'text-gain'
+		});
+		expect(improved.savedChange).toEqual({
+			change: '71',
+			formatted: '+71%',
 			tone: 'text-gain'
 		});
 
@@ -335,6 +341,56 @@ describe('summarizeLead', () => {
 		expect(worsened.savedOfSalaryYoY?.tone).toBe('text-loss');
 		expect(worsened.incomeChange?.tone).toBe('text-loss');
 		expect(worsened.spentChange?.tone).toBe('text-loss');
+		expect(worsened.savedChange).toEqual({
+			change: '-42',
+			formatted: '−42%',
+			tone: 'text-loss'
+		});
+	});
+
+	it('guards savedChange when prior savings were non-positive or below the income floor, and handles current deficit', () => {
+		const now = makeSaved({ income: '10000.00', spent: '4000.00', saved: '6000.00' });
+		const priorDeficit = makeSaved({
+			income: '5000.00',
+			spent: '6000.00',
+			saved: '-1000.00',
+			rate: '-20.0'
+		});
+		expect(summarizeLead(now, priorDeficit).savedChange).toBeNull();
+
+		const priorZeroSaved = makeSaved({
+			income: '5000.00',
+			spent: '5000.00',
+			saved: '0.00',
+			rate: '0.0'
+		});
+		expect(summarizeLead(now, priorZeroSaved).savedChange).toBeNull();
+
+		const priorSubFloor = makeSaved({
+			income: '45.00',
+			spent: '10.00',
+			saved: '35.00',
+			rate: null
+		});
+		expect(summarizeLead(now, priorSubFloor).savedChange).toBeNull();
+
+		const currentDeficit = makeSaved({
+			income: '4000.00',
+			spent: '5000.00',
+			saved: '-1000.00',
+			rate: '-25.0'
+		});
+		const priorSurplus = makeSaved({
+			income: '6000.00',
+			spent: '4000.00',
+			saved: '2000.00',
+			rate: '33.3'
+		});
+		expect(summarizeLead(currentDeficit, priorSurplus).savedChange).toEqual({
+			change: '-150',
+			formatted: '−150%',
+			tone: 'text-loss'
+		});
 	});
 
 	it('omits salary YoY when prior period had no salary, and omits all YoY when yearBefore is null', () => {
@@ -357,6 +413,7 @@ describe('summarizeLead', () => {
 		expect(none.savedOfSalaryYoY).toBeNull();
 		expect(none.incomeChange).toBeNull();
 		expect(none.spentChange).toBeNull();
+		expect(none.savedChange).toBeNull();
 	});
 
 	it('guards 0.0 rounded point deltas and 0% changes to neutral text-ink-secondary', () => {
@@ -406,66 +463,72 @@ describe('summarizeLead', () => {
 			formatted: '0%',
 			tone: 'text-ink-secondary'
 		});
+		expect(summary.savedChange).toEqual({
+			change: '0',
+			formatted: '0%',
+			tone: 'text-ink-secondary'
+		});
 	});
 });
 
 describe('Lead.svelte contract', () => {
-	it('passes currency to primary Amount metrics so currency symbols render consistently', () => {
-		expect(source).toContain('<Amount value={totals.income} {currency} places={0} />');
-		expect(source).toContain('<Amount value={totals.spent} {currency} places={0} />');
-		expect(source).toContain('<Amount value={summary.savedMagnitude} {currency} places={0} />');
-		expect(source).toContain(
-			'<Amount value={totals.work} {currency} places={0} class="font-medium text-ink" />'
+	it('renders all 3 columns through the shared LeadColumn component with currency passed to Amount', () => {
+		const columnMatches = source.match(/<LeadColumn\b/g) ?? [];
+		expect(columnMatches).toHaveLength(3);
+		expect(columnSource).toContain('<Amount {value} {currency} places={0} />');
+		expect(columnSource).toContain(
+			'<Amount value={row.value} {currency} places={0} class="font-medium text-ink" />'
 		);
 	});
 
-	it('removes the inline salary toggle and gates salary rows strictly on salaryMetrics and hasSalary', () => {
+	it('removes visible Overview title, right-aligns range header, and gates salary rows on salaryMetrics', () => {
 		expect(source).toContain('grid-cols-1');
 		expect(source).toContain('md:grid-cols-3');
 		expect(source).toContain('salaryMetrics = true');
 		expect(source).toContain('const showSalary = $derived(salaryMetrics && summary.hasSalary)');
+		expect(source).toContain('<h2 id="cashflow-overview" class="sr-only">');
+		expect(source).toContain('text-right text-small text-ink-muted tabular-nums');
+		expect(source).not.toContain('overviewTitle');
 		expect(source).not.toContain('aria-pressed');
 		expect(source).not.toContain('salaryToggle');
 	});
 
-	it('orders % of total income before % of salary in both Spent and Saved', () => {
-		const spentStart = source.indexOf("t('cashflow.spent')");
-		const savedStart = source.indexOf("t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')");
-		expect(spentStart).toBeGreaterThan(-1);
-		expect(savedStart).toBeGreaterThan(spentStart);
+	it('orders % of total income before unified % of salary in both Spent and Saved', () => {
+		const spentRowsStart = source.indexOf('const spentRows =');
+		const savedRowsStart = source.indexOf('const savedRows =');
+		expect(spentRowsStart).toBeGreaterThan(-1);
+		expect(savedRowsStart).toBeGreaterThan(spentRowsStart);
 
-		const spentSection = source.slice(spentStart, savedStart);
+		const spentSection = source.slice(spentRowsStart, savedRowsStart);
 		expect(spentSection.indexOf("t('cashflow.ofTotalIncome')")).toBeLessThan(
-			spentSection.indexOf("t('cashflow.ofSalarySpent')")
+			spentSection.indexOf("t('cashflow.ofSalary')")
 		);
 
-		const savedSection = source.slice(savedStart);
+		const savedSection = source.slice(savedRowsStart);
 		expect(savedSection.indexOf("t('cashflow.ofTotalIncome')")).toBeLessThan(
-			savedSection.indexOf("t('cashflow.ofSalaryAfter')")
+			savedSection.indexOf("t('cashflow.ofSalary')")
 		);
+		expect(source).not.toContain('ofSalarySpent');
+		expect(source).not.toContain('ofSalaryAfter');
 	});
 
-	it('right-aligns headline YoY chips on Money in and Spent and adds full YoY hover tooltips', () => {
-		const moneyInStart = source.indexOf("t('cashflow.moneyIn')");
-		const spentStart = source.indexOf("t('cashflow.spent')");
-		const savedStart = source.indexOf("t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')");
-		expect(moneyInStart).toBeGreaterThan(-1);
-		expect(spentStart).toBeGreaterThan(moneyInStart);
-		expect(savedStart).toBeGreaterThan(spentStart);
+	it('uses solid semantic bar tokens (bg-ink-muted, bg-gain, bg-loss) and shared YoY hover tooltips', () => {
+		expect(columnSource).toContain(
+			'mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1'
+		);
+		const titleMatches = columnSource.match(/title=\{t\('common\.yoyTitle'\)\}/g) ?? [];
+		expect(titleMatches).toHaveLength(2);
 
-		const moneyInSection = source.slice(moneyInStart, spentStart);
-		const spentSection = source.slice(spentStart, savedStart);
-		const headlineClass = 'mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1';
-		expect(moneyInSection).toContain(headlineClass);
-		expect(spentSection).toContain(headlineClass);
-
-		const titleMatches = source.match(/title=\{t\('cashflow\.colVsYearBeforeTitle'\)\}/g) ?? [];
-		expect(titleMatches).toHaveLength(3);
+		expect(source).toContain('bg-ink-muted');
+		expect(source).toContain('bg-gain');
+		expect(source).toContain('bg-loss');
+		expect(source).not.toContain('bg-ink-muted/50');
+		expect(source).not.toContain('bg-brand');
 	});
 });
 
 describe('Lead.svelte rendering', () => {
-	it('renders unified Spent/Saved share order, headline YoY pills, and no inline toggle', () => {
+	it('renders right-aligned range without visible Overview heading, unified labels, 3 headline YoY pills, and semantic bar colors', () => {
 		setLanguage('en');
 		const totals = makeSaved({
 			income: '12000.00',
@@ -490,12 +553,14 @@ describe('Lead.svelte rendering', () => {
 				totals,
 				yearBefore,
 				currency: 'EUR',
-				range: 'this year so far',
+				range: 'Year to date · 1 Jan – 31 Dec 2026',
 				paidBack: '0.00',
 				salaryMetrics: true
 			}
 		});
 
+		expect(body).toContain('Year to date · 1 Jan – 31 Dec 2026');
+		expect(body).not.toContain('Overview,');
 		expect(body).not.toContain('aria-pressed');
 		expect(body).not.toContain('<button');
 		expect(body).toContain('Salary');
@@ -503,21 +568,27 @@ describe('Lead.svelte rendering', () => {
 		expect(body).not.toContain('Lower than salary');
 		expect(body).toContain('+20% YoY');
 		expect(body).toContain('−8% YoY');
+		expect(body).toContain('+71% YoY');
 		expect(body).toContain('−15.0 pts YoY');
 		expect(body).toContain('−21.2 pts YoY');
 		expect(body).toContain('+15.0 pts YoY');
 		expect(body).toContain('+16.2 pts YoY');
-		expect(body.match(/title="Compared with the same dates a year earlier"/g)).toHaveLength(6);
+		expect(body.match(/title="Compared with the same dates a year earlier"/g)).toHaveLength(7);
 
-		// Unified order: % of total income before % of salary in both Spent and Saved
+		// Unified label and order: % of total income before % of salary in both Spent and Saved
 		const spentIdx = body.indexOf('>Spent<');
 		const savedIdx = body.indexOf('>Saved<');
 		const spentChunk = body.slice(spentIdx, savedIdx);
 		const savedChunk = body.slice(savedIdx);
-		expect(spentChunk.indexOf('of total income')).toBeLessThan(
-			spentChunk.indexOf('of salary spent')
-		);
+		expect(spentChunk).not.toContain('of salary spent');
+		expect(spentChunk.indexOf('of total income')).toBeLessThan(spentChunk.indexOf('of salary'));
 		expect(savedChunk.indexOf('of total income')).toBeLessThan(savedChunk.indexOf('of salary'));
+
+		// Semantic bar classes: solid slate for Spent, teal gain for Saved
+		expect(body).toContain('bg-ink-muted');
+		expect(body).toContain('bg-gain');
+		expect(body).not.toContain('bg-ink-muted/50');
+		expect(body).not.toContain('bg-brand');
 	});
 
 	it('suppresses the salary share pill and explains when Money in < Salary', () => {
@@ -599,13 +670,16 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain(
 			'Inferiore allo stipendio per investimenti o altre entrate in negativo.'
 		);
+		expect(body).not.toContain('dello stipendio speso');
+		expect(body.match(/dello stipendio/g)).toHaveLength(2);
 		expect(body).toContain('−8% a/a');
 		expect(body).toContain('−23% a/a');
+		expect(body).toContain('+2% a/a');
 		expect(body).toContain('−6.4 pt a/a');
 		expect(body).toContain('+6.4 pt a/a');
 		expect(body).toContain('−10.9 pt a/a');
 		expect(body).toContain('−0.5 pt a/a');
-		expect(body.match(/title="Rispetto alle stesse date un anno prima"/g)).toHaveLength(6);
+		expect(body.match(/title="Rispetto alle stesse date un anno prima"/g)).toHaveLength(7);
 		setLanguage('en');
 	});
 
@@ -689,8 +763,10 @@ describe('Lead.svelte rendering', () => {
 		expect(extreme.body).toContain('Savings, or money from earlier, made up the difference.');
 		expect(extreme.body).toContain('paid back.');
 		expect(extreme.body).toContain('+2’567% YoY');
+		expect(extreme.body).toContain('−136% YoY');
 		expect(extreme.body).toContain('+118.8 pts YoY');
 		expect(extreme.body).toContain('bg-loss-soft text-loss');
+		expect(extreme.body).toContain('bg-loss');
 
 		const flat = render(Lead, {
 			props: {

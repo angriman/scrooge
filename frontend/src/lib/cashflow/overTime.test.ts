@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashFlowPeriod } from '#lib/types.js';
-import { GROUPS, PAID_BACK } from './names.js';
+import OverTimeReadout from './OverTimeReadout.svelte';
+import { GROUPS, PAID_BACK, partColors } from './names.js';
 import {
 	incomeKey,
 	MAX_BREAKDOWN_ROWS,
@@ -140,6 +143,32 @@ describe('overTimeDetail', () => {
 		expect(detail.rate_salary).toBe('64.45');
 		expect(detail.rate_12).toBe('52.50');
 		expect(detail.rate_salary_12).toBe('59.10');
+	});
+
+	it('gates rate_salary and rate_salary_12 when salaryMetrics is false across unfiltered and rate-isolated views', () => {
+		const unfiltered = overTimeDetail(period, GROUPS, parts, new Set(), false);
+		expect(unfiltered.rate).toBe('58.00');
+		expect(unfiltered.rate_12).toBe('52.50');
+		expect(unfiltered.rate_salary).toBeNull();
+		expect(unfiltered.rate_salary_12).toBeNull();
+
+		const rateOnly = overTimeDetail(
+			period,
+			GROUPS,
+			parts,
+			new Set([...GROUPS.map(incomeKey), ...parts.map(spendingKey)]),
+			false
+		);
+		expect(rateOnly.rate).toBe('58.00');
+		expect(rateOnly.rate_12).toBe('52.50');
+		expect(rateOnly.rate_salary).toBeNull();
+		expect(rateOnly.rate_salary_12).toBeNull();
+
+		const rateHidden = overTimeDetail(period, GROUPS, parts, new Set([RATE_KEY]), false);
+		expect(rateHidden.rate).toBeNull();
+		expect(rateHidden.rate_12).toBeNull();
+		expect(rateHidden.rate_salary).toBeNull();
+		expect(rateHidden.rate_salary_12).toBeNull();
 	});
 });
 
@@ -407,12 +436,19 @@ describe('overTimeSegmentOpacity and overTimeRateOpacity', () => {
 });
 
 describe('OverTime component wiring contracts', () => {
-	it('wires interactive breakdown readout, bidirectional legend highlight, pin/Escape dismissal, and state resets', () => {
+	it('wires widened breakdown readout, removes static bottom summary line, passes salaryMetrics, and preserves interactions', () => {
 		const source = readFileSync(new URL('./OverTime.svelte', import.meta.url), 'utf8');
+		expect(source).toContain('salaryMetrics = true');
+		expect(source).toContain('overTimeDetail(period, GROUPS, parts, hidden, salaryMetrics)');
+		expect(source).toContain('OverTimeReadout');
 		expect(source).toContain('highlighted={resolvedSeries}');
 		expect(source).toContain('pinned={pinnedSeries !== null}');
 		expect(source).toContain('onhover={(key) => (legendHovered = key)}');
 		expect(source).toContain('data-chart-readout');
+		expect(source).toContain('min-w-52');
+		expect(source).toContain('sm:min-w-64');
+		expect(source).toContain('sm:max-w-80');
+		expect(source).toContain('px-3 py-2.5');
 		expect(source).toContain('data-chart-slice={key}');
 		expect(source).toContain('placeHoverReadout');
 		expect(source).toContain('canHighlightSlices');
@@ -426,5 +462,151 @@ describe('OverTime component wiring contracts', () => {
 		expect(source).toContain('hoveredSeries = null;');
 		expect(source).toContain('pinnedSeries = null;');
 		expect(source).toContain('legendHovered = null;');
+		// Static bottom summary line is removed
+		expect(source).not.toContain('cashflow.inShort');
+		expect(source).not.toContain('cashflow.outShort');
+		expect(source).not.toContain('activePeriod');
+	});
+});
+
+describe('OverTimeReadout.svelte rendering', () => {
+	const parts = ['Housing', 'Food', 'Other'];
+	const colors = partColors(parts);
+
+	it('renders Saved, Rate, 12-month rate, On salary, and 12-month on salary in EN and IT', () => {
+		setLanguage('en');
+		const period = makePeriod();
+		const detail = overTimeDetail(period, GROUPS, parts, new Set(), true);
+		const breakdown = overTimeBreakdown(period, GROUPS, parts, new Set());
+		const { body } = render(OverTimeReadout, {
+			props: {
+				periodName: 'June 2026',
+				detail,
+				breakdown,
+				colors,
+				currency: 'EUR',
+				activeSeries: null
+			}
+		});
+
+		expect(body).toContain('June 2026');
+		expect(body).toContain('Saved');
+		expect(body).toContain('Rate');
+		expect(body).toContain('58%');
+		expect(body).toContain('12-month rate');
+		expect(body).toContain('53%');
+		expect(body).toContain('On salary');
+		expect(body).toContain('64%');
+		expect(body).toContain('12-month on salary');
+		expect(body).toContain('59%');
+		expect(body).toContain('Came in');
+		expect(body).toContain('Went out');
+		expect(body).not.toContain('No income or spending in this period.');
+
+		setLanguage('it');
+		try {
+			const itRender = render(OverTimeReadout, {
+				props: {
+					periodName: 'Giugno 2026',
+					detail,
+					breakdown,
+					colors,
+					currency: 'EUR',
+					activeSeries: null
+				}
+			});
+			expect(itRender.body).toContain('Giugno 2026');
+			expect(itRender.body).toContain('Risparmi');
+			expect(itRender.body).toContain('Tasso');
+			expect(itRender.body).toContain('Tasso 12 mesi');
+			expect(itRender.body).toContain('Su stipendio');
+			expect(itRender.body).toContain('12 mesi su stipendio');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('hides salary rate rows when salaryMetrics is false while keeping Rate and 12-month rate', () => {
+		setLanguage('en');
+		const period = makePeriod();
+		const detail = overTimeDetail(period, GROUPS, parts, new Set(), false);
+		const breakdown = overTimeBreakdown(period, GROUPS, parts, new Set());
+		const { body } = render(OverTimeReadout, {
+			props: {
+				periodName: 'June 2026',
+				detail,
+				breakdown,
+				colors,
+				currency: 'EUR',
+				activeSeries: null
+			}
+		});
+
+		expect(body).toContain('Rate');
+		expect(body).toContain('12-month rate');
+		expect(body).not.toContain('On salary');
+		expect(body).not.toContain('12-month on salary');
+	});
+
+	it('styles negative Saved in text-loss, dims rates when another series is active, and handles empty vs rate-only periods', () => {
+		setLanguage('en');
+		const deficitPeriod = makePeriod({
+			income: '1000.00',
+			spent: '1500.00',
+			saved: '-500.00',
+			rate: '-50.0'
+		});
+		const deficitRender = render(OverTimeReadout, {
+			props: {
+				periodName: 'June 2026',
+				detail: overTimeDetail(deficitPeriod, GROUPS, parts, new Set(), true),
+				breakdown: overTimeBreakdown(deficitPeriod, GROUPS, parts, new Set()),
+				colors,
+				currency: 'EUR',
+				activeSeries: incomeKey('Work')
+			}
+		});
+		expect(deficitRender.body).toContain('text-loss');
+		expect(deficitRender.body).toContain('opacity-55');
+
+		// Rate isolated (bars hidden, rates visible) must NOT show empty-period message
+		const rateHidden = new Set([...GROUPS.map(incomeKey), ...parts.map(spendingKey)]);
+		const rateIsolated = render(OverTimeReadout, {
+			props: {
+				periodName: 'June 2026',
+				detail: overTimeDetail(makePeriod(), GROUPS, parts, rateHidden, true),
+				breakdown: overTimeBreakdown(makePeriod(), GROUPS, parts, rateHidden),
+				colors,
+				currency: 'EUR',
+				activeSeries: RATE_KEY
+			}
+		});
+		expect(rateIsolated.body).toContain('12-month rate');
+		expect(rateIsolated.body).not.toContain('No income or spending in this period.');
+		expect(rateIsolated.body).not.toContain('opacity-55');
+
+		// Truly empty period with no bars and no rates shows empty-period message
+		const emptyPeriod = makePeriod({
+			income: '0.00',
+			spent: '0.00',
+			saved: '0.00',
+			rate: null,
+			rate_salary: null,
+			rate_12: null,
+			rate_salary_12: null,
+			earned_by: { Work: '0.00', Investments: '0.00', Other: '0.00' },
+			spent_by: { Housing: '0.00', Food: '0.00', Other: '0.00' }
+		});
+		const emptyRender = render(OverTimeReadout, {
+			props: {
+				periodName: 'June 2026',
+				detail: overTimeDetail(emptyPeriod, GROUPS, parts, new Set(), true),
+				breakdown: overTimeBreakdown(emptyPeriod, GROUPS, parts, new Set()),
+				colors,
+				currency: 'EUR',
+				activeSeries: null
+			}
+		});
+		expect(emptyRender.body).toContain('No income or spending in this period.');
 	});
 });

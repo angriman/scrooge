@@ -45,8 +45,8 @@ dialog.
 		/** What the headline is of: `Net worth`, `Anna’s net worth`. */
 		title: string;
 		currency: string;
-		/** The last day the statements of those shown cover, when it is before the last day and
-		 * not after the header's "Complete up to" day (`statementsUpTo`). */
+		/** The monthly-statement floor shared with the header (`statementsUpTo`), when the latest
+		 * valuation extends beyond it. */
 		through: string | null;
 		range: Range;
 		onrange: (range: Range) => void;
@@ -138,6 +138,11 @@ dialog.
 					through ? t('overview.statementsUpTo', { date: day(through) }) : ''
 				}`
 	);
+	const whenTitle = $derived(
+		!hovered && through
+			? t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })
+			: whenText
+	);
 
 	// What the headline adds up: the fewer names, whether those left out or those kept.
 	const shownTitle = $derived(
@@ -228,7 +233,7 @@ dialog.
 		/>
 		<p
 			class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
-			title={whenText}
+			title={whenTitle}
 		>
 			{whenText}
 		</p>
@@ -300,7 +305,7 @@ dialog.
 			</div>
 		</div>
 		<!-- Reserve a fixed 2-row legend slot with clear spacing below the graph frame so switching breakdowns or toggling pills never shifts card height. -->
-		<div class="mt-4 h-20 overflow-y-auto px-5 pb-4" data-legend-box>
+		<div class="mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4" data-legend-box>
 			<SeriesLegend
 				items={legendItems}
 				{hidden}

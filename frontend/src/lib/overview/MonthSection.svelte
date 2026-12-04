@@ -69,13 +69,11 @@ read as complete.
 			? t('monthSection.ytdTitle', { year: recap.first.slice(0, 4) })
 			: monthName(recap.month)
 	);
-	const movedNote = $derived(
-		recap.ytd ? t('monthSection.movedNoteYtd') : t('monthSection.movedNote')
-	);
-	const spendingNote = $derived(
+	const showTwelveMonthRate = $derived(!(recap.ytd && recap.months >= 12 && recap.over));
+	const vsUsualTitle = $derived(
 		recap.ytd && recap.months > 1
-			? t('monthSection.spendingNoteYtd', { months: recap.months })
-			: t('monthSection.spendingNote')
+			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
+			: t('common.vsUsualTitle')
 	);
 
 	const step = (month: string | null, key: MessageKey) =>
@@ -193,7 +191,7 @@ read as complete.
 		aria-busy={loading}
 		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
 	>
-		<Panel title={t('monthSection.movedTitle')} note={movedNote}>
+		<Panel title={t('monthSection.movedTitle')}>
 			{#if recap.before !== null && recap.other !== null}
 				<MonthBridge
 					before={recap.before}
@@ -210,7 +208,12 @@ read as complete.
 					{recap.ytd ? t('monthSection.historyStartsYear') : t('monthSection.historyStarts')}
 				</p>
 			{/if}
-			<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
+			<dl
+				class={cn(
+					'mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3',
+					showTwelveMonthRate ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+				)}
+			>
 				<div>
 					<dt class="text-caption text-ink-muted">{t('monthSection.saved')}</dt>
 					<dd class="text-title">
@@ -226,28 +229,44 @@ read as complete.
 						</dd>
 					{/if}
 				</div>
-				<div>
-					<dt class="text-caption text-ink-muted">{t('monthSection.twelveMonthRate')}</dt>
-					<dd class="text-title">
-						{recap.rate_year === null ? '–' : percent(recap.rate_year, 0)}
-					</dd>
-					{#if recap.rate_salary_year !== null}
-						<dd class="text-caption text-ink-secondary">
-							{t('monthSection.ofSalaryYear', { rate: percent(recap.rate_salary_year, 0) })}
+				{#if showTwelveMonthRate}
+					<div>
+						<dt class="text-caption text-ink-muted" title={t('monthSection.twelveMonthRateTitle')}>
+							{t('monthSection.twelveMonthRate')}
+						</dt>
+						<dd class="text-title">
+							{recap.rate_year === null ? '–' : percent(recap.rate_year, 0)}
 						</dd>
-					{/if}
-				</div>
+						{#if recap.rate_salary_year !== null}
+							<dd class="text-caption text-ink-secondary">
+								{t('monthSection.ofSalaryYear', { rate: percent(recap.rate_salary_year, 0) })}
+							</dd>
+						{/if}
+					</div>
+				{/if}
 			</dl>
 		</Panel>
 
-		<Panel title={t('monthSection.spendingTitle')} note={spendingNote}>
+		<Panel title={t('monthSection.spendingTitle')}>
 			{#snippet actions()}
 				<span class="text-title"
 					><Amount value={recap.spent} currency={recap.currency} places={0} /></span
 				>
 			{/snippet}
 			{#if listed.length}
-				<ul class="grid grid-cols-[minmax(0,auto)_1fr_auto_4.5rem] items-center gap-x-3 gap-y-2.5">
+				<div
+					class="mb-2 grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 border-b border-line pb-1.5 text-caption font-medium text-ink-muted"
+				>
+					<span></span>
+					<span></span>
+					<span></span>
+					<span class="text-right whitespace-nowrap" title={vsUsualTitle}>
+						{t('common.vsUsual')}
+					</span>
+				</div>
+				<ul
+					class="grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 gap-y-2.5"
+				>
 					{#each listed as category (category.name)}
 						{@const against =
 							category.against_usual === null ? null : approximate(category.against_usual)}
@@ -262,7 +281,7 @@ read as complete.
 							<span class="text-right"><Amount value={category.spent} places={0} /></span>
 							<span
 								class={cn(
-									'text-right text-small',
+									'text-right text-small whitespace-nowrap',
 									against === null || Math.abs(against) < AS_USUAL
 										? 'text-ink-muted'
 										: against > 0

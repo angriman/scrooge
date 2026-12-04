@@ -1,7 +1,7 @@
 // Helpers for the overview allocation card: breakdown modes, zero-balance cash filtering,
 // negative-cash detection, and screen-reader labels.
 
-import { money, percent } from '#lib/format/number.js';
+import { approximate, money, percent } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { CashPart, Part } from '#lib/types.js';
 
@@ -58,4 +58,19 @@ export function visibleCashParts(parts: readonly CashPart[]): CashPart[] {
 /** Whether any visible cash currency has a negative native balance. */
 export function hasNegativeCash(parts: readonly CashPart[]): boolean {
 	return visibleCashParts(parts).some((part) => part.native.trim().startsWith('-'));
+}
+
+/** Sort allocation slices by share descending, keeping negative balances/debts at the bottom.
+ * Falls back to (and tie-breaks on) converted `value` descending when shares are `null` or equal. */
+export function sortAllocationSlices<T extends AllocationSlice>(slices: readonly T[]): T[] {
+	return [...slices].sort((a, b) => {
+		const aNeg = approximate(a.value) < 0;
+		const bNeg = approximate(b.value) < 0;
+		if (aNeg !== bNeg) return aNeg ? 1 : -1;
+		if (a.share !== null && b.share !== null) {
+			const byShare = approximate(b.share) - approximate(a.share);
+			if (byShare !== 0) return byShare;
+		}
+		return approximate(b.value) - approximate(a.value);
+	});
 }
