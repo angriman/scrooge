@@ -494,7 +494,7 @@ def test_categories_list_the_taxonomy_then_what_is_added(
     assert listed[categories.FEES, "expenses"].built_in
     assert listed[categories.SALARY, "income"].built_in
     assert listed[categories.STOCK_VESTING, "income"].built_in
-    assert listed[categories.STOCK_VESTING, "income"].name == "RSU / Stock vesting"
+    assert listed[categories.STOCK_VESTING, "income"].name == "RSU"
     assert not listed[categories.OWN_TRANSFER, "transfer"].built_in
     assert listed["shipping", "expenses"] == settings.ListedCategory(
         "shipping", "Shipping", "expenses", "Transport", False, 1
@@ -555,8 +555,9 @@ def test_seeded_expense_and_transfer_categories_can_be_renamed_moved_merged_and_
     [
         (categories.FEES, "Commissioni", "is built in"),
         (categories.SALARY, "Pay", "is built in"),
-        (categories.STOCK_VESTING, "RSU", "is built in"),
-        ("RSU / Stock vesting", "RSU", "is built in"),
+        (categories.STOCK_VESTING, "Equity", "is built in"),
+        ("RSU", "Equity", "is built in"),
+        ("RSU / Stock vesting", "Equity", "is built in"),
         ("Nothing", "Cibo", "no category 'Nothing'"),
         ("Prestiti", categories.GROCERIES, "already a category 'Groceries'"),
         ("Prestiti", "  ", "needs a name"),

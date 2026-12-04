@@ -398,11 +398,11 @@ def test_stock_vesting_is_grouped_under_work_as_a_separate_source() -> None:
         owner=OWNER,
         currency="CHF",
     )
-    # Period.groups sums Salary + RSU / Stock vesting into Work.
+    # Period.groups sums Salary + RSU into Work.
     assert shown.periods[0].groups == groups("7500", "500")
     # 12-month employer share includes both Salary (60000) and Stock vesting (2500) over 63000.
     assert shown.periods[0].employer == Decimal(62500) / 63000
-    # Sources list Salary and RSU / Stock vesting as separate rows under Work.
+    # Sources list Salary and RSU as separate rows under Work.
     assert [(s.group, s.leaf, s.total) for s in shown.sources] == [
         (income.WORK, categories.SALARY, Decimal("5000.00")),
         (income.WORK, categories.STOCK_VESTING, Decimal("2500.00")),

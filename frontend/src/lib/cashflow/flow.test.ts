@@ -128,7 +128,7 @@ describe('Cash Flow Sankey graph builder', () => {
 		expect(household).toEqual(householdBefore);
 		expect(householdGraph).not.toBe(memberGraph);
 		expect(householdGraph.nodes.map((node) => node.id)).toEqual([
-			'Work',
+			'Salary',
 			'Investments',
 			FLOW_IN,
 			'Housing',
@@ -136,16 +136,215 @@ describe('Cash Flow Sankey graph builder', () => {
 			FLOW_SAVED
 		]);
 		expect(memberGraph.nodes.map((node) => node.id)).toEqual([
-			'Work',
+			'Salary',
 			FLOW_IN,
 			'Banking',
 			FLOW_SAVED
 		]);
 		expect(memberGraph.links).toEqual([
-			{ source: 'Work', target: FLOW_IN, value: 2500 },
+			{ source: 'Salary', target: FLOW_IN, value: 2500 },
 			{ source: FLOW_IN, target: 'Banking', value: 200 },
 			{ source: FLOW_IN, target: FLOW_SAVED, value: 2300 }
 		]);
+	});
+
+	it('splits Work into direct Salary and RSU nodes with stepped gain shades while keeping Investments and Other grouped', () => {
+		const report = makeReport({
+			totals: {
+				income: '10500.00',
+				spent: '3000.00',
+				saved: '7500.00',
+				rate: '71.429',
+				from_work: '57.143',
+				work: '6000.00',
+				rate_salary: '125.000'
+			},
+			sources: [
+				{
+					group: 'Work',
+					name: 'Salary',
+					count: 3,
+					total: '6000.00',
+					monthly: '2000.00',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Work',
+					name: 'RSU',
+					count: 1,
+					total: '2000.00',
+					monthly: '666.67',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Investments',
+					name: 'Dividends',
+					count: 2,
+					total: '1200.00',
+					monthly: '400.00',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Investments',
+					name: 'Interest',
+					count: 2,
+					total: '800.00',
+					monthly: '266.67',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Other',
+					name: 'Refunds',
+					count: 1,
+					total: '500.00',
+					monthly: '166.67',
+					usual: null,
+					year_before: null
+				}
+			]
+		});
+
+		const graph = buildFlowGraph(report, partColors(report.parts));
+		expect(graph.nodes.map((node) => node.id)).toEqual([
+			'Salary',
+			'RSU',
+			'Investments',
+			'Other',
+			FLOW_IN,
+			'Housing',
+			'Groceries',
+			FLOW_SAVED
+		]);
+		expect(graph.nodes.find((n) => n.id === 'Salary')?.fill).toBe(
+			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))'
+		);
+		expect(graph.nodes.find((n) => n.id === 'RSU')?.fill).toBe(
+			'color-mix(in srgb, var(--gain) 82%, var(--surface-panel))'
+		);
+		expect(graph.nodes.find((n) => n.id === 'Investments')?.fill).toBe(
+			'color-mix(in srgb, var(--gain) 65%, var(--surface-panel))'
+		);
+		expect(graph.nodes.find((n) => n.id === 'Other')?.fill).toBe(
+			'color-mix(in srgb, var(--gain) 35%, var(--surface-panel))'
+		);
+		expect(graph.links).toEqual([
+			{ source: 'Salary', target: FLOW_IN, value: 6000 },
+			{ source: 'RSU', target: FLOW_IN, value: 2000 },
+			{ source: 'Investments', target: FLOW_IN, value: 2000 },
+			{ source: 'Other', target: FLOW_IN, value: 500 },
+			{ source: FLOW_IN, target: 'Housing', value: 2100 },
+			{ source: FLOW_IN, target: 'Groceries', value: 900 },
+			{ source: FLOW_IN, target: FLOW_SAVED, value: 7500 }
+		]);
+
+		const details = buildFlowDetails(report);
+		expect(details.has('Work')).toBe(false);
+		expect(details.get('Salary')).toEqual({
+			id: 'Salary',
+			label: 'Salary',
+			role: 'income',
+			amount: '6000.00',
+			pctOfIncome: '57.1',
+			pctOfSpent: null,
+			pctOfFlow: '57.1'
+		});
+		expect(details.get('RSU')).toEqual({
+			id: 'RSU',
+			label: 'RSU',
+			role: 'income',
+			amount: '2000.00',
+			pctOfIncome: '19.0',
+			pctOfSpent: null,
+			pctOfFlow: '19.0'
+		});
+		expect(details.get('Investments')?.amount).toBe('2000.00');
+		expect(details.get('Other')?.amount).toBe('500.00');
+	});
+
+	it('omits zero-value Work leaves, preserves extra Work leaves and ordering, and handles localized Stipendio', () => {
+		const report = makeReport({
+			sources: [
+				{
+					group: 'Work',
+					name: 'RSU',
+					count: 1,
+					total: '4500.00',
+					monthly: '1500.00',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Work',
+					name: 'Stipendio',
+					count: 3,
+					total: '3500.00',
+					monthly: '1166.67',
+					usual: null,
+					year_before: null
+				},
+				{
+					group: 'Work',
+					name: 'Zero vest',
+					count: 0,
+					total: '0.00',
+					monthly: '0.00',
+					usual: '200.00',
+					year_before: null
+				},
+				{
+					group: 'Work',
+					name: 'Bonus',
+					count: 1,
+					total: '500.00',
+					monthly: '166.67',
+					usual: null,
+					year_before: null
+				}
+			]
+		});
+
+		const graph = buildFlowGraph(report, partColors(report.parts));
+		const leftNodes = graph.nodes.filter((n) =>
+			graph.links.some((l) => l.source === n.id && l.target === FLOW_IN)
+		);
+		expect(leftNodes.map((n) => n.id)).toEqual(['RSU', 'Stipendio', 'Bonus']);
+		expect(leftNodes.map((n) => n.fill)).toEqual([
+			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))',
+			'color-mix(in srgb, var(--gain) 82%, var(--surface-panel))',
+			'color-mix(in srgb, var(--gain) 72%, var(--surface-panel))'
+		]);
+
+		const singleWork = makeReport({
+			sources: [
+				{
+					group: 'Work',
+					name: 'Salary',
+					count: 0,
+					total: '0.00',
+					monthly: '0.00',
+					usual: '2000.00',
+					year_before: null
+				},
+				{
+					group: 'Work',
+					name: 'RSU',
+					count: 1,
+					total: '2000.00',
+					monthly: '666.67',
+					usual: null,
+					year_before: null
+				}
+			]
+		});
+		const singleGraph = buildFlowGraph(singleWork, partColors(singleWork.parts));
+		expect(singleGraph.nodes.find((n) => n.id === 'Salary')).toBeUndefined();
+		expect(singleGraph.nodes.find((n) => n.id === 'RSU')?.fill).toBe(
+			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))'
+		);
 	});
 
 	it('adds a From savings node when spending exceeds income and omits Saved', () => {
@@ -186,9 +385,9 @@ describe('Cash Flow Sankey graph builder', () => {
 		});
 
 		const graph = buildFlowGraph(deficit, partColors(deficit.parts));
-		expect(graph.nodes.map((node) => node.id)).toEqual(['Work', FLOW_DRAWN, FLOW_IN, 'Travel']);
+		expect(graph.nodes.map((node) => node.id)).toEqual(['Salary', FLOW_DRAWN, FLOW_IN, 'Travel']);
 		expect(graph.links).toEqual([
-			{ source: 'Work', target: FLOW_IN, value: 1000 },
+			{ source: 'Salary', target: FLOW_IN, value: 1000 },
 			{ source: FLOW_DRAWN, target: FLOW_IN, value: 600 },
 			{ source: FLOW_IN, target: 'Travel', value: 1600 }
 		]);
@@ -312,9 +511,9 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		const report = makeReport();
 		const details = buildFlowDetails(report);
 
-		expect(details.get('Work')).toEqual({
-			id: 'Work',
-			label: 'Work',
+		expect(details.get('Salary')).toEqual({
+			id: 'Salary',
+			label: 'Salary',
 			role: 'income',
 			amount: '6000.00',
 			pctOfIncome: '75.0',
@@ -426,8 +625,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			pctOfSpent: null,
 			pctOfFlow: '100.0'
 		});
-		expect(details.get('Work')?.pctOfIncome).toBe('100.0');
-		expect(details.get('Work')?.pctOfFlow).toBe('62.5');
+		expect(details.get('Salary')?.pctOfIncome).toBe('100.0');
+		expect(details.get('Salary')?.pctOfFlow).toBe('62.5');
 		expect(details.get('Travel')?.pctOfSpent).toBe('100.0');
 		expect(details.get('Travel')?.pctOfIncome).toBe('160.0');
 	});
@@ -513,8 +712,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		const details = buildFlowDetails(report);
 		// Positive income group never exceeds 100%, while Saved matches Lead.svelte against totals.income.
 		expect(details.has('Investments')).toBe(false);
-		expect(details.get('Work')?.amount).toBe('6000.40');
-		expect(details.get('Work')?.pctOfIncome).toBe('100.0');
+		expect(details.get('Salary')?.amount).toBe('6000.40');
+		expect(details.get('Salary')?.pctOfIncome).toBe('100.0');
 		expect(details.get(FLOW_SAVED)?.amount).toBe('98.50');
 		expect(details.get(FLOW_SAVED)?.pctOfIncome).toBe('1.8');
 		// Categories 9 (200.15) + 10 (100.15) = 300.30 exactly.
@@ -539,8 +738,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		const details = buildFlowDetails(report);
 		expect(details.get(FLOW_IN)?.amount).toBe('8000.00');
 		expect(details.get(FLOW_IN)?.pctOfIncome).toBe('100.0');
-		expect(details.get('Work')?.pctOfIncome).toBe('75.0');
-		expect(details.get('Work')?.pctOfFlow).toBe('75.0');
+		expect(details.get('Salary')?.pctOfIncome).toBe('75.0');
+		expect(details.get('Salary')?.pctOfFlow).toBe('75.0');
 		expect(details.get(FLOW_SAVED)?.pctOfIncome).toBe('67.5');
 	});
 
@@ -551,13 +750,13 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		expect(resolveFlowHighlight(null, graph).activeId).toBeNull();
 		expect(resolveFlowHighlight('Unknown', graph).activeId).toBeNull();
 
-		expect(flowLinkFocusId('Work', FLOW_IN)).toBe('Work');
+		expect(flowLinkFocusId('Salary', FLOW_IN)).toBe('Salary');
 		expect(flowLinkFocusId(FLOW_IN, 'Housing')).toBe('Housing');
 
-		const incomeHit = resolveFlowHighlight('Work', graph);
-		expect(incomeHit.activeId).toBe('Work');
-		expect([...incomeHit.nodes]).toEqual(['Work', FLOW_IN]);
-		expect([...incomeHit.links]).toEqual([`Work->${FLOW_IN}`]);
+		const incomeHit = resolveFlowHighlight('Salary', graph);
+		expect(incomeHit.activeId).toBe('Salary');
+		expect([...incomeHit.nodes]).toEqual(['Salary', FLOW_IN]);
+		expect([...incomeHit.links]).toEqual([`Salary->${FLOW_IN}`]);
 
 		const expenseHit = resolveFlowHighlight('Housing', graph);
 		expect([...expenseHit.nodes].sort()).toEqual(['Housing', FLOW_IN].sort());

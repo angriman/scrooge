@@ -1,9 +1,102 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { CashFlowReport } from '#lib/types.js';
+import Income from './Income.svelte';
+import Spending from './Spending.svelte';
 import { summarizeIncomeGroups, type IncomeSource } from './income.js';
+import { partColors } from './names.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const incomeSource = readFileSync(new URL('./Income.svelte', import.meta.url), 'utf8');
 const spendingSource = readFileSync(new URL('./Spending.svelte', import.meta.url), 'utf8');
+
+function makeReport(): CashFlowReport {
+	return {
+		currency: 'CHF',
+		totals: {
+			income: '8000.00',
+			spent: '3000.00',
+			saved: '5000.00',
+			rate: '62.500',
+			from_work: '75.000',
+			work: '6000.00',
+			rate_salary: '83.333'
+		},
+		year_before: null,
+		periods: [],
+		parts: ['Home', 'Food'],
+		months: 3,
+		paid_back: '0.00',
+		categories: [
+			{
+				name: 'Home',
+				count: 3,
+				spent: '2100.00',
+				share: '70.0',
+				monthly: '700.00',
+				usual: '700.00',
+				year_before: '2050.00',
+				leaves: []
+			},
+			{
+				name: 'Food',
+				count: 120,
+				spent: '900.00',
+				share: '30.0',
+				monthly: '300.00',
+				usual: '280.00',
+				year_before: '850.00',
+				leaves: []
+			}
+		],
+		merchants: [
+			{
+				name: 'Landlord AG',
+				category: 'Home',
+				count: 3,
+				spent: '2100.00',
+				first: '2026-07-01',
+				last: '2026-09-01'
+			},
+			{
+				name: 'Migros',
+				category: 'Food',
+				count: 24,
+				spent: '900.00',
+				first: '2026-07-03',
+				last: '2026-09-28'
+			}
+		],
+		other_merchants: { count: 0, spent: '0.00' },
+		sources: [
+			{
+				group: 'Work',
+				name: 'Salary',
+				count: 3,
+				total: '6000.00',
+				monthly: '2000.00',
+				usual: '2000.00',
+				year_before: '5800.00'
+			},
+			{
+				group: 'Work',
+				name: 'RSU',
+				count: 1,
+				total: '2000.00',
+				monthly: '666.67',
+				usual: null,
+				year_before: null
+			}
+		],
+		through: '2026-09-30',
+		paid_by: null
+	};
+}
 
 function makeSource(overrides: Partial<IncomeSource> = {}): IncomeSource {
 	return {
@@ -114,15 +207,82 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(button).not.toContain('rounded-[2px]');
 	});
 
-	it('wires cashflow.spendingNote and shared comparison header tooltips in both Income.svelte and Spending.svelte', () => {
+	it('replaces panel notes with discoverable column header tooltips in Income.svelte and Spending.svelte', () => {
 		for (const svelte of [incomeSource, spendingSource]) {
-			expect(svelte).toContain("t('cashflow.spendingNote')");
+			expect(svelte).not.toContain("t('cashflow.spendingNote')");
+			expect(svelte).not.toContain("t('cashflow.topPlacesNote')");
 			expect(svelte).toContain("title={t('cashflow.colPerMonthTitle')}");
 			expect(svelte).toContain("title={t('common.vsUsualTitle')}");
 			expect(svelte).toContain("t('common.vsUsual')");
 			expect(svelte).toContain("title={t('common.yoyTitle')}");
 			expect(svelte).toContain("t('common.yoy')");
 			expect(svelte).toContain("t('common.yoyPct'");
+			expect(svelte).toContain('cursor-help');
+			expect(svelte).toContain('justify-self-end');
+			expect(svelte).toContain('decoration-dotted');
+			expect(svelte).toContain('decoration-line-strong');
+			expect(svelte).toContain('underline-offset-4');
 		}
+	});
+
+	it('wires Top payees naming, PAYEES_GRID, and aligned CadenceChip in Spending.svelte', () => {
+		expect(spendingSource).toContain("import CadenceChip from '#lib/ui/CadenceChip.svelte';");
+		expect(spendingSource).toContain('PAYEES_GRID');
+		expect(spendingSource).not.toContain('PLACES_GRID');
+		expect(spendingSource).toContain("t('cashflow.tabTopPayees')");
+		expect(spendingSource).toContain("t('cashflow.colPayee')");
+		expect(spendingSource).not.toContain("t('cashflow.tabTopPlaces')");
+		expect(spendingSource).not.toContain("t('cashflow.colPlace')");
+		expect(spendingSource).toContain('md:grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)]');
+		expect(spendingSource).toContain('<CadenceChip {every} class="md:justify-self-start" />');
+	});
+
+	it('renders aligned count sub-columns, tooltips, and Top payees tabs in EN and IT', () => {
+		const report = makeReport();
+		const colors = partColors(report.parts);
+
+		const incomeHtml = render(Income, {
+			props: { report, onselect: () => {} }
+		}).body;
+		expect(incomeHtml).toContain('md:grid md:grid-cols-[minmax(0,1fr)_auto]');
+		expect(incomeHtml).toContain('md:text-right');
+		expect(incomeHtml).toContain('RSU');
+		expect(incomeHtml).toContain('3×');
+		expect(incomeHtml).toContain('1×');
+		expect(incomeHtml).toContain('title="Monthly average over the selected period"');
+		expect(incomeHtml).toContain(
+			'title="Compared with the usual month (median of the 12 preceding months)"'
+		);
+		expect(incomeHtml).toContain('title="Compared with the same dates a year earlier"');
+		expect(incomeHtml).not.toContain('Per month is the monthly average over the selected period');
+
+		const spendingEn = render(Spending, {
+			props: {
+				report,
+				colors,
+				recurrences: new Map<string, 'monthly' | 'yearly'>([['landlord ag', 'monthly']]),
+				onselectCategory: () => {},
+				onselectMerchant: () => {}
+			}
+		}).body;
+		expect(spendingEn).toContain('md:grid md:grid-cols-[auto_minmax(0,1fr)_auto]');
+		expect(spendingEn).toContain('md:text-right');
+		expect(spendingEn).toContain('120×');
+		expect(spendingEn).toContain('Top payees');
+		expect(spendingEn).not.toContain('Top places');
+		expect(spendingEn).not.toContain('The places most was spent at over these months.');
+		expect(spendingEn).not.toContain('Per month is the monthly average over the selected period');
+
+		setLanguage('it');
+		const spendingIt = render(Spending, {
+			props: {
+				report,
+				colors,
+				onselectCategory: () => {},
+				onselectMerchant: () => {}
+			}
+		}).body;
+		expect(spendingIt).toContain('Principali beneficiari');
+		expect(spendingIt).toContain('title="Media mensile nel periodo selezionato"');
 	});
 });

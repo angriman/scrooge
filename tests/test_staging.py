@@ -2129,6 +2129,7 @@ def test_a_category_can_be_added_under_a_group_of_its_own_an_old_one_income_or_t
         (("Spesa", "expenses", ""), "there is already a category 'Spesa'"),  # its Italian name
         ((categories.SALARY, "income", ""), "there is already a category 'salary'"),
         ((categories.STOCK_VESTING, "income", ""), "there is already a category 'stock_vesting'"),
+        (("RSU", "income", ""), "there is already a category 'RSU'"),
         (
             ("RSU / Stock vesting", "income", ""),
             "there is already a category 'RSU / Stock vesting'",

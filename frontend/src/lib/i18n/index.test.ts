@@ -72,13 +72,8 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
-	test('clarifies cash flow per-month, usual-month, and year-before copy in English and Italian', () => {
+	test('clarifies cash flow per-month, usual-month, year-before, and top payees copy in English and Italian', () => {
 		setLanguage('en');
-		expect(t('cashflow.spendingNote')).toContain('monthly average over the selected period');
-		expect(t('cashflow.spendingNote')).toContain(
-			'median month of the 12 months before the selected period'
-		);
-		expect(t('cashflow.spendingNote')).toContain('same dates a year earlier');
 		expect(t('cashflow.colPerMonth')).toBe('Per month');
 		expect(t('common.vsUsual')).toBe('vs usual');
 		expect(t('common.yoy')).toBe('YoY');
@@ -90,13 +85,11 @@ describe('i18n', () => {
 			'Compared with the usual month (median of the 12 preceding months)'
 		);
 		expect(t('common.yoyTitle')).toBe('Compared with the same dates a year earlier');
+		expect(t('cashflow.tabTopPayees')).toBe('Top payees');
+		expect(t('cashflow.colPayee')).toBe('Payee');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('See transactions for this payee');
 
 		setLanguage('it');
-		expect(t('cashflow.spendingNote')).toContain('media mensile nel periodo selezionato');
-		expect(t('cashflow.spendingNote')).toContain(
-			'mese mediano dei 12 mesi precedenti il periodo selezionato'
-		);
-		expect(t('cashflow.spendingNote')).toContain('stesse date un anno prima');
 		expect(t('cashflow.colPerMonth')).toBe('Al mese');
 		expect(t('common.vsUsual')).toBe('vs abituale');
 		expect(t('common.yoy')).toBe('a/a');
@@ -108,30 +101,43 @@ describe('i18n', () => {
 			'Rispetto al mese abituale (mediana dei 12 mesi precedenti)'
 		);
 		expect(t('common.yoyTitle')).toBe('Rispetto alle stesse date un anno prima');
+		expect(t('cashflow.tabTopPayees')).toBe('Principali beneficiari');
+		expect(t('cashflow.colPayee')).toBe('Beneficiario');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo beneficiario');
 
 		setLanguage('en');
 	});
 
-	test('clarifies cash salary vs RSU / Stock vesting copy in English and Italian', () => {
+	test('clarifies cash salary vs RSU copy in English and Italian', () => {
 		setLanguage('en');
 		expect(t('cashflow.salaryTitle')).toContain('Cash salary');
-		expect(t('cashflow.salaryTitle')).toContain('RSU / Stock vesting');
+		expect(t('cashflow.salaryTitle')).toContain('RSU');
+		expect(t('cashflow.salaryTitle')).not.toContain('RSU / Stock vesting');
 		expect(t('cashflow.colPctSalaryTitle')).toContain('cash salary');
-		expect(t('cashflow.colPctSalaryTitle')).toContain('RSU / Stock vesting');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('RSU');
+		expect(t('cashflow.colPctSalaryTitle')).not.toContain('RSU / Stock vesting');
 		expect(t('cashflow.tableNote')).toContain('cash salary');
+		expect(t('cashflow.tableNote')).toContain('RSU');
 		expect(t('cashflow.tableNote')).toContain('Work');
+		expect(t('cashflow.tableNote')).not.toContain('RSU / Stock vesting');
 		expect(t('settings.cashflowSalaryHint')).toContain('cash salary');
-		expect(t('settings.cashflowSalaryHint')).toContain('RSU / Stock vesting');
+		expect(t('settings.cashflowSalaryHint')).toContain('RSU');
+		expect(t('settings.cashflowSalaryHint')).not.toContain('RSU / Stock vesting');
 
 		setLanguage('it');
 		expect(t('cashflow.salaryTitle')).toContain('Stipendio in contanti');
-		expect(t('cashflow.salaryTitle')).toContain('Vesting RSU / azioni');
+		expect(t('cashflow.salaryTitle')).toContain('RSU');
+		expect(t('cashflow.salaryTitle')).not.toContain('Vesting RSU / azioni');
 		expect(t('cashflow.colPctSalaryTitle')).toContain('stipendio in contanti');
-		expect(t('cashflow.colPctSalaryTitle')).toContain('Vesting RSU / azioni');
+		expect(t('cashflow.colPctSalaryTitle')).toContain('RSU');
+		expect(t('cashflow.colPctSalaryTitle')).not.toContain('Vesting RSU / azioni');
 		expect(t('cashflow.tableNote')).toContain('stipendio in contanti');
+		expect(t('cashflow.tableNote')).toContain('RSU');
 		expect(t('cashflow.tableNote')).toContain('Lavoro');
+		expect(t('cashflow.tableNote')).not.toContain('Vesting RSU / azioni');
 		expect(t('settings.cashflowSalaryHint')).toContain('stipendio in contanti');
-		expect(t('settings.cashflowSalaryHint')).toContain('Vesting RSU / azioni');
+		expect(t('settings.cashflowSalaryHint')).toContain('RSU');
+		expect(t('settings.cashflowSalaryHint')).not.toContain('Vesting RSU / azioni');
 
 		setLanguage('en');
 	});

@@ -279,8 +279,8 @@ def test_cashflow_api_keeps_stock_vesting_under_work_and_excludes_it_from_salary
     assert report["totals"]["work"] == "5000.00"
     assert hundredths(report["totals"]["rate"]) == Decimal("75.00")
     assert hundredths(report["totals"]["rate_salary"]) == Decimal("120.00")
-    # Sources list both Salary and RSU / Stock vesting separately under Work.
+    # Sources list both Salary and RSU separately under Work.
     assert [(s["group"], s["name"], s["total"]) for s in report["sources"]] == [
         ("Work", "Salary", "5000.00"),
-        ("Work", "RSU / Stock vesting", "3000.00"),
+        ("Work", "RSU", "3000.00"),
     ]
