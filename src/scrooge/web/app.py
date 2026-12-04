@@ -104,8 +104,8 @@ _REST = _COLOURS + 1  # grey, for what is folded together
 # that wide has none.
 _GAP = Decimal("0.6")
 _TENTH = Decimal("0.1")  # a slice's share of its ring, in percent
-# The logo of a holding is the user's own image, kept in the database (decided 2026-11-07).
-# It is never fetched, and a holding without one wears its letters.
+# The logo of a holding is kept in the database (decided 2026-11-07), added by hand or
+# fetched on demand; a holding without one wears its letters.
 # A logo opened on its own runs nothing and loads nothing: an SVG may hold a script.
 _LOGO_HEADERS = {
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
