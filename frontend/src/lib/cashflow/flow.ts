@@ -1,16 +1,22 @@
-// Sankey graph builder, exact hover metrics, path highlight resolution, and tooltip placement
-// for the cash flow diagram.
+// Sankey graph builder, exact hover metrics, path highlight resolution, label and tooltip
+// placement for the cash flow diagram.
 
 import { incomeGroupName } from '#lib/design/data.js';
-import { approximate, difference, percentOf, sum } from '#lib/format/number.js';
-import { t } from '#lib/i18n/index.svelte.js';
+import { approximate, difference, negate, percentOf, sum } from '#lib/format/number.js';
+import { joinList, t } from '#lib/i18n/index.svelte.js';
 import type { Amount, CashFlowReport } from '#lib/types.js';
-import { GROUPS, incomeColor, OTHERS, spendingPartName } from './names.js';
+import { GROUPS, incomeColor, OTHERS, PAID_BACK, spendingPartName } from './names.js';
 
-const SHOWN = 8; // categories with a band of their own; the rest go together
+/** A category narrower than this share of the flow joins Others: a band of a pixel or two
+ * cannot carry a label. */
+const MIN_SHARE = 0.01;
 export const FLOW_IN = 'In';
 export const FLOW_SAVED = 'Saved';
 export const FLOW_DRAWN = 'From savings';
+export const FLOW_PAID_BACK = PAID_BACK;
+// Not a category name: an income category is often called Refunds too.
+export const FLOW_REFUNDS = 'back:refunds';
+const LOSS = 'loss:';
 
 export interface FlowNode {
 	id: string;
@@ -29,7 +35,8 @@ export interface FlowGraph {
 	links: FlowLink[];
 }
 
-export type FlowNodeRole = 'income' | 'drawn' | 'hub' | 'expense' | 'saved';
+export type FlowNodeRole =
+	'income' | 'paidBack' | 'refunds' | 'drawn' | 'hub' | 'expense' | 'loss' | 'saved';
 
 export interface FlowNodeDetail {
 	id: string;
@@ -37,12 +44,14 @@ export interface FlowNodeDetail {
 	role: FlowNodeRole;
 	/** Exact decimal amount represented by this node. */
 	amount: Amount;
-	/** Share of positive money in (1-decimal percent text), or null when not applicable. */
+	/** Share of money in (1-decimal percent text), or null when not applicable. */
 	pctOfIncome: Amount | null;
 	/** Share of total spending (1-decimal percent text), for expense nodes only. */
 	pctOfSpent: Amount | null;
 	/** Share of total flow through the center hub (1-decimal percent text). */
 	pctOfFlow: Amount | null;
+	/** The categories a merged node (Others, Refunds) stands for, largest first. */
+	includes: string[];
 }
 
 export interface FlowHighlight {
@@ -80,18 +89,54 @@ export interface FlowTooltipPosition {
 	top: number;
 }
 
-const WORK_SHADES = [100, 82, 72] as const;
+export interface FlowLabelPlacement {
+	x: number;
+	y: number;
+	anchor: 'start' | 'middle' | 'end';
+	dy: string;
+}
 
-interface IncomeNode {
+const WORK_SHADES = [100, 82, 72] as const;
+const BACK_FILL = 'color-mix(in srgb, var(--gain) 50%, var(--surface-panel))';
+
+/** One band of the diagram, on either side of the hub, with its exact amount. */
+interface FlowPart {
 	id: string;
 	label: string;
-	amount: Amount;
-	value: number;
 	fill: string;
+	role: FlowNodeRole;
+	amount: Amount;
+	includes: string[];
+}
+
+/** Both sides of the hub. Every amount is exact and `sum(ins) == sum(outs) == flow`. */
+interface FlowModel {
+	ins: FlowPart[];
+	outs: FlowPart[];
+	flow: Amount;
+	/** The positive income drawn on the left. */
+	income: Amount;
+	/** The categories drawn on the right. */
+	spent: Amount;
 }
 
 function isPositive(value: Amount): boolean {
 	return approximate(value) > 0;
+}
+
+function total(values: readonly Amount[]): Amount {
+	return values.length ? sum(values) : '0';
+}
+
+function part(
+	id: string,
+	label: string,
+	fill: string,
+	role: FlowNodeRole,
+	amount: Amount,
+	includes: string[] = []
+): FlowPart {
+	return { id, label, fill, role, amount, includes };
 }
 
 function workLeafColor(index: number): string {
@@ -99,180 +144,203 @@ function workLeafColor(index: number): string {
 	return `color-mix(in srgb, var(--gain) ${strength}%, var(--surface-panel))`;
 }
 
-/** Collect positive left-hand income nodes in display order: Work leaves directly (e.g. Salary,
- * RSU), with Investments and Other grouped. */
-function collectIncomeNodes(sources: CashFlowReport['sources']): IncomeNode[] {
-	const nodes: IncomeNode[] = [];
+function loss(id: string, label: string, amount: Amount): FlowPart {
+	const name = t('cashflow.flowLoss', { name: label });
+	return part(`${LOSS}${id}`, name, 'var(--loss)', 'loss', negate(amount));
+}
+
+/** The income in display order: Work leaves directly (e.g. Salary, RSU), with Investments and
+ * Other grouped. What comes to more than nothing flows in on the left; what lost money (a
+ * trading loss bigger than the rest of its group) flows out on the right, so that both sides
+ * still add up to what the lead says came in. */
+function collectIncome(sources: CashFlowReport['sources']): {
+	gains: FlowPart[];
+	losses: FlowPart[];
+} {
+	const gains: FlowPart[] = [];
+	const losses: FlowPart[] = [];
 	for (const group of GROUPS) {
 		const groupSources = sources.filter((s) => s.group === group);
 		if (!groupSources.length) continue;
 		if (group === 'Work') {
 			let workIndex = 0;
 			for (const source of groupSources) {
-				if (!isPositive(source.total)) continue;
-				nodes.push({
-					id: source.name,
-					label: source.name,
-					amount: source.total,
-					value: approximate(source.total),
-					fill: workLeafColor(workIndex++)
-				});
+				if (isPositive(source.total)) {
+					const fill = workLeafColor(workIndex++);
+					gains.push(part(source.name, source.name, fill, 'income', source.total));
+				} else if (isPositive(negate(source.total))) {
+					losses.push(loss(source.name, source.name, source.total));
+				}
 			}
 			continue;
 		}
-		// A source can lose money (trading): it counts against its group, which is drawn only
-		// when it comes to more than nothing.
-		const total = sum(groupSources.map((s) => s.total));
-		if (isPositive(total)) {
-			nodes.push({
-				id: group,
-				label: incomeGroupName(group),
-				amount: total,
-				value: approximate(total),
-				fill: incomeColor(group)
-			});
+		// A source can lose money (trading): it counts against its group.
+		const amount = total(groupSources.map((s) => s.total));
+		const label = incomeGroupName(group);
+		if (isPositive(amount)) {
+			gains.push(part(group, label, incomeColor(group), 'income', amount));
+		} else if (isPositive(negate(amount))) {
+			losses.push(loss(group, label, amount));
 		}
 	}
-	return nodes;
+	return { gains, losses };
 }
 
-/** Build the Sankey graph for a cash flow report without mutating the input report. */
+/** What came back on the left: what the other person paid back, and the categories that came
+ * back more than they cost (refunds), together. */
+function cameBack(report: CashFlowReport): FlowPart[] {
+	const back: FlowPart[] = [];
+	if (isPositive(report.paid_back)) {
+		const label = spendingPartName(PAID_BACK);
+		back.push(part(FLOW_PAID_BACK, label, BACK_FILL, 'paidBack', report.paid_back));
+	}
+	const negative = report.categories.filter((c) => isPositive(negate(c.spent)));
+	if (negative.length) {
+		const amount = negate(total(negative.map((c) => c.spent)));
+		const names = negative.map((c) => c.name);
+		back.push(part(FLOW_REFUNDS, t('cashflow.flowRefunds'), BACK_FILL, 'refunds', amount, names));
+	}
+	return back;
+}
+
+/** The categories on the right: those with a colour of their own in the bars keep a band
+ * unless too thin to read, and the rest go together as Others, which names them on hover. */
+function categoryParts(
+	report: CashFlowReport,
+	colors: ReadonlyMap<string, string>,
+	flow: Amount
+): FlowPart[] {
+	const positive = report.categories.filter((c) => isPositive(c.spent));
+	const named = new Set(report.parts.filter((name) => name !== OTHERS && name !== PAID_BACK));
+	const thick = (amount: Amount) => approximate(amount) >= MIN_SHARE * approximate(flow);
+	const shown = positive.filter((c) => named.has(c.name) && thick(c.spent));
+	const rest = positive.filter((c) => !shown.includes(c));
+	const fill = (name: string) => colors.get(name) ?? 'var(--data-other)';
+	const parts = shown.map((c) =>
+		part(c.name, spendingPartName(c.name), fill(c.name), 'expense', c.spent)
+	);
+	if (rest.length) {
+		const amount = total(rest.map((c) => c.spent));
+		const names = rest.map((c) => c.name);
+		parts.push(part(OTHERS, spendingPartName(OTHERS), fill(OTHERS), 'expense', amount, names));
+	}
+	return parts;
+}
+
+/** Both sides of the hub, derived so that they always close. Saved (or From savings, never
+ * both) is what is left once every other band is drawn: with what was paid back and refunds
+ * on the left and income groups that lost money on the right, it is the lead's Saved figure
+ * (income less spending once paid back). */
+function flowModel(report: CashFlowReport, colors: ReadonlyMap<string, string>): FlowModel {
+	const { gains, losses } = collectIncome(report.sources);
+	const back = cameBack(report);
+	const income = total(gains.map((g) => g.amount));
+	const spent = total(report.categories.filter((c) => isPositive(c.spent)).map((c) => c.spent));
+	const cameIn = total([income, ...back.map((b) => b.amount)]);
+	const wentOut = total([spent, ...losses.map((l) => l.amount)]);
+	const left = difference(cameIn, wentOut);
+	const flow = isPositive(left) ? cameIn : wentOut;
+
+	const ins = [...gains, ...back];
+	if (isPositive(negate(left))) {
+		ins.push(part(FLOW_DRAWN, t('cashflow.flowDrawn'), 'var(--caution)', 'drawn', negate(left)));
+	}
+	const outs = [...categoryParts(report, colors, flow), ...losses];
+	if (isPositive(left)) {
+		outs.push(part(FLOW_SAVED, t('cashflow.saved'), 'var(--brand)', 'saved', left));
+	}
+	return { ins, outs, flow, income, spent };
+}
+
+/** Build the Sankey graph for a cash flow report without mutating the input report. Both sides
+ * of the hub carry the same total. */
 export function buildFlowGraph(
 	report: CashFlowReport,
 	colors: ReadonlyMap<string, string>
 ): FlowGraph {
-	const incomeNodes = collectIncomeNodes(report.sources);
-	const spent = report.categories.map((c) => ({
-		name: c.name,
-		value: Math.max(0, approximate(c.spent))
-	}));
-	const rest = spent.slice(SHOWN).reduce((total, c) => total + c.value, 0);
-	const outs = [
-		...spent.slice(0, SHOWN),
-		...(rest > 0 ? [{ name: OTHERS, value: rest }] : [])
-	].filter((c) => c.value > 0);
-	const income = incomeNodes.reduce((total, node) => total + node.value, 0);
-	const out = outs.reduce((total, c) => total + c.value, 0);
-	// What was saved is the lead's figure: income less spending once paid back.
-	const saved = approximate(report.totals?.saved ?? '0');
+	const { ins, outs } = flowModel(report, colors);
 	const nodes: FlowNode[] = [
-		...incomeNodes.map(({ id, label, fill }) => ({ id, label, fill })),
-		...(out > income
-			? [{ id: FLOW_DRAWN, label: t('cashflow.flowDrawn'), fill: 'var(--caution)' }]
-			: []),
+		...ins.map(({ id, label, fill }) => ({ id, label, fill })),
 		{ id: FLOW_IN, label: t('cashflow.flowIn'), fill: 'var(--ink-muted)' },
-		...outs.map((c) => ({
-			id: c.name,
-			label: spendingPartName(c.name),
-			fill: colors.get(c.name) ?? 'var(--data-other)'
-		})),
-		...(saved > 0 ? [{ id: FLOW_SAVED, label: t('cashflow.saved'), fill: 'var(--brand)' }] : [])
+		...outs.map(({ id, label, fill }) => ({ id, label, fill }))
 	];
 	const links: FlowLink[] = [
-		...incomeNodes.map(({ id, value }) => ({ source: id, target: FLOW_IN, value })),
-		...(out > income ? [{ source: FLOW_DRAWN, target: FLOW_IN, value: out - income }] : []),
-		...outs.map((c) => ({ source: FLOW_IN, target: c.name, value: c.value })),
-		...(saved > 0 ? [{ source: FLOW_IN, target: FLOW_SAVED, value: saved }] : [])
+		...ins.map(({ id, amount }) => ({ source: id, target: FLOW_IN, value: approximate(amount) })),
+		...outs.map(({ id, amount }) => ({ source: FLOW_IN, target: id, value: approximate(amount) }))
 	];
 	return { nodes, links };
 }
 
-/** Exact per-node amounts and percentage shares for interactive hover/pin readouts. */
+/** Exact per-node amounts and percentage shares for interactive hover/pin readouts, from the
+ * same bands as the graph. */
 export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, FlowNodeDetail> {
 	const details = new Map<string, FlowNodeDetail>();
-
-	const incomeNodes = collectIncomeNodes(report.sources);
-	const drawnIncome = incomeNodes.length ? sum(incomeNodes.map((n) => n.amount)) : '0';
-
-	const shownExpenses = report.categories
-		.slice(0, SHOWN)
-		.filter((c) => isPositive(c.spent))
-		.map((c) => ({ id: c.name, amount: c.spent }));
-	const restExpenses = report.categories.slice(SHOWN).filter((c) => isPositive(c.spent));
-	const restAmount = restExpenses.length ? sum(restExpenses.map((c) => c.spent)) : '0';
-	const outs = [
-		...shownExpenses,
-		...(isPositive(restAmount) ? [{ id: OTHERS, amount: restAmount }] : [])
-	];
-	const totalOut = outs.length ? sum(outs.map((o) => o.amount)) : '0';
-
-	const deficitDiff = difference(totalOut, drawnIncome);
-	const hasDrawn = isPositive(deficitDiff);
-	const drawnAmount = hasDrawn ? deficitDiff : '0';
-
-	const savedRaw = report.totals?.saved ?? '0';
-	const hasSaved = isPositive(savedRaw);
-	const savedAmount = hasSaved ? savedRaw : '0';
-
-	const totalFlow = hasDrawn ? totalOut : isPositive(drawnIncome) ? drawnIncome : totalOut;
-
+	const { ins, outs, flow, income, spent } = flowModel(report, new Map());
+	const share = (amount: Amount, whole: Amount) =>
+		isPositive(whole) ? percentOf(amount, whole, 1) : null;
 	// For Saved and expense shares of money in, follow Lead.svelte's `totals.income` when positive.
-	const reportedIncome = report.totals?.income ?? drawnIncome;
-	const incomeBase = isPositive(reportedIncome)
-		? reportedIncome
-		: isPositive(drawnIncome)
-			? drawnIncome
-			: '0';
+	const reportedIncome = report.totals?.income ?? income;
+	const incomeBase = isPositive(reportedIncome) ? reportedIncome : income;
+	const ofIncome = (p: FlowPart) => {
+		if (p.role === 'income') return share(p.amount, income);
+		return p.role === 'expense' || p.role === 'saved' ? share(p.amount, incomeBase) : null;
+	};
+	const detail = (p: FlowPart): FlowNodeDetail => ({
+		id: p.id,
+		label: p.label,
+		role: p.role,
+		amount: p.amount,
+		pctOfIncome: ofIncome(p),
+		pctOfSpent: p.role === 'expense' ? share(p.amount, spent) : null,
+		pctOfFlow: share(p.amount, flow),
+		includes: p.includes
+	});
 
-	for (const node of incomeNodes) {
-		details.set(node.id, {
-			id: node.id,
-			label: node.label,
-			role: 'income',
-			amount: node.amount,
-			pctOfIncome: percentOf(node.amount, drawnIncome, 1),
-			pctOfSpent: null,
-			pctOfFlow: percentOf(node.amount, totalFlow, 1)
-		});
-	}
-
-	if (hasDrawn) {
-		details.set(FLOW_DRAWN, {
-			id: FLOW_DRAWN,
-			label: t('cashflow.flowDrawn'),
-			role: 'drawn',
-			amount: drawnAmount,
-			pctOfIncome: null,
-			pctOfSpent: null,
-			pctOfFlow: percentOf(drawnAmount, totalFlow, 1)
-		});
-	}
-
+	for (const p of ins) details.set(p.id, detail(p));
+	const onlyIncome = isPositive(income) && ins.every((p) => p.role === 'income');
 	details.set(FLOW_IN, {
 		id: FLOW_IN,
 		label: t('cashflow.flowIn'),
 		role: 'hub',
-		amount: totalFlow,
-		pctOfIncome: !hasDrawn && isPositive(drawnIncome) ? '100.0' : null,
+		amount: flow,
+		pctOfIncome: onlyIncome ? '100.0' : null,
 		pctOfSpent: null,
-		pctOfFlow: isPositive(totalFlow) ? '100.0' : null
+		pctOfFlow: isPositive(flow) ? '100.0' : null,
+		includes: []
 	});
-
-	for (const expense of outs) {
-		details.set(expense.id, {
-			id: expense.id,
-			label: spendingPartName(expense.id),
-			role: 'expense',
-			amount: expense.amount,
-			pctOfIncome: isPositive(incomeBase) ? percentOf(expense.amount, incomeBase, 1) : null,
-			pctOfSpent: percentOf(expense.amount, totalOut, 1),
-			pctOfFlow: percentOf(expense.amount, totalFlow, 1)
-		});
-	}
-
-	if (hasSaved) {
-		details.set(FLOW_SAVED, {
-			id: FLOW_SAVED,
-			label: t('cashflow.saved'),
-			role: 'saved',
-			amount: savedAmount,
-			pctOfIncome: isPositive(incomeBase) ? percentOf(savedAmount, incomeBase, 1) : null,
-			pctOfSpent: null,
-			pctOfFlow: percentOf(savedAmount, totalFlow, 1)
-		});
-	}
-
+	for (const p of outs) details.set(p.id, detail(p));
 	return details;
+}
+
+/** The categories a merged band stands for, as its hover says them: `Includes A, B and C`, or
+ * the first three and how many more; null for a band that is one category. */
+export function flowIncludesLine(includes: readonly string[]): string | null {
+	if (!includes.length) return null;
+	const names = includes.map(spendingPartName);
+	if (names.length <= 3) return t('cashflow.flowIncludes', { names: joinList(names) });
+	return t('cashflow.flowIncludesMore', {
+		names: names.slice(0, 3).join(', '),
+		count: names.length - 3
+	});
+}
+
+/** Where a node's label goes, in chart coordinates: outside the left column, outside the right
+ * column, and above the hub, where no band passes, so that the hub's label never sits on a
+ * band flowing out to the right. */
+export function flowLabelPlacement(node: {
+	x0: number;
+	x1: number;
+	y0: number;
+	y1: number;
+	side: FlowTooltipSide;
+}): FlowLabelPlacement {
+	if (node.side === 'hub') {
+		return { x: (node.x0 + node.x1) / 2, y: node.y0 - 6, anchor: 'middle', dy: '0' };
+	}
+	const y = (node.y0 + node.y1) / 2;
+	return node.side === 'left'
+		? { x: node.x0 - 6, y, anchor: 'end', dy: '0.35em' }
+		: { x: node.x1 + 6, y, anchor: 'start', dy: '0.35em' };
 }
 
 /** Map a Sankey link to the outer node ID it represents (left source or right target). */

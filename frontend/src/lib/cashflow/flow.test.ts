@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { approximate, difference, sum } from '#lib/format/number.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashFlowReport } from '#lib/types.js';
 import {
@@ -7,12 +8,60 @@ import {
 	buildFlowGraph,
 	FLOW_DRAWN,
 	FLOW_IN,
+	FLOW_PAID_BACK,
+	FLOW_REFUNDS,
 	FLOW_SAVED,
+	flowIncludesLine,
+	flowLabelPlacement,
 	flowLinkFocusId,
 	placeFlowTooltip,
 	resolveFlowHighlight
 } from './flow.js';
 import { OTHERS, partColors } from './names.js';
+
+type Category = CashFlowReport['categories'][number];
+type Source = CashFlowReport['sources'][number];
+
+function category(name: string, spent: string): Category {
+	return {
+		name,
+		count: 1,
+		spent,
+		share: null,
+		monthly: spent,
+		usual: null,
+		year_before: null,
+		leaves: []
+	};
+}
+
+function source(group: string, name: string, total: string): Source {
+	return { group, name, count: 1, total, monthly: total, usual: null, year_before: null };
+}
+
+/** Both sides of the hub carry the same total: in the drawn values, and exactly in the hover
+ * amounts; Saved and From savings never both appear; every node is labelled and linked. */
+function expectBalanced(report: CashFlowReport): void {
+	const graph = buildFlowGraph(report, partColors(report.parts));
+	const into = graph.links.filter((l) => l.target === FLOW_IN);
+	const out = graph.links.filter((l) => l.source === FLOW_IN);
+	const drawn = (links: typeof into) => links.reduce((total, l) => total + l.value, 0);
+	expect(drawn(into)).toBeCloseTo(drawn(out), 6);
+	expect(graph.links.every((l) => l.value > 0)).toBe(true);
+	const ids = graph.nodes.map((n) => n.id);
+	expect(ids.includes(FLOW_SAVED) && ids.includes(FLOW_DRAWN)).toBe(false);
+	expect(graph.nodes.every((n) => n.label.trim().length > 0)).toBe(true);
+	expect(
+		graph.nodes.every((n) => graph.links.some((l) => l.source === n.id || l.target === n.id))
+	).toBe(true);
+
+	const details = buildFlowDetails(report);
+	const exact = (ends: string[]) => sum(ends.map((id) => details.get(id)?.amount ?? 'missing'));
+	const hub = details.get(FLOW_IN)?.amount ?? 'missing';
+	expect(approximate(difference(exact(into.map((l) => l.source)), hub))).toBe(0);
+	expect(approximate(difference(exact(out.map((l) => l.target)), hub))).toBe(0);
+	expect([...details.keys()].sort()).toEqual([...ids].sort());
+}
 
 function makeReport(overrides: Partial<CashFlowReport> = {}): CashFlowReport {
 	return {
@@ -250,7 +299,8 @@ describe('Cash Flow Sankey graph builder', () => {
 			amount: '6000.00',
 			pctOfIncome: '57.1',
 			pctOfSpent: null,
-			pctOfFlow: '57.1'
+			pctOfFlow: '57.1',
+			includes: []
 		});
 		expect(details.get('RSU')).toEqual({
 			id: 'RSU',
@@ -259,7 +309,8 @@ describe('Cash Flow Sankey graph builder', () => {
 			amount: '2000.00',
 			pctOfIncome: '19.0',
 			pctOfSpent: null,
-			pctOfFlow: '19.0'
+			pctOfFlow: '19.0',
+			includes: []
 		});
 		expect(details.get('Investments')?.amount).toBe('2000.00');
 		expect(details.get('Other')?.amount).toBe('500.00');
@@ -393,7 +444,7 @@ describe('Cash Flow Sankey graph builder', () => {
 		]);
 	});
 
-	it('rolls categories beyond eight into Others and clamps negative income groups to zero', () => {
+	it('rolls categories without a colour into Others and draws a losing income group on the right', () => {
 		const categories = Array.from({ length: 10 }, (_, idx) => ({
 			name: `Cat ${idx + 1}`,
 			count: 1,
@@ -442,6 +493,12 @@ describe('Cash Flow Sankey graph builder', () => {
 		expect(graph.nodes.map((node) => node.id)).not.toContain('Investments');
 		expect(graph.nodes.map((node) => node.id)).toContain(OTHERS);
 		expect(graph.links.find((link) => link.target === OTHERS)?.value).toBe(300);
+		expect(graph.links.find((link) => link.target === 'loss:Investments')?.value).toBe(400);
+		expect(graph.nodes.find((node) => node.id === 'loss:Investments')?.label).toBe(
+			'Investments (loss)'
+		);
+		expect(graph.links.find((link) => link.target === FLOW_SAVED)?.value).toBe(100);
+		expectBalanced(report);
 	});
 
 	it('returns empty links when a report has no income or spending', () => {
@@ -518,7 +575,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '6000.00',
 			pctOfIncome: '75.0',
 			pctOfSpent: null,
-			pctOfFlow: '75.0'
+			pctOfFlow: '75.0',
+			includes: []
 		});
 		expect(details.get('Investments')).toEqual({
 			id: 'Investments',
@@ -527,7 +585,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '2000.00',
 			pctOfIncome: '25.0',
 			pctOfSpent: null,
-			pctOfFlow: '25.0'
+			pctOfFlow: '25.0',
+			includes: []
 		});
 		expect(details.get(FLOW_IN)).toEqual({
 			id: FLOW_IN,
@@ -536,7 +595,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '8000.00',
 			pctOfIncome: '100.0',
 			pctOfSpent: null,
-			pctOfFlow: '100.0'
+			pctOfFlow: '100.0',
+			includes: []
 		});
 		expect(details.get('Housing')).toEqual({
 			id: 'Housing',
@@ -545,7 +605,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '2100.00',
 			pctOfIncome: '26.2',
 			pctOfSpent: '70.0',
-			pctOfFlow: '26.2'
+			pctOfFlow: '26.2',
+			includes: []
 		});
 		expect(details.get('Groceries')).toEqual({
 			id: 'Groceries',
@@ -554,7 +615,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '900.00',
 			pctOfIncome: '11.2',
 			pctOfSpent: '30.0',
-			pctOfFlow: '11.2'
+			pctOfFlow: '11.2',
+			includes: []
 		});
 		expect(details.get(FLOW_SAVED)).toEqual({
 			id: FLOW_SAVED,
@@ -563,7 +625,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '5000.00',
 			pctOfIncome: '62.5',
 			pctOfSpent: null,
-			pctOfFlow: '62.5'
+			pctOfFlow: '62.5',
+			includes: []
 		});
 		expect(details.has(FLOW_DRAWN)).toBe(false);
 	});
@@ -614,7 +677,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '600.00',
 			pctOfIncome: null,
 			pctOfSpent: null,
-			pctOfFlow: '37.5'
+			pctOfFlow: '37.5',
+			includes: []
 		});
 		expect(details.get(FLOW_IN)).toEqual({
 			id: FLOW_IN,
@@ -623,7 +687,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			amount: '1600.00',
 			pctOfIncome: null,
 			pctOfSpent: null,
-			pctOfFlow: '100.0'
+			pctOfFlow: '100.0',
+			includes: []
 		});
 		expect(details.get('Salary')?.pctOfIncome).toBe('100.0');
 		expect(details.get('Salary')?.pctOfFlow).toBe('62.5');
@@ -664,7 +729,7 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		expect(details.get('Groceries')?.pctOfIncome).toBeNull();
 	});
 
-	it('keeps exact cents across Others rollups and clamped negative income groups', () => {
+	it('keeps exact cents across Others rollups and losing income groups', () => {
 		const categories = Array.from({ length: 10 }, (_, idx) => ({
 			name: `Cat ${idx + 1}`,
 			count: 1,
@@ -710,8 +775,11 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		});
 
 		const details = buildFlowDetails(report);
-		// Positive income group never exceeds 100%, while Saved matches Lead.svelte against totals.income.
+		// Trading lost more than the group made: it goes out on the right, and Saved is the lead's.
 		expect(details.has('Investments')).toBe(false);
+		expect(details.get('loss:Investments')?.amount).toBe('400.40');
+		expect(details.get('loss:Investments')?.pctOfIncome).toBeNull();
+		expect(details.get(OTHERS)?.includes).toEqual(['Cat 9', 'Cat 10']);
 		expect(details.get('Salary')?.amount).toBe('6000.40');
 		expect(details.get('Salary')?.pctOfIncome).toBe('100.0');
 		expect(details.get(FLOW_SAVED)?.amount).toBe('98.50');
@@ -722,7 +790,7 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		expect(details.get(OTHERS)?.pctOfIncome).toBe('5.4');
 	});
 
-	it('keeps FLOW_IN aligned with drawn income in surplus reports when paid_back is positive', () => {
+	it('draws what was paid back on the left so the hub closes on the lead’s Saved', () => {
 		const report = makeReport({
 			paid_back: '400.00',
 			totals: {
@@ -735,12 +803,201 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 				rate_salary: '90.000'
 			}
 		});
+		expectBalanced(report);
 		const details = buildFlowDetails(report);
-		expect(details.get(FLOW_IN)?.amount).toBe('8000.00');
-		expect(details.get(FLOW_IN)?.pctOfIncome).toBe('100.0');
+		expect(details.get(FLOW_PAID_BACK)).toEqual({
+			id: FLOW_PAID_BACK,
+			label: 'Paid back',
+			role: 'paidBack',
+			amount: '400.00',
+			pctOfIncome: null,
+			pctOfSpent: null,
+			pctOfFlow: '4.8',
+			includes: []
+		});
+		expect(details.get(FLOW_IN)?.amount).toBe('8400.00');
+		expect(details.get(FLOW_IN)?.pctOfIncome).toBeNull();
 		expect(details.get('Salary')?.pctOfIncome).toBe('75.0');
-		expect(details.get('Salary')?.pctOfFlow).toBe('75.0');
+		expect(details.get('Salary')?.pctOfFlow).toBe('71.4');
+		expect(details.get(FLOW_SAVED)?.amount).toBe('5400.00');
 		expect(details.get(FLOW_SAVED)?.pctOfIncome).toBe('67.5');
+	});
+
+	it('draws refunds (categories that came back more than they cost) on the left', () => {
+		const report = makeReport({
+			parts: ['Housing', 'Gifts', 'Groceries'],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Groceries', '900.00'),
+				category('Gifts', '-150.25')
+			],
+			totals: {
+				income: '8000.00',
+				spent: '2849.75',
+				saved: '5150.25',
+				rate: '64.378',
+				from_work: '75.000',
+				work: '6000.00',
+				rate_salary: '85.837'
+			}
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.get(FLOW_REFUNDS)).toMatchObject({
+			role: 'refunds',
+			label: 'Refunded spending',
+			amount: '150.25',
+			includes: ['Gifts']
+		});
+		expect(details.has('Gifts')).toBe(false);
+		expect(details.get(FLOW_SAVED)?.amount).toBe('5150.25');
+		expect(details.get(FLOW_IN)?.amount).toBe('8150.25');
+		expect(details.get('Housing')?.pctOfSpent).toBe('70.0');
+	});
+
+	it('draws a group that lost money on the right, so what came in still closes', () => {
+		const report = makeReport({
+			sources: [
+				source('Work', 'Salary', '6000.00'),
+				source('Investments', 'Dividends', '2000.00'),
+				source('Other', 'Lottery', '50.00'),
+				source('Other', 'Fees', '-300.00')
+			],
+			totals: {
+				income: '7750.00',
+				spent: '3000.00',
+				saved: '4750.00',
+				rate: '61.290',
+				from_work: '77.419',
+				work: '6000.00',
+				rate_salary: '79.167'
+			}
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.get('loss:Other')).toMatchObject({ role: 'loss', amount: '250.00' });
+		expect(details.get(FLOW_SAVED)?.amount).toBe('4750.00');
+		expect(details.get(FLOW_IN)?.amount).toBe('8000.00');
+	});
+
+	it('draws a Work leaf that came to less than nothing on the right', () => {
+		const report = makeReport({
+			sources: [source('Work', 'Salary', '6000.00'), source('Work', 'Bonus', '-80.00')]
+		});
+		expectBalanced(report);
+		const graph = buildFlowGraph(report, partColors(report.parts));
+		expect(graph.links).toContainEqual({ source: FLOW_IN, target: 'loss:Bonus', value: 80 });
+	});
+
+	it('closes a deficit month with paid back, refunds and a loss, never drawing Saved', () => {
+		const report = makeReport({
+			paid_back: '120.00',
+			parts: ['Travel', 'Housing'],
+			categories: [
+				category('Travel', '2500.00'),
+				category('Housing', '1400.00'),
+				category('Gifts', '-30.00')
+			],
+			sources: [source('Work', 'Salary', '3000.00'), source('Investments', 'Trading', '-200.00')],
+			totals: {
+				income: '2800.00',
+				spent: '3750.00',
+				saved: '-950.00',
+				rate: '-33.929',
+				from_work: '100.000',
+				work: '3000.00',
+				rate_salary: '-31.667'
+			}
+		});
+		expectBalanced(report);
+		const graph = buildFlowGraph(report, partColors(report.parts));
+		expect(graph.nodes.map((n) => n.id)).toEqual([
+			'Salary',
+			FLOW_PAID_BACK,
+			FLOW_REFUNDS,
+			FLOW_DRAWN,
+			FLOW_IN,
+			'Travel',
+			'Housing',
+			'loss:Investments'
+		]);
+		const details = buildFlowDetails(report);
+		// 2500 + 1400 + 200 went out; 3000 + 120 + 30 came in: 950 from savings, the lead's figure.
+		expect(details.get(FLOW_DRAWN)?.amount).toBe('950.00');
+		expect(details.get(FLOW_IN)?.amount).toBe('4100.00');
+		expect(details.get(FLOW_DRAWN)?.pctOfFlow).toBe('23.2');
+	});
+
+	it('balances when everything came back and nothing was earned', () => {
+		const report = makeReport({
+			paid_back: '500.00',
+			parts: ['Housing'],
+			categories: [category('Housing', '300.00')],
+			sources: [],
+			totals: null
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.get(FLOW_SAVED)?.amount).toBe('200.00');
+		expect(details.get(FLOW_SAVED)?.pctOfIncome).toBeNull();
+		expect(details.get(FLOW_IN)?.pctOfIncome).toBeNull();
+	});
+
+	it('merges thin and uncoloured categories into Others, which names them on hover', () => {
+		const report = makeReport({
+			parts: ['Housing', 'Groceries', 'Banking', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Groceries', '900.00'),
+				category('Banking', '40.00'),
+				category('Hobbies', '300.00'),
+				category('Books', '20.00')
+			],
+			totals: {
+				income: '8000.00',
+				spent: '3360.00',
+				saved: '4640.00',
+				rate: '58.000',
+				from_work: '75.000',
+				work: '6000.00',
+				rate_salary: '77.333'
+			}
+		});
+		expectBalanced(report);
+		const graph = buildFlowGraph(report, partColors(report.parts));
+		expect(graph.nodes.map((n) => n.id)).toEqual([
+			'Salary',
+			'Investments',
+			FLOW_IN,
+			'Housing',
+			'Groceries',
+			OTHERS,
+			FLOW_SAVED
+		]);
+		const others = buildFlowDetails(report).get(OTHERS);
+		expect(others?.amount).toBe('360.00');
+		expect(others?.includes).toEqual(['Banking', 'Hobbies', 'Books']);
+		expect(flowIncludesLine(others?.includes ?? [])).toBe('Includes Banking, Hobbies and Books');
+		expect(flowIncludesLine(['A', 'B', 'C', 'D', 'E'])).toBe('Includes A, B, C and 2 more');
+		expect(flowIncludesLine([])).toBeNull();
+	});
+
+	it('places the hub label above the hub, clear of the bands on either side', () => {
+		const hub = flowLabelPlacement({ x0: 300, x1: 312, y0: 22, y1: 340, side: 'hub' });
+		expect(hub).toEqual({ x: 306, y: 16, anchor: 'middle', dy: '0' });
+		expect(hub.y).toBeLessThan(22);
+		expect(flowLabelPlacement({ x0: 120, x1: 132, y0: 40, y1: 60, side: 'left' })).toEqual({
+			x: 114,
+			y: 50,
+			anchor: 'end',
+			dy: '0.35em'
+		});
+		expect(flowLabelPlacement({ x0: 500, x1: 512, y0: 40, y1: 60, side: 'right' })).toEqual({
+			x: 518,
+			y: 50,
+			anchor: 'start',
+			dy: '0.35em'
+		});
 	});
 
 	it('resolves highlighted nodes and links for outer nodes, links, and the center hub', () => {
@@ -787,7 +1044,8 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			top: 130
 		});
 
-		// Center hub: placed to the left of x0 so the rightward `Came in` label is never covered.
+		// Center hub: placed to the left of x0, clear of the bands going out to the right (the
+		// `Came in` label sits above the hub, see flowLabelPlacement).
 		expect(placeFlowTooltip({ x0: 306, x1: 314, midY: 170, side: 'hub' }, bounds)).toEqual({
 			left: 114,
 			top: 130
