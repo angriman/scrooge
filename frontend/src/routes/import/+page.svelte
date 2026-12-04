@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import UserRound from '@lucide/svelte/icons/user-round';
 	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -30,13 +31,15 @@
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
 	import { here, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	const staged = $derived(data.staged);
+	// The header's person picker says whose statements these are; on Household with several
+	// people, the page asks for one instead of guessing.
+	const whose = $derived(data.whose);
 	const token = $derived(data.session.token);
 	const rows = $derived(new Map(staged.rows.map((row) => [row.id, row])));
 
@@ -308,183 +311,201 @@
 	<title>{t('import.pageTitle')}</title>
 </svelte:head>
 
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-heading font-medium text-ink">{t('import.heading')}</h1>
-	{#if staged.owners.length > 1}
-		<Segmented
-			label={t('import.whoseAria')}
-			value={staged.owner}
-			options={staged.owners.map((name) => ({ value: name, label: name }))}
-			onchange={(name) => show(here(), { owner: name })}
-		/>
-	{/if}
-</div>
+<h1 class="mb-5 text-heading font-medium text-ink">{t('import.heading')}</h1>
 
-{#if committed !== null}
-	<p
-		class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-panel border border-gain/30 bg-gain-soft px-4 py-2.5 text-body text-ink"
-		role="status"
+{#if whose === null}
+	<section
+		aria-labelledby="pick-person"
+		class="flex flex-col items-center gap-3 rounded-lead border-2 border-dashed border-line-strong bg-panel px-6 py-10 text-center"
 	>
-		<CircleCheck class="size-4 text-gain" aria-hidden="true" />
-		<span class="flex-1">
-			{committed
-				? t(committed === 1 ? 'import.oneCommitted' : 'import.manyCommitted', { count: committed })
-				: t('import.nothingStagedToCommit')}
-		</span>
-		{#if committed}
-			<a
-				href={transactions}
-				class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
-				>{t('import.seeTransactions')}</a
-			>
-		{/if}
-	</p>
-{/if}
-
-{#if offers.length || unoffered}
-	<div class="mb-4">
-		<RuleOffers {offers} {unoffered} {adding} {added} errors={offerErrors} onadd={addRule} />
-	</div>
-{/if}
-
-<DropZone
-	owner={staged.owners.length > 1 ? staged.owner : null}
-	busy={uploading}
-	compact={staged.files.length > 0}
-	onfiles={upload}
-/>
-
-{#if answer}
-	<div class="mt-4">
-		<UploadResult
-			{answer}
-			owner={staged.owner}
-			{looking}
-			{resolving}
-			{lookupFailed}
-			{resolveError}
-			onlookup={lookUp}
-			onresolve={resolveMetadata}
-		/>
-	</div>
-{/if}
-
-{#if !staged.files.length}
-	<p class="mt-8 text-center text-body text-ink-secondary">
-		{t('import.noneStagedFor', { owner: staged.owner })}
-	</p>
-{:else}
-	<div
-		class="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]"
-	>
-		<div class="space-y-6">
-			{#if staged.groups.length}
-				<Waiting
-					groups={staged.groups}
-					{rows}
-					leaves={staged.choices.leaves}
-					rules={staged.rules}
-					bind:chosen
-				/>
-			{/if}
-
-			<details class="rounded-panel bg-panel px-4 py-3" open={!staged.groups.length}>
-				<summary
-					class="-my-2.5 cursor-pointer py-2.5 text-title font-medium text-ink sm:my-0 sm:py-0"
-				>
-					{t('import.everyStagedRow')}
-					<span class="text-body font-normal text-ink-muted">{staged.rows.length}</span>
-				</summary>
-				<p class="mt-1 mb-2 text-small text-ink-secondary">
-					{t('import.everyStagedRowNote')}
-				</p>
-				<StagedRows rows={staged.rows} leaves={staged.choices.leaves} bind:own />
-			</details>
-
-			{#if staged.rules}
-				<AddCategory under={staged.under} onadd={addCategory} />
-			{/if}
-		</div>
-		<div class="space-y-6 lg:sticky lg:top-20">
-			<StagedFiles
-				files={staged.files}
-				{readiness}
-				{selected}
-				{busy}
-				{removing}
-				ontoggle={toggleFile}
-				ontoggleall={toggleAll}
-				onremove={remove}
-				ondiscardselected={() => discardMany('selected')}
-				ondiscardall={() => discardMany('all')}
-			/>
-
-			<div class="space-y-2">
-				{#each problems as problem (problem)}
-					<p class="text-small text-loss" role="alert">{problem}</p>
-				{/each}
+		<UserRound class="size-8 text-ink-muted" aria-hidden="true" />
+		<h2 id="pick-person" class="text-title text-ink">{t('import.pickPersonTitle')}</h2>
+		<p class="max-w-prose text-small text-ink-secondary">{t('import.pickPersonNote')}</p>
+		<div
+			role="group"
+			aria-label={t('import.pickPersonAria')}
+			class="mt-1 flex flex-wrap justify-center gap-2"
+		>
+			{#each staged.owners as name (name)}
 				<button
 					type="button"
-					onclick={() => save('commit-selected')}
-					disabled={busy || selected.length === 0}
-					class="h-11 w-full rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-10"
+					onclick={() => show(here(), { owner: name })}
+					class="h-11 rounded-control border border-line px-4 text-body text-ink hover:border-line-strong sm:h-9"
 				>
-					{saving === 'commit-selected'
-						? t('import.committing')
-						: selectedUncategorized > 0
-							? t('import.commitSelectedUncategorizedCta', {
-									count: selected.length,
-									uncategorized: selectedUncategorized
-								})
-							: t('import.commitSelectedCta', { count: selected.length })}
+					{name}
 				</button>
-				{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
-					<button
-						type="button"
-						onclick={() => save('commit-ready')}
-						disabled={busy}
-						class="h-11 w-full rounded-control border border-line px-4 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:h-10"
-					>
-						{saving === 'commit-ready'
-							? t('import.committing')
-							: t('import.commitAllReadyCta', { count: readyIds.length })}
-					</button>
-				{/if}
-				{#if pending.length}
-					<button
-						type="button"
-						onclick={() => save('save')}
-						disabled={busy}
-						class="h-11 w-full rounded-control border border-line px-4 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:h-9"
-					>
-						{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}
-					</button>
-				{/if}
-				<p class="text-caption text-ink-muted">
-					{selectedUncategorized > 0
-						? t('import.commitUncategorizedHint', { category: staged.unmatched })
-						: t('import.commitHint')}
-				</p>
-			</div>
-
-			<Panel title={t('import.onceCommittedTitle')} note={t('import.onceCommittedNote')}>
-				<ul class="space-y-1">
-					{#each staged.totals as line (`${line.side}:${line.category}:${line.currency}`)}
-						<li class="flex items-baseline justify-between gap-3 text-small">
-							<span class="min-w-0 truncate {line.category ? 'text-ink' : 'text-caution'}">
-								{line.category ?? t('import.waitingForCategory')}
-								{#if line.side === 'transfer'}<span class="text-ink-muted"
-										>{t('import.transferTag')}</span
-									>{/if}
-							</span>
-							<span class="shrink-0 text-ink-secondary">
-								<Amount value={line.total} currency={line.currency} class="text-ink" />
-								<span class="ml-1 text-caption text-ink-muted">{line.count}</span>
-							</span>
-						</li>
-					{/each}
-				</ul>
-			</Panel>
+			{/each}
 		</div>
-	</div>
+	</section>
+{:else}
+	{#if committed !== null}
+		<p
+			class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-panel border border-gain/30 bg-gain-soft px-4 py-2.5 text-body text-ink"
+			role="status"
+		>
+			<CircleCheck class="size-4 text-gain" aria-hidden="true" />
+			<span class="flex-1">
+				{committed
+					? t(committed === 1 ? 'import.oneCommitted' : 'import.manyCommitted', {
+							count: committed
+						})
+					: t('import.nothingStagedToCommit')}
+			</span>
+			{#if committed}
+				<a
+					href={transactions}
+					class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+					>{t('import.seeTransactions')}</a
+				>
+			{/if}
+		</p>
+	{/if}
+
+	{#if offers.length || unoffered}
+		<div class="mb-4">
+			<RuleOffers {offers} {unoffered} {adding} {added} errors={offerErrors} onadd={addRule} />
+		</div>
+	{/if}
+
+	<DropZone
+		owner={staged.owners.length > 1 ? staged.owner : null}
+		busy={uploading}
+		compact={staged.files.length > 0}
+		onfiles={upload}
+	/>
+
+	{#if answer}
+		<div class="mt-4">
+			<UploadResult
+				{answer}
+				owner={staged.owner}
+				{looking}
+				{resolving}
+				{lookupFailed}
+				{resolveError}
+				onlookup={lookUp}
+				onresolve={resolveMetadata}
+			/>
+		</div>
+	{/if}
+
+	{#if !staged.files.length}
+		<p class="mt-8 text-center text-body text-ink-secondary">
+			{t('import.noneStagedFor', { owner: staged.owner })}
+		</p>
+	{:else}
+		<div
+			class="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]"
+		>
+			<div class="space-y-6">
+				{#if staged.groups.length}
+					<Waiting
+						groups={staged.groups}
+						{rows}
+						leaves={staged.choices.leaves}
+						rules={staged.rules}
+						bind:chosen
+					/>
+				{/if}
+
+				<details class="rounded-panel bg-panel px-4 py-3" open={!staged.groups.length}>
+					<summary
+						class="-my-2.5 cursor-pointer py-2.5 text-title font-medium text-ink sm:my-0 sm:py-0"
+					>
+						{t('import.everyStagedRow')}
+						<span class="text-body font-normal text-ink-muted">{staged.rows.length}</span>
+					</summary>
+					<p class="mt-1 mb-2 text-small text-ink-secondary">
+						{t('import.everyStagedRowNote')}
+					</p>
+					<StagedRows rows={staged.rows} leaves={staged.choices.leaves} bind:own />
+				</details>
+
+				{#if staged.rules}
+					<AddCategory under={staged.under} onadd={addCategory} />
+				{/if}
+			</div>
+			<div class="space-y-6 lg:sticky lg:top-20">
+				<StagedFiles
+					files={staged.files}
+					{readiness}
+					{selected}
+					{busy}
+					{removing}
+					ontoggle={toggleFile}
+					ontoggleall={toggleAll}
+					onremove={remove}
+					ondiscardselected={() => discardMany('selected')}
+					ondiscardall={() => discardMany('all')}
+				/>
+
+				<div class="space-y-2">
+					{#each problems as problem (problem)}
+						<p class="text-small text-loss" role="alert">{problem}</p>
+					{/each}
+					<button
+						type="button"
+						onclick={() => save('commit-selected')}
+						disabled={busy || selected.length === 0}
+						class="h-11 w-full rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-10"
+					>
+						{saving === 'commit-selected'
+							? t('import.committing')
+							: selectedUncategorized > 0
+								? t('import.commitSelectedUncategorizedCta', {
+										count: selected.length,
+										uncategorized: selectedUncategorized
+									})
+								: t('import.commitSelectedCta', { count: selected.length })}
+					</button>
+					{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
+						<button
+							type="button"
+							onclick={() => save('commit-ready')}
+							disabled={busy}
+							class="h-11 w-full rounded-control border border-line px-4 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:h-10"
+						>
+							{saving === 'commit-ready'
+								? t('import.committing')
+								: t('import.commitAllReadyCta', { count: readyIds.length })}
+						</button>
+					{/if}
+					{#if pending.length}
+						<button
+							type="button"
+							onclick={() => save('save')}
+							disabled={busy}
+							class="h-11 w-full rounded-control border border-line px-4 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:h-9"
+						>
+							{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}
+						</button>
+					{/if}
+					<p class="text-caption text-ink-muted">
+						{selectedUncategorized > 0
+							? t('import.commitUncategorizedHint', { category: staged.unmatched })
+							: t('import.commitHint')}
+					</p>
+				</div>
+
+				<Panel title={t('import.onceCommittedTitle')} note={t('import.onceCommittedNote')}>
+					<ul class="space-y-1">
+						{#each staged.totals as line (`${line.side}:${line.category}:${line.currency}`)}
+							<li class="flex items-baseline justify-between gap-3 text-small">
+								<span class="min-w-0 truncate {line.category ? 'text-ink' : 'text-caution'}">
+									{line.category ?? t('import.waitingForCategory')}
+									{#if line.side === 'transfer'}<span class="text-ink-muted"
+											>{t('import.transferTag')}</span
+										>{/if}
+								</span>
+								<span class="shrink-0 text-ink-secondary">
+									<Amount value={line.total} currency={line.currency} class="text-ink" />
+									<span class="ml-1 text-caption text-ink-muted">{line.count}</span>
+								</span>
+							</li>
+						{/each}
+					</ul>
+				</Panel>
+			</div>
+		</div>
+	{/if}
 {/if}

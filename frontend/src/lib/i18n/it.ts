@@ -956,7 +956,10 @@ export const it: Messages = {
 
 	'import.pageTitle': 'Importa · scrooge',
 	'import.heading': 'Importa estratti',
-	'import.whoseAria': 'Intestatario estratti',
+	'import.pickPersonTitle': 'Di chi sono questi estratti?',
+	'import.pickPersonNote':
+		'Un import appartiene a una sola persona. Sceglila qui o nel selettore delle persone in alto.',
+	'import.pickPersonAria': 'Di chi importare gli estratti',
 	'import.oneUncategorized': '1 movimento richiede ancora una categoria',
 	'import.manyUncategorized': '{count} movimenti richiedono ancora una categoria',
 	'import.noRuleAdded': 'Nessuna regola aggiunta.',
