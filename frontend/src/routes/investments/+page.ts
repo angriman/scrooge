@@ -1,4 +1,4 @@
-import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { isRedirect } from '@sveltejs/kit';
 import { get } from '#lib/api.js';
 import { resolveCompareSelection } from '#lib/investments/baselines.js';
 import { whyNot } from '#lib/investments/costs.js';
@@ -8,6 +8,11 @@ import {
 	perfCacheKey,
 	sanitizeAccountsParam
 } from '#lib/investments/portfolioPerformance.js';
+import {
+	streamed,
+	withCompareFallback,
+	type FirstPortfolioPerf
+} from '#lib/investments/streamed.js';
 import type {
 	Holdings,
 	InvestmentCosts,
@@ -19,9 +24,10 @@ import type {
 import { pick } from '#lib/view.js';
 import type { PageLoad } from './$types';
 
-// Default view (`holdings`, plus legacy `view=performance`) loads holdings, pensions,
-// performance (for AccountsBreakdown), and portfolio-performance (for PerformanceHero)
-// concurrently; `view=payouts` (or legacy `view=income`) loads payouts and costs.
+// Default view (`holdings`, plus legacy `view=performance`) waits for holdings and pensions, and
+// streams performance (for AccountsBreakdown) and portfolio-performance (for PerformanceHero):
+// both are slow on a cold server cache, and following a link to a holding must not wait on them.
+// `view=payouts` (or legacy `view=income`) loads payouts and costs.
 export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	const readUntracked = <T>(fn: () => T): T => (untrack ? untrack(fn) : fn());
 
@@ -57,17 +63,12 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 
 	const { session } = await parent();
 	const asked = pick(url, ['owner', 'currency']);
-	const perfQuery = pick(url, ['owner', 'currency', 'range']);
 	const range = rangeOf(url.searchParams.get('range'));
 	const accountsParam = readUntracked(() =>
 		sanitizeAccountsParam(url.searchParams.get('accounts'), asked.get('owner'))
 	);
 	const resolved = resolveCompareSelection(url.searchParams, session.ui);
 	const compareParam = resolved.selected.length ? resolved.selected.join('|') : null;
-	if (compareParam) perfQuery.set('compare', compareParam);
-
-	let compareSelected = resolved.selected;
-	let effectiveCompareParam = compareParam;
 
 	const fetchPortfolioPerf = (over: Range, accounts: string | null, compare: string | null) =>
 		get<PortfolioPerformanceResponse>(
@@ -80,53 +81,43 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 				...(compare ? ([['compare', compare]] as [string, string][]) : [])
 			])
 		);
+	const portfolioPerfLoader = createPortfolioPerfLoader(fetchPortfolioPerf);
 
-	const loadPerformance = async () => {
-		try {
-			return await get<InvestmentPerformance>(fetch, '/api/performance', perfQuery);
-		} catch (failed: unknown) {
-			if (!resolved.explicit && compareParam && isHttpError(failed) && failed.status === 400) {
-				compareSelected = [];
-				effectiveCompareParam = null;
-				const fallbackQuery = pick(url, ['owner', 'currency', 'range']);
-				return await get<InvestmentPerformance>(fetch, '/api/performance', fallbackQuery);
-			}
-			throw failed;
-		}
-	};
+	const performance = streamed(
+		withCompareFallback(
+			(compare) => {
+				const perfQuery = pick(url, ['owner', 'currency', 'range']);
+				if (compare) perfQuery.set('compare', compare);
+				return get<InvestmentPerformance>(fetch, '/api/performance', perfQuery);
+			},
+			compareParam,
+			resolved.explicit
+		).then(({ value }) => value)
+	);
+	const portfolioPerf = streamed(
+		withCompareFallback(
+			(compare) => fetchPortfolioPerf(range, accountsParam, compare),
+			compareParam,
+			resolved.explicit
+		).then(({ value, compare }): FirstPortfolioPerf => {
+			const key = perfCacheKey(range, accountsParam, compare);
+			portfolioPerfLoader.seed(key, value);
+			return { response: value, key, compareSelected: compare ? resolved.selected : [] };
+		})
+	);
 
-	const loadPortfolioPerf = async () => {
-		try {
-			return await fetchPortfolioPerf(range, accountsParam, compareParam);
-		} catch (failed: unknown) {
-			if (!resolved.explicit && compareParam && isHttpError(failed) && failed.status === 400) {
-				compareSelected = [];
-				effectiveCompareParam = null;
-				return await fetchPortfolioPerf(range, accountsParam, null);
-			}
-			throw failed;
-		}
-	};
-
-	const [held, pensions, performance, portfolioPerf] = await Promise.all([
+	const [held, pensions] = await Promise.all([
 		get<Holdings>(fetch, '/api/holdings', asked),
-		get<InvestmentPensions>(fetch, '/api/pensions', asked),
-		loadPerformance(),
-		loadPortfolioPerf()
+		get<InvestmentPensions>(fetch, '/api/pensions', asked)
 	]);
-	const initialPortfolioPerfKey = perfCacheKey(range, accountsParam, effectiveCompareParam);
-	const portfolioPerfLoader = createPortfolioPerfLoader(fetchPortfolioPerf, {
-		key: initialPortfolioPerfKey,
-		response: portfolioPerf
-	});
 	return {
 		held,
 		pensions,
 		performance,
 		portfolioPerf,
 		portfolioPerfLoader,
-		initialPortfolioPerfKey,
-		compareSelected,
+		initialPortfolioPerfKey: perfCacheKey(range, accountsParam, compareParam),
+		compareSelected: resolved.selected,
 		income: null,
 		costs: null
 	};

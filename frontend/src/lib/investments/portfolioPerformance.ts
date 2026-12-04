@@ -319,6 +319,8 @@ export function perfCacheKey(
 export interface PortfolioPerfLoader {
 	peek(key: string): PortfolioPerformanceResponse | undefined;
 	load(key: string): LazyResult<PortfolioPerformanceResponse>;
+	/** Keep a response asked for elsewhere (the page's streamed first one) under `key`. */
+	seed(key: string, response: PortfolioPerformanceResponse): void;
 	clear(): void;
 }
 
@@ -337,5 +339,10 @@ export function createPortfolioPerfLoader(
 	if (initial) {
 		cache.seed(initial.key, initial.response);
 	}
-	return { peek: cache.peek, load: cache.load, clear: cache.clear };
+	return {
+		peek: cache.peek,
+		load: cache.load,
+		seed: (key, response) => cache.seed(key, response),
+		clear: cache.clear
+	};
 }
