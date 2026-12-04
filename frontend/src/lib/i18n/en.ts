@@ -242,8 +242,6 @@ export const en = {
 	'monthSection.manyMissing': '{count} statements are not in yet',
 	'monthSection.allIn': 'All statements are in',
 	'monthSection.movedTitle': 'How net worth moved',
-	'monthSection.movedNote': 'What was saved, and what markets and everything else added',
-	'monthSection.movedNoteYtd': 'What was saved, and what markets and everything else added',
 	'monthSection.historyStarts':
 		'The history starts within this month, so how net worth moved over it is not known.',
 	'monthSection.historyStartsYear':
@@ -252,6 +250,8 @@ export const en = {
 	'monthSection.savingsRate': 'Savings rate',
 	'monthSection.ofSalary': '{rate} of salary',
 	'monthSection.twelveMonthRate': '12-month rate',
+	'monthSection.twelveMonthRateTitle':
+		'Trailing 12-month rolling savings rate (compared with the selected period)',
 	'monthSection.ofSalaryYear': '{rate} of salary over 12 months',
 	'monthSection.spendingTitle': 'Spending',
 	'monthSection.vsUsualYtdTitle':

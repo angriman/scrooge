@@ -18,7 +18,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import { cn } from '#lib/ui/cn.js';
 	import { computeShareMetrics } from '#lib/ui/share.js';
 	import type { Address } from '#lib/view.js';
-	import { allHoldingsHref, holdingHref } from './holdings.js';
+	import { allHoldingsHref, holdingHref, visibleHoldings } from './holdings.js';
 
 	interface Props {
 		top: Holding[];
@@ -32,16 +32,19 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 
 	const investmentsBase = resolve('/investments');
 	const allHref = $derived(allHoldingsHref(investmentsBase, url));
+	const shown = $derived(visibleHoldings(top));
+	const totalCount = $derived(top.length + (rest?.count ?? 0));
+	const hasHidden = $derived(shown.length < totalCount);
 	// A logo is worth a column only once one is kept; letters would repeat the name beside them.
-	const withLogos = $derived(top.some((holding) => logos[holding.symbol]));
+	const withLogos = $derived(shown.some((holding) => logos[holding.symbol]));
 </script>
 
 <Panel
-	title={rest ? t('overview.largestHoldingsTitle') : t('overview.holdingsTitle')}
-	note={rest
-		? t('overview.holdingsCount', { shown: top.length, total: top.length + rest.count })
+	title={hasHidden ? t('overview.largestHoldingsTitle') : t('overview.holdingsTitle')}
+	note={hasHidden
+		? t('overview.holdingsCount', { shown: shown.length, total: totalCount })
 		: undefined}
-	class="flex flex-col lg:h-160"
+	class="flex flex-col lg:max-h-160"
 >
 	{#snippet actions()}
 		<a
@@ -52,13 +55,13 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 		</a>
 	{/snippet}
 
-	{#if top.length === 0}
+	{#if shown.length === 0}
 		<div class="flex flex-1 items-center justify-center">
 			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
 		</div>
 	{:else}
 		<ul class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
-			{#each top as holding (holdingKey(holding))}
+			{#each shown as holding (holdingKey(holding))}
 				{@const color = assetColor(holding.asset)}
 				{@const display = holdingName(holding)}
 				{@const due = holdingDue(holding)}

@@ -247,8 +247,6 @@ export const it: Messages = {
 	'monthSection.manyMissing': 'Mancano ancora {count} estratti',
 	'monthSection.allIn': 'Tutti gli estratti sono presenti',
 	'monthSection.movedTitle': 'Variazione del patrimonio',
-	'monthSection.movedNote': 'Il risparmio del mese e il contributo di mercati e altro',
-	'monthSection.movedNoteYtd': 'Il risparmio da inizio anno e il contributo di mercati e altro',
 	'monthSection.historyStarts':
 		'Lo storico inizia in questo mese, quindi la variazione nel periodo non è nota.',
 	'monthSection.historyStartsYear':
@@ -257,6 +255,8 @@ export const it: Messages = {
 	'monthSection.savingsRate': 'Tasso di risparmio',
 	'monthSection.ofSalary': '{rate} dello stipendio',
 	'monthSection.twelveMonthRate': 'Tasso a 12 mesi',
+	'monthSection.twelveMonthRateTitle':
+		'Tasso di risparmio mobile degli ultimi 12 mesi (rispetto al periodo selezionato)',
 	'monthSection.ofSalaryYear': '{rate} dello stipendio su 12 mesi',
 	'monthSection.spendingTitle': 'Spese',
 	'monthSection.vsUsualYtdTitle':

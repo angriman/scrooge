@@ -13,6 +13,7 @@ import {
 	cashDivergingChartLabel,
 	hasNegativeCash,
 	isCashPart,
+	sortAllocationSlices,
 	visibleCashParts
 } from './allocation.js';
 
@@ -171,7 +172,62 @@ describe('allocation helpers and Allocation.svelte structure & SSR', () => {
 		expect(allocationSource).toContain('<Amount');
 	});
 
-	it('renders fixed desktop height, 4-column desktop grid, and Share in its own column', () => {
+	it('sorts allocation slices descending by share with negatives at the bottom and value fallback/tie-break', () => {
+		const unsortedAssets: Part[] = [
+			{ name: 'Cash', value: '10000', share: '25.0', then: [] },
+			{ name: 'Card', value: '-2000', share: '-5.0', then: [] },
+			{ name: 'ETFs', value: '20000', share: '50.0', then: [] },
+			{ name: 'Options', value: '-800', share: '-2.0', then: [] },
+			{ name: 'Bills', value: '12800', share: '32.0', then: [] }
+		];
+		expect(sortAllocationSlices(unsortedAssets).map((p) => p.name)).toEqual([
+			'ETFs',
+			'Bills',
+			'Cash',
+			'Options',
+			'Card'
+		]);
+
+		// Negative balance rounding to 0.0% still stays below non-negative rows.
+		const tinyDebt: Part[] = [
+			{ name: 'Card', value: '-5', share: '0.0', then: [] },
+			{ name: 'Stocks', value: '4', share: '0.0', then: [] },
+			{ name: 'Cash', value: '10000', share: '100.0', then: [] }
+		];
+		expect(sortAllocationSlices(tinyDebt).map((p) => p.name)).toEqual(['Cash', 'Stocks', 'Card']);
+
+		// Liquidity: Frozen > Liquid sorts descending.
+		const frozenFirst: Part[] = [
+			{ name: 'Liquid', value: '30000', share: '30.0', then: [] },
+			{ name: 'Frozen', value: '70000', share: '70.0', then: [] }
+		];
+		expect(sortAllocationSlices(frozenFirst).map((p) => p.name)).toEqual(['Frozen', 'Liquid']);
+
+		// Equal rounded shares tie-break on value descending; null shares fall back to value descending.
+		const tied: Part[] = [
+			{ name: 'Stocks', value: '900', share: '2.9', then: [] },
+			{ name: 'ETFs', value: '910', share: '2.9', then: [] }
+		];
+		expect(sortAllocationSlices(tied).map((p) => p.name)).toEqual(['ETFs', 'Stocks']);
+
+		const nullShares: CashPart[] = [
+			{ name: 'USD', native: '-500', value: '-400', share: null },
+			{ name: 'EUR', native: '100', value: '90', share: null },
+			{ name: 'CHF', native: '200', value: '200', share: null },
+			{ name: 'GBP', native: '-50', value: '-55', share: null }
+		];
+		expect(sortAllocationSlices(nullShares).map((p) => p.name)).toEqual([
+			'CHF',
+			'EUR',
+			'GBP',
+			'USD'
+		]);
+	});
+
+	it('renders dynamic desktop max-height, 4-column desktop grid, and sorted rows across all 3 tabs', () => {
+		const rowNames = (html: string) =>
+			[...html.matchAll(/data-allocation-row="([^"]+)"/g)].map((m) => m[1]);
+
 		const { body } = render(Allocation, {
 			props: {
 				assets,
@@ -183,14 +239,51 @@ describe('allocation helpers and Allocation.svelte structure & SSR', () => {
 				currency: 'EUR'
 			}
 		});
-		expect(body).toContain('lg:h-160');
+		expect(body).toContain('lg:max-h-160');
+		expect(body).not.toContain('lg:h-160');
 		expect(body).toContain(
 			'sm:grid-cols-[minmax(0,1fr)_minmax(5.5rem,0.85fr)_minmax(5rem,0.65fr)_5.25rem]'
 		);
 		expect(body).toContain('contents');
 		expect(body).toContain('Of net worth');
-		expect(body).toContain('data-allocation-row="Cash"');
-		expect(body).toContain('data-allocation-row="Card"');
+		expect(rowNames(body)).toEqual(['ETFs', 'Cash', 'Card']);
+
+		const frozenLarger: Part[] = [
+			{ name: 'Liquid', value: '5000', share: '25.0', then: [] },
+			{ name: 'Frozen', value: '15000', share: '75.0', then: [] }
+		];
+		const liqBody = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity: frozenLarger,
+				liquidityHeld: frozenLarger,
+				cash: [],
+				cashHeld: [],
+				currency: 'EUR',
+				mode: 'liquidity'
+			}
+		}).body;
+		expect(rowNames(liqBody)).toEqual(['Frozen', 'Liquid']);
+
+		const unsortedCash: CashPart[] = [
+			{ name: 'USD', native: '-500.00', value: '-400.00', share: '-50.0' },
+			{ name: 'EUR', native: '300.00', value: '300.00', share: '37.5' },
+			{ name: 'CHF', native: '900.00', value: '900.00', share: '112.5' }
+		];
+		const cashBody = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: unsortedCash,
+				cashHeld: unsortedCash.slice(1),
+				currency: 'CHF',
+				mode: 'cash'
+			}
+		}).body;
+		expect(rowNames(cashBody)).toEqual(['CHF', 'EUR', 'USD']);
 	});
 
 	it('renders Cash with native primary, conditional converted secondary, zero filtering, and donut for all-positive cash', () => {

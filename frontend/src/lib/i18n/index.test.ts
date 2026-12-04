@@ -16,6 +16,7 @@ describe('i18n', () => {
 		expect(t('overview.statementsUpTo', { date: '30 Sep 2026' })).toBe(
 			' · statements up to 30 Sep 2026'
 		);
+		expect(t('monthSection.twelveMonthRateTitle')).toContain('12-month');
 
 		setLanguage('it');
 		expect(getLanguage()).toBe('it');
@@ -28,6 +29,7 @@ describe('i18n', () => {
 		expect(t('overview.statementsUpTo', { date: '30 Set 2026' })).toBe(
 			' · estratti fino al 30 Set 2026'
 		);
+		expect(t('monthSection.twelveMonthRateTitle')).toContain('12 mesi');
 
 		setLanguage('en');
 	});

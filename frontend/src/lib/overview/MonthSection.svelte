@@ -69,9 +69,7 @@ read as complete.
 			? t('monthSection.ytdTitle', { year: recap.first.slice(0, 4) })
 			: monthName(recap.month)
 	);
-	const movedNote = $derived(
-		recap.ytd ? t('monthSection.movedNoteYtd') : t('monthSection.movedNote')
-	);
+	const showTwelveMonthRate = $derived(!(recap.ytd && recap.months >= 12 && recap.over));
 	const vsUsualTitle = $derived(
 		recap.ytd && recap.months > 1
 			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
@@ -193,7 +191,7 @@ read as complete.
 		aria-busy={loading}
 		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
 	>
-		<Panel title={t('monthSection.movedTitle')} note={movedNote}>
+		<Panel title={t('monthSection.movedTitle')}>
 			{#if recap.before !== null && recap.other !== null}
 				<MonthBridge
 					before={recap.before}
@@ -210,7 +208,12 @@ read as complete.
 					{recap.ytd ? t('monthSection.historyStartsYear') : t('monthSection.historyStarts')}
 				</p>
 			{/if}
-			<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
+			<dl
+				class={cn(
+					'mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3',
+					showTwelveMonthRate ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+				)}
+			>
 				<div>
 					<dt class="text-caption text-ink-muted">{t('monthSection.saved')}</dt>
 					<dd class="text-title">
@@ -226,17 +229,21 @@ read as complete.
 						</dd>
 					{/if}
 				</div>
-				<div>
-					<dt class="text-caption text-ink-muted">{t('monthSection.twelveMonthRate')}</dt>
-					<dd class="text-title">
-						{recap.rate_year === null ? '–' : percent(recap.rate_year, 0)}
-					</dd>
-					{#if recap.rate_salary_year !== null}
-						<dd class="text-caption text-ink-secondary">
-							{t('monthSection.ofSalaryYear', { rate: percent(recap.rate_salary_year, 0) })}
+				{#if showTwelveMonthRate}
+					<div>
+						<dt class="text-caption text-ink-muted" title={t('monthSection.twelveMonthRateTitle')}>
+							{t('monthSection.twelveMonthRate')}
+						</dt>
+						<dd class="text-title">
+							{recap.rate_year === null ? '–' : percent(recap.rate_year, 0)}
 						</dd>
-					{/if}
-				</div>
+						{#if recap.rate_salary_year !== null}
+							<dd class="text-caption text-ink-secondary">
+								{t('monthSection.ofSalaryYear', { rate: percent(recap.rate_salary_year, 0) })}
+							</dd>
+						{/if}
+					</div>
+				{/if}
 			</dl>
 		</Panel>
 
