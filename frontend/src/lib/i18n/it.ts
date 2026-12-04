@@ -672,13 +672,9 @@ export const it: Messages = {
 	'costs.footnote':
 		'Le commissioni includono quelle di broker e conti previdenziali; le spese bancarie della stessa categoria sono escluse. È indicata anche l’aliquota delle ritenute sui proventi lordi dell’anno. I movimenti in valute prive di tasso di cambio sono comunque visibili nei dettagli.',
 
-	'pensions.12m': '12 mesi',
-	'pensions.ytd': 'Quest’anno',
 	'pensions.typedFor': 'inserito al {date}',
 	'pensions.certificateOf': 'certificato del {date}',
 	'pensions.ofItCash': 'di cui {amount} in liquidità',
-	'pensions.over12m': 'su 12 mesi',
-	'pensions.thisYear': 'quest’anno',
 	'pensions.title': 'Previdenza',
 	'pensions.note': '2º pilastro e pilastro 3a, liquidità inclusa, al {date}',
 	'pensions.changeOverAria': 'Variazione su',

@@ -29,7 +29,7 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
     return TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
 
 
-def test_each_pension_is_sent_with_its_changes_over_a_year_and_the_year_to_date(
+def test_each_pension_is_sent_with_its_change_over_every_range(
     client: TestClient,
 ) -> None:
     sent = client.get("/api/pensions", params={"currency": "CHF"}).json()
@@ -45,26 +45,31 @@ def test_each_pension_is_sent_with_its_changes_over_a_year_and_the_year_to_date(
         "cash": None,
         "stated": "2026-06-30",
         "typed": False,
-        "changes": {
-            "1y": {
-                "since": "2025-09-30",
-                "start": None,
-                "paid_in": None,
-                "twr": None,
-                "mwr": None,
-                "mwr_a_year": False,
-                "twr_since": None,
-            },
-            "ytd": {
-                "since": "2025-12-31",
-                "start": "40000.00",
-                "paid_in": None,
-                "twr": None,
-                "mwr": None,
-                "mwr_a_year": False,
-                "twr_since": None,
-            },
-        },
+        "changes": fund["changes"],
+    }
+    # One per range of the time picker, then each calendar year of the history.
+    assert list(fund["changes"]) == ["1m", "6m", "ytd", "1y", "all", "2025", "2026"]
+    stated = {"paid_in": None, "twr": None, "mwr": None, "mwr_a_year": False, "twr_since": None}
+    assert fund["changes"]["1y"] == {
+        "since": "2025-09-30",
+        "until": "2026-09-30",
+        "start": None,
+        "end": "43000.00",
+        **stated,
+    }
+    assert fund["changes"]["ytd"] == {
+        "since": "2025-12-31",
+        "until": "2026-09-30",
+        "start": "40000.00",
+        "end": "43000.00",
+        **stated,
+    }
+    assert fund["changes"]["2025"] == {
+        "since": "2025-08-30",
+        "until": "2025-12-31",
+        "start": None,
+        "end": "40000.00",
+        **stated,
     }
     assert (three["owner"], three["pillar"], three["value"], three["cash"]) == (
         OWNER,

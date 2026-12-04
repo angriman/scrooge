@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Pension, PensionChange } from '#lib/types.js';
-import { changeOf, described, periodOf, periodOptions, totals } from './pensions.js';
+import { changeOf, described, overLabel, rangeChoices, shownRange, totals } from './pensions.js';
 
 const NOTHING: PensionChange = {
 	since: '2025-09-30',
+	until: '2026-09-30',
 	start: null,
+	end: '43000.00',
 	paid_in: null,
 	twr: null,
 	mwr: null,
@@ -21,8 +23,32 @@ const THREE_A: Pension = {
 	stated: null,
 	typed: false,
 	changes: {
-		'1y': { ...NOTHING, start: '1000.00', paid_in: '1000.00', twr: '22.83', mwr_a_year: true },
-		ytd: { ...NOTHING, since: '2025-12-31', start: '1100.00', paid_in: '1000.00', twr: '11.67' }
+		'1y': {
+			...NOTHING,
+			start: '1000.00',
+			end: '2345.00',
+			paid_in: '1000.00',
+			twr: '22.83',
+			mwr_a_year: true
+		},
+		ytd: {
+			...NOTHING,
+			since: '2025-12-31',
+			start: '1100.00',
+			end: '2345.00',
+			paid_in: '1000.00',
+			twr: '11.67'
+		},
+		all: { ...NOTHING, since: '2025-08-30', start: '0.00', end: '2345.00', paid_in: '2000.00' },
+		'2025': {
+			...NOTHING,
+			since: '2025-08-30',
+			until: '2025-12-31',
+			start: '0.00',
+			end: '1100.00',
+			paid_in: '1000.00',
+			twr: '10.00'
+		}
 	}
 };
 const FUND: Pension = {
@@ -33,15 +59,35 @@ const FUND: Pension = {
 	cash: null,
 	stated: '2026-06-30',
 	typed: false,
-	changes: { '1y': NOTHING, ytd: { ...NOTHING, since: '2025-12-31', start: '40000.00' } }
+	changes: {
+		'1y': NOTHING,
+		ytd: { ...NOTHING, since: '2025-12-31', start: '40000.00' },
+		all: { ...NOTHING, since: '2025-08-30' },
+		'2025': { ...NOTHING, since: '2025-08-30', until: '2025-12-31', end: '40000.00' }
+	}
 };
 
-describe('the period', () => {
-	it('is the one asked for, or the twelve months', () => {
-		expect(periodOf('ytd')).toBe('ytd');
-		expect(periodOf('1y')).toBe('1y');
-		expect(periodOf(null)).toBe('1y');
-		expect(periodOf('3y')).toBe('1y');
+describe('the range', () => {
+	it('is the page’s, when every pension was measured over it', () => {
+		expect(shownRange([FUND, THREE_A], '1y')).toBe('1y');
+		expect(shownRange([FUND, THREE_A], '2025')).toBe('2025');
+	});
+
+	it('is the page’s default when one was not', () => {
+		expect(shownRange([FUND, THREE_A], '2019')).toBe('ytd');
+		expect(shownRange([FUND, THREE_A], '6m')).toBe('ytd');
+	});
+
+	it('is named after a figure as the performance view names it', () => {
+		expect(overLabel(THREE_A, '1y')).toBe('over the past year');
+		expect(overLabel(THREE_A, 'ytd')).toBe('this year');
+		expect(overLabel(THREE_A, '2025')).toBe('from 31 Aug 2025 to 31 Dec 2025');
+		expect(overLabel(THREE_A, 'all')).toBe('since 31 Aug 2025');
+	});
+
+	it('is offered as the time picker offers it, over the history the pensions have', () => {
+		expect(rangeChoices([THREE_A]).map((o) => o.value)).toEqual(['1m', '6m', 'ytd', '1y', 'all']);
+		expect(rangeChoices([]).map((o) => o.value)).toEqual(['1m', '6m', 'ytd', '1y']);
 	});
 });
 
@@ -49,6 +95,10 @@ describe('a pension', () => {
 	it('moved by what it is worth now less what it was worth then', () => {
 		expect(changeOf(THREE_A, '1y')).toBe('1345.00');
 		expect(changeOf(FUND, 'ytd')).toBe('3000.00');
+	});
+
+	it('moved over a past year up to that year’s end', () => {
+		expect(changeOf(THREE_A, '2025')).toBe('1100.00');
 	});
 
 	it('has no change over a period that starts before anything was known of it', () => {
@@ -75,6 +125,10 @@ describe('the group', () => {
 		expect(totals([THREE_A], 'ytd').paidInPartly).toBe(false);
 	});
 
+	it('is worth what they were at the end of a past year', () => {
+		expect(totals([FUND, THREE_A], '2025').value).toBe('41100.00');
+	});
+
 	it('has no change unless every pension’s is known', () => {
 		expect(totals([FUND, THREE_A], '1y').change).toBeNull();
 		expect(totals([FUND], '1y')).toEqual({
@@ -85,10 +139,9 @@ describe('the group', () => {
 		});
 	});
 
-	it('localizes pension descriptions and period pills in Italian', () => {
+	it('localizes pension descriptions in Italian', () => {
 		setLanguage('it');
 		try {
-			expect(periodOptions().map((o) => o.label)).toEqual(['12 mesi', 'Quest’anno']);
 			expect(described(FUND, true)).toBe('Anna · 2º pilastro · certificato del 30 Giu 2026');
 			expect(described(THREE_A, false)).toBe('Pilastro 3a · di cui 145 in liquidità');
 		} finally {

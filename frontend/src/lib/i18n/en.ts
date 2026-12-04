@@ -660,13 +660,9 @@ export const en = {
 	'costs.footnote':
 		'Commissions are those charged on broker and pension accounts; a bank’s fees, of the same category, are left out. The tax withheld is also in percent of the dividends and interest paid that year, before tax. Rows in a currency left out for want of a rate still show in the transactions a figure opens.',
 
-	'pensions.12m': '12 months',
-	'pensions.ytd': 'This year',
 	'pensions.typedFor': 'typed for {date}',
 	'pensions.certificateOf': 'certificate of {date}',
 	'pensions.ofItCash': '{amount} of it cash',
-	'pensions.over12m': 'over 12 months',
-	'pensions.thisYear': 'this year',
 	'pensions.title': 'Pensions',
 	'pensions.note': 'Pillar 2 and Pillar 3a, cash included, as of {date}',
 	'pensions.changeOverAria': 'Change over',

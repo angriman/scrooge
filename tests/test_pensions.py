@@ -22,6 +22,11 @@ D = Decimal
 UNITS = "CH0000000001"
 PAID_IN = {"kind": Kind.TRANSFER, "category": categories.INVESTMENTS}
 IN_3A = {"account": "Finpension 3a", "currency": "CHF"}
+LAST = date(2026, 9, 30)  # the last day net worth is known for
+
+
+def by_range(pension: pensions.Pension) -> dict[str, Change]:
+    return {change.range: change for change in pension.changes}
 
 
 @pytest.fixture
@@ -85,15 +90,32 @@ def test_a_3a_portfolio_is_its_units_and_its_cash_measured_as_an_investment_acco
     assert (pension.owner, pension.account, pension.pillar) == (OWNER, "Finpension 3a", PENSION)
     assert (pension.value, pension.cash) == (D("2345.00"), D("145.00"))
     assert (pension.stated, pension.typed) == (None, False)
-    year, to_date = pension.changes
+    changes = by_range(pension)
+    year, to_date = changes["1y"], changes["ytd"]
     # From the end of 30 September 2025: 10 units at 90 and 100 of cash; 1000 paid in since.
     assert year == Change(
-        "1y", date(2025, 9, 30), D("1000.00"), D("1000.00"), D("22.83"), year.mwr, True, None
+        "1y",
+        date(2025, 9, 30),
+        LAST,
+        D("1000.00"),
+        D("2345.00"),
+        D("1000.00"),
+        D("22.83"),
+        year.mwr,
+        True,
+        None,
     )
     # 10% to the year's end, then 2345 out of the 2100 there was once January's 1000 was in
     # (the units bought at 95 are valued at that price the day they are bought).
     assert to_date == Change(
-        "ytd", date(2025, 12, 31), D("1100.00"), D("1000.00"), D("11.67"), to_date.mwr
+        "ytd",
+        date(2025, 12, 31),
+        LAST,
+        D("1100.00"),
+        D("2345.00"),
+        D("1000.00"),
+        D("11.67"),
+        to_date.mwr,
     )
     assert year.mwr is not None
     assert to_date.mwr is not None
@@ -120,10 +142,52 @@ def test_a_pension_fund_has_its_stated_figure_and_no_money_paid_in_or_return(
         False,
     )
     # Nothing is known of it twelve months back, before its first certificate: not nothing.
-    assert fund.changes == (
-        Change("1y", date(2025, 9, 30), None, None, None, None),
-        Change("ytd", date(2025, 12, 31), D("40000.00"), None, None, None),
+    changes = by_range(fund)
+    assert changes["1y"] == Change(
+        "1y", date(2025, 9, 30), LAST, None, D("43000.00"), None, None, None
     )
+    assert changes["ytd"] == Change(
+        "ytd", date(2025, 12, 31), LAST, D("40000.00"), D("43000.00"), None, None, None
+    )
+    # A past year ends on its New Year's Eve, at the figure carried then.
+    assert changes["2025"] == Change(
+        "2025", date(2025, 8, 30), date(2025, 12, 31), None, D("40000.00"), None, None, None
+    )
+
+
+def test_a_change_is_measured_over_every_range_of_the_time_picker_and_each_year(
+    conn: sqlite3.Connection,
+) -> None:
+    three_a(conn)
+    [pension] = pensions.run(conn, currency="CHF").pensions
+    changes = by_range(pension)
+    assert list(changes) == ["1m", "6m", "ytd", "1y", "all", "2025", "2026"]
+    assert [(c.since, c.until) for c in changes.values()][:5] == [
+        (date(2026, 8, 31), LAST),
+        (date(2026, 3, 31), LAST),
+        (date(2025, 12, 31), LAST),
+        (date(2025, 9, 30), LAST),
+        (date(2025, 8, 30), LAST),
+    ]
+    # A past year stops at its end: 10 units at 100 and 100 of cash, after 1000 paid in.
+    year = changes["2025"]
+    assert (year.since, year.until, year.start, year.end) == (
+        date(2025, 8, 30),
+        date(2025, 12, 31),
+        D("0.00"),
+        D("1100.00"),
+    )
+    assert (year.paid_in, year.twr, year.twr_since) == (D("1000.00"), D("10.00"), date(2025, 9, 10))
+    # The year still running is the year to date.
+    this_year = changes["2026"]
+    assert (this_year.since, this_year.until, this_year.end) == (
+        date(2025, 12, 31),
+        LAST,
+        D("2345.00"),
+    )
+    assert (this_year.paid_in, this_year.twr) == (changes["ytd"].paid_in, changes["ytd"].twr)
+    # All of it starts from nothing, with everything paid in since.
+    assert (changes["all"].start, changes["all"].paid_in) == (D("0.00"), D("2000.00"))
 
 
 def test_a_figure_typed_for_a_pension_fund_is_the_one_it_is_carried_at(

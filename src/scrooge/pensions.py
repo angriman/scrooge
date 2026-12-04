@@ -1,5 +1,5 @@
 """The pensions as a group of their own: what each pension account is worth, how it changed
-over the last twelve months and since the year began, what was paid into it, and what it
+over each range the investments page is looked at over, what was paid into it, and what it
 returned where that can be known. The pension part of the investments page.
 
 **The pensions** are the accounts net worth counts as `Pillar 2` or `Pillar 3a`, each on its
@@ -22,9 +22,12 @@ the one figure the account is worth, not the units alone the securities list sho
   and the day of the figure it is carried at is said. Before its first figure nothing is known
   of it: the change from a day before that is not known either, rather than the whole balance.
 
-A change is over the twelve months up to the last day net worth is known for (from the end of
-the day 365 days before it), and over the year to date (from New Year's Eve), as the
-performance view counts its ranges; never from before the history starts. An account with
+A change is measured over every range the performance view offers (`performance.RANGES`:
+the last month, six months, the year to date, twelve months and all of it, up to the last day
+net worth is known for) and over every calendar year the history reaches into, which ends on
+its New Year's Eve or the last day, whichever is first. Ranges are counted as the performance
+view counts them (`performance.range_bounds`), never from before the history starts, so the
+page can follow its one time picker without asking again. An account with
 anything in a currency no rate is stored for is left out, and said to be. Nothing here is
 stored and nothing here writes.
 """
@@ -43,18 +46,19 @@ from scrooge.storage import store
 from scrooge.storage.store import committed_or_typed
 
 PILLARS = (PILLAR2, PENSION)  # in the order they are listed, as net worth lists them
-RANGES = ("1y", "ytd")  # the twelve months up to the last day, and the year to date
 _CENT = Decimal("0.01")
 _ONE_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    """What one pension did from the end of `since` to the end of the last day."""
+    """What one pension did from the end of `since` to the end of `until`."""
 
-    range: str  # one of RANGES
+    range: str  # one of `performance.RANGES`, or a calendar year such as "2025"
     since: date  # the day whose end the change is measured from
+    until: date  # the range's last day: the last day, or a past year's New Year's Eve
     start: Decimal | None  # worth at the end of `since`; None: nothing was known of it then
+    end: Decimal  # worth at the end of `until`
     paid_in: Decimal | None  # money paid in, less what was taken out; None: not to be told
     twr: Decimal | None  # time-weighted, in percent over the range; None: not to be told
     mwr: Decimal | None  # money-weighted, in percent; a year when `mwr_a_year`
@@ -75,7 +79,7 @@ class Pension:
     # read from a certificate; None and False for Pillar 3a
     stated: date | None
     typed: bool
-    changes: tuple[Change, ...]  # one per RANGES, in their order
+    changes: tuple[Change, ...]  # one per range of `ranges`, in their order
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,12 @@ def from_valued(
     if not by_account:
         return Pensions(currency, valued.days[-1], ())
     days = valued.days
+    # The (since, until) days of each range; every year of `ranges` overlaps the history.
+    bounds = [
+        (range_, at)
+        for range_ in ranges(days)
+        if (at := performance.range_bounds(range_, days[0], days[-1])) is not None
+    ]
     resolved_rates = (
         networth.rates_on(conn, days, market=prepared.market)
         if prepared.rates is None
@@ -152,9 +162,9 @@ def from_valued(
         )
         first, last, typed = figures.get(account_id, (None, None, False))
         if pillar == PENSION:
-            changes = tuple(_measured(range_, days, daily, floor) for range_ in RANGES)
+            changes = tuple(_measured(range_, at, days, daily, floor) for range_, at in bounds)
         else:
-            changes = tuple(_stated(range_, days, daily.values, first) for range_ in RANGES)
+            changes = tuple(_stated(range_, at, days, daily.values, first) for range_, at in bounds)
         found.append(
             Pension(
                 holder,
@@ -171,25 +181,39 @@ def from_valued(
     return Pensions(currency, days[-1], tuple(found), tuple(sorted(missing)), tuple(left_out))
 
 
+def ranges(days: tuple[date, ...]) -> tuple[str, ...]:
+    """The ranges a change is measured over for history `days`: the named ones, then each
+    calendar year the history reaches into, the oldest first."""
+    years = tuple(str(year) for year in range(days[0].year, days[-1].year + 1))
+    return performance.RANGES + years
+
+
 def _measured(
-    range_: str, days: tuple[date, ...], daily: performance.Days, floor: performance.Days
+    range_: str,
+    bounds: tuple[date, date],
+    days: tuple[date, ...],
+    daily: performance.Days,
+    floor: performance.Days,
 ) -> Change:
     """What a 3a account did over `range_`, measured as an investment account is: its money
     paid in, and both its returns."""
-    base = performance.base_day(range_, days[0], days[-1])
+    base, until = bounds
     start = (base - days[0]).days
-    within = daily.after(start)
+    stop = (until - days[0]).days + 1
+    within = daily.slice(start, stop)
     measured = performance.measure(
         within.values,
         within.flows,
         base + _ONE_DAY,
         late=within.late,
-        floor=floor.after(start).values,
+        floor=floor.slice(start, stop).values,
     )
     return Change(
         range_,
         base,
+        until,
         measured.start.quantize(_CENT),
+        measured.end.quantize(_CENT),
         measured.net_flows.quantize(_CENT),
         measured.twr,
         measured.mwr,
@@ -199,15 +223,21 @@ def _measured(
 
 
 def _stated(
-    range_: str, days: tuple[date, ...], values: list[Decimal], first: date | None
+    range_: str,
+    bounds: tuple[date, date],
+    days: tuple[date, ...],
+    values: list[Decimal],
+    first: date | None,
 ) -> Change:
-    """What a pension fund's stated figure was at the start of `range_`: nothing is known of
-    it before its first figure, and nothing of what was paid in or returned."""
-    base = performance.base_day(range_, days[0], days[-1])
+    """What a pension fund's stated figure was at the start and at the end of `range_`:
+    nothing is known of it before its first figure, and nothing of what was paid in or
+    returned. At the end it is what net worth counts for it that day."""
+    base, until = bounds
     start = None
     if first is not None and first <= base:
         start = values[(base - days[0]).days].quantize(_CENT)
-    return Change(range_, base, start, None, None, None)
+    end = values[(until - days[0]).days].quantize(_CENT)
+    return Change(range_, base, until, start, end, None, None, None)
 
 
 def _figures(conn: sqlite3.Connection, ids: set[int]) -> dict[int, tuple[date, date, bool]]:
