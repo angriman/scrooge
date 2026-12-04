@@ -8,8 +8,10 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 	import X from '@lucide/svelte/icons/x';
 	import { Dialog as BitsDialog } from 'bits-ui';
 	import type { Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { cn } from './cn.js';
+	import { lockScroll, PHONE_QUERY } from './sidePanel.js';
 
 	interface Props {
 		/** Whether the panel is open. */
@@ -48,19 +50,16 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 	let contentRef = $state<HTMLElement | null>(null);
 	let bodyRef = $state<HTMLElement | null>(null);
 	let lastSubject: string | null | undefined = undefined;
-	let mobile = $state(false);
-
 	// Only the full-screen phone sheet is modal; on desktop the list behind stays reachable.
-	() => {
-		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-		const mql = window.matchMedia('(max-width: 767px)');
-		mobile = mql.matches;
-		const onChange = (event: MediaQueryListEvent) => {
-			mobile = event.matches;
-		};
-		mql.addEventListener('change', onChange);
-		return () => mql.removeEventListener('change', onChange);
-	};
+	const phone = new MediaQuery(PHONE_QUERY);
+	const mobile = $derived(phone.current);
+
+	// bits-ui reads `preventScroll` only when the panel opens, so the page lock lives here and
+	// follows the viewport: rotating a phone past the breakpoint with the panel open releases it.
+	$effect(() => {
+		if (!open || !mobile) return;
+		return lockScroll(document.documentElement.style);
+	});
 
 	// When switching directly from one row to another while the panel stays open, reset scroll
 	// and move focus into the panel without scrolling the list behind it.
@@ -97,7 +96,7 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 	<BitsDialog.Portal>
 		<BitsDialog.Content
 			bind:ref={contentRef}
-			preventScroll={mobile}
+			preventScroll={false}
 			trapFocus={mobile}
 			interactOutsideBehavior="ignore"
 			escapeKeydownBehavior="close"
