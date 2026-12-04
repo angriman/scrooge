@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
@@ -191,6 +192,26 @@ class _Instrument:
     kind: str
     currency: str
     multiplier: Decimal = Decimal(1)
+    underlying: str | None = None
+
+    @property
+    def holding(self) -> str:
+        """The symbol this instrument counts under in the breakdown by holding: an option under
+        its underlying, so the legs of a spread net out and a lone LEAP still shows on its own."""
+        if self.kind != "option" or not self.underlying:
+            return self.symbol
+        return _future_root(self.underlying)
+
+
+# A futures contract as some brokers name an option's underlying: `/ESZ6` is `ES` for December.
+_FUTURE_CONTRACT = re.compile(r"/([A-Z0-9]+?)[FGHJKMNQUVXZ]\d{1,2}")
+
+
+def _future_root(underlying: str) -> str:
+    """`ES` for `/ESZ6` or `ES`, so options on one future count together whatever the month
+    and whichever broker held them."""
+    contract = _FUTURE_CONTRACT.fullmatch(underlying)
+    return contract.group(1) if contract else underlying.removeprefix("/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1000,7 +1021,7 @@ def _build_holding_slices(
             _ExactSlice(
                 key=key,
                 kind=SLICE_HOLDING,
-                name=_instrument_label(instruments, symbol, inst_currency),
+                name=_instrument_label(instruments, symbol, inst_currency, asset),
                 symbol=symbol,
                 asset=asset,
                 currency=inst_currency,
@@ -1084,7 +1105,9 @@ def _with_returns(item: _ExactSlice, daily: Days | None, span: _Span) -> _ExactS
 
 
 def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
-    rows = conn.execute("SELECT id, symbol, name, type, currency, multiplier FROM instruments")
+    rows = conn.execute(
+        "SELECT id, symbol, name, type, currency, multiplier, underlying FROM instruments"
+    )
     return {
         int(r[0]): _Instrument(
             int(r[0]),
@@ -1093,14 +1116,17 @@ def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
             str(r[3]),
             str(r[4]),
             Decimal(r[5]) if r[5] is not None else Decimal(1),
+            str(r[6]) if r[6] is not None else None,
         )
         for r in rows
     }
 
 
 def _instrument_label(
-    instruments: Mapping[int, _Instrument], symbol: str, inst_currency: str
+    instruments: Mapping[int, _Instrument], symbol: str, inst_currency: str, asset: str
 ) -> str:
+    if asset == OPTIONS:
+        return f"{symbol} options"
     for inst in instruments.values():
         if inst.symbol == symbol and inst.currency == inst_currency and inst.name:
             return inst.name
@@ -1119,7 +1145,7 @@ def _partition_security_series(
         if inst.kind in _BILLS_TYPES:
             bills.append(each)
         else:
-            holdings[inst.symbol, each.currency, each.asset].append(each)
+            holdings[inst.holding, each.currency, each.asset].append(each)
     return holdings, bills
 
 
@@ -1167,7 +1193,7 @@ def _security_flows(
             bill_flows.append(flow)
         else:
             asset = PENSION if acct.source == _PENSION_SOURCE else _ASSET_BY_TYPE[inst.kind]
-            key = (inst.symbol, inst.currency, asset)
+            key = (inst.holding, inst.currency, asset)
             holding_series.setdefault(key, [])
             holding_flows[key].append(flow)
     buckets = _SecurityBuckets(instruments, holding_series, holding_flows, bill_flows)
@@ -1284,6 +1310,8 @@ def _holding_lookup(
     by_acct: dict[tuple[int, str], list[tuple[str, str, str]]] = defaultdict(list)
     by_holder: dict[tuple[tuple[str, str], str], list[tuple[str, str, str]]] = defaultdict(list)
     for key, series_list in buckets.holding_series.items():
+        if key[2] == OPTIONS:
+            continue  # a dividend of `ACME` is the shares', never its options'
         symbol_upper = key[0].upper()
         seen_accts = {s.account_id for s in series_list}
         for acct_id in seen_accts:

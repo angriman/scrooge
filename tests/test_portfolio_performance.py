@@ -10,6 +10,7 @@ import pytest
 
 from scrooge import categories, networth, portfolio_performance, query, staging
 from scrooge.models import Holding, Kind, OptionContract, SecurityTrade, Transaction
+from scrooge.networth import ETFS
 from scrooge.portfolio_performance import (
     ALL_ACCOUNTS,
     BANK,
@@ -584,7 +585,8 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
     conn: sqlite3.Connection,
 ) -> None:
     open_opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
-    closed_opt = OptionContract("NQ", date(2026, 10, 16), D(22000), "put", D(20))
+    # A broker naming the underlying by its futures contract counts with the root's options.
+    closed_opt = OptionContract("/NQZ6", date(2026, 10, 16), D(22000), "put", D(20))
     rows = (
         # Open short option: +910 credit, marked at 40.25 * 20 = -805 -> +105 MTM gain.
         bought(
@@ -640,11 +642,49 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
     assert perf.totals is not None
     # +105 open option MTM + +905 closed option realised + +50 futures trading = +1060.00.
     assert perf.totals.gain == D("1060.00")
-    by_name = {(s.kind, s.name): s.gain for s in perf.by_holding}
-    assert by_name[(SLICE_HOLDING, "NQ 16OCT26 21500 P")] == D("105.00")
-    assert by_name[(SLICE_HOLDING, "NQ 16OCT26 22000 P")] == D("905.00")
-    by_key = {s.key: s.gain for s in perf.by_holding}
-    assert by_key[SLICE_TRADING] == D("50.00")
+    # Both contracts are one slice under their underlying: +105 + +905.
+    by_key = {s.key: s for s in perf.by_holding}
+    options = by_key["holding:NQ:USD:Options"]
+    assert (options.name, options.symbol, options.asset) == ("NQ options", "NQ", "Options")
+    assert options.gain == D("1010.00")
+    assert by_key[SLICE_TRADING].gain == D("50.00")
+    assert [s.kind for s in perf.by_holding].count(SLICE_HOLDING) == 1
+
+
+def test_options_count_apart_from_the_shares_of_their_underlying_and_its_dividends(
+    conn: sqlite3.Connection,
+) -> None:
+    put = OptionContract("WIDG", date(2026, 10, 16), D(90), "put", D(100))
+    sold = {"asset_tab": "Options", "option": put}
+    close(
+        conn,
+        ibkr(
+            # Sold for +300 and bought back for -100: +200. Listed first, so the options are
+            # what a dividend of `WIDG` would find first if options were not left out.
+            bought("WIDG 16OCT26 90 P", "-1", "300", day(3), position_effect="open", **sold),
+            bought("WIDG 16OCT26 90 P", "1", "-100", day(15), position_effect="close", **sold),
+            bought("WIDG", "10", "-1000", day(5)),
+            spent(
+                "25",
+                day(20),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.DIVIDEND,
+                category=categories.DIVIDENDS,
+                counterparty="WIDG",
+            ),
+        ),
+    )
+    price(conn, "WIDG", day(5), "100")
+    price(conn, "WIDG", day(25), "110")
+
+    perf = portfolio_performance.run(conn, currency="USD", range_="all")
+
+    by_key = {s.key: s for s in perf.by_holding}
+    # The shares: +100 from the price and the +25 dividend; the put only its +200.
+    assert by_key[f"holding:WIDG:USD:{ETFS}"].gain == D("125.00")
+    assert by_key["holding:WIDG:USD:Options"].gain == D("200.00")
+    assert by_key["holding:WIDG:USD:Options"].name == "WIDG options"
 
 
 def test_multi_currency_sub_accounts_selection_slice_naming_and_fx_flows(
