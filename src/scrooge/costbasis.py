@@ -40,6 +40,33 @@ class Entry:
     note: str
 
 
+def validate_inputs(  # noqa: PLR0913  # domain fields of a manual cost basis entry
+    *,
+    amount: str | Decimal,
+    basis: Basis = "total",
+    day: date | None = None,
+    note: str = "",
+    now: datetime,
+    qty: Decimal | None = None,
+) -> tuple[Decimal, str]:
+    """Validate manual cost basis inputs before writing; returns `(parsed_amount, cleaned_note)`."""
+    if basis not in BASES:
+        msg = f"{basis!r} is not a valid cost basis mode (use 'total' or 'per_share')"
+        raise CostBasisError(msg)
+    today = now.date()
+    if day is not None and day > today:
+        msg = f"{day} is after today ({today}): use a date on or before today"
+        raise CostBasisError(msg)
+    cleaned_note = note.strip()
+    if len(cleaned_note) > MAX_NOTE:
+        msg = f"note is too long (at most {MAX_NOTE} characters)"
+        raise CostBasisError(msg)
+    parsed = _parse_decimal(amount)
+    if basis == "total" and qty is not None:
+        _check_total_bounds(parsed, qty=qty)
+    return parsed, cleaned_note
+
+
 def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     conn: sqlite3.Connection,
     *,
@@ -54,21 +81,11 @@ def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     now: datetime,
 ) -> Entry:
     """Store or update the manual cost basis for `(owner, account, symbol[, currency])`."""
-    if basis not in BASES:
-        msg = f"{basis!r} is not a valid cost basis mode (use 'total' or 'per_share')"
-        raise CostBasisError(msg)
-    today = now.date()
-    if day is not None and day > today:
-        msg = f"{day} is after today ({today}): use a date on or before today"
-        raise CostBasisError(msg)
-    cleaned_note = note.strip()
-    if len(cleaned_note) > MAX_NOTE:
-        msg = f"note is too long (at most {MAX_NOTE} characters)"
-        raise CostBasisError(msg)
+    parsed, cleaned_note = validate_inputs(amount=amount, basis=basis, day=day, note=note, now=now)
     owner_id, owner_name, account_name, acct = _account(conn, owner, account)
     inst = _instrument(conn, symbol, currency)
     qty = _held_quantity(conn, owner_id, acct.id, inst.id)
-    total = _resolve_total(_parse_decimal(amount), basis=basis, inst=inst, qty=qty)
+    total = _resolve_total(parsed, basis=basis, inst=inst, qty=qty)
     with db.transaction(conn):
         store.set_position_cost(
             conn,
@@ -147,25 +164,16 @@ def list_costs(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[E
         if owner_id is None:
             msg = f"no owner named {owner!r}"
             raise CostBasisError(msg)
-    rows = conn.execute(
-        "SELECT o.name, a.name, i.symbol, pc.currency, pc.cost_nano, pc.date, pc.note "
-        "FROM position_costs pc "
-        "JOIN accounts a ON a.id = pc.account_id "
-        "JOIN owners o ON o.id = a.owner_id "
-        "JOIN instruments i ON i.id = pc.instrument_id "
-        "WHERE a.owner_id = coalesce(?, a.owner_id) "
-        "ORDER BY o.name, a.name, i.symbol, pc.currency",
-        (owner_id,),
-    ).fetchall()
+    rows = store.list_position_costs(conn, owner_id)
     return tuple(
         Entry(
-            owner=str(r[0]),
-            account=str(r[1]),
-            symbol=str(r[2]),
-            currency=str(r[3]),
-            cost=money.from_nano(int(r[4])),
-            day=None if r[5] is None else date.fromisoformat(str(r[5])),
-            note=str(r[6]),
+            owner=r.owner,
+            account=r.account,
+            symbol=r.symbol,
+            currency=r.currency,
+            cost=r.cost,
+            day=r.day,
+            note=r.note,
         )
         for r in rows
     )
@@ -238,6 +246,19 @@ def _parse_decimal(raw: str | Decimal) -> Decimal:
     return value
 
 
+def _check_total_bounds(amount: Decimal, *, qty: Decimal | None) -> None:
+    if not money.fits(amount):
+        msg = f"{amount} is too large to store"
+        raise CostBasisError(msg)
+    try:
+        money.to_nano(amount)
+    except money.PrecisionError as exc:
+        raise CostBasisError(str(exc)) from None
+    if (qty is None or qty >= 0) and amount < 0:
+        msg = "cost basis cannot be negative for a long position"
+        raise CostBasisError(msg)
+
+
 def _resolve_total(
     amount: Decimal, *, basis: Basis, inst: store.Instrument, qty: Decimal | None
 ) -> Decimal:
@@ -256,14 +277,5 @@ def _resolve_total(
             msg = "total cost is too large to store"
             raise CostBasisError(msg)
         return total
-    if not money.fits(amount):
-        msg = f"{amount} is too large to store"
-        raise CostBasisError(msg)
-    try:
-        money.to_nano(amount)
-    except money.PrecisionError as exc:
-        raise CostBasisError(str(exc)) from None
-    if (qty is None or qty >= 0) and amount < 0:
-        msg = "cost basis cannot be negative for a long position"
-        raise CostBasisError(msg)
+    _check_total_bounds(amount, qty=qty)
     return amount

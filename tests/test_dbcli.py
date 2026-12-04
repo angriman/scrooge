@@ -2528,3 +2528,8 @@ def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> Non
         run("position", "--remove", "Typed Broker", "2026-09-15", "ACME", "--cost", "100")
         == dbcli.FAILED
     )
+    assert (
+        run("position", "Typed Broker", "2026-09-20", "ACME", "5", "USD", "--cost", "-10")
+        == dbcli.FAILED
+    )
+    assert run("position", "--remove", "Typed Broker", "2026-09-20", "ACME") == dbcli.FAILED

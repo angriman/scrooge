@@ -1720,3 +1720,45 @@ def position_costs(
         )
         for r in rows
     }
+
+
+@dataclass(frozen=True, slots=True)
+class NamedManualCost:
+    """Manual cost basis override joined with owner, account, and instrument symbol."""
+
+    owner: str
+    account: str
+    symbol: str
+    currency: str
+    cost: Decimal
+    day: date | None
+    note: str
+
+
+def list_position_costs(
+    conn: sqlite3.Connection, owner_id: int | None = None
+) -> tuple[NamedManualCost, ...]:
+    """All manual cost basis overrides of `owner_id` (or everyone),
+    sorted by owner/account/symbol."""
+    rows = conn.execute(
+        "SELECT o.name, a.name, i.symbol, pc.currency, pc.cost_nano, pc.date, pc.note "
+        "FROM position_costs pc "
+        "JOIN accounts a ON a.id = pc.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "JOIN instruments i ON i.id = pc.instrument_id "
+        "WHERE a.owner_id = coalesce(?, a.owner_id) "
+        "ORDER BY o.name, a.name, i.symbol, pc.currency",
+        (owner_id,),
+    ).fetchall()
+    return tuple(
+        NamedManualCost(
+            owner=str(r[0]),
+            account=str(r[1]),
+            symbol=str(r[2]),
+            currency=str(r[3]),
+            cost=from_nano(int(r[4])),
+            day=None if r[5] is None else date.fromisoformat(str(r[5])),
+            note=str(r[6]),
+        )
+        for r in rows
+    )
