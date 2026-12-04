@@ -675,9 +675,12 @@ class Recurrence:
     @property
     def previous(self) -> Decimal | None:
         """What the payment before the latest was, when the price changed between the two: a
-        rise of years ago is the price now, not a change."""
-        before = self.rows[-2].amount
-        return None if before == self.latest.amount else before
+        rise of years ago is the price now, not a change. Two payments in different currencies
+        are not compared."""
+        before = self.rows[-2]
+        if before.currency != self.latest.currency or before.amount == self.latest.amount:
+            return None
+        return before.amount
 
     @property
     def first(self) -> date:
@@ -707,6 +710,7 @@ class Recurrence:
 
 
 _INTERVAL = {"monthly": 30, "yearly": 365}
+_PACES = {"monthly": _MONTHLY, "yearly": _YEARLY}
 
 
 def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
@@ -728,23 +732,51 @@ def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
         name = (row.counterparty or row.description).strip().casefold()
         if name and row.kind in _PAID:
             groups.setdefault((row.owner, row.account, name, row.amount > 0), []).append(row)
-    found: list[Recurrence] = []
-    for (owner, account, _, _), listed in groups.items():
-        ordered = sorted(listed, key=lambda row: row.date)
-        sizes = sorted(abs(row.amount) for row in ordered)
-        middle = sizes[len(sizes) // 2]
-        if not middle:
-            continue
-        discretionary = ordered[-1].category in _DISCRETIONARY
-        steady = _steady_rows(ordered, middle, discretionary)
-        if not steady or not _consistent_amounts(steady, middle):
-            continue
-        every = _pace(ordered, steady, discretionary)
-        if every:
-            name = merchant(steady[-1].kind, account, steady[-1].counterparty)
-            last = through[owner, account]
-            found.append(Recurrence(name, owner, account, every, tuple(steady), last))
-    return tuple(found)
+    by_payee: dict[tuple[str, str, bool], list[Recurrence]] = {}
+    for (owner, account, payee, incoming), listed in groups.items():
+        group = _group(owner, account, listed, through[owner, account])
+        if group is not None:
+            by_payee.setdefault((owner, payee, incoming), []).append(group)
+    return tuple(each for found in by_payee.values() for each in _joined(found))
+
+
+def _group(owner: str, account: str, listed: list[Row], through: date) -> Recurrence | None:
+    """The rows of one person, account, payee and direction that come back at a steady pace;
+    None when they do not."""
+    ordered = sorted(listed, key=lambda row: row.date)
+    sizes = sorted(abs(row.amount) for row in ordered)
+    middle = sizes[len(sizes) // 2]
+    if not middle:
+        return None
+    discretionary = ordered[-1].category in _DISCRETIONARY
+    steady = _steady_rows(ordered, middle, discretionary)
+    if not steady or not _consistent_amounts(steady, middle):
+        return None
+    every = _pace(ordered, steady, discretionary)
+    if not every:
+        return None
+    name = merchant(steady[-1].kind, account, steady[-1].counterparty)
+    return Recurrence(name, owner, account, every, tuple(steady), through)
+
+
+def _joined(found: list[Recurrence]) -> list[Recurrence]:
+    """`found`, the groups of one person, payee and direction, with those kept on different
+    accounts folded into one when their payments together still keep the pace: a payment that
+    moved to another account, or that a multi-currency card takes from whichever pocket has the
+    money, has not stopped. Two payments to the same payee that run side by side stay apart.
+    The folded group is named, and its end judged, as the account of its latest payment."""
+    joined: list[Recurrence] = []
+    for group in sorted(found, key=lambda each: each.first):
+        for at, kept in enumerate(joined):
+            rows = tuple(sorted((*kept.rows, *group.rows), key=lambda row: row.date))
+            gaps = [(b.date - a.date).days for a, b in pairwise(rows)]
+            if kept.every == group.every and _paced(gaps, _PACES[group.every]):
+                newer = max(kept, group, key=lambda each: each.last)
+                joined[at] = replace(newer, rows=rows)
+                break
+        else:
+            joined.append(group)
+    return joined
 
 
 def recurring(rows: Iterable[Row], dismissed: Collection[str] = ()) -> dict[str, str]:
