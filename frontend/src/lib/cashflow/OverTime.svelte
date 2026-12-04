@@ -20,11 +20,11 @@ isolates).
 	import { pruneHidden } from '#lib/charts/seriesFilter.js';
 	import { incomeGroupName } from '#lib/design/data.js';
 	import { month as monthName } from '#lib/format/date.js';
-	import { approximate, percent, short } from '#lib/format/number.js';
+	import { approximate, short } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowPeriod } from '#lib/types.js';
-	import Amount from '#lib/ui/Amount.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import OverTimeReadout from './OverTimeReadout.svelte';
 	import { periodName } from './table.js';
 	import { GROUPS, incomeColor, PAID_BACK, spendingPartName } from './names.js';
 	import {
@@ -46,9 +46,11 @@ isolates).
 		/** The categories stacked below the line, and their colours. */
 		colors: Map<string, string>;
 		currency: string;
+		/** Whether salary-based savings rates are enabled (from `scrooge.yaml`). */
+		salaryMetrics?: boolean;
 	}
 
-	let { periods, colors, currency }: Props = $props();
+	let { periods, colors, currency, salaryMetrics = true }: Props = $props();
 
 	const uid = $props.id();
 	const hintId = `${uid}-columns-hint`;
@@ -56,8 +58,8 @@ isolates).
 	let rootRef = $state<HTMLDivElement>();
 	let svgRef = $state<SVGSVGElement>();
 	let width = $state(640);
-	let readoutWidth = $state(200);
-	let readoutHeight = $state(160);
+	let readoutWidth = $state(256);
+	let readoutHeight = $state(220);
 	let lastPointerType = 'mouse';
 
 	const HEIGHT = 240;
@@ -177,23 +179,19 @@ isolates).
 	);
 	const activeColumn = $derived(shown ?? tappedPeriod ?? focusedPeriod);
 	const keyboardIndex = $derived(focusedPeriod ?? Math.max(0, periods.length - 1));
-	const activePeriod = $derived(periods[activeColumn ?? periods.length - 1] ?? periods.at(-1));
-	const detail = $derived(
-		activePeriod ? overTimeDetail(activePeriod, GROUPS, parts, hidden) : null
-	);
 
 	const hoverView = $derived.by(() => {
 		if (activeColumn === null) return null;
 		const column = columns[activeColumn];
 		if (!column) return null;
 		const period = column.period;
-		const periodDetail = overTimeDetail(period, GROUPS, parts, hidden);
+		const periodDetail = overTimeDetail(period, GROUPS, parts, hidden, salaryMetrics);
 		const breakdown = overTimeBreakdown(period, GROUPS, parts, hidden, resolvedSeries);
 		const placement = placeHoverReadout({
 			anchorX: column.x + bar / 2,
 			anchorY: TOP + PLOT / 2,
-			width: readoutWidth || 200,
-			height: readoutHeight || 160,
+			width: readoutWidth || 256,
+			height: readoutHeight || 220,
 			plotLeft: LEFT,
 			plotRight: Math.max(LEFT, width - RIGHT),
 			plotTop: 4,
@@ -574,212 +572,21 @@ isolates).
 				bind:offsetWidth={readoutWidth}
 				bind:offsetHeight={readoutHeight}
 				data-chart-readout
-				class="pointer-events-none absolute z-20 min-w-44 max-w-[min(16rem,calc(100%-8px))] rounded-panel border border-line bg-raised/95 px-2.5 py-2 text-caption text-ink shadow-float tabular-nums sm:min-w-52 sm:max-w-72"
+				class="pointer-events-none absolute z-20 min-w-52 max-w-[min(19rem,calc(100%-8px))] rounded-panel border border-line bg-raised/95 px-3 py-2.5 text-caption text-ink shadow-float tabular-nums sm:min-w-64 sm:max-w-80"
 				style:left="{hoverView.placement.left}px"
 				style:top="{hoverView.placement.top}px"
 			>
-				<div class="flex items-baseline justify-between gap-3">
-					<span class="font-medium text-ink">{periodName(hoverView.period.name)}</span>
-					{#if hoverView.detail.rate !== null}
-						<span
-							class={cn(
-								'shrink-0 font-medium text-brand',
-								resolvedSeries !== null && resolvedSeries !== RATE_KEY && 'opacity-55'
-							)}
-						>
-							{percent(hoverView.detail.rate, 0)}
-						</span>
-					{/if}
-				</div>
-				{#if hoverView.detail.saved !== null}
-					<div class="mt-0.5 flex items-baseline justify-between gap-3 text-ink-secondary">
-						<span>{t('cashflow.savedShort')}</span>
-						<Amount value={hoverView.detail.saved} {currency} places={0} class="text-ink" />
-					</div>
-				{/if}
-
-				{#if hoverView.breakdown.empty && hoverView.detail.rate === null}
-					<p class="mt-1.5 border-t border-line pt-1.5 text-ink-muted">
-						{t('cashflow.overTimeEmptyPeriod')}
-					</p>
-				{/if}
-
-				{#if hoverView.breakdown.income.length > 0}
-					<div class="mt-1.5 border-t border-line pt-1.5">
-						<div class="mb-0.5 flex items-baseline justify-between gap-3">
-							<span class="font-medium text-ink-muted">{t('cashflow.cameIn')}</span>
-							{#if hoverView.breakdown.incomeTotal !== null}
-								<Amount
-									value={hoverView.breakdown.incomeTotal}
-									{currency}
-									places={0}
-									class="font-medium text-gain"
-								/>
-							{/if}
-						</div>
-						<ul class="grid gap-0.5">
-							{#each hoverView.breakdown.income as row (row.key)}
-								{@const isActive = resolvedSeries === row.key}
-								{@const isDimmed = resolvedSeries !== null && !isActive}
-								<li
-									data-breakdown-key={row.key}
-									data-highlighted={isActive ? 'true' : undefined}
-									class={cn(
-										'flex items-center justify-between gap-2 transition-opacity duration-150 motion-reduce:transition-none',
-										isDimmed && 'opacity-45'
-									)}
-								>
-									<span class="flex min-w-0 items-center gap-1.5">
-										<span
-											class="inline-block size-2 shrink-0 rounded-mark"
-											style:background-color={incomeColor(row.name)}
-											aria-hidden="true"
-										></span>
-										<span
-											class={cn(
-												'truncate',
-												isActive ? 'font-medium text-ink' : 'text-ink-secondary'
-											)}
-										>
-											{incomeGroupName(row.name)}
-										</span>
-									</span>
-									<span class="flex shrink-0 items-baseline gap-1.5">
-										<Amount
-											value={row.amount}
-											places={0}
-											class={isActive ? 'font-medium text-ink' : 'text-ink'}
-										/>
-										<span class="min-w-11 text-right text-ink-muted">
-											{row.share !== null ? percent(row.share, 1) : '—'}
-										</span>
-									</span>
-								</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
-
-				{#if hoverView.breakdown.spending.length > 0 || hoverView.breakdown.paidBack !== null}
-					<div class="mt-1.5 border-t border-line pt-1.5">
-						<div class="mb-0.5 flex items-baseline justify-between gap-3">
-							<span class="font-medium text-ink-muted">{t('cashflow.wentOut')}</span>
-							{#if hoverView.breakdown.spendingTotal !== null}
-								<Amount
-									value={hoverView.breakdown.spendingTotal}
-									{currency}
-									places={0}
-									class="font-medium text-ink"
-								/>
-							{/if}
-						</div>
-						{#if hoverView.breakdown.spending.length > 0}
-							<ul class="grid gap-0.5">
-								{#each hoverView.breakdown.spending as row (row.key)}
-									{@const isActive = resolvedSeries === row.key}
-									{@const isDimmed = resolvedSeries !== null && !isActive}
-									<li
-										data-breakdown-key={row.key}
-										data-highlighted={isActive ? 'true' : undefined}
-										class={cn(
-											'flex items-center justify-between gap-2 transition-opacity duration-150 motion-reduce:transition-none',
-											isDimmed && 'opacity-45'
-										)}
-									>
-										<span class="flex min-w-0 items-center gap-1.5">
-											<span
-												class="inline-block size-2 shrink-0 rounded-mark opacity-85"
-												style:background-color={colors.get(row.name) ?? 'var(--data-other)'}
-												aria-hidden="true"
-											></span>
-											<span
-												class={cn(
-													'truncate',
-													isActive ? 'font-medium text-ink' : 'text-ink-secondary'
-												)}
-											>
-												{spendingPartName(row.name)}
-											</span>
-										</span>
-										<span class="flex shrink-0 items-baseline gap-1.5">
-											<Amount
-												value={row.amount}
-												places={0}
-												class={isActive ? 'font-medium text-ink' : 'text-ink'}
-											/>
-											<span class="min-w-11 text-right text-ink-muted">
-												{row.share !== null ? percent(row.share, 1) : '—'}
-											</span>
-										</span>
-									</li>
-								{/each}
-								{#if hoverView.breakdown.hiddenSpendingCount > 0}
-									<li class="pt-0.5 text-ink-muted">
-										{t('chart.moreSeries', { count: hoverView.breakdown.hiddenSpendingCount })}
-									</li>
-								{/if}
-							</ul>
-						{/if}
-						{#if hoverView.breakdown.paidBack !== null}
-							<div class="mt-0.5 flex items-baseline justify-between gap-2 text-ink-muted">
-								<span class="truncate">{spendingPartName(PAID_BACK)}</span>
-								<span class="flex shrink-0 items-baseline gap-1.5">
-									<Amount
-										value={hoverView.breakdown.paidBack}
-										places={0}
-										class="text-ink-secondary"
-									/>
-									<span class="min-w-11" aria-hidden="true"></span>
-								</span>
-							</div>
-						{/if}
-					</div>
-				{/if}
+				<OverTimeReadout
+					periodName={periodName(hoverView.period.name)}
+					detail={hoverView.detail}
+					breakdown={hoverView.breakdown}
+					{colors}
+					{currency}
+					activeSeries={resolvedSeries}
+				/>
 			</div>
 		{/if}
 	</div>
-
-	{#if detail}
-		<p
-			class="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small text-ink-secondary"
-			aria-live="polite"
-		>
-			<span class="font-medium text-ink">{periodName(detail.name)}</span>
-			{#if detail.income !== null}
-				<span
-					>{t('cashflow.inShort')}
-					<Amount value={detail.income} {currency} places={0} class="text-gain" /></span
-				>
-			{/if}
-			{#if detail.spent !== null}
-				<span
-					>{t('cashflow.outShort')}
-					<Amount value={detail.spent} {currency} places={0} class="text-ink" /></span
-				>
-			{/if}
-			{#if detail.saved !== null}
-				<span
-					>{t('cashflow.savedShort')}
-					<Amount value={detail.saved} {currency} places={0} class="text-ink" /></span
-				>
-			{/if}
-			{#if detail.rate !== null}<span
-					>{t('cashflow.rateShort')} <span class="text-brand">{percent(detail.rate, 0)}</span></span
-				>{/if}
-			{#if detail.rate_salary !== null}<span
-					>{t('cashflow.onSalaryShort')}
-					<span class="text-brand">{percent(detail.rate_salary, 0)}</span></span
-				>{/if}
-			{#if detail.rate_12 !== null}<span
-					>{t('cashflow.twelveMonthRate')}
-					<span class="text-brand">{percent(detail.rate_12, 0)}</span></span
-				>{/if}
-			{#if detail.rate_salary_12 !== null}<span
-					>{t('cashflow.twelveMonthOnSalary')}
-					<span class="text-brand">{percent(detail.rate_salary_12, 0)}</span></span
-				>{/if}
-		</p>
-	{/if}
 
 	<SeriesLegend
 		items={legendItems}

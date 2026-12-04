@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { setLanguage, t } from './i18n/index.svelte.js';
 import { isCurrentNavPath, NAV_PAGES, PRESERVED_NAV_PARAMS, preservedNavQuery } from './nav.js';
+
+const layoutSource = readFileSync(new URL('../routes/+layout.svelte', import.meta.url), 'utf8');
 
 function urlOf(href: string): URL {
 	return new URL(`http://x${href}`);
@@ -74,5 +77,14 @@ describe('header navigation', () => {
 		expect(isCurrentNavPath('/app/settings', '/app')).toBe(false);
 		expect(isCurrentNavPath('/app/investments/details', '/app/investments')).toBe(false);
 		expect(isCurrentNavPath('/app/cashflow', '/app/investments')).toBe(false);
+	});
+
+	it('wires Statements up to coverage label and tooltip in +layout.svelte', () => {
+		expect(layoutSource).toContain('coveredUpTo(data.session.people, owner)');
+		expect(layoutSource).toContain("t('nav.statementsUpTo', { date: day(covered) })");
+		expect(layoutSource).toContain("t('nav.statementsCompleteLabel', { date: day(covered) })");
+		expect(layoutSource).toContain("t('nav.statementsCompleteTitle')");
+		expect(layoutSource).toContain("t('nav.upTo', { date: dayOfYear(covered) })");
+		expect(layoutSource).not.toContain('nav.completeUpTo');
 	});
 });

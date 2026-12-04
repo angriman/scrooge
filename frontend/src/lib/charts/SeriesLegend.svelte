@@ -111,8 +111,8 @@ or restores all when already isolated, and a "Show all" control resets any activ
 						isDimmed && 'opacity-50',
 						isHighlighted &&
 							(pinned
-								? 'bg-brand-soft ring-1 ring-brand/40'
-								: 'bg-sunken ring-1 ring-line-strong dark:bg-raised')
+								? 'bg-brand-soft ring-1 ring-brand/40 ring-inset'
+								: 'bg-sunken ring-1 ring-line-strong ring-inset dark:bg-raised')
 					)}
 				>
 					{#if item.kind === 'line'}

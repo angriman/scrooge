@@ -166,7 +166,8 @@ export function overTimeDetail(
 	period: CashFlowPeriod,
 	groups: readonly string[],
 	parts: readonly string[],
-	hidden: ReadonlySet<string>
+	hidden: ReadonlySet<string>,
+	salaryMetrics = true
 ): OverTimeDetail {
 	const visibleGroups = groups.filter((group) => !hidden.has(incomeKey(group)));
 	const visibleParts = parts.filter((name) => !hidden.has(spendingKey(name)));
@@ -179,15 +180,16 @@ export function overTimeDetail(
 	const barsUnfiltered = allIncomeVisible && allSpendingVisible;
 
 	if (barsUnfiltered) {
+		const showSalaryRates = showRate && salaryMetrics;
 		return {
 			name: period.name,
 			income: period.income,
 			spent: period.spent,
 			saved: period.saved,
 			rate: showRate ? period.rate : null,
-			rate_salary: showRate ? period.rate_salary : null,
+			rate_salary: showSalaryRates ? period.rate_salary : null,
 			rate_12: showRate ? period.rate_12 : null,
-			rate_salary_12: showRate ? period.rate_salary_12 : null
+			rate_salary_12: showSalaryRates ? period.rate_salary_12 : null
 		};
 	}
 
@@ -205,6 +207,7 @@ export function overTimeDetail(
 
 	const saved = income !== null && spent !== null ? difference(income, spent) : null;
 	const showRates = showRate && !hasIncome && !hasSpending;
+	const showSalaryRates = showRates && salaryMetrics;
 
 	return {
 		name: period.name,
@@ -212,9 +215,9 @@ export function overTimeDetail(
 		spent,
 		saved,
 		rate: showRates ? period.rate : null,
-		rate_salary: showRates ? period.rate_salary : null,
+		rate_salary: showSalaryRates ? period.rate_salary : null,
 		rate_12: showRates ? period.rate_12 : null,
-		rate_salary_12: showRates ? period.rate_salary_12 : null
+		rate_salary_12: showSalaryRates ? period.rate_salary_12 : null
 	};
 }
 

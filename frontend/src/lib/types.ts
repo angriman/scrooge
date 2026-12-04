@@ -292,6 +292,8 @@ export interface HeldInstrument {
 	maturity: Day | null;
 	/** Contract terms when `type === 'option'`; null otherwise. */
 	option?: OptionMetadata | null;
+	/** True when any open position is valued from a trade price instead of a stored close. */
+	price_is_trade: boolean;
 	value: Amount;
 	/** Of all securities, in percent to the tenth, shared out so that the holdings add up to
 	 * 100. */
@@ -945,6 +947,14 @@ export interface PricesFetched {
 	rates: number;
 	splits: number;
 	dividends: number;
+	errors: string[];
+}
+
+/** What `/api/logos/fetch` stored, could not find, or errored on. */
+export interface LogosFetched {
+	logos: Record<string, string>;
+	fetched: string[];
+	not_found: string[];
 	errors: string[];
 }
 

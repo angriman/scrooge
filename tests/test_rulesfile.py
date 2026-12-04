@@ -317,3 +317,36 @@ def test_inserted_into_file_whose_first_rule_has_lone_dash(tmp_path: Path, first
     expected = ["B", "A"] if first else ["A", "B"]
     assert [rule.pattern.pattern for rule in load_rules([path])] == expected
     assert "  - {match: B, category: Gifts}\n" in written
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        (("KONSUM", "Groceries", "", ""), "  - {match: KONSUM, category: Groceries}\n"),
+        (
+            ("ACME, INC", "Salary", "in", "Migros"),
+            "  - {match: 'ACME, INC', category: Salary, account: Migros, direction: in}\n",
+        ),
+        (
+            ("A\tB", "Eating out", "out", ""),
+            '  - {match: "A\\tB", category: Eating out, direction: out}\n',
+        ),
+    ],
+)
+def test_formatted_rule_quotes_values_and_round_trips_with_inserted(
+    tmp_path: Path,
+    spec: tuple[str, str, str, str],
+    expected: str,
+) -> None:
+    match, category, direction, account = spec
+    block = rulesfile.formatted_rule(match, category, direction=direction, account=account)
+    assert block == expected
+    for before, first in (("", False), ("rules: []\n", True), (TEXT, True), (TEXT, False)):
+        written = rulesfile.inserted(before, PATH, block, first=first)
+        path = tmp_path / "rules.yaml"
+        path.write_text(written, encoding="utf-8")
+        loaded = load_rules([path])
+        picked = loaded[0] if first else loaded[-1]
+        assert picked.pattern.pattern == match
+        assert picked.direction == direction
+        assert picked.account == account

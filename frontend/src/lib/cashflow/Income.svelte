@@ -53,15 +53,15 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 			</span>
 			<span
 				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-				title={t('cashflow.colVsUsualTitle')}
+				title={t('common.vsUsualTitle')}
 			>
-				{t('cashflow.colVsUsual')}
+				{t('common.vsUsual')}
 			</span>
 			<span
 				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-				title={t('cashflow.colVsYearBeforeTitle')}
+				title={t('common.yoyTitle')}
 			>
-				{t('cashflow.colVsYearBefore')}
+				{t('common.yoy')}
 			</span>
 			<span></span>
 		</div>
@@ -227,7 +227,7 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 										{/if}
 										{#if before !== null}
 											<span class={changeTone(before, 'up')}>
-												{t('cashflow.yearBeforeSuffix', { pct: signedPercent(before, 0) })}
+												{t('common.yoyPct', { pct: signedPercent(before, 0) })}
 											</span>
 										{/if}
 									</span>

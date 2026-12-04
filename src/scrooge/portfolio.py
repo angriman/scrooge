@@ -169,6 +169,7 @@ class Holding:
     type: str = ""  # of the instrument: etf, stock, fund, bill, bond, or option
     maturity: date | None = None  # bills and bonds
     option: OptionContract | None = None  # options
+    price_is_trade: bool = False  # any open position valued from a trade price instead of a close
 
     @property
     def return_percent(self) -> Decimal | None:
@@ -267,6 +268,7 @@ class Portfolio:
                     type=parts[0].type,
                     maturity=next((p.maturity for p in parts if p.maturity is not None), None),
                     option=next((p.option for p in parts if p.option is not None), None),
+                    price_is_trade=any(p.price_is_trade for p in parts),
                 )
             )
         return tuple(sorted(holdings, key=lambda h: (-h.value, h.symbol)))

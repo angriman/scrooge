@@ -32,6 +32,7 @@ from decimal import Decimal
 from scrooge import networth, portfolio
 
 TOP = 10  # how many holdings are listed
+MIN_HOLDING_SHARE = Decimal(1)  # hide holdings below 1% of net worth unless all are below it
 SPANS = (30, 365)  # the days back that net worth is compared with
 _CENT = Decimal("0.01")
 
@@ -207,7 +208,15 @@ def _holdings(
         )
         for key, share in zip(largest, shares, strict=True)
     ]
-    cut = holdings[top:]
+    significant = [
+        holding
+        for holding in holdings
+        if holding.share is None or abs(holding.share) >= MIN_HOLDING_SHARE
+    ]
+    pool = significant or holdings
+    listed = pool[:top]
+    listed_ids = {id(holding) for holding in listed}
+    cut = [holding for holding in holdings if id(holding) not in listed_ids]
     rest = (
         Rest(
             len(cut),
@@ -217,7 +226,7 @@ def _holdings(
         if cut
         else None
     )
-    return tuple(holdings[:top]), rest, Part("Securities", held.total, _added(shares))
+    return tuple(listed), rest, Part("Securities", held.total, _added(shares))
 
 
 def from_worth(

@@ -22,7 +22,8 @@ backup`: the database from the terminal.
                               history stays, listed apart (--reopen: open it again)
     scrooge keep <path>...    keep the files of statements imported before originals were kept
     scrooge logo <symbol> <file>
-                              keep an SVG or PNG as the logo of an instrument (--remove to drop it)
+                              keep an SVG or PNG as the logo of an instrument (--remove to drop it,
+                              --fetch to download missing logos or refresh one symbol)
     scrooge prices            fetch the closes, splits and exchange rates not stored yet
     scrooge query [filters]   list the committed transactions that match, with their totals
     scrooge serve             show the database as web pages, on this machine only unless
@@ -82,8 +83,8 @@ next to it, and answers and categories given are written there.
 `keep`, `logo`, `prices`, `query`, `serve` and `publish` are the exceptions: they are about both
 people.
 `logo` keeps the image in the database (decided 2026-11-07), under the symbol `instruments`
-has for it: a ticker, an ISIN or a CUSIP. The holdings page lists the holdings that still have
-none. Nothing fetches a logo.
+has for it: a ticker, an ISIN or a CUSIP. With `--fetch`, missing logos (or one symbol) are
+fetched on demand from keyless sources.
 `migrate-files` writes again, once, the names the app still reads but no longer writes: the
 Italian names of the categories (until 2026-11-24) and `uscite`/`entrate` in categories.yaml.
 It reads the files `import` and `serve` read, as they find them, and each person's own rules
@@ -244,14 +245,16 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def main(
+def main(  # noqa: PLR0913  # CLI entrypoint with injectable I/O, clock, and network sources
     argv: Sequence[str],
     out: TextIO,
     ask: Callable[[str], str] = input,
     now: Callable[[], datetime] = _utc_now,
     source: prices.PriceSource | None = None,
+    *,
+    logo_source: prices.LogoSource | None = None,
 ) -> int:
-    """Run one command. `source` stands in for the network in tests."""
+    """Run one command. `source` and `logo_source` stand in for the network in tests."""
     args = _parser().parse_args(argv)
     try:
         if args.command == "password":  # about no database and no config
@@ -263,7 +266,7 @@ def main(
         args.config = _find_config(args)
         if args.command == "migrate-files":  # about the files alone, not the database
             return _migrate_files(args, out)
-        return _run(args, _Console(out, ask, source), now())
+        return _run(args, _Console(out, ask, source, logo_source), now())
     except _ERRORS as exc:
         out.write(f"error: {exc}\n")
         return FAILED
@@ -346,11 +349,24 @@ def _parser() -> argparse.ArgumentParser:
         metavar="path",
         help="statement files, or folders holding them (subfolders too; hidden files are skipped)",
     )
-    mark = commands.add_parser("logo", parents=[files], help="keep an instrument's logo")
-    mark.add_argument("symbol", help="the instrument's symbol: a ticker, an ISIN or a CUSIP")
+    mark = commands.add_parser("logo", parents=[files], help="keep or fetch instrument logos")
+    mark.add_argument(
+        "symbol", nargs="?", help="the instrument's symbol: a ticker, an ISIN or a CUSIP"
+    )
     mark.add_argument("file", type=Path, nargs="?", help="an SVG or PNG image of at most 256 KiB")
     mark.add_argument("--source", default="", help="where the image came from (default: its name)")
     mark.add_argument("--remove", action="store_true", help="drop the logo of the symbol")
+    mark.add_argument(
+        "--fetch",
+        action="store_true",
+        help="fetch missing logos from keyless sources (or refresh the symbol named)",
+    )
+    mark.add_argument(
+        "--instruments",
+        type=Path,
+        help="where 'price_symbol' names the symbol an instrument is found under "
+        "(default: 'instruments' in the config, or instruments.yaml)",
+    )
     fetch = commands.add_parser("prices", parents=[files], help="fetch closes and rates")
     fetch.add_argument(
         "--through",
@@ -692,6 +708,7 @@ class _Console:
     out: TextIO
     ask: Callable[[str], str]
     source: prices.PriceSource | None = None  # None: the real one
+    logo_source: prices.LogoSource | None = None  # None: the real one
 
 
 @dataclass(frozen=True, slots=True)
@@ -765,7 +782,7 @@ def _run(args: argparse.Namespace, console: _Console, now: datetime) -> int:
             ),
             "query": lambda: _query(conn, args, out),
             "keep": lambda: _keep(conn, path, _files(args.paths, path), out),
-            "logo": lambda: _logo(conn, args, now, out),
+            "logo": lambda: _logo(conn, args, config, console, now),
             "migrate": lambda: _migrated(path, out),
         }
         if args.command in about_data:
@@ -1103,6 +1120,7 @@ def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO)
         read_only=reach.read_only,
         maturities=prices.TreasuryDirect(),
         price_source=prices.Yahoo(),
+        logo_source=prices.KeylessLogos(),
         currency=pages.currency,
         currencies=pages.currencies,
         frozen=pages.frozen,
@@ -1353,14 +1371,61 @@ def _keep(conn: sqlite3.Connection, database: Path, files: Sequence[Path], out: 
     return FAILED if refused else OK
 
 
-def _logo(conn: sqlite3.Connection, args: argparse.Namespace, now: datetime, out: TextIO) -> int:
-    """Keep the image `args.file` as the logo of `args.symbol`, or drop it with `--remove`."""
+def _fetch_logos(
+    conn: sqlite3.Connection,
+    args: argparse.Namespace,
+    config: dict[str, object],
+    console: _Console,
+    now: datetime,
+) -> int:
+    """Fetch missing instrument logos, or refresh `args.symbol` alone, from keyless sources."""
+    if args.file is not None or args.remove:
+        msg = "logo: --fetch cannot be combined with a file or --remove"
+        raise ConfigError(msg)
+    typed_instruments = classification.load_instruments(_instruments(args, config))
+    symbols = {sym: entry.price_symbol for sym, entry in typed_instruments.items()}
+    done = marketdata.fetch_logos(
+        conn,
+        console.logo_source or prices.KeylessLogos(),
+        now=now,
+        symbol=args.symbol,
+        symbols=symbols,
+    )
+    out = console.out
+    if done.fetched:
+        noun = "logo" if len(done.fetched) == 1 else "logos"
+        out.write(f"{len(done.fetched)} {noun} fetched ({', '.join(done.fetched)}).\n")
+    elif not done.not_found and not done.errors:
+        out.write("All instruments already have a logo.\n")
+    else:
+        out.write("0 logos fetched.\n")
+    if done.not_found:
+        out.write(f"  not found: {', '.join(done.not_found)}\n")
+    out.writelines(f"  error: {problem}\n" for problem in done.errors)
+    return NEEDS_REVIEW if done.errors else OK
+
+
+def _logo(
+    conn: sqlite3.Connection,
+    args: argparse.Namespace,
+    config: dict[str, object],
+    console: _Console,
+    now: datetime,
+) -> int:
+    """Keep `args.file` as the logo of `args.symbol`, drop it with `--remove`, or fetch logos
+    with `--fetch`."""
+    if args.fetch:
+        return _fetch_logos(conn, args, config, console, now)
+    if not args.symbol:
+        msg = "logo: name a symbol, or use --fetch"
+        raise ConfigError(msg)
+    out = console.out
     if args.remove:
         logos.remove(conn, args.symbol)
         out.write(f"{args.symbol}: logo removed.\n")
         return OK
     if args.file is None:
-        msg = "logo: name the file, or --remove"
+        msg = "logo: name the file, or --remove, or --fetch"
         raise ConfigError(msg)
     try:
         image = args.file.read_bytes()

@@ -77,7 +77,7 @@ from scrooge.classification import UnknownMaturityError
 from scrooge.errors import ConfigError
 from scrooge.extractors.common import month_end
 from scrooge.models import Kind
-from scrooge.prices import MaturitySource, PriceSource
+from scrooge.prices import LogoSource, MaturitySource, PriceSource
 from scrooge.storage import db, originals, store
 from scrooge.storage import logos as store_logos
 from scrooge.validation import ReconciliationError
@@ -104,8 +104,8 @@ _REST = _COLOURS + 1  # grey, for what is folded together
 # that wide has none.
 _GAP = Decimal("0.6")
 _TENTH = Decimal("0.1")  # a slice's share of its ring, in percent
-# The logo of a holding is the user's own image, kept in the database (decided 2026-11-07).
-# It is never fetched, and a holding without one wears its letters.
+# The logo of a holding is kept in the database (decided 2026-11-07), added by hand or
+# fetched on demand; a holding without one wears its letters.
 # A logo opened on its own runs nothing and loads nothing: an SVG may hold a script.
 _LOGO_HEADERS = {
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -315,6 +315,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     read_only: bool = False,
     maturities: MaturitySource | None = None,
     price_source: PriceSource | None = None,
+    logo_source: LogoSource | None = None,
     currency: str = networth.DEFAULT_CURRENCY,
     currencies: Sequence[str] = networth.DEFAULT_COLUMNS,
     frozen: Sequence[networth.FrozenAccount] = (),
@@ -442,6 +443,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.unmatched = "" if imports is None else imports.unmatched
     app.state.maturities = maturities
     app.state.price_source = price_source
+    app.state.logo_source = logo_source
     app.state.currency = currency
     app.state.currencies = tuple(currencies)
     app.state.frozen = tuple(frozen)

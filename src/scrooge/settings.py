@@ -392,6 +392,38 @@ def _change_rule(
         _write_rules(seen.file, change(text, found, entry), _known(categories_file))
 
 
+@dataclass(frozen=True, slots=True)
+class NewRule:
+    """A new classification rule to add to a rules file."""
+
+    match: str
+    category: str
+    direction: str = ""
+    first: bool = False
+
+
+def add_rule(target: Path, rule: NewRule, categories_file: Path | None) -> None:
+    """Add `rule` to `target` (first when `rule.first`, last otherwise), creating the file if
+    needed. Written and checked under the lock, and put back as it was if anything fails."""
+    _compiled(rule.match)
+    _direction(rule.direction)
+    with yamlfiles.LOCK:
+        extras = _extras(categories_file)
+        known = categories.names(extras)
+        cat_key = categories.key(rule.category)
+        if cat_key not in known:
+            msg = f"there is no category {rule.category!r}"
+            raise SettingsError(msg)
+        written = categories.Labels.of(extras).written(cat_key)
+        block = rulesfile.formatted_rule(rule.match, written, direction=rule.direction)
+        try:
+            text, _ = rulesfile.read(target)
+            updated = rulesfile.inserted(text, target, block, first=rule.first)
+        except ConfigError as exc:
+            raise SettingsError(str(exc)) from None
+        _write_rules(target, updated, known)
+
+
 def edit_rule(
     seen: Seen, *, match: str, category: str, direction: str, categories_file: Path | None
 ) -> None:

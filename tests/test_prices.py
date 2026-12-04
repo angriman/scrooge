@@ -14,7 +14,18 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from scrooge import prices
-from scrooge.prices import Dividend, History, PriceError, Split, TreasuryDirect, Yahoo, significant
+from scrooge.prices import (
+    Dividend,
+    FetchedLogo,
+    History,
+    KeylessLogos,
+    LogoTarget,
+    PriceError,
+    Split,
+    TreasuryDirect,
+    Yahoo,
+    significant,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "yahoo"
 CHART = (FIXTURES / "chart.json").read_bytes()
@@ -320,3 +331,209 @@ def test_a_bill_treasury_direct_does_not_know_has_no_maturity() -> None:
 def test_an_answer_that_does_not_give_one_maturity_is_an_error(answer: bytes, message: str) -> None:
     with pytest.raises(PriceError, match=message):
         TreasuryDirect(Recorded(answer)).maturity("912797XX3")
+
+
+# ---------------------------------------------------------------- keyless logo fetching
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+SVG_BYTES = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>'
+
+
+class MappedLogoFetch:
+    """Offline URL -> bytes | None | PriceError responder that records requested URLs."""
+
+    def __init__(self, responses: dict[str, bytes | Exception]) -> None:
+        self.responses = responses
+        self.asked: list[str] = []
+
+    def __call__(self, url: str) -> bytes | None:
+        self.asked.append(url)
+        answer = self.responses.get(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_keyless_logos_fetches_stock_png_and_strips_exchange_suffix() -> None:
+    mapped = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/WIDG": PNG_BYTES,
+        }
+    )
+    source = KeylessLogos(mapped)
+    found = source.logo(LogoTarget("WIDG.SW", name="Widget AG", type="stock"))
+    assert found == FetchedLogo(PNG_BYTES, "elbstream")
+    assert mapped.asked == [
+        "https://api.elbstream.com/logos/symbol/WIDG.SW",
+        "https://api.elbstream.com/logos/symbol/WIDG",
+    ]
+
+
+def test_keyless_logos_tries_isin_before_ticker_and_skips_morningstar_fund_ids() -> None:
+    mapped = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/isin/CH0000000001": SVG_BYTES,
+        }
+    )
+    source = KeylessLogos(mapped)
+    found = source.logo(
+        LogoTarget(
+            "CH0000000001", price_symbol="0P0000WIDG.SW", name="Swiss Equity Fund", type="fund"
+        )
+    )
+    assert found == FetchedLogo(SVG_BYTES, "elbstream")
+    assert mapped.asked == ["https://api.elbstream.com/logos/isin/CH0000000001"]
+
+    # When ISIN misses on Elbstream and Parqet, a non-0P price_symbol is still tried.
+    mapped2 = MappedLogoFetch(
+        {
+            "https://assets.parqet.com/logos/symbol/GADG": PNG_BYTES,
+        }
+    )
+    found2 = KeylessLogos(mapped2).logo(
+        LogoTarget("CH0000000002", price_symbol="GADG.DE", name="Gadget Corp", type="stock")
+    )
+    assert found2 == FetchedLogo(PNG_BYTES, "parqet")
+    assert "https://api.elbstream.com/logos/isin/CH0000000002" in mapped2.asked
+    assert "https://api.elbstream.com/logos/symbol/GADG.DE" in mapped2.asked
+    assert "https://assets.parqet.com/logos/symbol/GADG" in mapped2.asked
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_symbol"),
+    [
+        ("Vanguard FTSE All-World UCITS ETF", "VTI"),
+        ("iShares Core MSCI World UCITS ETF", "BLK"),
+        ("BlackRock Global Index Fund", "BLK"),
+        ("UBS ETF MSCI Switzerland", "UBS"),
+        ("Xtrackers MSCI World Swap UCITS ETF", "DWS"),
+        ("DWS Top Dividende Fund", "DWS"),
+        ("Amundi Prime Global UCITS ETF", "AMUN"),
+        ("Invesco QQQ Trust", "IVZ"),
+        ("SPDR S&P 500 UCITS ETF", "STT"),
+        ("State Street Global Equity Index", "STT"),
+        ("Fidelity Global Quality Income ETF", "ONEQ"),
+        ("Schwab US Dividend Equity ETF", "SCHW"),
+        ("Finpension Global 100 Strategy", "FINPENSION"),
+    ],
+)
+def test_keyless_logos_falls_back_to_issuer_for_etfs_and_funds(
+    name: str, expected_symbol: str
+) -> None:
+    mapped = MappedLogoFetch(
+        {f"https://api.elbstream.com/logos/symbol/{expected_symbol}": SVG_BYTES}
+    )
+    found = KeylessLogos(mapped).logo(LogoTarget("ZZ99", name=name, type="etf"))
+    assert found == FetchedLogo(SVG_BYTES, "elbstream")
+    assert mapped.asked[-1] == f"https://api.elbstream.com/logos/symbol/{expected_symbol}"
+
+
+def test_keyless_logos_does_not_apply_issuer_fallback_to_stocks() -> None:
+    mapped = MappedLogoFetch({"https://api.elbstream.com/logos/symbol/VTI": SVG_BYTES})
+    target = LogoTarget("ZZ99", name="Vanguard Bakery AG", type="stock")
+    assert KeylessLogos(mapped).logo(target) is None
+    unknown_etf = LogoTarget("ZZ99", name="Local Niche Index ETF", type="etf")
+    assert KeylessLogos(mapped).logo(unknown_etf) is None
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        b"",
+        b"<html>not a logo</html>",
+        b"\xff\xfe\xfd",
+        PNG_BYTES + b"\x00" * 262144,
+    ],
+)
+def test_keyless_logos_ignores_invalid_or_oversized_payloads_and_falls_through(
+    bad_payload: bytes,
+) -> None:
+    mapped = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/WIDG": bad_payload,
+            "https://assets.parqet.com/logos/symbol/WIDG": PNG_BYTES,
+        }
+    )
+    found = KeylessLogos(mapped).logo(LogoTarget("WIDG", type="stock"))
+    assert found == FetchedLogo(PNG_BYTES, "parqet")
+
+    # When every provider returns invalid data, returns None.
+    all_bad = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/WIDG": bad_payload,
+            "https://assets.parqet.com/logos/symbol/WIDG": bad_payload,
+        }
+    )
+    assert KeylessLogos(all_bad).logo(LogoTarget("WIDG", type="stock")) is None
+
+
+def test_keyless_logos_handles_provider_errors_and_blank_symbols() -> None:
+    assert KeylessLogos(MappedLogoFetch({})).logo(LogoTarget("   ")) is None
+
+    # Primary provider error falls through to fallback provider when available.
+    fallback_ok = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/WIDG": PriceError("HTTP 503"),
+            "https://assets.parqet.com/logos/symbol/WIDG": SVG_BYTES,
+        }
+    )
+    assert KeylessLogos(fallback_ok).logo(LogoTarget("WIDG", type="stock")) == FetchedLogo(
+        SVG_BYTES, "parqet"
+    )
+
+    # When all providers fail with PriceError, the error propagates.
+    all_fail = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/WIDG": PriceError("HTTP 503"),
+            "https://assets.parqet.com/logos/symbol/WIDG": PriceError("timed out"),
+        }
+    )
+    with pytest.raises(PriceError, match="timed out"):
+        KeylessLogos(all_fail).logo(LogoTarget("WIDG", type="stock"))
+
+    # Issuer fallback also propagates PriceError when direct lookup missed.
+    issuer_fail = MappedLogoFetch(
+        {
+            "https://api.elbstream.com/logos/symbol/VTI": PriceError("rate limited"),
+            "https://assets.parqet.com/logos/symbol/VTI": PriceError("rate limited"),
+        }
+    )
+    with pytest.raises(PriceError, match="rate limited"):
+        KeylessLogos(issuer_fail).logo(LogoTarget("ZZ99", name="Vanguard World ETF", type="etf"))
+
+
+def test_default_logo_fetch_handles_200_404_5xx_and_network_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def ok_open(request: urllib.request.Request, *, timeout: float) -> Answer:
+        assert request.get_header("User-agent")
+        assert timeout > 0
+        return Answer(PNG_BYTES)
+
+    monkeypatch.setattr(urllib.request, "urlopen", ok_open)
+    assert KeylessLogos().logo(LogoTarget("WIDG", type="stock")) == FetchedLogo(
+        PNG_BYTES, "elbstream"
+    )
+
+    def not_found_open(request: urllib.request.Request, *, timeout: float) -> Answer:
+        assert timeout > 0
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", not_found_open)
+    assert KeylessLogos().logo(LogoTarget("WIDG", type="stock")) is None
+
+    def server_error_open(request: urllib.request.Request, *, timeout: float) -> Answer:
+        assert timeout > 0
+        raise urllib.error.HTTPError(request.full_url, 503, "Busy", Message(), BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", server_error_open)
+    with pytest.raises(PriceError, match="HTTP 503"):
+        KeylessLogos().logo(LogoTarget("WIDG", type="stock"))
+
+    def down_open(_request: urllib.request.Request, *, timeout: float) -> Answer:
+        assert timeout > 0
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(urllib.request, "urlopen", down_open)
+    with pytest.raises(PriceError, match="no answer from the logo source"):
+        KeylessLogos().logo(LogoTarget("WIDG", type="stock"))

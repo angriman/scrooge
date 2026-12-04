@@ -66,6 +66,7 @@ function holding(symbol: string, fields: Partial<HeldInstrument> = {}): HeldInst
 		type: 'etf',
 		currency: 'USD',
 		maturity: null,
+		price_is_trade: false,
 		value: '1000.00',
 		share: '50.00',
 		cost: '900.00',
@@ -319,6 +320,28 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(body).toContain('cost not known');
 	});
 
+	it('renders tinted monogram badges instead of blank spacers when some holdings have logos', () => {
+		const list = [
+			holding('WIDG', { asset: 'ETFs', name: 'Widget World ETF' }),
+			holding('GADG', { asset: 'Stocks', name: 'Gadget Corp' }),
+			holding('CH0000000001', { asset: 'Funds', type: 'fund', name: 'Finpension Global 100' })
+		];
+		const { body } = render(HoldingsList, {
+			props: {
+				holdings: list,
+				logos: { WIDG: '/logos/WIDG?v=abc123' },
+				currency: 'EUR',
+				onchoose: () => {}
+			}
+		});
+		expect(body).toContain('/logos/WIDG?v=abc123');
+		expect(body).toContain('var(--asset-stocks)');
+		expect(body).toContain('>GA<');
+		expect(body).toContain('var(--asset-funds)');
+		expect(body).toContain('>FG<');
+		expect(body).not.toContain('<span class="size-7 shrink-0" aria-hidden="true"></span>');
+	});
+
 	it('localizes fallback Gain / Return labels in Italian', () => {
 		setLanguage('it');
 		try {
@@ -336,7 +359,34 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		}
 	});
 
-	it('places Allocation (Spread) and Bills by maturity above AccountsBreakdown and Pensions on Investments', () => {
+	it('renders a Last trade price badge with tooltip only on trade-priced holdings in EN and IT', () => {
+		const list = [
+			holding('GADG', { price_is_trade: true }),
+			holding('WIDG', { price_is_trade: false })
+		];
+		const enBody = render(HoldingsList, {
+			props: { holdings: list, logos: {}, currency: 'EUR', onchoose: () => {} }
+		}).body;
+		expect(enBody.match(/Last trade price/g)).toHaveLength(1);
+		expect(enBody).toContain(
+			'No stored close is available; valued at the price of the last trade.'
+		);
+
+		setLanguage('it');
+		try {
+			const itBody = render(HoldingsList, {
+				props: { holdings: list, logos: {}, currency: 'EUR', onchoose: () => {} }
+			}).body;
+			expect(itBody.match(/Ultimo prezzo scambiato/g)).toHaveLength(1);
+			expect(itBody).toContain(
+				'Nessuna chiusura disponibile; valutato all’ultimo prezzo di scambio.'
+			);
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('uses HeroHeader on Securities, drops held.notes dump, and preserves Investments section ordering', () => {
 		const pageSource = readFileSync(
 			new URL('../../routes/investments/+page.svelte', import.meta.url),
 			'utf8'
@@ -346,13 +396,18 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		const billsIdx = pageSource.indexOf('<Bills');
 		const accountsIdx = pageSource.indexOf('<AccountsBreakdown');
 		const pensionsIdx = pageSource.indexOf('{@render pensionGroup()}');
-		const notesIdx = pageSource.indexOf('held.notes.length');
 
+		expect(pageSource).toContain('<HeroHeader');
+		expect(pageSource).not.toContain('held.notes');
+		expect(pageSource).toContain("t('investments.gainCoverage'");
+		expect(pageSource).toContain("t('investments.gainCoveragePositions'");
+		expect(pageSource).toContain("t('investments.gainCoverageTitle')");
+		expect(pageSource).not.toContain('unknownCostOne');
+		expect(pageSource).not.toContain('unknownCostMany');
 		expect(holdingsIdx).toBeGreaterThan(-1);
 		expect(spreadIdx).toBeGreaterThan(holdingsIdx);
 		expect(billsIdx).toBeGreaterThan(spreadIdx);
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
 		expect(pensionsIdx).toBeGreaterThan(accountsIdx);
-		expect(notesIdx).toBeGreaterThan(pensionsIdx);
 	});
 });

@@ -1,113 +1,231 @@
 <!--
 @component
-A pattern tried on the committed rows, as a rule with it would match them: how many, and the
-newest of them. Nothing is saved.
+Unified regex pattern tester for both classification rules (`mode="rule"`) and person
+counterparty matching (`mode="person"`). Supports standalone usage inside a dialog or embedded
+usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved.
 -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { errorMessage, getWithToken } from '#lib/api.js';
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { PatternTest, Rule } from '#lib/types.js';
+	import type { CounterpartyPatternTest, PatternTest, Rule } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Field from '#lib/ui/Field.svelte';
+	import { controlClass } from '#lib/ui/field.js';
+	import { peopleTestQuery } from './people.js';
 	import { testQuery } from './rules.js';
 
 	interface Props {
-		/** Whose rows: everyone's when empty. */
-		owner: string;
+		/** Which endpoint & result format to use. */
+		mode?: 'rule' | 'person';
+		/** Whose rows in `rule` mode: everyone's when empty. */
+		owner?: string;
 		/** The token of these pages, which a pattern tried needs. */
 		token: string;
 		match?: string;
 		direction?: Rule['direction'];
+		/** Optional sample text tested in `person` mode. */
+		sample?: string;
+		/** Embed inside an outer form: omits `<form>` and duplicate pattern inputs. */
+		embedded?: boolean;
+		/** Automatically test `match` on mount when non-empty. */
+		autoRun?: boolean;
 	}
 
-	let { owner, token, match = $bindable(''), direction = $bindable('') }: Props = $props();
+	let {
+		mode = 'rule',
+		owner = '',
+		token,
+		match = $bindable(''),
+		direction = $bindable(''),
+		sample = $bindable(''),
+		embedded = false,
+		autoRun = false
+	}: Props = $props();
 
-	let found = $state<PatternTest | null>(null);
+	let found = $state<CounterpartyPatternTest | null>(null);
 	let trying = $state(false);
+
+	onMount(() => {
+		if (autoRun && match.trim()) {
+			void run();
+		}
+	});
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		await run();
 	}
 
-	/** Try what the box holds now. */
-	export async function run() {
-		if (!match.trim()) return;
-		trying = true;
-		const answer = await getWithToken<PatternTest>(
-			`/api/settings/rules/test?${testQuery(match, direction, owner)}`,
-			token
-		);
-		found = answer.ok
-			? answer.sent
-			: { count: 0, rows: [], errors: [errorMessage(answer) ?? t('api.changeRefused')] };
-		trying = false;
+	export function reset() {
+		found = null;
 	}
 
-	const field =
-		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none sm:h-8';
+	/** Try the current pattern (or an explicit override) against committed rows. */
+	export async function run(overrideMatch?: string) {
+		const pattern = overrideMatch ?? match;
+		if (!pattern.trim()) return;
+		trying = true;
+		try {
+			if (mode === 'person') {
+				const answer = await getWithToken<CounterpartyPatternTest>(
+					`/api/settings/people/test?${peopleTestQuery(pattern, sample)}`,
+					token
+				);
+				found = answer.ok
+					? answer.sent
+					: {
+							count: 0,
+							rows: [],
+							sample_matched: null,
+							errors: [errorMessage(answer) ?? t('api.changeRefused')]
+						};
+			} else {
+				const answer = await getWithToken<PatternTest>(
+					`/api/settings/rules/test?${testQuery(pattern, direction, owner)}`,
+					token
+				);
+				found = answer.ok
+					? { ...answer.sent, sample_matched: null }
+					: {
+							count: 0,
+							rows: [],
+							sample_matched: null,
+							errors: [errorMessage(answer) ?? t('api.changeRefused')]
+						};
+			}
+		} finally {
+			trying = false;
+		}
+	}
+
 	const rows = (count: number) =>
 		count === 1 ? t('settings.committedRowOne') : t('settings.committedRowMany', { count });
 </script>
 
-<form onsubmit={submit} class="flex flex-wrap items-end gap-3">
-	<label class="flex min-w-0 flex-1 flex-col gap-1 text-caption text-ink-secondary">
-		{t('settings.patternToTryLabel')}
-		<input
-			bind:value={match}
-			required
-			maxlength="200"
-			placeholder="KONSUM|FRISCHMARKT"
-			spellcheck="false"
-			class="{field} w-full font-mono"
-		/>
-	</label>
-	<label class="flex flex-col gap-1 text-caption text-ink-secondary">
-		{t('settings.moneyLabel')}
-		<select bind:value={direction} class={field}>
-			<option value="">{t('settings.moneyBoth')}</option>
-			<option value="in">{t('cashflow.inShort')}</option>
-			<option value="out">{t('cashflow.outShort')}</option>
-		</select>
-	</label>
-	<button
-		type="submit"
-		disabled={trying}
-		class="h-11 rounded-control border border-line px-3 text-small text-ink hover:border-line-strong disabled:opacity-60 sm:h-8"
-	>
-		{trying ? t('settings.trying') : t('settings.try')}
-	</button>
-</form>
+{#if embedded}
+	<div class="rounded-panel border border-line bg-sunken p-3">
+		{#if mode === 'person'}
+			<div class="flex flex-wrap items-end gap-2">
+				<Field label={t('settings.peopleSampleLabel')} class="min-w-0 flex-1 basis-48">
+					<input
+						bind:value={sample}
+						placeholder={t('settings.peopleSamplePlaceholder')}
+						class={controlClass({ className: 'w-full' })}
+					/>
+				</Field>
+				<Button variant="secondary" disabled={trying || !match.trim()} onclick={() => void run()}>
+					{trying ? t('settings.trying') : t('settings.try')}
+				</Button>
+			</div>
+		{:else}
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<p class="text-caption text-ink-secondary">{t('settings.embeddedTestHint')}</p>
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={trying || !match.trim()}
+					onclick={() => void run()}
+				>
+					{trying ? t('settings.trying') : t('settings.testPatternButton')}
+				</Button>
+			</div>
+		{/if}
 
-{#if found}
+		{#if found}
+			{@render results(found)}
+		{/if}
+	</div>
+{:else}
+	<form onsubmit={submit} class="flex flex-col gap-3">
+		<div class="flex flex-wrap items-end gap-3">
+			<Field
+				label={mode === 'person'
+					? t('settings.peoplePatternLabel')
+					: t('settings.patternToTryLabel')}
+				class="min-w-0 flex-1 basis-52"
+			>
+				<input
+					bind:value={match}
+					required
+					maxlength="200"
+					placeholder={mode === 'person'
+						? t('settings.peoplePatternPlaceholder')
+						: t('settings.rulePatternPlaceholder')}
+					spellcheck="false"
+					class={controlClass({ mono: true, className: 'w-full' })}
+				/>
+			</Field>
+			{#if mode === 'rule'}
+				<Field label={t('settings.moneyLabel')}>
+					<select bind:value={direction} class={controlClass()}>
+						<option value="">{t('settings.moneyBoth')}</option>
+						<option value="in">{t('cashflow.inShort')}</option>
+						<option value="out">{t('cashflow.outShort')}</option>
+					</select>
+				</Field>
+			{/if}
+		</div>
+		{#if mode === 'person'}
+			<Field label={t('settings.peopleSampleLabel')}>
+				<input
+					bind:value={sample}
+					placeholder={t('settings.peopleSamplePlaceholder')}
+					class={controlClass({ className: 'w-full' })}
+				/>
+			</Field>
+		{/if}
+		<div class="flex justify-end">
+			<Button type="submit" variant="primary" disabled={trying || !match.trim()}>
+				{trying ? t('settings.trying') : t('settings.try')}
+			</Button>
+		</div>
+	</form>
+
+	{#if found}
+		{@render results(found)}
+	{/if}
+{/if}
+
+{#snippet results(result: CounterpartyPatternTest)}
 	<div class="mt-3" aria-live="polite">
-		{#each found.errors as error (error)}
+		{#each result.errors as error (error)}
 			<p class="text-small text-loss" role="alert">{error}</p>
 		{/each}
-		{#if !found.errors.length}
-			<p class="text-small text-ink-secondary">
+		{#if result.sample_matched !== null}
+			<p class="text-small font-medium {result.sample_matched ? 'text-gain' : 'text-ink-muted'}">
+				{result.sample_matched
+					? t('settings.peopleSampleMatched')
+					: t('settings.peopleSampleNotMatched')}
+			</p>
+		{/if}
+		{#if !result.errors.length}
+			<p class="mt-1 text-small text-ink-secondary">
 				{t('settings.matchesCountPrefix', {
-					rows: rows(found.count),
+					rows: rows(result.count),
 					tail:
-						found.count > found.rows.length
-							? t('settings.matchesNewestTail', { shown: found.rows.length })
-							: found.count
+						result.count > result.rows.length
+							? t('settings.matchesNewestTail', { shown: result.rows.length })
+							: result.count
 								? ':'
 								: '.'
 				})}
 			</p>
-			{#if found.rows.length}
-				<ul class="mt-2 max-h-80 divide-y divide-line overflow-y-auto">
-					{#each found.rows as row (row.id)}
+			{#if result.rows.length}
+				<ul class="mt-2 max-h-56 divide-y divide-line overflow-y-auto">
+					{#each result.rows as row (row.id)}
 						<li
 							class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small"
 						>
 							<span class="text-ink-muted tabular-nums">{day(row.date)}</span>
 							<span class="min-w-0 truncate text-ink" title={row.description}>
 								{row.counterparty || row.description}
-								<span class="text-ink-muted"
-									>· {row.owner} · {row.category ?? t('settings.noCategoryTag')}</span
-								>
+								<span class="text-ink-muted">
+									· {row.owner}{#if mode === 'rule'}
+										· {row.category ?? t('settings.noCategoryTag')}{/if}
+								</span>
 							</span>
 							<Amount value={row.amount} currency={row.currency} class="text-ink" />
 						</li>
@@ -116,4 +234,4 @@ newest of them. Nothing is saved.
 			{/if}
 		{/if}
 	</div>
-{/if}
+{/snippet}

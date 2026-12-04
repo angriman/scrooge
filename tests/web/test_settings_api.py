@@ -159,6 +159,103 @@ def _rule(site: Site, position: int, **fields: object) -> dict[str, object]:
     }
 
 
+def test_a_rule_is_added_and_validated(site: Site) -> None:
+    # Add at the top of the shared file using an Italian category label.
+    added = _post(
+        site,
+        "rules/add",
+        {
+            "file": "rules.yaml",
+            "match": "KONSUM",
+            "category": "Spesa",
+            "direction": "out",
+            "first": True,
+        },
+    )
+    assert added.status_code == 200
+    assert added.json() == {"errors": []}
+    listed = site.client.get("/api/settings/rules").json()["rules"]
+    shared_rules = [r for r in listed if r["file"] == "rules.yaml"]
+    assert (
+        shared_rules[0]["position"],
+        shared_rules[0]["match"],
+        shared_rules[0]["category"],
+        shared_rules[0]["direction"],
+        shared_rules[0]["matches"],
+    ) == (1, "KONSUM", categories.label(categories.GROCERIES), "out", 2)
+
+    # Add to Anna's not-yet-existing personal file with default first=False and direction="".
+    anna_file = site.folder / "rules.anna.yaml"
+    assert not anna_file.exists()
+    added_anna = _post(
+        site,
+        "rules/add",
+        {"file": "rules.anna.yaml", "match": "CAFE", "category": "Eating out"},
+    )
+    assert added_anna.status_code == 200
+    assert added_anna.json() == {"errors": []}
+    assert "CAFE" in anna_file.read_text(encoding="utf-8")
+
+    # Bad requests (400)
+    assert _post(site, "rules/add", {"match": "A", "category": "Groceries"}).status_code == 400
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.bob.yaml", "match": "A", "category": "Groceries"},
+        ).status_code
+        == 400
+    )
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": 123, "category": "Groceries"},
+        ).status_code
+        == 400
+    )
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "A", "category": "Groceries", "first": "yes"},
+        ).status_code
+        == 400
+    )
+
+    # Refused domain errors (409)
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "(", "category": "Groceries"},
+        ).status_code
+        == 409
+    )
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "A", "category": "NoSuch"},
+        ).status_code
+        == 409
+    )
+
+    # Auth, CSRF, read-only, and missing rules config
+    payload = {"file": "rules.yaml", "match": "B", "category": "Groceries"}
+    assert site.client.post("/api/settings/rules/add", json=payload).status_code == 403
+    assert (
+        site.client.post(
+            "/api/settings/rules/add",
+            json=payload,
+            headers={"x-token": site.token, "origin": "https://example.com"},
+        ).status_code
+        == 403
+    )
+    assert _post(site, "rules/add", payload, _app(site, read_only=True)).status_code == 403
+    assert _post(site, "rules/add", payload, site.app()).status_code == 404
+
+
 def test_a_rule_is_edited_moved_and_removed(site: Site) -> None:
     shared = site.folder / "rules.yaml"
     edit = _rule(site, 3, match="KONSUM", category=categories.GROCERIES, direction="out")

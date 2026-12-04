@@ -442,6 +442,7 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
                 "currency": h.currency,
                 "maturity": day(h.maturity),
                 "option": _option(h.option),
+                "price_is_trade": h.price_is_trade,
                 "value": number(h.value),
                 "share": share,
                 "cost": number(h.cost),

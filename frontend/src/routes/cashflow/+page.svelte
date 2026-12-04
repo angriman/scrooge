@@ -13,7 +13,7 @@
 	import Spending from '#lib/cashflow/Spending.svelte';
 	import Table from '#lib/cashflow/Table.svelte';
 	import WhoPaid from '#lib/cashflow/WhoPaid.svelte';
-	import { partColors, rangeName, rangePillLabel } from '#lib/cashflow/names.js';
+	import { leadRangeLabel, partColors, rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { anyRecurring, merchantRecurrences } from '#lib/cashflow/recurring.js';
 	import { cashflowCsv } from '#lib/cashflow/table.js';
 	import { downloadCsv } from '#lib/format/csv.js';
@@ -168,11 +168,12 @@
 	/>
 {:else}
 	{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
+	{@const leadRange = leadRangeLabel(chosen || null, flow.first, flow.last, report.through)}
 	<Lead
 		totals={report.totals}
 		yearBefore={report.year_before}
 		currency={report.currency}
-		range={rangeText}
+		range={leadRange}
 		paidBack={report.paid_back}
 		salaryMetrics={data.session.ui.cashflow_salary_metrics}
 	/>
@@ -199,7 +200,12 @@
 				onclick={() => void setTableOpen(!tableOpen)}
 			/>
 		{/snippet}
-		<OverTime periods={report.periods} {colors} currency={report.currency} />
+		<OverTime
+			periods={report.periods}
+			{colors}
+			currency={report.currency}
+			salaryMetrics={data.session.ui.cashflow_salary_metrics}
+		/>
 	</Panel>
 
 	<TableDialog
