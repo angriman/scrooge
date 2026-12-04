@@ -3,6 +3,8 @@
 	import { errorMessage, send } from '#lib/api.js';
 	import { setCurrencyDisplay, type CurrencyDisplay } from '#lib/format/currency.svelte.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import SettingsList from '#lib/settings/SettingsList.svelte';
+	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
 		getThemePreference,
 		setThemePreference,
@@ -94,61 +96,88 @@
 
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.appearanceTitle')} note={t('settings.appearanceNote')}>
-		<div class="flex flex-wrap items-center gap-3">
-			<Segmented
-				label={t('settings.themeLabel')}
-				value={getThemePreference()}
-				options={themeOptions}
-				onchange={chooseTheme}
-			/>
-		</div>
+		{#snippet actions()}
+			<span
+				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+			>
+				{t('settings.scopeBrowser')}
+			</span>
+		{/snippet}
+
+		<SettingsList>
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.themeLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.themeRowHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.themeLabel')}
+						value={getThemePreference()}
+						options={themeOptions}
+						onchange={chooseTheme}
+					/>
+				{/snippet}
+			</SettingsRow>
+		</SettingsList>
+
 		<p class="mt-4 text-caption text-ink-muted">{t('settings.themeHint')}</p>
 	</Panel>
 
 	<Panel title={t('settings.preferencesTitle')} note={t('settings.preferencesNote')}>
-		<div class="divide-y divide-line">
-			<div class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
-				<div class="min-w-0">
-					<p class="text-body font-medium text-ink">{t('settings.currencyDisplayLabel')}</p>
-					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDisplayHint')}</p>
-				</div>
-				<Segmented
-					label={t('settings.currencyDisplayLabel')}
-					value={ui.currency_display}
-					options={currencyDisplayOptions}
-					disabled={!editable || saving}
-					onchange={chooseCurrencyDisplay}
-				/>
-			</div>
+		{#snippet actions()}
+			<span
+				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+			>
+				{t('settings.scopeConfig')}
+			</span>
+		{/snippet}
 
-			<div class="flex flex-wrap items-center justify-between gap-3 py-3">
-				<div class="min-w-0">
-					<p class="text-body font-medium text-ink">{t('settings.topBarSelectorsLabel')}</p>
-					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.topBarSelectorsHint')}</p>
-				</div>
-				<Segmented
-					label={t('settings.topBarSelectorsLabel')}
-					value={ui.top_bar_selectors ? 'show' : 'hide'}
-					options={visibilityOptions}
-					disabled={!editable || saving}
-					onchange={chooseTopBarSelectors}
-				/>
-			</div>
+		<SettingsList>
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.currencyDisplayLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDisplayHint')}</p>
 
-			<div class="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0">
-				<div class="min-w-0">
-					<p class="text-body font-medium text-ink">{t('settings.cashflowSalaryLabel')}</p>
-					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.cashflowSalaryHint')}</p>
-				</div>
-				<Segmented
-					label={t('settings.cashflowSalaryLabel')}
-					value={ui.cashflow_salary_metrics ? 'on' : 'off'}
-					options={toggleOptions}
-					disabled={!editable || saving}
-					onchange={chooseCashflowSalaryMetrics}
-				/>
-			</div>
-		</div>
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.currencyDisplayLabel')}
+						value={ui.currency_display}
+						options={currencyDisplayOptions}
+						disabled={!editable || saving}
+						onchange={chooseCurrencyDisplay}
+					/>
+				{/snippet}
+			</SettingsRow>
+
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.topBarSelectorsLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.topBarSelectorsHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.topBarSelectorsLabel')}
+						value={ui.top_bar_selectors ? 'show' : 'hide'}
+						options={visibilityOptions}
+						disabled={!editable || saving}
+						onchange={chooseTopBarSelectors}
+					/>
+				{/snippet}
+			</SettingsRow>
+
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.cashflowSalaryLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.cashflowSalaryHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.cashflowSalaryLabel')}
+						value={ui.cashflow_salary_metrics ? 'on' : 'off'}
+						options={toggleOptions}
+						disabled={!editable || saving}
+						onchange={chooseCashflowSalaryMetrics}
+					/>
+				{/snippet}
+			</SettingsRow>
+		</SettingsList>
 
 		{#if problem}
 			<p class="mt-3 text-small text-loss" role="alert">{problem}</p>

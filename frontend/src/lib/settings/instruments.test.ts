@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	draftFromEntry,
+	draftFromKnown,
 	emptyInstrumentDraft,
 	hasAnyMetadata,
 	hasUnpricedConflict,
@@ -110,5 +111,43 @@ describe('settings instruments helpers', () => {
 		expect(unconfiguredKnownInstruments(known, entries).map((item) => item.symbol)).toEqual([
 			'ACME'
 		]);
+	});
+
+	it('prefills an instrument draft from a known DB security', () => {
+		expect(
+			draftFromKnown({
+				symbol: '912797ZZ1',
+				name: 'US Treasury Bill',
+				kind: 'bill',
+				currencies: ['USD'],
+				price_symbol: '912797ZZ1.US',
+				maturity: '2026-12-24'
+			})
+		).toEqual({
+			symbol: '912797ZZ1',
+			tab: '',
+			ticker: '',
+			maturity: '2026-12-24',
+			price_symbol: '912797ZZ1.US',
+			unpriced: false
+		});
+
+		expect(
+			draftFromKnown({
+				symbol: 'ACME',
+				name: 'Acme Corp',
+				kind: 'stock',
+				currencies: ['USD'],
+				price_symbol: null,
+				maturity: null
+			})
+		).toEqual({
+			symbol: 'ACME',
+			tab: '',
+			ticker: '',
+			maturity: '',
+			price_symbol: '',
+			unpriced: false
+		});
 	});
 });

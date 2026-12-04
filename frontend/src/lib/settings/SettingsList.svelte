@@ -8,15 +8,17 @@ plain divided rows for nested sub-lists.
 	import { cn } from '#lib/ui/cn.js';
 
 	interface Props {
+		as?: 'ul' | 'ol';
 		variant?: 'card' | 'plain';
 		children: Snippet;
 		class?: string;
 	}
 
-	let { variant = 'card', children, class: className }: Props = $props();
+	let { as = 'ul', variant = 'card', children, class: className }: Props = $props();
 </script>
 
-<ul
+<svelte:element
+	this={as}
 	class={cn(
 		'divide-y divide-line',
 		variant === 'card' && 'rounded-panel border border-line bg-page px-3',
@@ -24,4 +26,4 @@ plain divided rows for nested sub-lists.
 	)}
 >
 	{@render children()}
-</ul>
+</svelte:element>
