@@ -92,11 +92,11 @@ spent. Choosing a category or merchant opens its details in the side panel.
 				<span class="text-right" title={t('cashflow.colPerMonthTitle')}>
 					{t('cashflow.colPerMonth')}
 				</span>
-				<span class="text-right" title={t('cashflow.colVsUsualTitle')}>
-					{t('cashflow.colVsUsual')}
+				<span class="text-right" title={t('common.vsUsualTitle')}>
+					{t('common.vsUsual')}
 				</span>
-				<span class="text-right" title={t('cashflow.colVsYearBeforeTitle')}>
-					{t('cashflow.colVsYearBefore')}
+				<span class="text-right" title={t('common.yoyTitle')}>
+					{t('common.yoy')}
 				</span>
 				<span></span>
 			</div>
@@ -214,7 +214,7 @@ spent. Choosing a category or merchant opens its details in the side panel.
 								{/if}
 								{#if before !== null}
 									<span class={changeTone(before, 'down')}>
-										{t('cashflow.yearBeforeSuffix', { pct: signedPercent(before, 0) })}
+										{t('common.yoyPct', { pct: signedPercent(before, 0) })}
 									</span>
 								{/if}
 							</span>

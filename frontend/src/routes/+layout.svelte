@@ -178,7 +178,7 @@
 						title={t('nav.statementsCompleteTitle')}
 						class="-my-2 inline-flex min-h-11 items-center text-caption whitespace-nowrap text-ink-muted hover:text-ink-secondary sm:my-0 sm:min-h-0"
 					>
-						<span class="hidden md:inline">{t('nav.completeUpTo', { date: day(covered) })}</span>
+						<span class="hidden md:inline">{t('nav.statementsUpTo', { date: day(covered) })}</span>
 						<span class="md:hidden">{t('nav.upTo', { date: dayOfYear(covered) })}</span>
 					</a>
 				</div>

@@ -72,10 +72,10 @@ read as complete.
 	const movedNote = $derived(
 		recap.ytd ? t('monthSection.movedNoteYtd') : t('monthSection.movedNote')
 	);
-	const spendingNote = $derived(
+	const vsUsualTitle = $derived(
 		recap.ytd && recap.months > 1
-			? t('monthSection.spendingNoteYtd', { months: recap.months })
-			: t('monthSection.spendingNote')
+			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
+			: t('common.vsUsualTitle')
 	);
 
 	const step = (month: string | null, key: MessageKey) =>
@@ -240,14 +240,26 @@ read as complete.
 			</dl>
 		</Panel>
 
-		<Panel title={t('monthSection.spendingTitle')} note={spendingNote}>
+		<Panel title={t('monthSection.spendingTitle')}>
 			{#snippet actions()}
 				<span class="text-title"
 					><Amount value={recap.spent} currency={recap.currency} places={0} /></span
 				>
 			{/snippet}
 			{#if listed.length}
-				<ul class="grid grid-cols-[minmax(0,auto)_1fr_auto_4.5rem] items-center gap-x-3 gap-y-2.5">
+				<div
+					class="mb-2 grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 border-b border-line pb-1.5 text-caption font-medium text-ink-muted"
+				>
+					<span></span>
+					<span></span>
+					<span></span>
+					<span class="text-right whitespace-nowrap" title={vsUsualTitle}>
+						{t('common.vsUsual')}
+					</span>
+				</div>
+				<ul
+					class="grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 gap-y-2.5"
+				>
 					{#each listed as category (category.name)}
 						{@const against =
 							category.against_usual === null ? null : approximate(category.against_usual)}
@@ -262,7 +274,7 @@ read as complete.
 							<span class="text-right"><Amount value={category.spent} places={0} /></span>
 							<span
 								class={cn(
-									'text-right text-small',
+									'text-right text-small whitespace-nowrap',
 									against === null || Math.abs(against) < AS_USUAL
 										? 'text-ink-muted'
 										: against > 0

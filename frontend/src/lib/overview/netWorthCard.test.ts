@@ -21,6 +21,7 @@ const legendSource = readFileSync(
 );
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
+const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
 
 describe('NetWorthCard layout stability', () => {
 	it('displays Net Worth only without a Performance tab switcher', () => {
@@ -75,6 +76,27 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('<TableDialog');
 		expect(source).toContain('monthEndsCsv(');
 		expect(source).toContain('<MonthEnds');
+	});
+
+	it('clarifies the hero valuation date vs monthly-statement floor with tooltip and hover override', () => {
+		expect(source).toContain("t('overview.onDay', { date: day(hovered.day) })");
+		expect(source).toContain("t('overview.asOf', { date: day(lastDay) })");
+		expect(source).toContain("t('overview.statementsUpTo', { date: day(through) })");
+		expect(source).toContain(
+			"t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })"
+		);
+		expect(source).toContain('title={whenTitle}');
+	});
+
+	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and tooltip', () => {
+		expect(monthSectionSource).toContain("<Panel title={t('monthSection.spendingTitle')}>");
+		expect(monthSectionSource).not.toContain('spendingNote');
+		expect(monthSectionSource).toContain("t('common.vsUsual')");
+		expect(monthSectionSource).toContain("t('common.vsUsualTitle')");
+		expect(monthSectionSource).toContain("t('monthSection.vsUsualYtdTitle'");
+		expect(monthSectionSource).toContain('title={vsUsualTitle}');
+		expect(monthSectionSource).toContain('grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)]');
+		expect(monthSectionSource).toContain('whitespace-nowrap');
 	});
 });
 

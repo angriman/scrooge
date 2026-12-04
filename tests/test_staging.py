@@ -4257,3 +4257,260 @@ def test_commit_allow_uncategorized_still_refuses_reconciliation_and_unknown_cat
         assert staging.copies(database) == []
     finally:
         conn.close()
+
+
+_PENSION_HEADER = (
+    "Date\tCategory\tAsset Name\tISIN\tNumber of Shares\tAsset Currency\t"
+    "Currency Rate\tAsset Price in CHF\tCash Flow\tBalance\n"
+)
+
+
+def _pension_tsv(*entries: tuple[str, str, str, str, str, str, str, str]) -> str:
+    balance = Decimal(0)
+    lines = [_PENSION_HEADER]
+    for day_str, cat, asset, isin, shares, price, flow, expected_bal in entries:
+        balance += Decimal(flow)
+        assert balance == Decimal(expected_bal)
+        lines.append(
+            f"{day_str}\t{cat}\t{asset}\t{isin}\t{shares}\tCHF\t1\t{price}\t{flow}\t{balance}\n"
+        )
+    return "".join(lines)
+
+
+def _pension_files_batch(folder: Path, files: dict[str, str]) -> Batch:
+    folder.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for name, content in files.items():
+        path = folder / name
+        path.write_text(content, encoding="utf-8")
+        paths.append(path)
+    statements, skipped = pipeline.load_files(paths)
+    extractions = [(s.source, s.extraction) for s in statements]
+    month = pipeline.process(extractions, (), {}, skipped)
+    return Batch(OWNER, statements, month, PEOPLE)
+
+
+def test_unnumbered_finpension_exports_match_committed_numbered_portfolios(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    fund_a = ("ALPHA Swiss Index", "CH0000000011")
+    fund_b = ("BETA World Index", "CH0000000029")
+    p1_initial = [
+        ("2024-02-10", "Deposit", "", "", "", "", "1200", "1200"),
+        ("2024-02-12", "Buy", *fund_a, "1", "1150", "-1150", "50"),
+    ]
+    p2_initial = [
+        ("2025-05-12", "Deposit", "", "", "", "", "900", "900"),
+        ("2025-05-14", "Buy", *fund_b, "0.5", "1700", "-850", "50"),
+    ]
+    p3_initial = [
+        ("2026-03-04", "Deposit", "", "", "", "", "600", "600"),
+        ("2026-03-05", "Buy", *fund_a, "0.5", "1180", "-590", "10"),
+    ]
+    initial = _pension_files_batch(
+        tmp_path / "initial",
+        {
+            "transaction_report-1.tsv": _pension_tsv(*p1_initial),
+            "transaction_report-2.tsv": _pension_tsv(*p2_initial),
+            "transaction_report-3.tsv": _pension_tsv(*p3_initial),
+        },
+    )
+    staging.stage(conn, initial, NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    updated_files = {
+        "transaction_report (1).tsv": _pension_tsv(
+            *p3_initial,
+            ("2026-10-12", "Interests", "", "", "", "", "0.25", "10.25"),
+        ),
+        "transaction_report (2).tsv": _pension_tsv(
+            *p1_initial,
+            ("2026-10-12", "Interests", "", "", "", "", "0.40", "50.40"),
+        ),
+        "transaction_report.tsv": _pension_tsv(
+            *p2_initial,
+            ("2026-10-12", "Interests", "", "", "", "", "0.30", "50.30"),
+        ),
+    }
+    staged = staging.stage(conn, _pension_files_batch(tmp_path / "november", updated_files), LATER)
+    assert (staged.transactions, staged.already, staged.differences, staged.gaps) == (3, 6, (), ())
+    assert rows(conn, "SELECT name FROM accounts ORDER BY id") == [
+        ("Finpension 3a 1",),
+        ("Finpension 3a 2",),
+        ("Finpension 3a 3",),
+    ]
+    assert len(staging.commit(conn, owner=OWNER, now=LATER)) == 3
+    assert rows(
+        conn,
+        "SELECT a.name, count(*) FROM committed_transactions t "
+        "JOIN accounts a ON a.name = t.account GROUP BY a.id ORDER BY a.id",
+    ) == [
+        ("Finpension 3a 1", 3),
+        ("Finpension 3a 2", 3),
+        ("Finpension 3a 3", 3),
+    ]
+
+    again = staging.stage(conn, _pension_files_batch(tmp_path / "again", updated_files), LATER)
+    assert again.nothing_new == (
+        "transaction_report (1).tsv",
+        "transaction_report (2).tsv",
+        "transaction_report.tsv",
+    )
+
+
+def test_unnumbered_finpension_export_refuses_when_numbered_portfolios_do_not_match(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    initial = _pension_files_batch(
+        tmp_path / "initial",
+        {
+            "transaction_report-1.tsv": _pension_tsv(
+                ("2025-02-10", "Deposit", "", "", "", "", "1200", "1200"),
+            ),
+            "transaction_report-2.tsv": _pension_tsv(
+                ("2025-06-10", "Deposit", "", "", "", "", "800", "800"),
+            ),
+        },
+    )
+    staging.stage(conn, initial, NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    fourth = _pension_tsv(("2026-10-05", "Deposit", "", "", "", "", "500", "500"))
+    with pytest.raises(
+        staging.StagingError,
+        match=(
+            r"does not match any committed finpension portfolio "
+            r"\(Finpension 3a 1, Finpension 3a 2\)"
+        ),
+    ):
+        staging.stage(
+            conn,
+            _pension_files_batch(tmp_path / "unnumbered", {"transaction_report.tsv": fourth}),
+            LATER,
+        )
+
+    numbered = staging.stage(
+        conn,
+        _pension_files_batch(tmp_path / "numbered", {"transaction_report-3.tsv": fourth}),
+        LATER,
+    )
+    assert numbered.transactions == 1
+
+
+def test_unnumbered_finpension_export_refuses_when_two_portfolios_share_identical_history(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    same = _pension_tsv(("2025-04-01", "Deposit", "", "", "", "", "1000", "1000"))
+    initial = _pension_files_batch(
+        tmp_path / "initial",
+        {"transaction_report-1.tsv": same, "transaction_report-2.tsv": same},
+    )
+    staging.stage(conn, initial, NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    extended = _pension_tsv(
+        ("2025-04-01", "Deposit", "", "", "", "", "1000", "1000"),
+        ("2026-10-01", "Interests", "", "", "", "", "1.50", "1001.50"),
+    )
+    with pytest.raises(
+        staging.StagingError,
+        match=r"matches more than one finpension portfolio \(Finpension 3a 1, Finpension 3a 2\)",
+    ):
+        staging.stage(
+            conn,
+            _pension_files_batch(tmp_path / "ambiguous", {"transaction_report.tsv": extended}),
+            LATER,
+        )
+
+
+def test_single_unnumbered_finpension_portfolio_reports_differences_and_refuses_new_one(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    initial = _pension_tsv(
+        ("2026-07-06", "Deposit", "", "", "", "", "1000", "1000"),
+        ("2026-07-07", "Buy", "OLD Fund Name", "CH0000000011", "1", "1000", "-1000", "0"),
+    )
+    staging.stage(
+        conn, _pension_files_batch(tmp_path / "initial", {"transaction_report.tsv": initial}), NOW
+    )
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    renamed_fund = _pension_tsv(
+        ("2026-07-06", "Deposit", "", "", "", "", "1000", "1000"),
+        ("2026-07-07", "Buy", "NEW Fund Name", "CH0000000011", "1", "1000", "-1000", "0"),
+        ("2026-10-01", "Interests", "", "", "", "", "0.50", "0.50"),
+    )
+    staged = staging.stage(
+        conn,
+        _pension_files_batch(tmp_path / "renamed", {"transaction_report.tsv": renamed_fund}),
+        LATER,
+    )
+    assert staged.transactions == 1
+    assert len(staged.differences) == 2
+
+    second_portfolio = _pension_tsv(("2026-10-05", "Deposit", "", "", "", "", "400", "400"))
+    with pytest.raises(
+        staging.StagingError,
+        match=r"does not match any committed finpension portfolio \(Finpension 3a\)",
+    ):
+        staging.stage(
+            conn,
+            _pension_files_batch(
+                tmp_path / "second", {"transaction_report (1).tsv": second_portfolio}
+            ),
+            LATER,
+        )
+
+    overlapping_zero_cash = _pension_tsv(
+        ("2026-05-01", "Deposit", "", "", "", "", "500", "500"),
+        ("2026-05-02", "Buy", "OTHER Fund", "CH0000000029", "0.5", "1000", "-500", "0"),
+        ("2026-10-05", "Deposit", "", "", "", "", "400", "400"),
+    )
+    with pytest.raises(
+        staging.StagingError,
+        match=r"does not match any committed finpension portfolio \(Finpension 3a\)",
+    ):
+        staging.stage(
+            conn,
+            _pension_files_batch(
+                tmp_path / "overlapping", {"transaction_report (2).tsv": overlapping_zero_cash}
+            ),
+            LATER,
+        )
+
+
+def test_finpension_portfolio_match_checks_committed_balances(
+    conn: sqlite3.Connection,
+) -> None:
+    row1 = txn(
+        "500",
+        account="Finpension 3a 1",
+        currency="CHF",
+        date=date(2026, 7, 10),
+        description="Deposit",
+        kind=Kind.TRANSFER,
+        category=categories.INVESTMENTS,
+        source_file="transaction_report-1.tsv",
+    )
+    first_stmt = statement(
+        "finpension",
+        [row1],
+        [CashBalance("Finpension 3a 1", "CHF", Decimal(100), Decimal(600))],
+        filename="transaction_report-1.tsv",
+        month=JULY,
+        end=date(2026, 7, 10),
+    )
+    staging.stage(conn, batch(first_stmt, month=JULY, end=date(2026, 7, 10)), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    unnumbered_row = replace(row1, account="Finpension 3a", source_file="transaction_report.tsv")
+    mismatch_stmt = statement(
+        "finpension",
+        [unnumbered_row],
+        [CashBalance("Finpension 3a", "CHF", Decimal(0), Decimal(500))],
+        filename="transaction_report.tsv",
+        month=JULY,
+        end=date(2026, 7, 10),
+    )
+    with pytest.raises(staging.StagingError, match="does not match any committed finpension"):
+        staging.stage(conn, batch(mismatch_stmt, month=JULY, end=date(2026, 7, 10)), LATER)
