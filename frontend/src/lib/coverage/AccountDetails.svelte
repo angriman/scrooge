@@ -2,7 +2,8 @@
 @component
 Details of one account inside the side panel: its current balance and holdings breakdown,
 balance over time chart, statements with file downloads and take-back/remove actions, typed
-figures (with inline add and 1-click remove where allowed), and closing/reopening.
+figures (with inline add and 1-click remove where allowed), marking it quiet, and
+closing/reopening.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
@@ -33,6 +34,7 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 		onremove?: (statement: StatementFile) => Promise<string | null>;
 		onclose?: (day: string) => Promise<string | null>;
 		onreopen?: () => Promise<string | null>;
+		onquiet?: (quiet: boolean) => Promise<string | null>;
 		ontyped: () => void | Promise<void>;
 	}
 
@@ -46,6 +48,7 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 		onremove,
 		onclose,
 		onreopen,
+		onquiet,
 		ontyped
 	}: Props = $props();
 
@@ -165,7 +168,9 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 		{#if account.parts.length > 1 || !account.monthly}
 			<p class="mb-3 text-small text-ink-muted">
 				{#if account.parts.length > 1}<span class="block">{bookedAs(account.parts)}</span>{/if}
-				{#if !account.monthly}<span class="block">{t('accounts.notMonthly')}</span>{/if}
+				{#if !account.monthly}<span class="block"
+						>{t(account.quiet ? 'accounts.quietNote' : 'accounts.notMonthly')}</span
+					>{/if}
 			</p>
 		{/if}
 		<ul class="grid gap-1">
@@ -321,6 +326,6 @@ figures (with inline add and 1-click remove where allowed), and closing/reopenin
 <!-- Close / reopen account -->
 {#if onclose && onreopen}
 	<div class="border-t border-line pt-4">
-		<CloseAccount {account} {onclose} {onreopen} />
+		<CloseAccount {account} {onclose} {onreopen} {onquiet} />
 	</div>
 {/if}

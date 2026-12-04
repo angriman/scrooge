@@ -1741,6 +1741,35 @@ async def _reopen(request: Request) -> Response:
     return await _closing(request, False)
 
 
+async def _quiet(request: Request) -> Response:
+    """Mark an account as used now and then (`{"owner", "account", "quiet": true}`) or as
+    expected every month again (`"quiet": false`), each of its currencies when it is a
+    service's, as closing does (`closing.booked_as`)."""
+    sent = await _sent(request)
+    owner, account, on = (
+        (None, None, None)
+        if sent is None
+        else (sent.get("owner"), sent.get("account"), sent.get("quiet"))
+    )
+    if not isinstance(owner, str) or not isinstance(account, str) or not isinstance(on, bool):
+        return _refused(("Send the owner, the account and quiet (true or false) as JSON.",))
+    state = request.app.state
+
+    def act() -> None:
+        conn = db.connect(state.database)
+        try:
+            parts = closing.booked_as(conn, owner, account)
+            closing.quiet(conn, owner=owner, accounts=parts, on=on)
+        finally:
+            conn.close()
+
+    try:
+        await run_in_threadpool(act)
+    except staging.StagingError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"owner": owner, "account": account, "errors": []})
+
+
 def _ranges(through: date, start: int, *, include_years: bool = False) -> list[dict[str, str]]:
     """The standardized ranges offered, as `from` and `to` take them: 1M, 6M, YTD, 1Y,
     optionally up to two earlier calendar years of the statements (Cash Flow), and All
@@ -2306,6 +2335,7 @@ routes = [
     Route("/import/rules", _add_rule, methods=["POST"], name="api_add_rule"),
     Route("/accounts/close", _close, methods=["POST"], name="api_close"),
     Route("/accounts/reopen", _reopen, methods=["POST"], name="api_reopen"),
+    Route("/accounts/quiet", _quiet, methods=["POST"], name="api_quiet"),
     Route("/accounts/typed", _type_figure, methods=["POST"], name="api_type_figure"),
     Route("/statements/{number:int}/discard", _discard, methods=["POST"], name="api_discard"),
     Route("/statements/{number:int}/uncommit", _uncommit, methods=["POST"], name="api_uncommit"),

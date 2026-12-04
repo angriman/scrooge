@@ -119,19 +119,20 @@ class Account:
     currency: str
     source: str | None
     closed: date | None = None  # the day it was closed; None while it is open
+    quiet: bool = False  # used now and then, not every month (`months.QUIET`)
 
 
 def account_of(conn: sqlite3.Connection, owner: int, name: str) -> Account | None:
     """The owner's account `name`, if there is one."""
     row = conn.execute(
-        "SELECT id, kind, currency, source, closed_on FROM accounts "
+        "SELECT id, kind, currency, source, closed_on, quiet FROM accounts "
         "WHERE owner_id = ? AND name = ?",
         (owner, name),
     ).fetchone()
     if row is None:
         return None
     closed = None if row[4] is None else date.fromisoformat(row[4])
-    return Account(int(row[0]), row[1], row[2], row[3], closed)
+    return Account(int(row[0]), row[1], row[2], row[3], closed, bool(row[5]))
 
 
 def set_closed(conn: sqlite3.Connection, account: int, day: date | None) -> None:
@@ -140,6 +141,11 @@ def set_closed(conn: sqlite3.Connection, account: int, day: date | None) -> None
         "UPDATE accounts SET closed_on = ? WHERE id = ?",
         (None if day is None else day.isoformat(), account),
     )
+
+
+def set_quiet(conn: sqlite3.Connection, account: int, quiet: bool) -> None:
+    """Mark the account as used now and then (`quiet`), or as expected every month again."""
+    conn.execute("UPDATE accounts SET quiet = ? WHERE id = ?", (int(quiet), account))
 
 
 def closed_accounts(conn: sqlite3.Connection, owner: int) -> list[tuple[int, str, date]]:

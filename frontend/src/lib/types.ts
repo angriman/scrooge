@@ -453,6 +453,8 @@ export interface StatementsAccount extends Account {
 	behind: boolean;
 	/** The day it was closed (`scrooge close`); null while it is open. */
 	closed: Day | null;
+	/** Used now and then, not every month (`scrooge quiet`): behind only after half a year. */
+	quiet: boolean;
 	/** Whether its statements run month by month to their end. */
 	monthly: boolean;
 	/** What it holds now, cash and securities, in the currency asked for. */

@@ -516,6 +516,18 @@ def test_an_account_that_holds_nothing_is_closed_and_opened_again(run: Run) -> N
     assert "Lukas has no account 'Nowhere'" in run.output
 
 
+def test_an_account_is_marked_quiet_and_expected_every_month_again(run: Run) -> None:
+    assert run("balance", "Kasse", "2023-01-31", "5", "EUR") == dbcli.OK
+    assert run("quiet", "Kasse") == dbcli.OK
+    assert run.output == "Kasse of Lukas is quiet: it is behind only after 200 days.\n"
+    assert run("quiet", "Kasse") == dbcli.FAILED
+    assert "Kasse of Lukas is quiet already" in run.output
+    assert run("quiet", "Kasse", "--off") == dbcli.OK
+    assert run.output == "Kasse of Lukas is expected every month again.\n"
+    assert run("quiet", "Nowhere") == dbcli.FAILED
+    assert "Lukas has no account 'Nowhere'" in run.output
+
+
 AXA_READ = (
     "Pillar 2 AXA of Lukas: 35,802.00 CHF on 2026-03-01, read off the axa certificate "
     "Scan 0001.pdf (mandatory part 12,345.65).\n"

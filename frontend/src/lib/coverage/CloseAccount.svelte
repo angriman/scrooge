@@ -2,7 +2,8 @@
 @component
 Close an account, or open it again. Closing asks for a day, the last its statements cover to
 begin with, and says why when the account held something that day: it is closed on a day it held
-nothing. A broker's currencies are closed and opened together.
+nothing. A broker's currencies are closed and opened together. An open account fed by statements
+can also be marked quiet: used now and then, so it is behind only after half a year.
 -->
 <script lang="ts">
 	import { day as shown } from '#lib/format/date.js';
@@ -15,9 +16,11 @@ nothing. A broker's currencies are closed and opened together.
 		onclose: (day: string) => Promise<string | null>;
 		/** Open it again; the reason it was refused, or null. */
 		onreopen: () => Promise<string | null>;
+		/** Mark it quiet, or expected every month again; the reason it was refused, or null. */
+		onquiet?: (quiet: boolean) => Promise<string | null>;
 	}
 
-	let { account, onclose, onreopen }: Props = $props();
+	let { account, onclose, onreopen, onquiet }: Props = $props();
 
 	let closing = $state(false);
 	let when = $state('');
@@ -37,6 +40,16 @@ nothing. A broker's currencies are closed and opened together.
 		busy = false;
 	}
 
+	async function hush(event: Event) {
+		if (!onquiet) return;
+		const box = event.currentTarget as HTMLInputElement;
+		busy = true;
+		problem = await onquiet(box.checked);
+		busy = false;
+		// Refused: show what is stored, not what was clicked.
+		if (problem) box.checked = account.quiet;
+	}
+
 	async function reopen() {
 		busy = true;
 		problem = await onreopen();
@@ -48,6 +61,18 @@ nothing. A broker's currencies are closed and opened together.
 </script>
 
 <div class="mb-3">
+	{#if onquiet && account.source && !account.closed}
+		<label class="mb-3 flex items-center gap-2 text-small text-ink-secondary">
+			<input
+				type="checkbox"
+				checked={account.quiet}
+				disabled={busy}
+				onchange={hush}
+				class="size-4 accent-brand"
+			/>
+			{t('accounts.quiet')}
+		</label>
+	{/if}
 	{#if account.closed}
 		<p class="flex flex-wrap items-center gap-3 text-small text-ink-muted">
 			{t('accounts.closedOn', { date: shown(account.closed) })}

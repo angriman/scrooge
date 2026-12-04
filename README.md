@@ -143,6 +143,16 @@ scrooge close "Pillar 2 AXA" 2026-06-30
 scrooge close Sparkasse --reopen                  # it is in use again
 ```
 
+An account used now and then, such as a second currency or a savings pot, can be marked quiet
+(on the accounts page too). Its statements end on its last row, so a quiet quarter leaves
+nothing newer to import: it counts as behind only after 200 days, and the day every statement
+is in does not wait for it.
+
+```sh
+scrooge quiet "Revolut USD"
+scrooge quiet "Revolut USD" --off                 # expected every month again
+```
+
 ## Prices and net worth
 
 `scrooge prices` is the one command that goes online: it fetches from Yahoo the daily closes,

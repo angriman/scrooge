@@ -529,14 +529,15 @@ def statements_account(
     files: Sequence[JSON],
 ) -> JSON:
     """An account a source feeds: how far it is committed and staged, whether it is behind, the
-    day it was closed, what it holds now, the runs of days its statements cover, and the
-    statements themselves."""
+    day it was closed, whether it is quiet (`closing.quiet`), what it holds now, the runs of days
+    its statements cover, and the statements themselves."""
     return {
         **account(line),
         "source": line.source,
         "staged": day(line.staged),
         "behind": late,
         "closed": day(line.closed),
+        "quiet": line.quiet,
         "monthly": months.monthly(line),
         "balance": number(balance),
         "spans": [
@@ -596,6 +597,7 @@ def manual_account(
         "staged": None,
         "behind": False,
         "closed": day(found.closed),
+        "quiet": False,
         "monthly": False,
         "balance": number(None if held is None else held.balance),
         "spans": [],

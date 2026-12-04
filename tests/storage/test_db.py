@@ -1282,3 +1282,21 @@ def test_migration_0018_position_costs_schema_constraints_and_store_helpers(
     # Explicit remove
     assert store.remove_position_cost(conn, acct_b, widg_eur) is True
     assert store.remove_position_cost(conn, acct_b, widg_eur) is False
+
+
+def test_migration_0019_quiet_accounts_default_to_expected_every_month(
+    conn: sqlite3.Connection,
+) -> None:
+    owner = store.ensure_owner(conn, OWNER)
+    acct = store.ensure_account(
+        conn, owner, name="Revolut USD", kind="bank", currency="USD", source="revolut"
+    )
+    found = store.account_of(conn, owner, "Revolut USD")
+    assert found is not None
+    assert found.quiet is False
+    store.set_quiet(conn, acct, True)
+    found = store.account_of(conn, owner, "Revolut USD")
+    assert found is not None
+    assert found.quiet is True
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute("UPDATE accounts SET quiet = 2 WHERE id = ?", (acct,))

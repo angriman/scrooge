@@ -26,6 +26,7 @@ function makeAccount(
 		staged: null,
 		behind: false,
 		closed: null,
+		quiet: false,
 		monthly: Boolean(source),
 		balance: '1000.00',
 		spans: [],

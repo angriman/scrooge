@@ -182,3 +182,27 @@ def _type(conn: sqlite3.Connection, day: date, amount: str) -> None:
     staging.type_balance(
         conn, owner=OWNER, account="Pillar 2 AXA", day=day, amount=Decimal(amount), currency="CHF"
     )
+
+
+def _quiet(conn: sqlite3.Connection, owner: str = OWNER) -> list[tuple[str, bool]]:
+    return [(line.account, line.quiet) for line in months.coverage(conn, owner)]
+
+
+def test_an_account_is_marked_quiet_and_expected_every_month_again(
+    conn: sqlite3.Connection,
+) -> None:
+    _emptied(conn, "-10")
+    assert _quiet(conn) == [("Migros", False)]
+    closing.quiet(conn, owner=OWNER, accounts=["Migros"], on=True)
+    assert _quiet(conn) == [("Migros", True)]
+    found = store.account_of(conn, store.owner_id(conn, OWNER) or 0, "Migros")
+    assert found is not None
+    assert found.quiet
+    with pytest.raises(closing.ClosingError, match="Migros of Lukas is quiet already"):
+        closing.quiet(conn, owner=OWNER, accounts=["Migros"], on=True)
+    closing.quiet(conn, owner=OWNER, accounts=["Migros"], on=False)
+    assert _quiet(conn) == [("Migros", False)]
+    with pytest.raises(closing.ClosingError, match="Migros of Lukas is not quiet"):
+        closing.quiet(conn, owner=OWNER, accounts=["Migros"], on=False)
+    with pytest.raises(closing.ClosingError, match="has no account 'Nowhere'"):
+        closing.quiet(conn, owner=OWNER, accounts=["Nowhere"], on=True)

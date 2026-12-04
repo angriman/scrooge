@@ -22,6 +22,8 @@ migrate | backup`: the database from the terminal.
     scrooge close <account> <YYYY-MM-DD>
                               close an account on a day it held nothing at the end of: its
                               history stays, listed apart (--reopen: open it again)
+    scrooge quiet <account>   mark an account used now and then, not every month: it is behind
+                              only after half a year (--off: expect it every month again)
     scrooge keep <path>...    keep the files of statements imported before originals were kept
     scrooge logo <symbol> <file>
                               keep an SVG or PNG as the logo of an instrument (--remove to drop it,
@@ -172,6 +174,7 @@ from scrooge import (
     importing,
     marketdata,
     migratefiles,
+    months,
     networth,
     onboarding,
     pipeline,
@@ -205,6 +208,7 @@ COMMANDS = (
     "position",
     "cost",
     "close",
+    "quiet",
     "keep",
     "logo",
     "prices",
@@ -473,6 +477,11 @@ def _close_parser(
         "day", type=date.fromisoformat, nargs="?", help="the day it was closed, as YYYY-MM-DD"
     )
     closing.add_argument("--reopen", action="store_true", help="open a closed account again")
+    hush = commands.add_parser(
+        "quiet", parents=[shared], help="mark an account used now and then, not every month"
+    )
+    hush.add_argument("account", help="the account, as the accounts page names it")
+    hush.add_argument("--off", action="store_true", help="expect it every month again")
 
 
 def _care_parsers(
@@ -1019,6 +1028,7 @@ def _for_owner(session: _Session, args: argparse.Namespace, config: dict[str, ob
         "uncommit": lambda: _take_back(session, args),
         "discard": lambda: _take_back(session, args),
         "close": lambda: _close(session, args),
+        "quiet": lambda: _quiet(session, args),
         "cost": lambda: _cost(session, args),
     }
     handler = handlers.get(args.command)
@@ -1034,6 +1044,20 @@ def _take_back(session: _Session, args: argparse.Namespace) -> int:
         return OK
     gone = staging.discard(conn, owner=owner, file_id=args.id)
     out.write(f"{gone.filename} and what it staged are removed; its original is kept.\n")
+    return OK
+
+
+def _quiet(session: _Session, args: argparse.Namespace) -> int:
+    """`quiet`: an account used now and then, or expected every month again."""
+    conn, owner, out = session.conn, session.owner, session.console.out
+    parts = closing.booked_as(conn, owner, args.account)
+    closing.quiet(conn, owner=owner, accounts=parts, on=not args.off)
+    said = (
+        "expected every month again"
+        if args.off
+        else f"quiet: it is behind only after {months.QUIET} days"
+    )
+    out.write(f"{args.account} of {owner} is {said}.\n")
     return OK
 
 

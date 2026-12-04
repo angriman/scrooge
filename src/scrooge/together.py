@@ -122,7 +122,7 @@ def grouped(
 
 def _together(stem: str | None, parts: Sequence[months.Coverage]) -> months.Coverage:
     """The line of accounts together: committed as far as the furthest, staged beyond that,
-    closed when every one of them is, on the last of their days."""
+    closed when every one of them is, on the last of their days, and quiet when every one is."""
     first = parts[0]
     if stem is None or len(parts) == 1:
         return first
@@ -131,7 +131,8 @@ def _together(stem: str | None, parts: Sequence[months.Coverage]) -> months.Cove
     ahead = staged if staged and (not committed or staged > committed) else None
     days = [part.closed for part in parts if part.closed]
     closed = max(days) if len(days) == len(parts) else None
-    return months.Coverage(first.owner, stem, first.source, committed, ahead, closed)
+    quiet = all(part.quiet for part in parts)
+    return months.Coverage(first.owner, stem, first.source, committed, ahead, closed, quiet)
 
 
 def _row(
@@ -326,7 +327,15 @@ def _account_rows(
         stmts = _dedup_statements(
             [s for s in files.get((acct_owner, acct_name), ()) if s.source in sources]
         )
-        line = months.Coverage(acct_owner, acct_name, source, committed, ahead, entries[0].closed)
+        line = months.Coverage(
+            acct_owner,
+            acct_name,
+            source,
+            committed,
+            ahead,
+            entries[0].closed,
+            all(e.quiet for e in entries),
+        )
         rows_out.append(
             Row(line, (acct_name,), spans, stmts, held.get((acct_owner, acct_name)), (), is_behind)
         )
@@ -347,7 +356,8 @@ def _parent_row(acct_owner: str, stem: str, members: Sequence[Row]) -> Row:
         committed = max((r.line.committed for r in ordered if r.line.committed), default=None)
     staged = max((r.line.staged for r in ordered if r.line.staged), default=None)
     ahead = staged if staged and (not committed or staged > committed) else None
-    line = months.Coverage(acct_owner, stem, canon, committed, ahead, closed)
+    quiet = all(r.line.quiet for r in ordered)
+    line = months.Coverage(acct_owner, stem, canon, committed, ahead, closed, quiet)
     return Row(
         line,
         tuple(r.line.account for r in ordered),
