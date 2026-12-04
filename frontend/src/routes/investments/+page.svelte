@@ -7,10 +7,12 @@
 	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import Bills from '#lib/holdings/Bills.svelte';
+	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
 	import HoldingsMap from '#lib/holdings/HoldingsMap.svelte';
 	import Spread from '#lib/holdings/Spread.svelte';
+	import { missingCostPositions, type CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import {
 		holdingDue,
 		holdingName,
@@ -41,7 +43,12 @@
 	} from '#lib/investments/portfolioPerformance.js';
 	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
 	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
-	import type { HeldInstrument, PortfolioPerformanceResponse, UIPreferences } from '#lib/types.js';
+	import type {
+		HeldInstrument,
+		PortfolioPerformanceResponse,
+		Position,
+		UIPreferences
+	} from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -364,6 +371,20 @@
 		void setDetail('holding', null);
 	}
 
+	const editToken = $derived(data.session.read_only ? null : data.session.token);
+	const missingCosts = $derived(held ? missingCostPositions(held.holdings) : []);
+	let costTarget = $state<CostBasisTarget | null>(null);
+
+	function openCostBasis(holding: HeldInstrument, position: Position) {
+		if (!editToken) return;
+		costTarget = { holding, position };
+	}
+
+	async function handleCostSaved() {
+		data.portfolioPerfLoader?.clear();
+		await invalidateAll();
+	}
+
 	function returnHoldingFocus(): HTMLElement | null {
 		if (!lastKey) return null;
 		return (
@@ -532,12 +553,41 @@
 			</div>
 		</section>
 
+		{#if held.unknown_cost > 0}
+			<div
+				class="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-panel border border-caution/30 bg-caution-soft px-4 py-3 text-small text-ink"
+				role="status"
+			>
+				<span class="flex min-w-0 flex-1 items-start gap-2.5">
+					<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+					<span>
+						{t(
+							held.unknown_cost === 1
+								? 'holdings.missingCostBannerOne'
+								: 'holdings.missingCostBannerMany',
+							{ count: held.unknown_cost }
+						)}
+					</span>
+				</span>
+				{#if editToken && missingCosts.length}
+					<button
+						type="button"
+						onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
+						class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
+					>
+						{t('holdings.setCostBasis')}
+					</button>
+				{/if}
+			</div>
+		{/if}
+
 		<HoldingsList
 			holdings={held.holdings}
 			logos={data.held?.logos ?? {}}
 			currency={held.currency}
 			selected={chosenKey}
 			onchoose={chooseFromList}
+			oneditcost={editToken ? openCostBasis : null}
 		/>
 
 		<SidePanel
@@ -588,11 +638,20 @@
 					lastDay={held.day!}
 					{people}
 					{owner}
-					token={data.session.read_only ? null : data.session.token}
+					token={editToken}
 					onlogo={() => invalidateAll()}
+					oneditcost={editToken ? openCostBasis : null}
 				/>
 			{/if}
 		</SidePanel>
+
+		<CostBasisDialog
+			target={costTarget}
+			token={editToken}
+			{people}
+			onclose={() => (costTarget = null)}
+			onsaved={handleCostSaved}
+		/>
 	{:else if held && held.day}
 		{#if showHero}
 			<section class="mt-6 rounded-panel border border-line bg-panel px-5 py-6 text-center">

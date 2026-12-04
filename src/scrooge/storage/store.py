@@ -1077,6 +1077,16 @@ def instruments(conn: sqlite3.Connection) -> list[Instrument]:
     return [Instrument(int(r[0]), r[1], r[2], r[3], r[4]) for r in rows]
 
 
+def instruments_by_symbol(conn: sqlite3.Connection, symbol: str) -> list[Instrument]:
+    """Every stored instrument with `symbol`, ordered by currency and id."""
+    rows = conn.execute(
+        "SELECT id, symbol, type, currency, price_symbol FROM instruments "
+        "WHERE symbol = ? ORDER BY currency, id",
+        (symbol,),
+    ).fetchall()
+    return [Instrument(int(r[0]), str(r[1]), str(r[2]), str(r[3]), r[4]) for r in rows]
+
+
 def zero_valued_instruments(conn: sqlite3.Connection) -> set[int]:
     """Ids of instruments whose recorded trades and statement positions all have zero price,
     cost and value, and that have no typed (`manual`) positions."""
@@ -1608,3 +1618,147 @@ def dismissed_recurrence_ids(conn: sqlite3.Connection, owner: str | None = None)
         (owner,),
     ).fetchall()
     return {str(r[0]) for r in rows}
+
+
+@dataclass(frozen=True, slots=True)
+class ManualCost:
+    """User-supplied manual cost basis override for one position (`account_id`, `instrument_id`)."""
+
+    account_id: int
+    instrument_id: int
+    cost: Decimal
+    currency: str
+    day: date | None
+    note: str
+    updated_at: str
+
+
+def set_position_cost(  # noqa: PLR0913  # one argument per column
+    conn: sqlite3.Connection,
+    account: int,
+    instrument: int,
+    *,
+    cost: Decimal,
+    currency: str,
+    day: date | None = None,
+    note: str = "",
+    updated_at: str,
+) -> None:
+    """Store or replace the manual cost basis override for `(account, instrument)`."""
+    ensure_currency(conn, currency)
+    conn.execute(
+        "INSERT INTO position_costs "
+        "(account_id, instrument_id, cost_nano, currency, date, note, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (account_id, instrument_id) DO UPDATE SET "
+        "cost_nano = excluded.cost_nano, currency = excluded.currency, "
+        "date = excluded.date, note = excluded.note, updated_at = excluded.updated_at",
+        (
+            account,
+            instrument,
+            to_nano(cost),
+            currency,
+            None if day is None else day.isoformat(),
+            note,
+            updated_at,
+        ),
+    )
+
+
+def remove_position_cost(conn: sqlite3.Connection, account: int, instrument: int) -> bool:
+    """Remove the manual cost basis override for `(account, instrument)`; False when none."""
+    return (
+        conn.execute(
+            "DELETE FROM position_costs WHERE account_id = ? AND instrument_id = ?",
+            (account, instrument),
+        ).rowcount
+        > 0
+    )
+
+
+def position_cost(conn: sqlite3.Connection, account: int, instrument: int) -> ManualCost | None:
+    """The manual cost basis override for `(account, instrument)`, if any."""
+    row = conn.execute(
+        "SELECT account_id, instrument_id, cost_nano, currency, date, note, updated_at "
+        "FROM position_costs WHERE account_id = ? AND instrument_id = ?",
+        (account, instrument),
+    ).fetchone()
+    if row is None:
+        return None
+    return ManualCost(
+        int(row[0]),
+        int(row[1]),
+        from_nano(int(row[2])),
+        str(row[3]),
+        None if row[4] is None else date.fromisoformat(str(row[4])),
+        str(row[5]),
+        str(row[6]),
+    )
+
+
+def position_costs(
+    conn: sqlite3.Connection, owner_id: int | None = None
+) -> dict[tuple[int, int], ManualCost]:
+    """Manual cost basis overrides of `owner_id` (or everyone), by `(account_id, instrument_id)`."""
+    rows = conn.execute(
+        "SELECT pc.account_id, pc.instrument_id, pc.cost_nano, pc.currency, pc.date, pc.note, "
+        "pc.updated_at FROM position_costs pc "
+        "JOIN accounts a ON a.id = pc.account_id "
+        "WHERE a.owner_id = coalesce(?, a.owner_id) "
+        "ORDER BY pc.account_id, pc.instrument_id",
+        (owner_id,),
+    ).fetchall()
+    return {
+        (int(r[0]), int(r[1])): ManualCost(
+            int(r[0]),
+            int(r[1]),
+            from_nano(int(r[2])),
+            str(r[3]),
+            None if r[4] is None else date.fromisoformat(str(r[4])),
+            str(r[5]),
+            str(r[6]),
+        )
+        for r in rows
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class NamedManualCost:
+    """Manual cost basis override joined with owner, account, and instrument symbol."""
+
+    owner: str
+    account: str
+    symbol: str
+    currency: str
+    cost: Decimal
+    day: date | None
+    note: str
+
+
+def list_position_costs(
+    conn: sqlite3.Connection, owner_id: int | None = None
+) -> tuple[NamedManualCost, ...]:
+    """All manual cost basis overrides of `owner_id` (or everyone),
+    sorted by owner/account/symbol."""
+    rows = conn.execute(
+        "SELECT o.name, a.name, i.symbol, pc.currency, pc.cost_nano, pc.date, pc.note "
+        "FROM position_costs pc "
+        "JOIN accounts a ON a.id = pc.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "JOIN instruments i ON i.id = pc.instrument_id "
+        "WHERE a.owner_id = coalesce(?, a.owner_id) "
+        "ORDER BY o.name, a.name, i.symbol, pc.currency",
+        (owner_id,),
+    ).fetchall()
+    return tuple(
+        NamedManualCost(
+            owner=str(r[0]),
+            account=str(r[1]),
+            symbol=str(r[2]),
+            currency=str(r[3]),
+            cost=from_nano(int(r[4])),
+            day=None if r[5] is None else date.fromisoformat(str(r[5])),
+            note=str(r[6]),
+        )
+        for r in rows
+    )

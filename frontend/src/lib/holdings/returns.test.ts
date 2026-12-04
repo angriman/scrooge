@@ -55,6 +55,9 @@ const POSITION: Position = {
 	cost_native: '900.00',
 	gain_native: '100.00',
 	gain_percent: '11.11',
+	cost_source: 'trades',
+	cost_date: null,
+	cost_note: '',
 	returns: returns('10.00')
 };
 
@@ -72,6 +75,7 @@ function holding(symbol: string, fields: Partial<HeldInstrument> = {}): HeldInst
 		cost: '900.00',
 		gain: '100.00',
 		return_percent: '11.11',
+		cost_source: 'trades',
 		returns: returns('10.00'),
 		positions: [POSITION],
 		...fields

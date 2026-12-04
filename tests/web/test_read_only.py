@@ -345,3 +345,28 @@ def test_a_copy_refuses_accounts_benchmarks_and_instruments_updates(
     )
     assert cfg.read_text(encoding="utf-8") == cfg_text
     assert inst.read_text(encoding="utf-8") == inst_text
+
+
+def test_a_copy_refuses_manual_cost_basis_updates_and_leaves_db_unchanged(
+    client: TestClient, database: Path
+) -> None:
+    before = database.read_bytes()
+    token = str(client.get("/api/session").json()["token"])
+    headers = {"x-token": token, "origin": SITE}
+    assert (
+        client.post(
+            "/api/holdings/cost",
+            json={"owner": "Lukas", "account": "IBKR USD", "symbol": "WIDG", "cost": "500"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/holdings/cost/clear",
+            json={"owner": "Lukas", "account": "IBKR USD", "symbol": "WIDG"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert database.read_bytes() == before

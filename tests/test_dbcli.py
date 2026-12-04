@@ -2452,3 +2452,84 @@ def test_unmatched_must_name_a_category(run: Run) -> None:
     )
     assert run.load() == dbcli.FAILED
     assert run.output.endswith(f"error: {run.config}: 'unmatched' must be the name of a category\n")
+
+
+def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> None:
+    # Empty state
+    assert run("cost") == dbcli.OK
+    assert "No manual cost bases and no missing-cost positions for Lukas." in run.output
+
+    # Type a position with --cost, --cost-date, --cost-note in one step
+    assert (
+        run(
+            "position",
+            "Typed Broker",
+            "2026-09-15",
+            "ACME",
+            "10",
+            "USD",
+            "--cost",
+            "1050.50",
+            "--cost-date",
+            "2025-06-01",
+            "--cost-note",
+            "opening lot",
+        )
+        == dbcli.OK
+    )
+    assert "cost basis 1,050.50 USD" in run.output
+
+    # View single position cost
+    assert run("cost", "Typed Broker", "ACME") == dbcli.OK
+    assert "1,050.50 USD" in run.output
+    assert "date=2025-06-01" in run.output
+    assert "note='opening lot'" in run.output
+
+    # Bare list shows manual cost basis
+    assert run("cost") == dbcli.OK
+    assert "Manual cost bases for Lukas:" in run.output
+    assert "ACME" in run.output
+
+    # Update via --per-share
+    assert (
+        run(
+            "cost",
+            "Typed Broker",
+            "ACME",
+            "120",
+            "USD",
+            "--per-share",
+            "--date",
+            "2025-07-01",
+            "--note",
+            "revised",
+        )
+        == dbcli.OK
+    )
+    assert "1,200.00 USD (as of 2025-07-01)" in run.output
+
+    # Remove manual cost basis
+    assert run("cost", "Typed Broker", "ACME", "--remove") == dbcli.OK
+    assert "Removed manual cost basis for ACME (USD) in Typed Broker of Lukas." in run.output
+
+    # View after removal
+    assert run("cost", "Typed Broker", "ACME") == dbcli.OK
+    assert "No manual cost basis set for ACME in Typed Broker of Lukas." in run.output
+
+    # Validation / usage errors
+    assert run("cost", "--remove") == dbcli.FAILED
+    assert run("cost", "Typed Broker") == dbcli.FAILED
+    assert run("cost", "Typed Broker", "ACME", "100", "--remove") == dbcli.FAILED
+    assert (
+        run("position", "Typed Broker", "2026-09-15", "ACME", "10", "USD", "--cost-note", "x")
+        == dbcli.FAILED
+    )
+    assert (
+        run("position", "--remove", "Typed Broker", "2026-09-15", "ACME", "--cost", "100")
+        == dbcli.FAILED
+    )
+    assert (
+        run("position", "Typed Broker", "2026-09-20", "ACME", "5", "USD", "--cost", "-10")
+        == dbcli.FAILED
+    )
+    assert run("position", "--remove", "Typed Broker", "2026-09-20", "ACME") == dbcli.FAILED

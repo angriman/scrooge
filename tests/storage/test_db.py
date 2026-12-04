@@ -1,6 +1,6 @@
 import sqlite3
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -1030,7 +1030,7 @@ def test_migration_0017_seeds_stock_vesting_and_migrates_non_manual_vests(
         "VALUES ('vest_kind_ovr', NULL, 'income', '2026-10-01T00:00:00+00:00')"
     )
 
-    assert db.migrate(conn, CLOSED_AT) == [17]
+    assert db.migrate(conn, CLOSED_AT, through=17) == [17]
     by_id = {
         row["id"]: row["key"]
         for row in conn.execute(
@@ -1095,7 +1095,7 @@ def test_migration_0017_preserves_existing_stock_vesting_and_handles_missing_sal
         "'Deposit of 5 ACME @ 100: salary in shares', 'income', ?, 'rule')",
         (existing_salary_id,),
     )
-    assert db.migrate(existing, CLOSED_AT) == [17]
+    assert db.migrate(existing, CLOSED_AT, through=17) == [17]
     row = existing.execute(
         "SELECT id, sort_order FROM categories WHERE side = 'income' AND key = ?",
         (categories.STOCK_VESTING,),
@@ -1115,7 +1115,7 @@ def test_migration_0017_preserves_existing_stock_vesting_and_handles_missing_sal
         "INSERT INTO categories (key, name, parent_id, side, sort_order) "
         "VALUES ('dividends', 'Dividends', NULL, 'income', 10)"
     )
-    assert db.migrate(partial, CLOSED_AT) == [17]
+    assert db.migrate(partial, CLOSED_AT, through=17) == [17]
     fallback = partial.execute(
         "SELECT key, name, side, sort_order FROM categories WHERE key = ?",
         (categories.STOCK_VESTING,),
@@ -1185,3 +1185,100 @@ def test_waiting_in_files_and_category_id_for(conn: sqlite3.Connection) -> None:
     assert [row.description for row in store.waiting_in_files(conn, owner_id, second.files)] == [
         "other file waiting"
     ]
+
+
+def test_migration_0018_position_costs_schema_constraints_and_store_helpers(
+    conn: sqlite3.Connection,
+) -> None:
+    assert "position_costs" in _tables(conn)
+    assert conn.execute("SELECT strict FROM pragma_table_list('position_costs')").fetchone()[0] == 1
+    owner_a = store.ensure_owner(conn, OWNER)
+    owner_b = store.ensure_owner(conn, "Anna")
+    acct_a = store.ensure_account(
+        conn, owner_a, name="Broker", kind="manual", currency="USD", source=None
+    )
+    acct_b = store.ensure_account(
+        conn, owner_b, name="IBKR USD", kind="broker_cash", currency="USD", source="ibkr"
+    )
+    store.ensure_currency(conn, "EUR")
+    widg_usd = store.instrument_id(conn, "WIDG", "ETFs", "USD")
+    widg_eur = store.instrument_id(conn, "WIDG", "ETFs", "EUR")
+    assert [i.currency for i in store.instruments_by_symbol(conn, "WIDG")] == ["EUR", "USD"]
+    assert store.instruments_by_symbol(conn, "MISSING") == []
+
+    # Empty reads
+    assert store.position_cost(conn, acct_a, widg_usd) is None
+    assert store.position_costs(conn) == {}
+    assert store.position_costs(conn, owner_a) == {}
+    assert store.remove_position_cost(conn, acct_a, widg_usd) is False
+
+    # Bad ISO date and bad FK are refused by SQLite constraints
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute(
+            "INSERT INTO position_costs "
+            "(account_id, instrument_id, cost_nano, currency, date, note, updated_at) "
+            "VALUES (?, ?, 1000000000, 'USD', '2026-02-30', '', '2026-10-06T12:00:00+00:00')",
+            (acct_a, widg_usd),
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        conn.execute(
+            "INSERT INTO position_costs "
+            "(account_id, instrument_id, cost_nano, currency, date, note, updated_at) "
+            "VALUES (999, ?, 1000000000, 'USD', NULL, '', '2026-10-06T12:00:00+00:00')",
+            (widg_usd,),
+        )
+
+    # Set without date, then upsert with date & note
+    store.set_position_cost(
+        conn,
+        acct_a,
+        widg_usd,
+        cost=Decimal("500.25"),
+        currency="USD",
+        updated_at="2026-10-06T12:00:00+00:00",
+    )
+    found = store.position_cost(conn, acct_a, widg_usd)
+    assert found == store.ManualCost(
+        acct_a, widg_usd, Decimal("500.25"), "USD", None, "", "2026-10-06T12:00:00+00:00"
+    )
+    store.set_position_cost(
+        conn,
+        acct_a,
+        widg_usd,
+        cost=Decimal("525.5"),
+        currency="USD",
+        day=date(2025, 6, 15),
+        note="opening lot",
+        updated_at="2026-10-07T12:00:00+00:00",
+    )
+    updated = store.position_cost(conn, acct_a, widg_usd)
+    assert updated == store.ManualCost(
+        acct_a,
+        widg_usd,
+        Decimal("525.5"),
+        "USD",
+        date(2025, 6, 15),
+        "opening lot",
+        "2026-10-07T12:00:00+00:00",
+    )
+    store.set_position_cost(
+        conn,
+        acct_b,
+        widg_eur,
+        cost=Decimal(300),
+        currency="EUR",
+        day=None,
+        note="",
+        updated_at="2026-10-07T12:00:00+00:00",
+    )
+    assert set(store.position_costs(conn)) == {(acct_a, widg_usd), (acct_b, widg_eur)}
+    assert list(store.position_costs(conn, owner_a)) == [(acct_a, widg_usd)]
+    assert list(store.position_costs(conn, owner_b)) == [(acct_b, widg_eur)]
+
+    # ON DELETE CASCADE ensures drop_if_empty deletes manual account cleanly with position_costs
+    assert store.drop_if_empty(conn, acct_a) is True
+    assert store.position_cost(conn, acct_a, widg_usd) is None
+
+    # Explicit remove
+    assert store.remove_position_cost(conn, acct_b, widg_eur) is True
+    assert store.remove_position_cost(conn, acct_b, widg_eur) is False

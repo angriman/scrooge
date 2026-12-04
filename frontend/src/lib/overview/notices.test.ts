@@ -12,6 +12,7 @@ afterEach(() => {
 const links: NoticeLinks = {
 	importing: (owner) => `/import?owner=${owner}`,
 	checks: '/accounts#checks',
+	investments: '/investments',
 	transactions: (query) => `/transactions?${new URLSearchParams(query)}`
 };
 
@@ -254,5 +255,34 @@ describe('what needs a look', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('surfaces missing cost basis notice in English and Italian and adapts to read-only mode', () => {
+		const one = noticeLines({ ...nothing, unknown_cost: 1 }, onePerson, links);
+		expect(one).toEqual([
+			{
+				key: 'missing_cost',
+				kind: 'missing_cost',
+				tone: 'caution',
+				text: '1 position is missing a cost basis.',
+				action: { label: 'Set cost basis', href: '/investments' }
+			}
+		]);
+		const manyReadOnly = noticeLines(
+			{ ...nothing, unknown_cost: 3 },
+			{ onePerson: true, readOnly: true },
+			links
+		);
+		expect(manyReadOnly[0]).toMatchObject({
+			text: '3 positions are missing a cost basis.',
+			action: { label: 'See them', href: '/investments' }
+		});
+
+		setLanguage('it');
+		const itMany = noticeLines({ ...nothing, unknown_cost: 2 }, onePerson, links);
+		expect(itMany[0]).toMatchObject({
+			text: 'A 2 posizioni manca il prezzo di carico.',
+			action: { label: 'Imposta costo di carico', href: '/investments' }
+		});
 	});
 });

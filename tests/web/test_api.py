@@ -1586,3 +1586,159 @@ def test_options_in_holdings_and_detail_api_and_excluded_from_logos(tmp_path: Pa
     detail = detail_resp.json()["detail"]
     assert detail["option"] == expected_opt
     assert detail["series"][-1]["value"] == "-805.00"
+
+
+def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_path: Path) -> None:
+    path = tmp_path / "cost-basis.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    # 6 shares held before history, 4 bought -> unknown FIFO cost
+    base = ibkr(bought("WIDG", "4", "-200", day(15)))
+    printed = (Holding("IBKR USD", "WIDG", "USD", Decimal(10), Decimal(55), Decimal(550), "ETFs"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    rate(conn, "USD", day(1), "0.80")
+    rate(conn, "USD", day(25), "0.90")
+    conn.close()
+
+    api_client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    token = str(api_client.get("/api/session").json()["token"])
+    headers = {"x-token": token, "origin": SITE}
+
+    # Before: unknown_cost=1 in /api/holdings and /api/attention
+    before = api_client.get("/api/holdings", params={"currency": "CHF"}).json()["holdings"]
+    assert before["unknown_cost"] == 1
+    assert before["holdings"][0]["cost_source"] == "unknown"
+    assert before["holdings"][0]["positions"][0]["cost_source"] == "unknown"
+    assert api_client.get("/api/attention", params={"currency": "CHF"}).json()["unknown_cost"] == 1
+
+    # Auth/CSRF guards: missing token, bad token, foreign origin -> 403
+    payload = {
+        "owner": OWNER,
+        "account": "IBKR USD",
+        "symbol": "WIDG",
+        "currency": "USD",
+        "cost": "50",
+        "basis": "per_share",
+        "date": "2026-09-05",
+        "note": "opening lot",
+    }
+    assert api_client.post("/api/holdings/cost", json=payload).status_code == 403
+    bad_token = api_client.post("/api/holdings/cost", json=payload, headers={"x-token": "wrong"})
+    assert bad_token.status_code == 403
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json=payload,
+            headers={"x-token": token, "origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+    # Validation 400 and domain error 409
+    assert (
+        api_client.post("/api/holdings/cost", json={"owner": OWNER}, headers=headers).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json={**payload, "cost": ""},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json={**payload, "basis": "bogus"},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json={**payload, "date": "not-a-date"},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json={**payload, "note": 123},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
+            json={**payload, "cost": "-10"},
+            headers=headers,
+        ).status_code
+        == 409
+    )
+
+    # Set per-share cost (10 * 50 = 500 USD at day(5) rate 0.80 = 400 CHF)
+    saved = api_client.post("/api/holdings/cost", json=payload, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["entry"] == {
+        "owner": OWNER,
+        "account": "IBKR USD",
+        "symbol": "WIDG",
+        "currency": "USD",
+        "cost": "500",
+        "date": "2026-09-05",
+        "note": "opening lot",
+    }
+
+    # Cache invalidated immediately; /api/holdings and /api/attention reflect manual cost
+    after = api_client.get("/api/holdings", params={"currency": "CHF"}).json()["holdings"]
+    assert after["unknown_cost"] == 0
+    assert after["cost"] == "400.00"
+    assert after["gain"] == "95.00"
+    h = after["holdings"][0]
+    assert h["cost_source"] == "manual"
+    pos = h["positions"][0]
+    assert (pos["cost_source"], pos["cost_native"], pos["cost_date"], pos["cost_note"]) == (
+        "manual",
+        "500.00",
+        "2026-09-05",
+        "opening lot",
+    )
+    assert api_client.get("/api/attention", params={"currency": "CHF"}).json()["unknown_cost"] == 0
+
+    # Clear cost basis
+    assert api_client.post("/api/holdings/cost/clear", json={}, headers=headers).status_code == 400
+    cleared = api_client.post(
+        "/api/holdings/cost/clear",
+        json={"owner": OWNER, "account": "IBKR USD", "symbol": "WIDG", "currency": "USD"},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {"symbol": "WIDG", "currency": "USD", "errors": []}
+    # Clearing again returns 409
+    assert (
+        api_client.post(
+            "/api/holdings/cost/clear",
+            json={"owner": OWNER, "account": "IBKR USD", "symbol": "WIDG", "currency": "USD"},
+            headers=headers,
+        ).status_code
+        == 409
+    )
+    reverted = api_client.get("/api/holdings", params={"currency": "CHF"}).json()["holdings"]
+    assert reverted["unknown_cost"] == 1
+    assert reverted["holdings"][0]["cost_source"] == "unknown"
+
+
+def test_manual_cost_basis_api_requires_login_when_password_protected(database: Path) -> None:
+    app = webapp.create_app(database, password=STORED, names=["scrooge.home"])
+    client = TestClient(app, base_url=SITE, follow_redirects=False)
+    for endpoint in ("/api/holdings/cost", "/api/holdings/cost/clear"):
+        resp = client.post(
+            endpoint,
+            json={"owner": OWNER, "account": "IBKR USD", "symbol": "WIDG", "cost": "100"},
+            headers={"x-token": app.state.token},
+        )
+        assert resp.status_code == 401
