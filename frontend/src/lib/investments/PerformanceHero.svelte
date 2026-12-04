@@ -51,6 +51,7 @@ with a segmented toggle between:
 	} from './performance.js';
 	import {
 		clampTop,
+		contributionAt,
 		isDefaultSelection,
 		MAX_TOP,
 		MIN_TOP,
@@ -203,6 +204,7 @@ with a segmented toggle between:
 			label: attrNameOf(slice.key),
 			color: attrColors.get(slice.key) ?? 'var(--data-other)',
 			value: shortSigned(slice.values[attrAt]),
+			note: contributionAt(report, slice, attrAt),
 			kind: 'line' as const
 		}))
 	);

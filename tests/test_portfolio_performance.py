@@ -400,6 +400,38 @@ def test_top_slices_ranks_by_largest_magnitude_and_aggregates_others(
         assert sum((s.values[idx] for s in cut), D(0)) == total_val
 
 
+def test_slice_contributions_add_up_to_the_portfolio_return(conn: sqlite3.Connection) -> None:
+    close(
+        conn,
+        ibkr(
+            deposit("5000", day(1)),
+            bought("AAA", "10", "-1000", day(5)),
+            bought("BBB", "10", "-1000", day(5)),
+            deposit("2000", day(15)),
+            bought("CCC", "10", "-1000", day(16)),
+            option_trade("-450", day(12)),
+        ),
+    )
+    for ticker, start_price, end_price in (
+        ("AAA", "100", "130"),
+        ("BBB", "100", "105"),
+        ("CCC", "100", "98"),
+    ):
+        price(conn, ticker, day(5), start_price)
+        price(conn, ticker, day(20), end_price)
+
+    shown = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert shown.totals is not None
+    assert shown.totals.twr is not None
+    for breakdown in (shown.by_holding, shown.by_account, top_slices(shown.by_holding, top=2)):
+        for idx, returned in enumerate(shown.returns):
+            added = sum((s.contributions[idx] for s in breakdown), D(0))
+            assert added == (returned or D(0))
+    points = {s.symbol or s.kind: s.contributions[-1] for s in shown.by_holding}
+    assert points["AAA"] > points["BBB"] > 0 > points["CCC"]
+    assert points[SLICE_TRADING] < 0
+
+
 def test_holdings_past_the_most_the_chart_shows_come_summed_into_others(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -990,7 +1022,7 @@ def test_portfolio_performance_edge_cases_and_fallbacks(
         span_with_accts,
         kept_ids=set(),
         exact_total=[D("0"), D("0")],
-        rounded_total=[D("0"), D("0")],
+        weights=[D("0"), D("0")],
     )
     assert inactive_res == ()
 

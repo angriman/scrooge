@@ -1325,6 +1325,7 @@ def _portfolio_slice(item: portfolio_performance.Slice) -> JSON:
         "twr_since": day(item.twr_since),
         "values": [number(value) for value in item.values],
         "returns": [number(value) for value in item.returns],
+        "contributions": [number(value) for value in item.contributions],
     }
 
 

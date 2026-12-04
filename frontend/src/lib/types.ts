@@ -1015,6 +1015,8 @@ export interface PortfolioSlice {
 	twr_since: Day | null;
 	values: Amount[];
 	returns: (Amount | null)[];
+	/** Cumulative percentage points of the portfolio's TWR, day by day: a breakdown's add up to it. */
+	contributions: Amount[];
 }
 
 export interface PortfolioPerformanceReport {
