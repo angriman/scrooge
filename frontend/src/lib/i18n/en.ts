@@ -941,7 +941,10 @@ export const en = {
 
 	'import.pageTitle': 'Import · scrooge',
 	'import.heading': 'Import statements',
-	'import.whoseAria': 'Whose statements',
+	'import.pickPersonTitle': 'Whose statements are these?',
+	'import.pickPersonNote':
+		'An import belongs to one person. Choose them here, or in the person picker at the top.',
+	'import.pickPersonAria': 'Whose statements to import',
 	'import.oneUncategorized': '1 transaction still needs a category',
 	'import.manyUncategorized': '{count} transactions still need a category',
 	'import.noRuleAdded': 'No rule was added.',
