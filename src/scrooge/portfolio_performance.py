@@ -989,38 +989,28 @@ def _build_holding_slices(
     holding_series, bill_series = _partition_security_series(span, kept_ids, instruments)
     holding_flows, bill_flows = _security_flows(conn, span, kept_ids, instruments, holding_series)
     exact_items: list[_ExactSlice] = []
+    measured: dict[str, Days] = {}  # by slice key: returns are worked out only for those kept
     for (symbol, inst_currency, asset), item_series in sorted(holding_series.items()):
         daily = _series_days(item_series, holding_flows[symbol, inst_currency, asset], span)
         if not _has_range_activity(daily):
             continue
-        twr, twr_since, slice_returns = twr_and_series(
-            daily.values, daily.flows, span.first, late=daily.late, floor=span.floor
-        )
-        inst_name = _instrument_label(instruments, symbol, inst_currency)
+        key = f"holding:{symbol}:{inst_currency}:{asset}"
+        measured[key] = daily
         exact_items.append(
             _ExactSlice(
-                key=f"holding:{symbol}:{inst_currency}:{asset}",
+                key=key,
                 kind=SLICE_HOLDING,
-                name=inst_name,
+                name=_instrument_label(instruments, symbol, inst_currency),
                 symbol=symbol,
                 asset=asset,
                 currency=inst_currency,
                 exact=_cumulative_gains(daily),
-                twr=twr,
-                twr_since=twr_since,
-                returns=slice_returns,
             )
         )
     if bill_series or bill_flows:
         daily_bills = _series_days(bill_series, bill_flows, span)
         if _has_range_activity(daily_bills):
-            bills_twr, bills_since, bills_returns = twr_and_series(
-                daily_bills.values,
-                daily_bills.flows,
-                span.first,
-                late=daily_bills.late,
-                floor=span.floor,
-            )
+            measured[SLICE_BILLS] = daily_bills
             exact_items.append(
                 _ExactSlice(
                     key=SLICE_BILLS,
@@ -1028,9 +1018,6 @@ def _build_holding_slices(
                     name=BILLS,
                     asset=BILLS,
                     exact=_cumulative_gains(daily_bills),
-                    twr=bills_twr,
-                    twr_since=bills_since,
-                    returns=bills_returns,
                 )
             )
     trading_exact = _trading_gains(conn, span, kept_ids)
@@ -1061,7 +1048,39 @@ def _build_holding_slices(
                 exact=cash_exact,
             )
         )
-    return _finalize_slices(exact_items, rounded_total, drop_zero_cash=True)
+    folded = _fold_others(exact_items, MAX_TOP)
+    kept = [_with_returns(item, measured.get(item.key), span) for item in folded]
+    return _finalize_slices(kept, rounded_total, drop_zero_cash=True)
+
+
+def _fold_others(items: Sequence[_ExactSlice], limit: int) -> list[_ExactSlice]:
+    """The `limit` slices that gained or lost the most, and the rest summed into one `Others`:
+    the chart never shows more, and a long range can hold a thousand short-lived holdings
+    (option contracts), each with a value for every day."""
+    if len(items) <= limit:
+        return list(items)
+    ranked = sorted(items, key=lambda item: (-abs(item.exact[-1]), -item.exact[-1], item.key))
+    rest = ranked[limit:]
+    others = _ExactSlice(
+        key=SLICE_OTHERS,
+        kind=SLICE_OTHERS,
+        name="Others",
+        exact=[
+            sum(day_vals, Decimal(0)) for day_vals in zip(*(r.exact for r in rest), strict=True)
+        ],
+    )
+    return [*ranked[:limit], others]
+
+
+def _with_returns(item: _ExactSlice, daily: Days | None, span: _Span) -> _ExactSlice:
+    """`item` with its time-weighted return over the range and day by day, when `daily` (its
+    worth and flows) is known."""
+    if daily is None:
+        return item
+    twr, since, returns = twr_and_series(
+        daily.values, daily.flows, span.first, late=daily.late, floor=span.floor
+    )
+    return replace(item, twr=twr, twr_since=since, returns=returns)
 
 
 def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
@@ -1283,7 +1302,34 @@ def _holding_lookup(
 
 
 def _series_days(series_list: Sequence[Series], flow_list: Sequence[_Flow], span: _Span) -> Days:
-    return _daily_worth([0], {0: series_list}, {0: flow_list}, span).slice(span.start, span.stop)
+    """What one holding is worth and what went in and out of it over the range, as
+    `_daily_worth(...).slice(span.start, span.stop)` has it, converting only the days of the
+    range that held something: one of a thousand holdings is a few days of a history of years."""
+    days = span.valued.days
+    lo, stop = max(span.start, 0), min(span.stop, len(days))
+    values = [Decimal(0)] * (stop - lo)
+    put_in = [Decimal(0)] * (stop - lo)
+    late = [Decimal(0)] * (stop - lo)
+    for each in series_list:
+        window = each.values[lo:stop]
+        if any(window):
+            wanted = (each.currency, span.currency)
+            rates = {code: span.rates[code][lo:stop] for code in wanted if code in span.rates}
+            converted = convert(window, each.currency, span.currency, rates)
+            values = [a + b for a, b in zip(values, converted, strict=True)]
+        if each.arrival is not None and lo <= (each.arrival[0] - days[0]).days < stop:
+            at = (each.arrival[0] - days[0]).days
+            amount = on_day(each.arrival[1], each.currency, span.currency, span.rates, at)
+            put_in[at - lo] += amount
+            late[at - lo] += amount  # every series here is a holding's: moved in at the close
+    for flow in flow_list:
+        at = (flow.day - days[0]).days
+        if lo <= at < stop:
+            amount = on_day(flow.amount, flow.currency, span.currency, span.rates, at)
+            put_in[at - lo] += amount
+            if flow.at_close:
+                late[at - lo] += amount
+    return Days(values, put_in, late).slice(span.start - lo)
 
 
 def _has_range_activity(daily: Days) -> bool:
@@ -1364,5 +1410,5 @@ def _finalize_slices(
                 returns=item.returns,
             )
         )
-    slices.sort(key=lambda s: (-abs(s.gain), -s.gain, s.key))
+    slices.sort(key=lambda s: (s.kind == SLICE_OTHERS, -abs(s.gain), -s.gain, s.key))
     return tuple(slices)

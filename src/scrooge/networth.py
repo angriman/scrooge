@@ -38,7 +38,7 @@ third, is frozen until retirement, and so is what an account the config names `f
 from __future__ import annotations
 
 import sqlite3
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -802,18 +802,23 @@ def _share_values(
     *,
     multiplier: Decimal = Decimal(1),
 ) -> list[Decimal]:
-    if not closes:
-        return [Decimal(0)] * len(days)
+    values = [Decimal(0)] * len(days)
     steps = [(step.day, step.quantity) for step in holding.steps]
-    prices = carried(closes, days)
-    values: list[Decimal] = []
+    if not closes or not steps:
+        return values
+    # Only the days something is held need a price (`days` are ascending): an option contract is
+    # held for days or weeks of a history of years.
+    first = bisect_left(days, steps[0][0])
+    stop = bisect_left(days, steps[-1][0]) if not steps[-1][1] else len(days)
+    held = days[first:stop]
     step_idx = -1
     step_limit = len(steps)
-    for day, price in zip(days, prices, strict=True):
+    for at, (day, price) in enumerate(zip(held, carried(closes, held), strict=True), first):
         while step_idx + 1 < step_limit and steps[step_idx + 1][0] <= day:
             step_idx += 1
         quantity = steps[step_idx][1] if step_idx >= 0 else Decimal(0)
-        values.append(quantity * multiplier * price if quantity else Decimal(0))
+        if quantity:
+            values[at] = quantity * multiplier * price
     return values
 
 
