@@ -20,7 +20,9 @@ from scrooge.portfolio_performance import (
     PILLAR3A,
     SLICE_BILLS,
     SLICE_CASH,
+    SLICE_FEES,
     SLICE_HOLDING,
+    SLICE_INTEREST,
     SLICE_OTHERS,
     SLICE_TRADING,
     top_slices,
@@ -259,12 +261,19 @@ def test_holding_and_account_slices_sum_exactly_to_total_every_day(
         assert sum((s.values[idx] for s in shown.by_holding), D(0)) == day_total
 
     kinds = {s.kind for s in shown.by_holding}
-    assert {SLICE_HOLDING, SLICE_BILLS, SLICE_TRADING, SLICE_CASH} <= kinds
+    assert {SLICE_HOLDING, SLICE_BILLS, SLICE_TRADING, SLICE_FEES, SLICE_CASH} <= kinds
+    assert SLICE_INTEREST not in kinds
+    by_kind = {s.kind: s for s in shown.by_holding if s.kind != SLICE_HOLDING}
+    assert by_kind[SLICE_FEES].gain == D("-3.96")
+    assert by_kind[SLICE_FEES].name == "Fees"
+    assert by_kind[SLICE_CASH].name == "Cash & FX"
     assert any(s.symbol == "ACME" and s.gain < 0 for s in shown.by_holding)
     assert any(s.symbol == "DAYT" and s.gain > 0 for s in shown.by_holding)
 
     assert len(shown.returns) == len(shown.values)
     assert shown.returns[-1] == shown.totals.twr
+    for idx, returned in enumerate(shown.returns):
+        assert sum((s.contributions[idx] for s in shown.by_holding), D(0)) == (returned or D(0))
     for acct_slice in shown.by_account:
         assert len(acct_slice.returns) == len(shown.values)
         assert acct_slice.returns[-1] == acct_slice.twr
@@ -521,6 +530,12 @@ def test_pre_history_bill_unpaired_fx_and_pillar2_certificate_steps(
     assert bills_slice.twr < D("2.00")
     assert len(bills_slice.returns) == len(shown.values)
     assert bills_slice.returns[-1] == bills_slice.twr
+
+    by_kind = {s.kind: s for s in shown.by_holding}
+    assert by_kind[SLICE_INTEREST].gain == D("100.00")
+    assert by_kind[SLICE_INTEREST].returns == ()
+    assert by_kind[SLICE_FEES].gain == D("-0.50")
+    assert by_kind[SLICE_FEES].returns == ()
 
 
 def test_baselines_are_off_by_default_and_simulate_selected_account_flows_when_chosen(
@@ -903,15 +918,13 @@ def test_portfolio_performance_edge_cases_and_fallbacks(
     s1 = portfolio_performance.Slice("k1", "holding", "K1", D("10"), (D("0"), D("10")))
     assert portfolio_performance.top_slices([s1], top=5) == (s1,)
 
-    # 2. _finalize_slices drops zero-valued cash slices when drop_zero_cash=True.
-    zero_cash = portfolio_performance._ExactSlice(
-        key="cash",
-        kind=portfolio_performance.SLICE_CASH,
-        name="Cash",
-        exact=[D("0"), D("0")],
-    )
+    # 2. _finalize_slices drops zero cash, interest, and fees slices when drop_zero_cash=True.
+    zero_slices = [
+        portfolio_performance._ExactSlice(key=kind, kind=kind, name=kind, exact=[D("0"), D("0")])
+        for kind in (SLICE_CASH, SLICE_INTEREST, SLICE_FEES)
+    ]
     assert (
-        portfolio_performance._finalize_slices([zero_cash], [D("0"), D("0")], drop_zero_cash=True)
+        portfolio_performance._finalize_slices(zero_slices, [D("0"), D("0")], drop_zero_cash=True)
         == ()
     )
 
@@ -1069,3 +1082,251 @@ def test_a_holding_over_the_range_is_what_its_every_day_has_in_the_range(
 
     every = portfolio_performance._daily_worth([0], {0: series}, {0: flows}, span)
     assert portfolio_performance._series_days(series, flows, span) == every.slice(start, stop)
+
+
+def test_interest_and_fees_slices_net_exclude_bill_splits_and_external_flows(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasty_buy = SecurityTrade.from_transaction(
+        spent(
+            "-985",
+            day(3),
+            account="Tastytrade",
+            currency="USD",
+            kind=Kind.SECURITY_TRADE,
+            category=categories.INVESTMENTS,
+            source_file="tasty.csv",
+        ),
+        ticker="912797TT1",
+        quantity=D("1000"),
+        price=D("98.5"),
+        cost=D("985"),
+        asset_tab="Bonds",
+        maturity=day(16),
+    )
+    tasty_mat = SecurityTrade.from_transaction(
+        spent(
+            "1000",
+            day(16),
+            account="Tastytrade",
+            currency="USD",
+            kind=Kind.SECURITY_TRADE,
+            category=categories.INVESTMENTS,
+            counterparty="912797TT1",
+            source_file="tasty.csv",
+        ),
+        ticker="912797TT1",
+        quantity=D("-1000"),
+        price=D("100"),
+        cost=D("-1000"),
+        asset_tab="Bonds",
+        maturity=day(16),
+    )
+    close(
+        conn,
+        ibkr(
+            bill_buy("912797AA1", "1000", "980", day(14), day(2)),
+            *ibkr_bill_maturity("912797AA1", "1000", "980", "20", day(14)),
+            *ibkr_bill_maturity("912797UN1", "500", "488", "12", day(15)),
+            spent(
+                "30",
+                day(6),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-7.50",
+                day(18),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-4",
+                day(8),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+            spent(
+                "1.25",
+                day(20),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+            spent(
+                "50",
+                day(10),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INCOME,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-25",
+                day(12),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.EXPENSE,
+                category=categories.FEES,
+            ),
+        ),
+        account("tastytrade", "Tastytrade", "USD", "2000", tasty_buy, tasty_mat),
+    )
+    split_count = conn.execute(
+        "SELECT count(*) FROM transactions WHERE split_of IS NOT NULL AND kind = 'interest'"
+    ).fetchone()[0]
+    assert split_count == 1
+
+    rate(conn, "USD", day(1, 8), "0.90")
+    rate(conn, "USD", day(22), "0.95")
+
+    shown = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert shown.totals is not None
+    by_kind = {s.kind: s for s in shown.by_holding}
+    assert {SLICE_BILLS, SLICE_INTEREST, SLICE_FEES, SLICE_CASH} == set(by_kind)
+
+    assert by_kind[SLICE_INTEREST].name == "Interest"
+    assert by_kind[SLICE_INTEREST].gain == D("31.05")
+    assert (by_kind[SLICE_INTEREST].twr, by_kind[SLICE_INTEREST].twr_since) == (None, None)
+    assert by_kind[SLICE_INTEREST].returns == ()
+
+    assert by_kind[SLICE_FEES].name == "Fees"
+    assert by_kind[SLICE_FEES].gain == D("-2.48")
+    assert (by_kind[SLICE_FEES].twr, by_kind[SLICE_FEES].twr_since) == (None, None)
+    assert by_kind[SLICE_FEES].returns == ()
+
+    assert by_kind[SLICE_CASH].name == "Cash & FX"
+    assert by_kind[SLICE_CASH].gain > 0
+    assert by_kind[SLICE_CASH].returns == ()
+
+    assert by_kind[SLICE_BILLS].gain == D("31.50")
+
+    for idx, day_total in enumerate(shown.values):
+        assert sum((s.values[idx] for s in shown.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in shown.by_holding), D(0)) == (
+            shown.returns[idx] or D(0)
+        )
+
+    monkeypatch.setattr(portfolio_performance, "MAX_TOP", 2)
+    folded = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert any(s.kind == SLICE_OTHERS for s in folded.by_holding)
+    for idx, day_total in enumerate(folded.values):
+        assert sum((s.values[idx] for s in folded.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in folded.by_holding), D(0)) == (
+            folded.returns[idx] or D(0)
+        )
+
+
+def test_offsetting_and_sub_cent_interest_and_fees_slices_behave_cleanly(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            spent(
+                "10",
+                day(5),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-10",
+                day(15),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-0.001",
+                day(10),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+        ),
+    )
+    shown = portfolio_performance.run(conn, currency="USD", range_="all")
+    by_kind = {s.kind: s for s in shown.by_holding}
+    assert SLICE_INTEREST in by_kind
+    assert by_kind[SLICE_INTEREST].gain == D("0.00")
+    assert any(v == D("10.00") for v in by_kind[SLICE_INTEREST].values)
+    assert SLICE_FEES not in by_kind
+    assert SLICE_CASH not in by_kind
+    for idx, day_total in enumerate(shown.values):
+        assert sum((s.values[idx] for s in shown.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in shown.by_holding), D(0)) == (
+            shown.returns[idx] or D(0)
+        )
+
+
+def test_transaction_gains_skips_after_through_missing_fx_and_empty_kept_ids(
+    conn: sqlite3.Connection,
+) -> None:
+    close(
+        conn,
+        ibkr(
+            spent(
+                "15",
+                day(5),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-3",
+                day(25),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+        ),
+    )
+    accounts = portfolio_performance._load_accounts(conn)
+    acct_id = next(iter(accounts))
+    span_days = tuple(day(d) for d in range(1, 31))
+    valued = networth.Valued(
+        days=span_days,
+        series=(),
+        notes=(),
+        security_notes=(),
+        through={OWNER: day(10)},
+    )
+    span_no_fx = portfolio_performance._Span(
+        valued=valued,
+        accounts=accounts,
+        rates={},
+        currency="CHF",
+        start=-1,
+        stop=30,
+        first=day(1),
+        last=day(30),
+        floor=[D(100)] * 30,
+    )
+    assert portfolio_performance._transaction_gains(conn, span_no_fx, set(), set()) == (
+        [D(0)] * 31,
+        [D(0)] * 31,
+        [D(0)] * 31,
+    )
+    tr, intr, fees = portfolio_performance._transaction_gains(conn, span_no_fx, {acct_id}, set())
+    assert not any(tr)
+    assert not any(intr)
+    assert not any(fees)
+
+    span_usd = replace(span_no_fx, currency="USD")
+    tr, intr, fees = portfolio_performance._transaction_gains(conn, span_usd, {acct_id}, set())
+    assert not any(tr)
+    assert intr[-1] == D("15")
+    assert not any(fees)
