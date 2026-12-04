@@ -1,10 +1,10 @@
-"""Daily closes, splits and exchange rates, and the maturity of a T-bill, from the network
-(D9, D10, D20).
+"""Daily closes, splits and exchange rates, the maturity of a T-bill, and instrument logos,
+from the network (D9, D10, D20).
 
 This is the only module that opens a connection, and only `scrooge.marketdata` calls it: for
-`scrooge prices`, and for the import page's button that looks up the bills an import stopped
-on (decided 2026-11-03). Nothing here touches the database: what is fetched is handed
-back, and stored by the caller, once.
+`scrooge prices`, `scrooge logo --fetch`, and for the import page's button that looks up the bills
+an import stopped on (decided 2026-11-03). Nothing here touches the database: what is fetched is
+handed back, and stored by the caller, once.
 
 A source is asked for a range of days and never for one day: a day without a close (a
 weekend, a holiday) is simply absent, and whoever values a day takes the last close on or
@@ -14,6 +14,7 @@ before it.
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -29,6 +30,25 @@ _TIMEOUT = 30  # seconds
 _CHART = "https://query1.finance.yahoo.com/v8/finance/chart/"
 _SEARCH = "https://query2.finance.yahoo.com/v1/finance/search?"
 _SECURITIES = "https://www.treasurydirect.gov/TA_WS/securities/search?"
+_ELBSTREAM = "https://api.elbstream.com/logos"
+_PARQET = "https://assets.parqet.com/logos"
+_LOGO_PROVIDERS = (("elbstream", _ELBSTREAM), ("parqet", _PARQET))
+_LOGO_LIMIT = 262144  # bytes: matches `scrooge.storage.logos.LIMIT`
+_PNG = b"\x89PNG\r\n\x1a\n"
+_ISIN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+_ETF_FUND_TYPES = frozenset({"etf", "fund"})
+_ISSUERS: tuple[tuple[re.Pattern[str], tuple[str, str]], ...] = (
+    (re.compile(r"\bvanguard\b", re.IGNORECASE), ("symbol", "VTI")),
+    (re.compile(r"\b(?:ishares|blackrock)\b", re.IGNORECASE), ("symbol", "BLK")),
+    (re.compile(r"\bubs\b", re.IGNORECASE), ("symbol", "UBS")),
+    (re.compile(r"\b(?:xtrackers|dws)\b", re.IGNORECASE), ("symbol", "DWS")),
+    (re.compile(r"\bamundi\b", re.IGNORECASE), ("symbol", "AMUN")),
+    (re.compile(r"\binvesco\b", re.IGNORECASE), ("symbol", "IVZ")),
+    (re.compile(r"\b(?:spdr|state\s+street)\b", re.IGNORECASE), ("symbol", "STT")),
+    (re.compile(r"\bfidelity\b", re.IGNORECASE), ("symbol", "ONEQ")),
+    (re.compile(r"\bschwab\b", re.IGNORECASE), ("symbol", "SCHW")),
+    (re.compile(r"\bfinpension\b", re.IGNORECASE), ("symbol", "FINPENSION")),
+)
 
 
 class PriceError(Exception):
@@ -82,6 +102,31 @@ class MaturitySource(Protocol):
         """The day the bill `cusip` matures, or None when the source knows no such bill."""
 
 
+@dataclass(frozen=True, slots=True)
+class LogoTarget:
+    """An instrument whose logo may be looked up from keyless sources."""
+
+    symbol: str
+    price_symbol: str | None = None
+    name: str = ""
+    type: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FetchedLogo:
+    """Raw logo image bytes returned by a logo source, with its provider name."""
+
+    image: bytes
+    provider: str
+
+
+class LogoSource(Protocol):
+    """Where an instrument's logo comes from, without an API key."""
+
+    def logo(self, instrument: LogoTarget) -> FetchedLogo | None:
+        """Logo bytes and provider name for `instrument`, or None when not found."""
+
+
 def rate_symbol(currency: str, base: str) -> str:
     """The symbol under which Yahoo quotes one unit of `currency` in `base`."""
     return f"{currency}{base}=X"
@@ -96,6 +141,23 @@ def _get(url: str) -> bytes:
         return exc.read()  # Yahoo explains a refusal in the same JSON as an answer
     except OSError as exc:
         msg = f"no answer from the price source: {exc}"
+        raise PriceError(msg) from None
+    return body
+
+
+def _get_optional(url: str) -> bytes | None:
+    """GET `url`, returning None on HTTP 404/410 and raising `PriceError` on other failures."""
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})  # noqa: S310  # the address is one of the https constants above
+    try:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:  # noqa: S310  # as above
+            body: bytes = response.read(_LOGO_LIMIT + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 410):
+            return None
+        msg = f"logo source returned HTTP {exc.code}"
+        raise PriceError(msg) from None
+    except OSError as exc:
+        msg = f"no answer from the logo source: {exc}"
         raise PriceError(msg) from None
     return body
 
@@ -148,6 +210,94 @@ class TreasuryDirect:
     def maturity(self, cusip: str) -> date | None:
         query = urlencode({"cusip": cusip, "format": "json"})
         return parse_securities(self._fetch(f"{_SECURITIES}{query}"), cusip)
+
+
+def _is_logo(data: bytes) -> bool:
+    """Whether `data` is a non-empty PNG or UTF-8 SVG within the stored logo size bound."""
+    if not data or len(data) > _LOGO_LIMIT:
+        return False
+    if data.startswith(_PNG):
+        return True
+    try:
+        return "<svg" in data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+
+
+def _ticker_candidates(raw: str) -> list[tuple[str, str]]:
+    """Exact ticker plus its exchange-suffix-stripped base (e.g. `WIDG.SW` -> `WIDG`)."""
+    out = [("symbol", raw)]
+    base, dot, _ = raw.partition(".")
+    if dot and base:
+        out.append(("symbol", base))
+    return out
+
+
+def _direct_candidates(instrument: LogoTarget) -> tuple[tuple[str, str], ...]:
+    """Ordered `(kind, value)` direct lookups for `instrument`: ISINs first, then tickers."""
+    isins: list[tuple[str, str]] = []
+    tickers: list[tuple[str, str]] = []
+    for raw, skip_morningstar in ((instrument.symbol, False), (instrument.price_symbol, True)):
+        if not raw:
+            continue
+        cleaned = raw.strip().upper()
+        if not cleaned:
+            continue
+        if _ISIN.fullmatch(cleaned):
+            isins.append(("isin", cleaned))
+        elif not (skip_morningstar and cleaned.startswith("0P")):
+            tickers.extend(_ticker_candidates(cleaned))
+    return tuple(dict.fromkeys((*isins, *tickers)))
+
+
+def _issuer_candidate(instrument: LogoTarget) -> tuple[str, str] | None:
+    """Representative issuer lookup for ETFs and funds when direct ticker/ISIN lookups miss."""
+    if instrument.type not in _ETF_FUND_TYPES or not instrument.name:
+        return None
+    for pattern, candidate in _ISSUERS:
+        if pattern.search(instrument.name):
+            return candidate
+    return None
+
+
+class KeylessLogos:
+    """Keyless logo lookup (Elbstream, Parqet, plus ETF/fund issuer fallback). `fetch` is replaced
+    in tests: they never connect."""
+
+    def __init__(self, fetch: Callable[[str], bytes | None] = _get_optional) -> None:
+        self._fetch = fetch
+
+    def logo(self, instrument: LogoTarget) -> FetchedLogo | None:
+        found, error = self._try_candidates(_direct_candidates(instrument))
+        if found is not None:
+            return found
+        issuer = _issuer_candidate(instrument)
+        if issuer is not None:
+            found, issuer_error = self._try_candidates((issuer,))
+            if found is not None:
+                return found
+            error = issuer_error or error
+        if error is not None:
+            raise error
+        return None
+
+    def _try_candidates(
+        self, candidates: tuple[tuple[str, str], ...]
+    ) -> tuple[FetchedLogo | None, PriceError | None]:
+        if not candidates:
+            return None, None
+        last_error: PriceError | None = None
+        for provider, base in _LOGO_PROVIDERS:
+            for kind, value in candidates:
+                url = f"{base}/{kind}/{quote(value, safe='')}"
+                try:
+                    data = self._fetch(url)
+                except PriceError as exc:
+                    last_error = exc
+                    break
+                if data is not None and _is_logo(data):
+                    return FetchedLogo(data, provider), None
+        return None, last_error
 
 
 def _epoch(day: date) -> int:

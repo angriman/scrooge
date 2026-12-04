@@ -245,8 +245,6 @@ export const en = {
 	'monthSection.manyMissing': '{count} statements are not in yet',
 	'monthSection.allIn': 'All statements are in',
 	'monthSection.movedTitle': 'How net worth moved',
-	'monthSection.movedNote': 'What was saved, and what markets and everything else added',
-	'monthSection.movedNoteYtd': 'What was saved, and what markets and everything else added',
 	'monthSection.historyStarts':
 		'The history starts within this month, so how net worth moved over it is not known.',
 	'monthSection.historyStartsYear':
@@ -255,6 +253,8 @@ export const en = {
 	'monthSection.savingsRate': 'Savings rate',
 	'monthSection.ofSalary': '{rate} of salary',
 	'monthSection.twelveMonthRate': '12-month rate',
+	'monthSection.twelveMonthRateTitle':
+		'Trailing 12-month rolling savings rate (compared with the selected period)',
 	'monthSection.ofSalaryYear': '{rate} of salary over 12 months',
 	'monthSection.spendingTitle': 'Spending',
 	'monthSection.vsUsualYtdTitle':
@@ -377,12 +377,13 @@ export const en = {
 	'cashflow.eachColumnAria': 'Each column',
 	'cashflow.emptyHeading': 'Nothing to show for these months',
 	'cashflow.emptyBody': 'Income and spending show here once statements are committed.',
-	'cashflow.overviewTitle': 'Overview, {range}',
+	'cashflow.overviewHeading': 'Cash flow overview',
+	'cashflow.dateSpan': '{from} – {to}',
+	'cashflow.rangeWithDates': '{period} · {dates}',
 	'cashflow.moneyIn': 'Money in',
 	'cashflow.spent': 'Spent',
 	'cashflow.deficit': 'Deficit',
-	'cashflow.ofSalarySpent': 'of salary spent',
-	'cashflow.ofSalaryAfter': 'of salary',
+	'cashflow.ofSalary': 'of salary',
 	'cashflow.ofTotalIncome': 'of total income',
 	'cashflow.incomeBelowSalaryNote':
 		'Lower than salary after net negative investment or other income.',
@@ -750,6 +751,9 @@ export const en = {
 	'holdings.logoLabel': 'Logo',
 	'holdings.logoAdd': 'Add',
 	'holdings.logoReplace': 'Replace',
+	'holdings.logoFetch': 'Fetch',
+	'holdings.logoFetching': 'Fetching…',
+	'holdings.logoNotFound': 'No logo found for {symbol}.',
 	'holdings.logoChooseAria': 'Choose a logo for {symbol}',
 	'holdings.logoHint': 'PNG or SVG, up to 256 KiB',
 	'holdings.logoConfirmRemove': 'Remove the logo of {symbol}?',
@@ -1309,6 +1313,12 @@ export const en = {
 	'settings.logosNote':
 		'Images shown beside holdings, kept in the database. Bills use a fixed icon.',
 	'settings.logosSummary': '{withLogo} of {total} with a logo',
+	'settings.logosFetchMissing': 'Fetch missing',
+	'settings.logosFetching': 'Fetching…',
+	'settings.logosFetchedOne': 'Fetched 1 logo.',
+	'settings.logosFetchedMany': 'Fetched {count} logos.',
+	'settings.logosFetchedPartial': 'Fetched {fetched}, {notFound} not found.',
+	'settings.logosFetchedNone': 'No logos found ({notFound} tried).',
 	'settings.logosEmpty': 'No holdings yet.',
 	'settings.logosReadOnlyHint':
 		'Add logos from the command line with scrooge logo <SYMBOL> <file>.',

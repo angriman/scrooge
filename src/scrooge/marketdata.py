@@ -24,8 +24,16 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from scrooge.prices import History, MaturitySource, PriceError, PriceSource, rate_symbol
-from scrooge.storage import db, holdings, store
+from scrooge.prices import (
+    History,
+    LogoSource,
+    LogoTarget,
+    MaturitySource,
+    PriceError,
+    PriceSource,
+    rate_symbol,
+)
+from scrooge.storage import db, holdings, logos, store
 
 BASE = "CHF"  # every stored rate is francs per unit of the currency
 PRICED = frozenset({"etf", "stock", "fund"})  # a bill has no quoted price (D20)
@@ -401,3 +409,82 @@ def maturities(source: MaturitySource, cusips: Collection[str]) -> Maturities:
         else:
             found[cusip] = day
     return Maturities(found, tuple(unknown))
+
+
+@dataclass(frozen=True, slots=True)
+class LogosFetched:
+    """What `fetch_logos` stored, what was not found, and per-symbol errors."""
+
+    fetched: tuple[str, ...]
+    not_found: tuple[str, ...]
+    errors: tuple[str, ...]
+
+
+def _fetch_logo(
+    target: store.LogoInstrument, source: LogoSource, overrides: Mapping[str, str]
+) -> tuple[store.Logo, str] | str | None:
+    """Fetch and validate one logo: `(logo, source_label)`, error message, or `None` if absent."""
+    lookup = LogoTarget(
+        symbol=target.symbol,
+        price_symbol=overrides.get(target.symbol) or target.price_symbol,
+        name=target.name,
+        type=target.type,
+    )
+    try:
+        got = source.logo(lookup)
+    except PriceError as exc:
+        return f"{target.symbol}: {exc}"
+    if got is None:
+        return None
+    try:
+        return logos.read(got.image), f"fetched:{got.provider}"
+    except logos.LogoError as exc:
+        return f"{target.symbol}: {exc}"
+
+
+def fetch_logos(
+    conn: sqlite3.Connection,
+    source: LogoSource,
+    *,
+    now: datetime,
+    symbol: str | None = None,
+    symbols: Mapping[str, str] | None = None,
+) -> LogosFetched:
+    """Fetch missing instrument logos (or refresh `symbol` alone) and store them in one
+    transaction.
+
+    Bulk mode (`symbol is None`) skips instruments that already have a logo and never overwrites
+    existing images. Network lookups run before any write transaction and fail softly per symbol
+    so one missing or failing instrument never blocks siblings.
+    """
+    targets = store.logo_targets(conn, symbol)
+    if symbol is not None and not targets:
+        msg = f"{symbol}: no instrument has this symbol"
+        raise logos.LogoError(msg)
+    if symbol is None:
+        have = store.logo_digests(conn)
+        targets = [target for target in targets if target.symbol not in have]
+    overrides = symbols or {}
+    ready: list[tuple[str, store.Logo, str]] = []
+    not_found: list[str] = []
+    errors: list[str] = []
+    for target in targets:
+        outcome = _fetch_logo(target, source, overrides)
+        if outcome is None:
+            not_found.append(target.symbol)
+        elif isinstance(outcome, str):
+            errors.append(outcome)
+        else:
+            ready.append((target.symbol, outcome[0], outcome[1]))
+    stored: list[str] = []
+    if ready:
+        stamp = db.timestamp(now)
+        with db.transaction(conn):
+            for sym, image, provider in ready:
+                if symbol is None:
+                    if store.add_logo(conn, sym, image, provider, stamp):
+                        stored.append(sym)
+                else:
+                    store.set_logo(conn, sym, image, provider, stamp)
+                    stored.append(sym)
+    return LogosFetched(tuple(stored), tuple(not_found), tuple(errors))

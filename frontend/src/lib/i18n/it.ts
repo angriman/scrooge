@@ -250,8 +250,6 @@ export const it: Messages = {
 	'monthSection.manyMissing': 'Mancano ancora {count} estratti',
 	'monthSection.allIn': 'Tutti gli estratti sono presenti',
 	'monthSection.movedTitle': 'Variazione del patrimonio',
-	'monthSection.movedNote': 'Il risparmio del mese e il contributo di mercati e altro',
-	'monthSection.movedNoteYtd': 'Il risparmio da inizio anno e il contributo di mercati e altro',
 	'monthSection.historyStarts':
 		'Lo storico inizia in questo mese, quindi la variazione nel periodo non è nota.',
 	'monthSection.historyStartsYear':
@@ -260,6 +258,8 @@ export const it: Messages = {
 	'monthSection.savingsRate': 'Tasso di risparmio',
 	'monthSection.ofSalary': '{rate} dello stipendio',
 	'monthSection.twelveMonthRate': 'Tasso a 12 mesi',
+	'monthSection.twelveMonthRateTitle':
+		'Tasso di risparmio mobile degli ultimi 12 mesi (rispetto al periodo selezionato)',
 	'monthSection.ofSalaryYear': '{rate} dello stipendio su 12 mesi',
 	'monthSection.spendingTitle': 'Spese',
 	'monthSection.vsUsualYtdTitle':
@@ -383,12 +383,13 @@ export const it: Messages = {
 	'cashflow.eachColumnAria': 'Per periodo',
 	'cashflow.emptyHeading': 'Nessun dato per questi mesi',
 	'cashflow.emptyBody': 'Entrate e spese appariranno qui dopo la conferma degli estratti.',
-	'cashflow.overviewTitle': 'Panoramica, {range}',
+	'cashflow.overviewHeading': 'Panoramica flussi di cassa',
+	'cashflow.dateSpan': '{from} – {to}',
+	'cashflow.rangeWithDates': '{period} · {dates}',
 	'cashflow.moneyIn': 'Entrate',
 	'cashflow.spent': 'Spese',
 	'cashflow.deficit': 'Disavanzo',
-	'cashflow.ofSalarySpent': 'dello stipendio speso',
-	'cashflow.ofSalaryAfter': 'dello stipendio',
+	'cashflow.ofSalary': 'dello stipendio',
 	'cashflow.ofTotalIncome': 'delle entrate totali',
 	'cashflow.incomeBelowSalaryNote':
 		'Inferiore allo stipendio per investimenti o altre entrate in negativo.',
@@ -764,6 +765,9 @@ export const it: Messages = {
 	'holdings.logoLabel': 'Logo',
 	'holdings.logoAdd': 'Aggiungi',
 	'holdings.logoReplace': 'Sostituisci',
+	'holdings.logoFetch': 'Scarica',
+	'holdings.logoFetching': 'Scaricamento…',
+	'holdings.logoNotFound': 'Nessun logo trovato per {symbol}.',
 	'holdings.logoChooseAria': 'Scegli un logo per {symbol}',
 	'holdings.logoHint': 'PNG o SVG, fino a 256 KiB',
 	'holdings.logoConfirmRemove': 'Rimuovere il logo di {symbol}?',
@@ -1330,6 +1334,12 @@ export const it: Messages = {
 	'settings.logosNote':
 		'Immagini mostrate accanto ai titoli, salvate nel database. I buoni del Tesoro usano un’icona fissa.',
 	'settings.logosSummary': '{withLogo} su {total} con logo',
+	'settings.logosFetchMissing': 'Scarica mancanti',
+	'settings.logosFetching': 'Scaricamento…',
+	'settings.logosFetchedOne': '1 logo scaricato.',
+	'settings.logosFetchedMany': '{count} loghi scaricati.',
+	'settings.logosFetchedPartial': '{fetched} scaricati, {notFound} non trovati.',
+	'settings.logosFetchedNone': 'Nessun logo trovato ({notFound} provati).',
 	'settings.logosEmpty': 'Nessun titolo ancora.',
 	'settings.logosReadOnlyHint':
 		'Aggiungi i loghi da riga di comando con scrooge logo <SIMBOLO> <file>.',

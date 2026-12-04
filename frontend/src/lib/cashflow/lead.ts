@@ -50,6 +50,7 @@ export interface LeadSummary {
 	savedOfSalaryYoY: PointsDelta | null;
 	incomeChange: PercentDelta | null;
 	spentChange: PercentDelta | null;
+	savedChange: PercentDelta | null;
 	hasBar: boolean;
 	spentBarPct: number;
 	savedBarPct: number;
@@ -179,6 +180,10 @@ export function summarizeLead(totals: Saved, yearBefore: Saved | null): LeadSumm
 		yearBefore !== null && approximate(yearBefore.spent) > 0
 			? percentDelta(totals.spent, yearBefore.spent, 'down')
 			: null;
+	const savedChange =
+		priorHasIncomeRate && approximate(yearBefore.saved) > 0
+			? percentDelta(totals.saved, yearBefore.saved, 'up')
+			: null;
 
 	const bar = barSplit(incomeValue, spentValue);
 
@@ -200,6 +205,7 @@ export function summarizeLead(totals: Saved, yearBefore: Saved | null): LeadSumm
 		savedOfSalaryYoY,
 		incomeChange,
 		spentChange,
+		savedChange,
 		...bar
 	};
 }

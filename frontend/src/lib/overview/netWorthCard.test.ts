@@ -57,7 +57,7 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain(
 			'h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2'
 		);
-		expect(source).toContain('mt-4 h-20 overflow-y-auto px-5 pb-4');
+		expect(source).toContain('mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4');
 		expect(source).not.toContain('min-h-17');
 		expect(source).not.toContain('min-h-10');
 		expect(source).toContain('<SeriesLegend');
@@ -125,11 +125,12 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain("event.key === 'Escape'");
 	});
 
-	it('synchronizes slice hover and pinning with SeriesLegend', () => {
+	it('synchronizes slice hover and pinning with SeriesLegend without clipping top chip rings', () => {
 		expect(source).toContain('bind:pinned={pinnedSlice}');
 		expect(source).toContain('bind:activeSlice');
 		expect(source).toContain('highlighted={activeSlice}');
-		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40');
+		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40 ring-inset');
+		expect(legendSource).toContain('bg-sunken ring-1 ring-line-strong ring-inset dark:bg-raised');
 		expect(legendSource).toContain('data-highlighted');
 		expect(legendSource).toContain('max-w-44 truncate');
 	});

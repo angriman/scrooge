@@ -270,7 +270,9 @@ def stage(
     except _REFUSED:
         # Two files of one account and the same days: staged one by one the second would
         # replace the first, and which it is would depend on their names. Both are refused.
-        problems.update(staging.twins(found.statements, found.month.transactions))
+        problems.update(
+            staging.twins(found.statements, found.month.transactions, conn, found.owner)
+        )
         # In date order: a statement that does not follow from the one before is the one
         # refused, not the earlier one staged after it.
         for statement in staging.in_date_order(found.statements):

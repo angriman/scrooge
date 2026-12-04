@@ -291,7 +291,7 @@ dialog.
 			</div>
 		</div>
 		<!-- Reserve a fixed 2-row legend slot with clear spacing below the graph frame so switching breakdowns or toggling pills never shifts card height. -->
-		<div class="mt-4 h-20 overflow-y-auto px-5 pb-4" data-legend-box>
+		<div class="mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4" data-legend-box>
 			<SeriesLegend
 				items={legendItems}
 				{hidden}

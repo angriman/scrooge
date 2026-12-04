@@ -13,6 +13,7 @@ pages' header is theirs, and a frontend of its own keeps its own choice.
 from __future__ import annotations
 
 import contextlib
+import json
 import secrets
 import sqlite3
 from collections.abc import Callable, Hashable, Iterable, Sequence
@@ -756,6 +757,69 @@ async def _remove_logo(request: Request) -> Response:
     except store_logos.LogoError as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
     return _logos_now(request)
+
+
+def _parse_logo_fetch_symbol(raw: bytes) -> tuple[str | None, str | None]:
+    """Parse optional `{"symbol": "..."}` body for `/api/logos/fetch`; returns `(symbol, error)`."""
+    if not raw.strip():
+        return None, None
+    try:
+        sent = json.loads(raw)
+    except ValueError:
+        return None, 'Send {} or {"symbol": ...} as JSON.'
+    if not isinstance(sent, dict):
+        return None, 'Send {} or {"symbol": ...} as JSON.'
+    if "symbol" not in sent:
+        return None, None
+    asked = sent["symbol"]
+    if not isinstance(asked, str) or not asked.strip():
+        return None, 'Send {"symbol": ...} as non-empty text.'
+    return asked.strip(), None
+
+
+async def _fetch_logos(request: Request) -> Response:
+    """Fetch missing instrument logos, or refresh `{"symbol"}` alone, from keyless sources."""
+    _writable(request, request.headers.get("x-token", ""))
+    state = request.app.state
+    if state.logo_source is None:
+        raise HTTPException(404)
+    symbol, problem = _parse_logo_fetch_symbol(await request.body())
+    if problem is not None:
+        return _refused((problem,))
+
+    def fetch() -> marketdata.LogosFetched:
+        typed_instruments = (
+            classification.read_instruments(state.instruments_path)
+            if state.instruments_path is not None
+            else {}
+        )
+        symbols = {sym: entry.price_symbol for sym, entry in typed_instruments.items()}
+        conn = db.connect(state.database)
+        try:
+            return marketdata.fetch_logos(
+                conn,
+                state.logo_source,
+                now=state.clock(),
+                symbol=symbol,
+                symbols=symbols,
+            )
+        finally:
+            conn.close()
+
+    try:
+        done = await run_in_threadpool(fetch)
+    except (ConfigError, yaml.YAMLError, store_logos.LogoError) as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    with db.reading(state.database) as conn:
+        found = logos(request, conn)
+    return JSONResponse(
+        {
+            "logos": found,
+            "fetched": list(done.fetched),
+            "not_found": list(done.not_found),
+            "errors": [wire.sentence(Exception(item)) for item in done.errors],
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2217,6 +2281,7 @@ routes = [
     ),
     Route("/logos", _set_logo, methods=["POST"], name="api_set_logo"),
     Route("/logos/remove", _remove_logo, methods=["POST"], name="api_remove_logo"),
+    Route("/logos/fetch", _fetch_logos, methods=["POST"], name="api_fetch_logos"),
     Route("/statements", _statements, name="api_statements"),
     Route("/transactions", _transactions, name="api_transactions"),
     Route("/transactions/category", _categorize, methods=["POST"], name="api_categorize"),

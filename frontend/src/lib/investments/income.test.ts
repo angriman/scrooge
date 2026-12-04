@@ -146,6 +146,36 @@ describe('what investments paid', () => {
 		// Longer history ("all") is not trailing.
 		expect(isTrailing({ first: '2025-01-01', last: through, through }, '2025-01-01')).toBe(false);
 	});
+	it('renders asset-tinted monogram badges instead of blank spacers when some payers have logos', () => {
+		const report: PayoutsReport = {
+			currency: 'CHF',
+			first: '2026-01-01',
+			last: '2026-06-30',
+			through: '2026-06-30',
+			totals: { dividends: '200.00', interest: '18.00', tax: '-13.50', net: '204.50' },
+			year_before: null,
+			trailing: { dividends: '200.00', interest: '18.00', tax: '-13.50', net: '204.50' },
+			months: [{ month: '2026-06', dividends: '200.00', interest: '18.00', tax: '-13.50' }],
+			holdings: [
+				{ ...ACME, key: 'WIDG', symbol: 'WIDG', name: 'Widget ETF', type: 'etf' },
+				ACME,
+				CASH
+			]
+		};
+		const { body } = render(Income, {
+			props: {
+				income: report,
+				logos: { WIDG: '/logos/WIDG?v=abc123' },
+				range: 'in 2026',
+				owner: null
+			}
+		});
+		expect(body).toContain('/logos/WIDG?v=abc123');
+		expect(body).toContain('var(--asset-stocks)');
+		expect(body).toContain('>AC<');
+		expect(body).toContain('var(--asset-cash)');
+		expect(body).not.toContain('<span class="size-7 shrink-0" aria-hidden="true"></span>');
+	});
 
 	it('summarizes YoY payout changes with gain, loss, neutral zero, and null handling', () => {
 		expect(summarizePayoutChange('28.6')).toEqual({ formatted: '+28.6%', tone: 'gain' });

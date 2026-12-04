@@ -15,6 +15,7 @@ year. Choosing a row opens its details in the side panel.
 	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import LogoBadge from './LogoBadge.svelte';
 	import { defaultCostTarget } from './costBasis.js';
 	import {
 		holdingDue,
@@ -114,7 +115,7 @@ year. Choosing a row opens its details in the side panel.
 									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 								/>
 							{:else}
-								<span class="size-7 shrink-0" aria-hidden="true"></span>
+								<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
 							{/if}
 						{/if}
 						<span class="min-w-0">
