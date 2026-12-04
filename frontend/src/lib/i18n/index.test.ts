@@ -10,16 +10,34 @@ describe('i18n', () => {
 		expect(t('nav.overview')).toBe('Home');
 		expect(t('overview.pageTitle')).toBe('Home · scrooge');
 		expect(t('nav.cashflow')).toBe('Cash flow');
-		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Overview, 1Y');
-		expect(t('nav.completeUpTo', { date: '30 Sep 2026' })).toBe('Complete up to 30 Sep 2026');
+		expect(t('cashflow.overviewHeading')).toBe('Cash flow overview');
+		expect(t('cashflow.ofSalary')).toBe('of salary');
+		expect(
+			t('cashflow.rangeWithDates', { period: 'Year to date', dates: '1 Jan – 31 Dec 2026' })
+		).toBe('Year to date · 1 Jan – 31 Dec 2026');
+		expect(t('nav.statementsUpTo', { date: '30 Sep 2026' })).toBe('Statements up to 30 Sep 2026');
+		expect(t('nav.statementsCompleteTitle')).toContain('market valuations');
+		expect(t('overview.statementsUpTo', { date: '30 Sep 2026' })).toBe(
+			' · statements up to 30 Sep 2026'
+		);
+		expect(t('monthSection.twelveMonthRateTitle')).toContain('12-month');
 
 		setLanguage('it');
 		expect(getLanguage()).toBe('it');
 		expect(t('nav.overview')).toBe('Home');
 		expect(t('overview.pageTitle')).toBe('Home · scrooge');
 		expect(t('nav.cashflow')).toBe('Flussi di cassa');
-		expect(t('cashflow.overviewTitle', { range: '1Y' })).toBe('Panoramica, 1Y');
-		expect(t('nav.completeUpTo', { date: '30 Set 2026' })).toBe('Completo fino al 30 Set 2026');
+		expect(t('cashflow.overviewHeading')).toBe('Panoramica flussi di cassa');
+		expect(t('cashflow.ofSalary')).toBe('dello stipendio');
+		expect(
+			t('cashflow.rangeWithDates', { period: 'Da inizio anno', dates: '1 Gen – 31 Dic 2026' })
+		).toBe('Da inizio anno · 1 Gen – 31 Dic 2026');
+		expect(t('nav.statementsUpTo', { date: '30 Set 2026' })).toBe('Estratti fino al 30 Set 2026');
+		expect(t('nav.statementsCompleteTitle')).toContain('valutazioni di mercato');
+		expect(t('overview.statementsUpTo', { date: '30 Set 2026' })).toBe(
+			' · estratti fino al 30 Set 2026'
+		);
+		expect(t('monthSection.twelveMonthRateTitle')).toContain('12 mesi');
 
 		setLanguage('en');
 	});
@@ -62,15 +80,16 @@ describe('i18n', () => {
 		);
 		expect(t('cashflow.spendingNote')).toContain('same dates a year earlier');
 		expect(t('cashflow.colPerMonth')).toBe('Per month');
-		expect(t('cashflow.colVsUsual')).toBe('vs usual');
-		expect(t('cashflow.colVsYearBefore')).toBe('YoY');
-		expect(t('cashflow.pctVsYearBefore', { pct: '+12%' })).toBe('+12% YoY');
-		expect(t('cashflow.pointsVsYearBefore', { points: '+2.5' })).toBe('+2.5 pts YoY');
+		expect(t('common.vsUsual')).toBe('vs usual');
+		expect(t('common.yoy')).toBe('YoY');
+		expect(t('common.yoyPct', { pct: '+12%' })).toBe('+12% YoY');
+		expect(t('common.yoyPoints', { points: '+2.5' })).toBe('+2.5 pts YoY');
 		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% usual');
-		expect(t('cashflow.yearBeforeSuffix', { pct: '+12%' })).toBe('+12% YoY');
 		expect(t('cashflow.colPerMonthTitle')).toContain('selected period');
-		expect(t('cashflow.colVsUsualTitle')).toContain('median month of the 12 months before');
-		expect(t('cashflow.colVsYearBeforeTitle')).toContain('same dates a year earlier');
+		expect(t('common.vsUsualTitle')).toBe(
+			'Compared with the usual month (median of the 12 preceding months)'
+		);
+		expect(t('common.yoyTitle')).toBe('Compared with the same dates a year earlier');
 
 		setLanguage('it');
 		expect(t('cashflow.spendingNote')).toContain('media mensile nel periodo selezionato');
@@ -79,15 +98,16 @@ describe('i18n', () => {
 		);
 		expect(t('cashflow.spendingNote')).toContain('stesse date un anno prima');
 		expect(t('cashflow.colPerMonth')).toBe('Al mese');
-		expect(t('cashflow.colVsUsual')).toBe('vs abituale');
-		expect(t('cashflow.colVsYearBefore')).toBe('a/a');
-		expect(t('cashflow.pctVsYearBefore', { pct: '+12%' })).toBe('+12% a/a');
-		expect(t('cashflow.pointsVsYearBefore', { points: '+2.5' })).toBe('+2.5 pt a/a');
+		expect(t('common.vsUsual')).toBe('vs abituale');
+		expect(t('common.yoy')).toBe('a/a');
+		expect(t('common.yoyPct', { pct: '+12%' })).toBe('+12% a/a');
+		expect(t('common.yoyPoints', { points: '+2.5' })).toBe('+2.5 pt a/a');
 		expect(t('cashflow.usualSuffix', { pct: '+12%' })).toBe('+12% abituale');
-		expect(t('cashflow.yearBeforeSuffix', { pct: '+12%' })).toBe('+12% a/a');
 		expect(t('cashflow.colPerMonthTitle')).toContain('periodo selezionato');
-		expect(t('cashflow.colVsUsualTitle')).toContain('mese mediano dei 12 mesi precedenti');
-		expect(t('cashflow.colVsYearBeforeTitle')).toContain('stesse date un anno prima');
+		expect(t('common.vsUsualTitle')).toBe(
+			'Rispetto al mese abituale (mediana dei 12 mesi precedenti)'
+		);
+		expect(t('common.yoyTitle')).toBe('Rispetto alle stesse date un anno prima');
 
 		setLanguage('en');
 	});
@@ -112,6 +132,49 @@ describe('i18n', () => {
 		expect(t('cashflow.tableNote')).toContain('Lavoro');
 		expect(t('settings.cashflowSalaryHint')).toContain('stipendio in contanti');
 		expect(t('settings.cashflowSalaryHint')).toContain('Vesting RSU / azioni');
+
+		setLanguage('en');
+	});
+
+	test('provides clean Securities sublabels, TWR info aria, and Last trade price copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('investments.holdingsSummaryOneAccount', { holdings: 7 })).toBe(
+			'7 holdings in 1 account'
+		);
+		expect(t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })).toBe(
+			'7 holdings in 2 accounts'
+		);
+		expect(
+			t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })
+		).not.toContain('as of');
+		expect(t('investments.gainCoverage', { known: 6, total: 7 })).toBe(
+			'Gain covers 6 of 7 holdings'
+		);
+		expect(t('investments.gainCoveragePositions', { known: 7, total: 8 })).toBe(
+			'Gain covers 7 of 8 positions'
+		);
+		expect(t('investments.gainCoverageTitle')).toContain('excluded from gain and return');
+		expect(t('investments.twrInfoAria')).toContain('time-weighted return');
+		expect(t('holdings.lastTradePriceBadge')).toBe('Last trade price');
+		expect(t('holdings.lastTradePriceTitle')).toContain('last trade');
+
+		setLanguage('it');
+		expect(t('investments.holdingsSummaryOneAccount', { holdings: 7 })).toBe(
+			'7 posizioni in 1 conto'
+		);
+		expect(t('investments.holdingsSummaryManyAccounts', { holdings: 7, accounts: 2 })).toBe(
+			'7 posizioni in 2 conti'
+		);
+		expect(t('investments.gainCoverage', { known: 6, total: 7 })).toBe(
+			'Guadagno su 6 di 7 posizioni'
+		);
+		expect(t('investments.gainCoveragePositions', { known: 7, total: 8 })).toBe(
+			'Guadagno su 7 di 8 posizioni nei conti'
+		);
+		expect(t('investments.gainCoverageTitle')).toContain('escluse da guadagno e rendimento');
+		expect(t('investments.twrInfoAria')).toContain('rendimento ponderato per il tempo');
+		expect(t('holdings.lastTradePriceBadge')).toBe('Ultimo prezzo scambiato');
+		expect(t('holdings.lastTradePriceTitle')).toContain('ultimo prezzo di scambio');
 
 		setLanguage('en');
 	});

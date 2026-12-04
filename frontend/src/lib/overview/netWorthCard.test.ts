@@ -7,6 +7,7 @@ import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
+const heroHeaderSource = readFileSync(new URL('../ui/HeroHeader.svelte', import.meta.url), 'utf8');
 const chartSource = readFileSync(
 	new URL('../charts/NetWorthChart.svelte', import.meta.url),
 	'utf8'
@@ -21,6 +22,7 @@ const legendSource = readFileSync(
 );
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
+const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
 
 describe('NetWorthCard layout stability', () => {
 	it('displays Net Worth only without a Performance tab switcher', () => {
@@ -32,18 +34,22 @@ describe('NetWorthCard layout stability', () => {
 		expect(pageLoadSource).not.toContain('/api/portfolio-performance');
 	});
 
-	it('uses a fixed-height symmetric 3-row header grid with date on the right and omits the arrived footnote', () => {
+	it('uses the shared HeroHeader fixed-height 3-row grid with date on the right and omits the arrived footnote', () => {
 		const mobileGrid = "[grid-template-areas:'title'_'figure'_'moved'_'when']";
 		const desktopGrid = "sm:[grid-template-areas:'title_when'_'figure_figure'_'moved_moved']";
-		expect(source).toContain(mobileGrid);
-		expect(source).toContain(desktopGrid);
-		expect(source).toContain('sm:h-[7.75rem]');
-		expect(source).toContain('content-start');
+		expect(source).toContain('<HeroHeader');
+		expect(source).toContain('fixedHeight');
+		expect(source).toContain('suffix={rangePhrase(range, series.first)}');
+		expect(source).toContain('asideText={whenText}');
+		expect(source).toContain('asideTitle={whenTitle}');
+		expect(heroHeaderSource).toContain(mobileGrid);
+		expect(heroHeaderSource).toContain(desktopGrid);
+		expect(heroHeaderSource).toContain('sm:h-[7.75rem]');
+		expect(heroHeaderSource).toContain('content-start');
+		expect(heroHeaderSource).toContain('size="compact"');
+		expect(heroHeaderSource).toContain('[grid-area:moved]');
 		expect(source).not.toContain('leavesOutArrived');
 		expect(source).not.toContain('[grid-area:arrived]');
-		expect(source).toMatch(
-			/<Performance[\s\S]*?size="compact"[\s\S]*?suffix=\{rangePhrase\(range, series\.first\)\}[\s\S]*?\[grid-area:moved\]/
-		);
 	});
 
 	it('wraps NetWorthChart in a fixed-height bordered graph box with clear spacing above a fixed-height legend', () => {
@@ -51,7 +57,7 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain(
 			'h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2'
 		);
-		expect(source).toContain('mt-4 h-20 overflow-y-auto px-5 pb-4');
+		expect(source).toContain('mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4');
 		expect(source).not.toContain('min-h-17');
 		expect(source).not.toContain('min-h-10');
 		expect(source).toContain('<SeriesLegend');
@@ -76,6 +82,28 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('monthEndsCsv(');
 		expect(source).toContain('<MonthEnds');
 	});
+
+	it('clarifies the hero valuation date vs monthly-statement floor with tooltip and hover override', () => {
+		expect(source).toContain("t('overview.onDay', { date: day(hovered.day) })");
+		expect(source).toContain("t('overview.asOf', { date: day(lastDay) })");
+		expect(source).toContain("t('overview.statementsUpTo', { date: day(through) })");
+		expect(source).toContain(
+			"t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })"
+		);
+		expect(source).toContain('asideTitle={whenTitle}');
+		expect(heroHeaderSource).toContain('title={asideTitle ?? asideText}');
+	});
+
+	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and tooltip', () => {
+		expect(monthSectionSource).toContain("<Panel title={t('monthSection.spendingTitle')}>");
+		expect(monthSectionSource).not.toContain('spendingNote');
+		expect(monthSectionSource).toContain("t('common.vsUsual')");
+		expect(monthSectionSource).toContain("t('common.vsUsualTitle')");
+		expect(monthSectionSource).toContain("t('monthSection.vsUsualYtdTitle'");
+		expect(monthSectionSource).toContain('title={vsUsualTitle}');
+		expect(monthSectionSource).toContain('grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)]');
+		expect(monthSectionSource).toContain('whitespace-nowrap');
+	});
 });
 
 describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
@@ -97,11 +125,12 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain("event.key === 'Escape'");
 	});
 
-	it('synchronizes slice hover and pinning with SeriesLegend', () => {
+	it('synchronizes slice hover and pinning with SeriesLegend without clipping top chip rings', () => {
 		expect(source).toContain('bind:pinned={pinnedSlice}');
 		expect(source).toContain('bind:activeSlice');
 		expect(source).toContain('highlighted={activeSlice}');
-		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40');
+		expect(legendSource).toContain('bg-brand-soft ring-1 ring-brand/40 ring-inset');
+		expect(legendSource).toContain('bg-sunken ring-1 ring-line-strong ring-inset dark:bg-raised');
 		expect(legendSource).toContain('data-highlighted');
 		expect(legendSource).toContain('max-w-44 truncate');
 	});

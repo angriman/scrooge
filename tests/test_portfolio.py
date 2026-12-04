@@ -11,7 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from scrooge import categories, networth, portfolio, query, staging
-from scrooge.models import Holding, Kind, TypedHolding
+from scrooge.models import Holding, Kind, OptionContract, TypedHolding
 from scrooge.networth import BILLS, ETFS, PENSION, STOCKS, MissingRateError
 from scrooge.portfolio import Portfolio, Position
 from scrooge.storage import db, store
@@ -161,6 +161,8 @@ def test_without_any_close_the_price_of_the_last_trade_is_shown_as_such(
     assert (position.quantity, position.price, position.price_day) == (D(6), D(55), day(20))
     assert position.price_is_trade
     assert position.value == D(330)
+    [holding] = held.holdings
+    assert holding.price_is_trade
     assert held.notes == ("No close is stored for WIDG: valued at the price of the last trade.",)
 
 
@@ -170,7 +172,41 @@ def test_a_trade_after_the_last_close_is_the_price_of_the_day(conn: sqlite3.Conn
     held = agrees_with_net_worth(conn, None, "USD")
     [position] = held.positions
     assert (position.price, position.price_day, position.price_is_trade) == (D(55), day(20), True)
+    [holding] = held.holdings
+    assert holding.price_is_trade
     assert held.notes == ()  # net worth only says so where no close is stored at all
+
+
+def test_closed_trade_priced_option_leaves_no_portfolio_notes(conn: sqlite3.Connection) -> None:
+    opt = OptionContract("ACME", day(18), D(100), "put", D(100))
+    close(
+        conn,
+        ibkr(
+            bought(
+                "ACME 18SEP26 100 P",
+                "-1",
+                "150",
+                day(5),
+                price=D("1.5"),
+                asset_tab="Options",
+                option=opt,
+                position_effect="open",
+            ),
+            bought(
+                "ACME 18SEP26 100 P",
+                "1",
+                "-20",
+                day(18),
+                price=D("0.2"),
+                asset_tab="Options",
+                option=opt,
+                position_effect="close",
+            ),
+        ),
+    )
+    held = agrees_with_net_worth(conn, None, "USD")
+    assert held.positions == ()
+    assert held.notes == ()
 
 
 def test_what_was_sold_is_not_held(conn: sqlite3.Connection) -> None:
@@ -243,10 +279,11 @@ def test_a_bill_has_no_price_but_a_maturity(conn: sqlite3.Connection) -> None:
         gain=D("22.50"),
     )
     [holding] = held.holdings
-    assert (holding.symbol, holding.type, holding.maturity) == (
+    assert (holding.symbol, holding.type, holding.maturity, holding.price_is_trade) == (
         "912797ZZ1",
         "bill",
         date(2026, 12, 24),
+        False,
     )
 
 

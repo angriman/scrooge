@@ -42,7 +42,7 @@
 	const figures = $derived(data.shown.overview);
 	const currency = $derived(figures?.currency ?? data.session.currency);
 	const owner = $derived(page.url.searchParams.get('owner'));
-	// The header's day for whose figures are shown: the card does not name a later one.
+	// The header's monthly-statement floor for whose figures are shown, shared with the hero card.
 	const covered = $derived(coveredUpTo(data.session.people, owner ?? ''));
 	// One person alone: nothing on the page is about whose it is.
 	const single = $derived(data.session.people.length < 2);

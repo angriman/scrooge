@@ -1,9 +1,21 @@
 // Pure helpers for the Overview's Largest holdings card: drill-down links to the Investments
 // holdings view (including Pillar 3a pensions).
 
+import { approximate } from '#lib/format/number.js';
 import { holdingKey } from '#lib/holdings/returns.js';
 import type { Holding } from '#lib/types.js';
 import { pick, type Address } from '#lib/view.js';
+
+const MIN_HOLDING_SHARE = 1;
+
+/** Filter out holdings below 1% of net worth (`abs(share) < 1`), falling back to `top` when all
+ * listed holdings are below 1% (or when shares are `null`, e.g. net worth <= 0). */
+export function visibleHoldings(top: readonly Holding[]): Holding[] {
+	const significant = top.filter(
+		(holding) => holding.share === null || Math.abs(approximate(holding.share)) >= MIN_HOLDING_SHARE
+	);
+	return significant.length > 0 ? significant : [...top];
+}
 
 /** Link to the Investments holdings view, preserving the active owner and currency. */
 export function allHoldingsHref(base: string, url: Address): string {

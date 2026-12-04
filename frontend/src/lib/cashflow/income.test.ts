@@ -114,12 +114,15 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(button).not.toContain('rounded-[2px]');
 	});
 
-	it('wires cashflow.spendingNote and column header tooltips in both Income.svelte and Spending.svelte', () => {
+	it('wires cashflow.spendingNote and shared comparison header tooltips in both Income.svelte and Spending.svelte', () => {
 		for (const svelte of [incomeSource, spendingSource]) {
 			expect(svelte).toContain("t('cashflow.spendingNote')");
 			expect(svelte).toContain("title={t('cashflow.colPerMonthTitle')}");
-			expect(svelte).toContain("title={t('cashflow.colVsUsualTitle')}");
-			expect(svelte).toContain("title={t('cashflow.colVsYearBeforeTitle')}");
+			expect(svelte).toContain("title={t('common.vsUsualTitle')}");
+			expect(svelte).toContain("t('common.vsUsual')");
+			expect(svelte).toContain("title={t('common.yoyTitle')}");
+			expect(svelte).toContain("t('common.yoy')");
+			expect(svelte).toContain("t('common.yoyPct'");
 		}
 	});
 });
