@@ -459,7 +459,7 @@ describe('Lead.svelte contract', () => {
 		expect(moneyInSection).toContain(headlineClass);
 		expect(spentSection).toContain(headlineClass);
 
-		const titleMatches = source.match(/title=\{t\('cashflow\.colVsYearBeforeTitle'\)\}/g) ?? [];
+		const titleMatches = source.match(/title=\{t\('common\.yoyTitle'\)\}/g) ?? [];
 		expect(titleMatches).toHaveLength(3);
 	});
 });

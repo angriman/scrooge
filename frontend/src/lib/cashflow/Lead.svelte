@@ -63,9 +63,9 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 					'inline-flex items-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums dark:bg-raised',
 					yoy.tone
 				)}
-				title={t('cashflow.colVsYearBeforeTitle')}
+				title={t('common.yoyTitle')}
 			>
-				{t('cashflow.pointsVsYearBefore', { points: yoy.formatted })}
+				{t('common.yoyPoints', { points: yoy.formatted })}
 			</span>
 		{/if}
 	</div>
@@ -92,9 +92,9 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
 							headlinePillTone(summary.incomeChange.tone)
 						)}
-						title={t('cashflow.colVsYearBeforeTitle')}
+						title={t('common.yoyTitle')}
 					>
-						{t('cashflow.pctVsYearBefore', { pct: summary.incomeChange.formatted })}
+						{t('common.yoyPct', { pct: summary.incomeChange.formatted })}
 					</span>
 				{/if}
 			</div>
@@ -137,9 +137,9 @@ Appearance settings), structured year-over-year comparisons, and a horizontal sp
 							'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
 							headlinePillTone(summary.spentChange.tone)
 						)}
-						title={t('cashflow.colVsYearBeforeTitle')}
+						title={t('common.yoyTitle')}
 					>
-						{t('cashflow.pctVsYearBefore', { pct: summary.spentChange.formatted })}
+						{t('common.yoyPct', { pct: summary.spentChange.formatted })}
 					</span>
 				{/if}
 			</div>
