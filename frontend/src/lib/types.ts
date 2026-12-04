@@ -1,5 +1,6 @@
 import type { CurrencyDisplay } from '#lib/format/currency.svelte.js';
 import type { Language } from '#lib/i18n/index.svelte.js';
+import type { Range } from '#lib/period.js';
 
 // What /api sends (src/scrooge/web/wire.py): amounts and shares are text, so as not to lose
 // a cent; days are ISO text; what is not known is null.
@@ -1412,10 +1413,15 @@ export interface InvestmentCosts {
 /** What one pension did from the end of `since` to the last day (src/scrooge/pensions.py
  * `Change`). */
 export interface PensionChange {
+	/** The day whose end the change is measured from. */
 	since: Day;
+	/** The range's last day: `PensionsReport.day`, or a past year's New Year's Eve. */
+	until: Day;
 	/** Worth at the end of `since`; null when nothing was known of it then (a pension fund
 	 * before its first certificate). */
 	start: Amount | null;
+	/** Worth at the end of `until`. */
+	end: Amount;
 	/** Money paid in, less what was taken out; null for Pillar 2, whose certificates do not
 	 * tell it apart from the interest credited. */
 	paid_in: Amount | null;
@@ -1441,8 +1447,9 @@ export interface Pension {
 	 * read from a certificate; null and false for Pillar 3a. */
 	stated: Day | null;
 	typed: boolean;
-	/** Over the twelve months up to `PensionsReport.day`, and the year to date. */
-	changes: Record<'1y' | 'ytd', PensionChange>;
+	/** Over each range of the investments time picker (`1m`, `6m`, `ytd`, `1y`, `all`) and each
+	 * calendar year the history reaches into, keyed as its `range`. */
+	changes: Partial<Record<Range, PensionChange>>;
 }
 
 export interface PensionsReport {

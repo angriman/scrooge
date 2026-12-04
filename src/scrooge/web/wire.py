@@ -1438,11 +1438,13 @@ def costs_report(shown: costs.Costs) -> JSON:
 
 
 def pensions_report(shown: pensions.Pensions) -> JSON:
-    """The pension accounts, each with what it is worth on `day` and its change over the last
-    twelve months (`1y`) and the year to date (`ytd`). Pillar 3a has its cash and its money paid
-    in, and its returns as the performance view gives them; Pillar 2 the day of the figure it is
+    """The pension accounts, each with what it is worth on `day` and its change over each range
+    the investments page's time picker offers, keyed as its `range` (`1m`, `6m`, `ytd`, `1y`,
+    `all`, or a calendar year such as `2025`). Pillar 3a has its cash and its money paid in,
+    and its returns as the performance view gives them; Pillar 2 the day of the figure it is
     carried at, and nothing paid in or returned (`null`): a certificate does not tell them
-    apart. `start` is null when nothing was known of the account on `since`."""
+    apart. `start` is null when nothing was known of the account on `since`; `end` is its worth
+    at the end of `until`, the range's last day."""
     return {
         "currency": shown.currency,
         "day": day(shown.day),
@@ -1458,7 +1460,9 @@ def pensions_report(shown: pensions.Pensions) -> JSON:
                 "changes": {
                     change.range: {
                         "since": change.since.isoformat(),
+                        "until": change.until.isoformat(),
                         "start": number(change.start),
+                        "end": number(change.end),
                         "paid_in": number(change.paid_in),
                         "twr": number(change.twr),
                         "mwr": number(change.mwr),

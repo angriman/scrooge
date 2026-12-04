@@ -28,7 +28,6 @@
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
 	import Pensions from '#lib/investments/Pensions.svelte';
-	import { DEFAULT_PERIOD, periodOf } from '#lib/investments/pensions.js';
 	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
 	import * as returns from '#lib/investments/performance.js';
 	import {
@@ -122,9 +121,6 @@
 		}
 	});
 
-	// The period the pensions' change is over: only the address changes, the figures of both
-	// are there.
-	const period = $derived(periodOf(here().searchParams.get('pension')));
 	const owner = $derived(page.url.searchParams.get('owner'));
 	const people = $derived(data.session.people.length > 1 && !owner);
 	const title = $derived(
@@ -461,7 +457,6 @@
 					? { view: null, from: null, to: null }
 					: {
 							view: 'payouts',
-							pension: null,
 							holding: null,
 							mode: null,
 							perf_by: null,
@@ -750,12 +745,13 @@
 
 {#snippet pensionGroup()}
 	{#if hasPensions && pensions}
+		<!-- Over the range of the time picker above; the card offers it when there is none. -->
 		<Pensions
 			report={pensions}
-			{period}
+			{range}
 			{people}
-			onperiod={(value) =>
-				show(here(), { pension: value === DEFAULT_PERIOD ? null : value }, { shallow: true })}
+			picker={!heroShown}
+			onrange={(value) => show(here(), { range: value })}
 		/>
 	{/if}
 {/snippet}

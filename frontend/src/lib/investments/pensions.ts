@@ -1,40 +1,46 @@
 // The pensions as a group of their own, as the holdings view lists them: each account's change
-// over the period chosen, what it says under its name, and what the group adds up to.
+// over the range the page is looked at over, what it says under its name, and what the group
+// adds up to.
 
 import { assetName } from '#lib/design/data.js';
-import { day } from '#lib/format/date.js';
+import { addDays, day } from '#lib/format/date.js';
 import { difference, money, sum } from '#lib/format/number.js';
-import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { Amount, Pension } from '#lib/types.js';
+import { t } from '#lib/i18n/index.svelte.js';
+import { rangeOptions } from '#lib/overview/range.js';
+import type { Range, RangeOption } from '#lib/period.js';
+import type { Amount, Pension, PensionChange } from '#lib/types.js';
+import { DEFAULT_RANGE, over } from './performance.js';
 
-/** The periods a change is over: the twelve months up to the last day, and the year to date. */
-export const PERIODS = [
-	{ value: '1y', label: '12 months' },
-	{ value: 'ytd', label: 'This year' }
-] as const;
-export type Period = (typeof PERIODS)[number]['value'];
-export const DEFAULT_PERIOD: Period = '1y';
-
-const PERIOD_KEYS: Record<Period, MessageKey> = {
-	'1y': 'pensions.12m',
-	ytd: 'pensions.ytd'
-};
-
-/** The period choices in the active language. */
-export function periodOptions(): { value: Period; label: string }[] {
-	return PERIODS.map((period) => ({ value: period.value, label: t(PERIOD_KEYS[period.value]) }));
+/** The range the pensions are shown over: the page's, when every pension was measured over it
+ * (a calendar year the history does not reach into was not), else the page's default. */
+export function shownRange(pensions: readonly Pension[], range: Range): Range {
+	return pensions.every((pension) => pension.changes[range]) ? range : DEFAULT_RANGE;
 }
 
-/** The period in an address, the twelve months when it names none. */
-export function periodOf(asked: string | null): Period {
-	return PERIODS.some((period) => period.value === asked) ? (asked as Period) : DEFAULT_PERIOD;
+/** `pension`'s change over `range`, one `shownRange` gives. */
+export function measuredOver(pension: Pension, range: Range): PensionChange {
+	return pension.changes[range]!;
 }
 
-/** How much `pension` moved over `period`: its worth now less its worth then; null when
- * nothing was known of it then. */
-export function changeOf(pension: Pension, period: Period): Amount | null {
-	const start = pension.changes[period].start;
-	return start === null ? null : difference(pension.value, start);
+/** How much `pension` moved over `range`: its worth at the range's end less its worth then;
+ * null when nothing was known of it then. */
+export function changeOf(pension: Pension, range: Range): Amount | null {
+	const { start, end } = measuredOver(pension, range);
+	return start === null ? null : difference(end, start);
+}
+
+/** What the change over `range` is called after a figure: `this year`, `over the past month`,
+ * `in 2025`, or `since` the day the history starts. */
+export function overLabel(pension: Pension, range: Range): string {
+	const { since, until } = measuredOver(pension, range);
+	return over(range, addDays(since, 1), until);
+}
+
+/** The ranges the pensions can be looked at over, when nothing else on the page offers them:
+ * those of the time picker, `all` when the history reaches before this year. */
+export function rangeChoices(pensions: readonly Pension[]): RangeOption[] {
+	const all = pensions[0]?.changes.all;
+	return all ? rangeOptions(addDays(all.since, 1), all.until) : rangeOptions();
 }
 
 /** What is said under an account's name: whose it is, when both people's are listed; its
@@ -55,6 +61,7 @@ export function described(pension: Pension, people: boolean): string {
 }
 
 export interface Totals {
+	/** At the end of the range. */
 	value: Amount;
 	/** Null unless the change of every pension is known. */
 	change: Amount | null;
@@ -64,14 +71,14 @@ export interface Totals {
 	paidInPartly: boolean;
 }
 
-/** What the pensions add up to over `period`. */
-export function totals(pensions: readonly Pension[], period: Period): Totals {
-	const changes = pensions.map((pension) => changeOf(pension, period));
+/** What the pensions add up to over `range`, one `shownRange` gives: their worth at its end. */
+export function totals(pensions: readonly Pension[], range: Range): Totals {
+	const changes = pensions.map((pension) => changeOf(pension, range));
 	const paid = pensions
-		.map((pension) => pension.changes[period].paid_in)
+		.map((pension) => measuredOver(pension, range).paid_in)
 		.filter((amount): amount is Amount => amount !== null);
 	return {
-		value: sum(pensions.map((pension) => pension.value)),
+		value: sum(pensions.map((pension) => measuredOver(pension, range).end)),
 		change: changes.includes(null) ? null : sum(changes as Amount[]),
 		paidIn: paid.length ? sum(paid) : null,
 		paidInPartly: paid.length > 0 && paid.length < pensions.length
