@@ -1,6 +1,6 @@
 import { difference } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import type { Recurring, RecurringPayment } from '#lib/types.js';
+import type { Amount, Recurring, RecurringPayment } from '#lib/types.js';
 
 /** Whether there is anything to list, active, stopped, or (when writable) dismissed: the panel
  * is left out otherwise. */
@@ -42,6 +42,16 @@ export function monthsBefore(day: string, months: number): string {
 /** `a month` or `a year`, as the pace reads after an amount. */
 export function everyName(every: RecurringPayment['every']): string {
 	return every === 'monthly' ? t('recurring.aMonth') : t('recurring.aYear');
+}
+
+/** The latest payment converted into `displayCurrency` when the payment's native currency differs;
+ * null when currencies match or the exchange rate is unavailable. */
+export function convertedAmount(payment: RecurringPayment, displayCurrency: string): Amount | null {
+	if (payment.currency.trim().toUpperCase() === displayCurrency.trim().toUpperCase()) {
+		return null;
+	}
+	if (payment.converted !== undefined) return payment.converted;
+	return payment.every === 'monthly' ? payment.monthly : null;
 }
 
 /** Case-insensitive lookup key for matching a merchant across spending and recurring lists. */

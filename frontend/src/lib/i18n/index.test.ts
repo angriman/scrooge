@@ -142,6 +142,23 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('uses simplified recurring copy and removes recurringNote in English and Italian', () => {
+		expect('cashflow.recurringNote' in en).toBe(false);
+		expect('cashflow.recurringNote' in it).toBe(false);
+
+		setLanguage('en');
+		expect(t('cashflow.recurringPerMonth')).toBe('/ month');
+		expect(t('cashflow.notRecurring')).toBe('Not recurring');
+		expect(t('cashflow.recurringActionsAria', { name: 'Streamio' })).toBe('Actions for Streamio');
+
+		setLanguage('it');
+		expect(t('cashflow.recurringPerMonth')).toBe('/ mese');
+		expect(t('cashflow.notRecurring')).toBe('Non ricorrente');
+		expect(t('cashflow.recurringActionsAria', { name: 'Streamio' })).toBe('Azioni per Streamio');
+
+		setLanguage('en');
+	});
+
 	test('provides clean Securities sublabels, TWR info aria, and Last trade price copy in EN and IT', () => {
 		setLanguage('en');
 		expect(t('investments.holdingsSummaryOneAccount', { holdings: 7 })).toBe(

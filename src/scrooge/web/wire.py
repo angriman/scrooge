@@ -1016,6 +1016,7 @@ def recurring_payment(shown: recurring.Payment) -> JSON:
         "last": day(found.last),
         "next": day(found.next),
         "monthly": number(shown.monthly),
+        "converted": number(shown.converted),
         "alone": shown.alone,
     }
 

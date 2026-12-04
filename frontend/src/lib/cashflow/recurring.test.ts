@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Recurring, RecurringPayment } from '#lib/types.js';
+import RecurringCard from './Recurring.svelte';
 import {
 	anyRecurring,
+	convertedAmount,
 	everyName,
 	isNew,
 	merchantKey,
@@ -10,6 +14,10 @@ import {
 	monthsBefore,
 	priceChange
 } from './recurring.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const payment = (fields: Partial<RecurringPayment>): RecurringPayment => ({
 	id: 't1',
@@ -133,5 +141,248 @@ describe('the recurring payments of the cash flow', () => {
 		expect(map.get(merchantKey('Past Annual'))).toBe('yearly');
 		expect(map.has(merchantKey('Coffee Corner'))).toBe(false);
 		expect(map.has(merchantKey('Unknown'))).toBe(false);
+	});
+
+	it('returns converted amounts only when the payment currency differs and a rate exists', () => {
+		expect(convertedAmount(payment({ currency: 'CHF', converted: '12.00' }), 'CHF')).toBeNull();
+		expect(convertedAmount(payment({ currency: ' chf ', converted: '12.00' }), 'CHF')).toBeNull();
+		expect(
+			convertedAmount(
+				payment({
+					currency: 'USD',
+					every: 'monthly',
+					amount: '10',
+					monthly: '9.20',
+					converted: '9.20'
+				}),
+				'CHF'
+			)
+		).toBe('9.20');
+		expect(
+			convertedAmount(
+				payment({
+					currency: 'USD',
+					every: 'yearly',
+					amount: '120',
+					monthly: '9.20',
+					converted: '110.40'
+				}),
+				'CHF'
+			)
+		).toBe('110.40');
+		expect(
+			convertedAmount(payment({ currency: 'USD', monthly: null, converted: null }), 'CHF')
+		).toBeNull();
+		// Fallback when `converted` is omitted: monthly falls back to `monthly`, yearly stays null.
+		expect(
+			convertedAmount(
+				payment({ currency: 'USD', every: 'monthly', monthly: '9.20', converted: undefined }),
+				'CHF'
+			)
+		).toBe('9.20');
+		expect(
+			convertedAmount(
+				payment({ currency: 'USD', every: 'yearly', monthly: '9.20', converted: undefined }),
+				'CHF'
+			)
+		).toBeNull();
+	});
+});
+
+describe('Recurring.svelte rendering and layout', () => {
+	const makeList = (fields: Partial<Recurring> = {}): Recurring => ({
+		currency: 'CHF',
+		through: '2026-10-31',
+		monthly: '450.00',
+		active: [
+			payment({
+				id: 't1',
+				name: 'Streamio',
+				every: 'monthly',
+				amount: '12.00',
+				currency: 'CHF',
+				converted: '12.00',
+				category: 'Digital subscriptions'
+			}),
+			payment({
+				id: 't2',
+				name: 'Cloud Vault',
+				every: 'yearly',
+				amount: '120.00',
+				currency: 'USD',
+				monthly: '9.20',
+				converted: '110.40',
+				previous: '100.00',
+				category: null
+			})
+		],
+		ended: [],
+		dismissed: [
+			{
+				id: 'd1',
+				name: 'Old News',
+				owner: 'Anna',
+				account: 'Migros',
+				every: 'monthly',
+				dismissed_at: '2026-10-15'
+			}
+		],
+		errors: [],
+		...fields
+	});
+
+	const transactions = (changes: Record<string, string>) =>
+		`/transactions?${new URLSearchParams(changes)}`;
+
+	it('omits the panel subtitle, simplifies the monthly total, and reuses CadenceChip in EN and IT', () => {
+		const { body: enBody } = render(RecurringCard, {
+			props: {
+				recurring: makeList(),
+				transactions,
+				ondismiss: async () => {},
+				onrestore: async () => {}
+			}
+		});
+
+		expect(enBody).toContain('Recurring and subscriptions');
+		expect(enBody).not.toContain('Paid at a steady pace, as of the last statement.');
+		expect(enBody).not.toContain('a month together');
+		expect(enBody).toContain('/ month');
+		expect(enBody).toContain('border-brand/20 bg-brand-soft');
+		expect(enBody).toContain('Monthly');
+		expect(enBody).toContain('Yearly');
+
+		setLanguage('it');
+		const { body: itBody } = render(RecurringCard, {
+			props: {
+				recurring: makeList(),
+				transactions,
+				ondismiss: async () => {},
+				onrestore: async () => {}
+			}
+		});
+
+		expect(itBody).toContain('Spese ricorrenti e abbonamenti');
+		expect(itBody).not.toContain('Pagati con cadenza regolare');
+		expect(itBody).not.toContain('al mese in totale');
+		expect(itBody).toContain('/ mese');
+		expect(itBody).toContain('Mensile');
+		expect(itBody).toContain('Annuale');
+	});
+
+	it('places date before CadenceChip and optional category pill for consistent vertical alignment', () => {
+		const { body } = render(RecurringCard, {
+			props: { recurring: makeList(), transactions }
+		});
+
+		const streamioIndex = body.indexOf('Streamio');
+		const nextDueIndex = body.indexOf('next 3 Nov', streamioIndex);
+		const monthlyChipIndex = body.indexOf('Monthly', nextDueIndex);
+		const categoryPillIndex = body.indexOf('Digital subscriptions', monthlyChipIndex);
+		expect(nextDueIndex).toBeGreaterThan(streamioIndex);
+		expect(monthlyChipIndex).toBeGreaterThan(nextDueIndex);
+		expect(categoryPillIndex).toBeGreaterThan(monthlyChipIndex);
+	});
+
+	it('renders native amount plus subtle converted equivalent only when currency differs and rate exists', () => {
+		const data = makeList({
+			currency: 'CHF',
+			active: [
+				payment({
+					id: 'same',
+					name: 'Local Gym',
+					amount: '80.00',
+					currency: 'CHF',
+					converted: '80.00'
+				}),
+				payment({
+					id: 'foreign',
+					name: 'Cloud Vault',
+					every: 'yearly',
+					amount: '120.00',
+					currency: 'USD',
+					monthly: '9.20',
+					converted: '110.40',
+					previous: '100.00'
+				}),
+				payment({
+					id: 'missing',
+					name: 'Tokyo Mag',
+					every: 'monthly',
+					amount: '1000',
+					currency: 'JPY',
+					monthly: null,
+					converted: null
+				})
+			]
+		});
+		const { body } = render(RecurringCard, { props: { recurring: data, transactions } });
+
+		// Exactly one `≈` for the convertible foreign-currency item; omitted on same currency and missing rate.
+		expect(body.match(/≈/g)?.length).toBe(1);
+		expect(body).toContain('120');
+		expect(body).toContain('$');
+		expect(body).toContain('110');
+		expect(body).toContain('Fr.');
+		expect(body).toContain('▲');
+		expect(body).toContain('from');
+		expect(body).toContain('100');
+	});
+
+	it('renders a DropdownMenu overflow trigger outside the link when writable and hides it when readOnly', () => {
+		const writable = render(RecurringCard, {
+			props: {
+				recurring: makeList(),
+				transactions,
+				readOnly: false,
+				ondismiss: async () => {},
+				onrestore: async () => {}
+			}
+		}).body;
+
+		expect(writable).toContain('aria-label="Actions for Streamio"');
+		expect(writable).toContain('aria-haspopup="menu"');
+		expect(writable).toContain('Show the 1 dismissed');
+		const linkEnd = writable.indexOf('</a>');
+		const triggerStart = writable.indexOf('aria-label="Actions for Streamio"');
+		expect(linkEnd).toBeGreaterThan(-1);
+		expect(triggerStart).toBeGreaterThan(linkEnd);
+
+		const readOnly = render(RecurringCard, {
+			props: {
+				recurring: makeList(),
+				transactions,
+				readOnly: true,
+				ondismiss: async () => {},
+				onrestore: async () => {}
+			}
+		}).body;
+
+		expect(readOnly).not.toContain('aria-label="Actions for Streamio"');
+		expect(readOnly).not.toContain('aria-haspopup="menu"');
+		expect(readOnly).not.toContain('Show the 1 dismissed');
+	});
+
+	it('switches between 2-column internal grid and compact single-column layout', () => {
+		const fullWidth = render(RecurringCard, {
+			props: { recurring: makeList(), transactions, compact: false }
+		}).body;
+		expect(fullWidth).toContain('lg:grid-cols-2');
+		expect(fullWidth).toContain('lg:[&amp;:nth-child(2)]:border-t-0');
+
+		const compact = render(RecurringCard, {
+			props: { recurring: makeList(), transactions, compact: true }
+		}).body;
+		expect(compact).not.toContain('lg:grid-cols-2');
+		expect(compact).not.toContain('nth-child(2)');
+	});
+
+	it('wires side-by-side Recurring + WhoPaid layout and compact prop in Cash Flow page', () => {
+		const pageSource = readFileSync(
+			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(pageSource).toContain("showRecurring && showWhoPaid && 'lg:grid-cols-2 lg:items-start'");
+		expect(pageSource).toContain('compact={showWhoPaid}');
 	});
 });
