@@ -399,6 +399,43 @@ def test_top_slices_ranks_by_largest_magnitude_and_aggregates_others(
         assert sum((s.values[idx] for s in cut), D(0)) == total_val
 
 
+def test_holdings_past_the_most_the_chart_shows_come_summed_into_others(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close(
+        conn,
+        ibkr(
+            bought("AAA", "10", "-1000", day(5)),
+            bought("BBB", "10", "-1000", day(5)),
+            bought("CCC", "10", "-1000", day(5)),
+            option_trade("-450", day(12)),
+        ),
+    )
+    for ticker, end_price in (("AAA", "130"), ("BBB", "105"), ("CCC", "98")):
+        price(conn, ticker, day(5), "100")
+        price(conn, ticker, day(25), end_price)
+    every = portfolio_performance.run(conn, currency="USD", range_="all")
+
+    monkeypatch.setattr(portfolio_performance, "MAX_TOP", 2)
+    shown = portfolio_performance.run(conn, currency="USD", range_="all")
+
+    assert [s.symbol or s.kind for s in shown.by_holding] == [SLICE_TRADING, "AAA", SLICE_OTHERS]
+    kept = shown.by_holding[1]
+    assert kept == every.by_holding[1]
+    assert kept.twr is not None
+    assert kept.returns
+    others = shown.by_holding[-1]
+    assert others.gain == D("30.00")
+    assert (others.twr, others.returns) == (None, ())
+    assert (shown.totals, shown.values, shown.returns) == (
+        every.totals,
+        every.values,
+        every.returns,
+    )
+    for idx, total_val in enumerate(shown.values):
+        assert sum((s.values[idx] for s in shown.by_holding), D(0)) == total_val
+
+
 def test_pre_history_bill_unpaired_fx_and_pillar2_certificate_steps(
     conn: sqlite3.Connection,
 ) -> None:
@@ -916,3 +953,47 @@ def test_portfolio_performance_edge_cases_and_fallbacks(
         rounded_total=[D("0"), D("0")],
     )
     assert inactive_res == ()
+
+
+@pytest.mark.parametrize(("start", "stop"), [(-1, 4), (0, 4), (1, 4), (2, 3), (3, 4)])
+def test_a_holding_over_the_range_is_what_its_every_day_has_in_the_range(
+    start: int, stop: int
+) -> None:
+    span_days = (day(1), day(2), day(3), day(4))
+    span = portfolio_performance._Span(
+        valued=networth.Valued(
+            days=span_days, series=(), notes=(), security_notes=(), through={OWNER: day(4)}
+        ),
+        accounts={},
+        rates={"CHF": [D(1)] * 4, "EUR": [D("1.1"), D("1.2"), D("1.0"), D("0.9")]},
+        currency="CHF",
+        start=start,
+        stop=stop,
+        first=day(1),
+        last=day(4),
+        floor=[D(100)] * 4,
+    )
+
+    def held(values: list[str], arrival: tuple[date, Decimal] | None) -> networth.Series:
+        return networth.Series(
+            owner=OWNER,
+            account_id=1,
+            asset="Stocks",
+            currency="EUR",
+            values=[D(value) for value in values],
+            instrument_id=7,
+            arrival=arrival,
+        )
+
+    series = [
+        held(["0", "0", "50", "60"], (day(3), D("50"))),  # moved in during the range
+        held(["30", "0", "0", "0"], None),  # held only before most ranges
+    ]
+    flows = [
+        portfolio_performance._Flow(day(1), "EUR", D("30")),
+        portfolio_performance._Flow(day(2), "EUR", D("-31"), at_close=True),
+        portfolio_performance._Flow(day(4), "CHF", D("5")),
+    ]
+
+    every = portfolio_performance._daily_worth([0], {0: series}, {0: flows}, span)
+    assert portfolio_performance._series_days(series, flows, span) == every.slice(start, stop)
