@@ -38,3 +38,16 @@ export function holdingHref(
 	query.set('holding', holdingKey(holding));
 	return `${base}?${query}`;
 }
+
+/** Whether the navigation under way (`navigating.to` of `$app/state`) is headed to `href`, so the
+ * link that was followed can show it is opening while the Investments page loads. */
+export function isHeadedTo(to: { url: URL } | null | undefined, href: string): boolean {
+	if (!to) return false;
+	const target = new URL(href, to.url);
+	return (
+		target.origin === to.url.origin &&
+		target.pathname === to.url.pathname &&
+		target.search === to.url.search &&
+		target.hash === to.url.hash
+	);
+}

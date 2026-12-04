@@ -519,6 +519,8 @@ export const en = {
 	'investments.chartModeAbsolute': 'Absolute',
 	'investments.chartModeAttribution': 'Attribution',
 	'investments.perfSubject': 'Portfolio performance',
+	'investments.accountsPerfSubject': 'Performance by account',
+	'investments.accountsPerfLoading': 'Working out performance by account…',
 	'investments.perfByHolding': 'By holding',
 	'investments.perfByAccount': 'By account',
 	'investments.perfTrading': 'Trading',

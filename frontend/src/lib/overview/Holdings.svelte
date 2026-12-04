@@ -5,7 +5,9 @@ with its semantic asset colour and share of net worth, linking directly to the h
 panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 -->
 <script lang="ts">
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import { resolve } from '$app/paths';
+	import { navigating } from '$app/state';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { holdingKey } from '#lib/holdings/returns.js';
@@ -18,7 +20,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import { cn } from '#lib/ui/cn.js';
 	import { computeShareMetrics } from '#lib/ui/share.js';
 	import type { Address } from '#lib/view.js';
-	import { allHoldingsHref, holdingHref, visibleHoldings } from './holdings.js';
+	import { allHoldingsHref, holdingHref, isHeadedTo, visibleHoldings } from './holdings.js';
 
 	interface Props {
 		top: Holding[];
@@ -32,6 +34,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 
 	const investmentsBase = resolve('/investments');
 	const allHref = $derived(allHoldingsHref(investmentsBase, url));
+	const allBusy = $derived(isHeadedTo(navigating.to, allHref));
 	const shown = $derived(visibleHoldings(top));
 	const totalCount = $derived(top.length + (rest?.count ?? 0));
 	const hasHidden = $derived(shown.length < totalCount);
@@ -49,9 +52,14 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	{#snippet actions()}
 		<a
 			href={allHref}
+			data-sveltekit-preload-data="hover"
+			aria-busy={allBusy || undefined}
 			class="-my-3 inline-flex min-h-11 items-center gap-1 whitespace-nowrap text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 		>
-			{t('overview.allHoldingsLink')}<span aria-hidden="true">→</span>
+			{t('overview.allHoldingsLink')}{#if allBusy}<LoaderCircle
+					class="size-3.5 animate-spin motion-reduce:animate-none"
+					aria-hidden="true"
+				/>{:else}<span aria-hidden="true">→</span>{/if}
 		</a>
 	{/snippet}
 
@@ -66,10 +74,17 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 				{@const display = holdingName(holding)}
 				{@const due = holdingDue(holding)}
 				{@const shareMetrics = computeShareMetrics(holding.share)}
+				{@const href = holdingHref(investmentsBase, url, holding)}
+				{@const busy = isHeadedTo(navigating.to, href)}
 				<li class="border-t border-line first:border-t-0">
 					<a
-						href={holdingHref(investmentsBase, url, holding)}
-						class="flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised"
+						{href}
+						data-sveltekit-preload-data="hover"
+						aria-busy={busy || undefined}
+						class={cn(
+							'flex items-center gap-3 rounded-control px-2 py-2 transition-colors hover:bg-sunken dark:hover:bg-raised',
+							busy && 'cursor-progress bg-sunken dark:bg-raised'
+						)}
 					>
 						{#if withLogos}
 							{#if logos[holding.symbol]}
@@ -95,6 +110,12 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 								{#if display !== holding.symbol}<span class="truncate">{holding.symbol}</span>{/if}
 							</span>
 						</span>
+						{#if busy}
+							<LoaderCircle
+								class="size-4 shrink-0 animate-spin text-ink-muted motion-reduce:animate-none"
+								aria-hidden="true"
+							/>
+						{/if}
 						{#if holding.share !== null}
 							<Share
 								share={holding.share}

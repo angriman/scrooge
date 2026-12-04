@@ -41,10 +41,13 @@
 		type PerfBreakdown,
 		type PortfolioPerfLoader
 	} from '#lib/investments/portfolioPerformance.js';
+	import PerformancePending from '#lib/investments/PerformancePending.svelte';
+	import { follow, type FirstPortfolioPerf, type Settled } from '#lib/investments/streamed.js';
 	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
 	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
 	import type {
 		HeldInstrument,
+		InvestmentPerformance,
 		PortfolioPerformanceResponse,
 		Position,
 		UIPreferences
@@ -62,7 +65,49 @@
 
 	const held = $derived(data.held?.holdings ?? null);
 	const pensions = $derived(data.pensions?.pensions ?? null);
-	const perfReport = $derived(data.performance?.performance ?? null);
+
+	// Performance by account and the first portfolio performance stream in after the page opens.
+	// Until the current load's answer lands, the last one shown stays (dimmed), or a placeholder
+	// takes its place on a first visit; a refusal is said in the errors above.
+	let perfSettled = $state.raw<Settled<InvestmentPerformance> | null>(null);
+	let firstPerfSettled = $state.raw<Settled<FirstPortfolioPerf> | null>(null);
+	$effect(() => {
+		const source = data.performance;
+		if (!source) return;
+		return follow(
+			source,
+			() => t('investments.accountsPerfSubject'),
+			(settled) => (perfSettled = settled),
+			(target) => location.assign(target)
+		);
+	});
+	$effect(() => {
+		const source = data.portfolioPerf;
+		if (!source) return;
+		return follow(
+			source,
+			() => t('investments.perfSubject'),
+			(settled) => {
+				// What an earlier load's loader fetched was only kept to show while this streamed in.
+				if (portfolioPerfOverride && portfolioPerfOverride.loader !== data.portfolioPerfLoader) {
+					portfolioPerfOverride = null;
+				}
+				firstPerfSettled = settled;
+			},
+			(target) => location.assign(target)
+		);
+	});
+	const perfNow = $derived(perfSettled?.source === data.performance ? perfSettled : null);
+	const perfPending = $derived(data.performance !== null && perfNow === null);
+	const perfReport = $derived(
+		(perfPending ? perfSettled?.value : perfNow?.value)?.performance ?? null
+	);
+	const firstPerf = $derived(
+		firstPerfSettled?.source === data.portfolioPerf ? firstPerfSettled : null
+	);
+	const firstPerfPending = $derived(data.portfolioPerf !== null && firstPerf === null);
+	const firstPerfKey = $derived(firstPerf?.value?.key ?? data.initialPortfolioPerfKey);
+	const firstPerfResponse = $derived(firstPerf?.value?.response ?? null);
 	let pendingCompare = $state<string[] | null>(null);
 	let compareError = $state<string | null>(null);
 	let compareSaveInFlight = false;
@@ -146,7 +191,9 @@
 	);
 
 	const range = $derived(returns.rangeOf(here().searchParams.get('range')));
-	const compareSelected = $derived(pendingCompare ?? data.compareSelected);
+	const compareSelected = $derived(
+		pendingCompare ?? firstPerf?.value?.compareSelected ?? data.compareSelected
+	);
 	const effectiveCompareParam = $derived(compareSelected.length ? compareSelected.join('|') : null);
 
 	// Hero shallow URL state: mode, Attribution breakdown, Top N, and Accounts filter.
@@ -166,18 +213,22 @@
 		error: string | null;
 	} | null>(null);
 
+	const ownPerfOverride = $derived(
+		portfolioPerfOverride?.loader === data.portfolioPerfLoader ? portfolioPerfOverride : null
+	);
+	// While the first response streams in, what was shown before (an earlier load's) stays.
 	const activePortfolioPerf = $derived(
-		portfolioPerfOverride?.loader === data.portfolioPerfLoader
-			? portfolioPerfOverride.response
-			: data.portfolioPerf
+		ownPerfOverride
+			? ownPerfOverride.response
+			: firstPerfPending
+				? (portfolioPerfOverride?.response ?? firstPerfSettled?.value?.response ?? null)
+				: firstPerfResponse
 	);
 	const portfolioPerfLoading = $derived(
-		portfolioPerfOverride?.loader === data.portfolioPerfLoader
-			? portfolioPerfOverride.loading
-			: false
+		ownPerfOverride ? ownPerfOverride.loading : firstPerfPending
 	);
 	const portfolioPerfInlineError = $derived(
-		portfolioPerfOverride?.loader === data.portfolioPerfLoader ? portfolioPerfOverride.error : null
+		ownPerfOverride ? ownPerfOverride.error : (firstPerf?.error ?? null)
 	);
 	const portfolioReport = $derived(activePortfolioPerf?.performance ?? null);
 
@@ -188,8 +239,8 @@
 			portfolioPerfRunner = null;
 			return;
 		}
-		const fallbackKey = data.initialPortfolioPerfKey;
-		const fallbackResponse = data.portfolioPerf;
+		const fallbackKey = firstPerfKey;
+		const fallbackResponse = firstPerfResponse;
 		const currentPerf = () =>
 			portfolioPerfOverride?.loader === loader
 				? { key: portfolioPerfOverride.key, response: portfolioPerfOverride.response }
@@ -234,15 +285,12 @@
 	$effect(() => {
 		const loader = data.portfolioPerfLoader;
 		const key = currentPortfolioPerfKey;
-		const initialKey = data.initialPortfolioPerfKey;
-		const initialResponse = data.portfolioPerf;
+		const initialKey = firstPerfKey;
+		const initialPending = firstPerfPending;
 		untrack(() => {
 			if (!loader || view === 'payouts') return;
-			if (
-				portfolioPerfOverride?.loader !== loader &&
-				initialResponse !== null &&
-				key === initialKey
-			) {
+			// The streamed first response answers its own key, however it settles.
+			if (portfolioPerfOverride?.loader !== loader && (initialPending || key === initialKey)) {
 				return;
 			}
 			portfolioPerfRunner?.run(key);
@@ -253,7 +301,8 @@
 		...new Set([
 			...(data.held?.errors ?? []),
 			...(data.pensions?.errors ?? []),
-			...(data.performance?.errors ?? []),
+			...(perfNow?.value?.errors ?? []),
+			...(perfNow?.error ? [perfNow.error] : []),
 			...(activePortfolioPerf?.errors ?? []),
 			...(portfolioPerfInlineError ? [portfolioPerfInlineError] : []),
 			...(data.income?.errors ?? []),
@@ -332,6 +381,9 @@
 				portfolioReport.accounts.length > 0)
 		)
 	);
+	// The hero's place is kept while its first response streams in, so nothing below jumps.
+	const heroPlaceholder = $derived(!showHero && firstPerfPending);
+	const heroShown = $derived(showHero || heroPlaceholder);
 	const hasSecurities = $derived(Boolean(held && held.day && held.holdings.length > 0));
 	const hasPensions = $derived(Boolean(pensions?.day && pensions.pensions.length > 0));
 	const showBills = $derived(Boolean(held && held.ladder.length >= 2 && held.ladder_day));
@@ -462,7 +514,7 @@
 			<Costs costs={data.costs.sent?.costs ?? null} unavailable={data.costs.unavailable} {owner} />
 		{/if}
 	{/if}
-{:else if !showHero && !hasSecurities && !hasPensions}
+{:else if !heroShown && !hasSecurities && !hasPensions}
 	{#if !errors.length}
 		{#if held && held.day}
 			<EmptyState
@@ -513,21 +565,23 @@
 			}}
 			loading={portfolioPerfLoading}
 		/>
+	{:else if heroPlaceholder}
+		<PerformancePending kind="hero" />
 	{/if}
 
 	<!-- 2. Holdings Map (treemap) & 3. Holdings List + SidePanel -->
 	{#if hasSecurities && held}
 		<section
 			class={cn(
-				showHero ? 'mt-6 rounded-panel' : 'rounded-lead',
+				heroShown ? 'mt-6 rounded-panel' : 'rounded-lead',
 				'border border-line bg-panel px-5 pt-5 pb-4'
 			)}
 			aria-labelledby="securities"
 		>
 			<HeroHeader
 				id="securities"
-				headingTag={showHero ? 'h2' : 'h1'}
-				prominence={showHero ? 'section' : 'hero'}
+				headingTag={heroShown ? 'h2' : 'h1'}
+				prominence={heroShown ? 'section' : 'hero'}
 				{title}
 				value={held.total}
 				currency={held.currency}
@@ -653,7 +707,7 @@
 			onsaved={handleCostSaved}
 		/>
 	{:else if held && held.day}
-		{#if showHero}
+		{#if heroShown}
 			<section class="mt-6 rounded-panel border border-line bg-panel px-5 py-6 text-center">
 				<h2 class="text-title font-medium text-ink">{t('investments.noSecuritiesHeading')}</h2>
 				<p class="mt-1 text-body text-ink-secondary">{t('investments.noSecuritiesBody')}</p>
@@ -678,12 +732,16 @@
 
 	<!-- 5. Accounts performance breakdown table -->
 	{#if perfReport?.totals && perfReport.accounts.length > 0}
-		<AccountsBreakdown
-			accounts={perfReport.accounts}
-			currency={perfReport.currency}
-			{people}
-			since={perfReport.totals.twr_since ?? perfReport.first}
-		/>
+		<div aria-busy={perfPending} class={cn('transition-opacity', perfPending && 'opacity-60')}>
+			<AccountsBreakdown
+				accounts={perfReport.accounts}
+				currency={perfReport.currency}
+				{people}
+				since={perfReport.totals.twr_since ?? perfReport.first}
+			/>
+		</div>
+	{:else if perfPending}
+		<PerformancePending kind="accounts" />
 	{/if}
 
 	<!-- 6. Pensions -->

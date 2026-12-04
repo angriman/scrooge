@@ -526,6 +526,8 @@ export const it: Messages = {
 	'investments.chartModeAbsolute': 'Assoluto',
 	'investments.chartModeAttribution': 'Attribuzione',
 	'investments.perfSubject': 'Questo rendimento del portafoglio',
+	'investments.accountsPerfSubject': 'Il rendimento per conto',
+	'investments.accountsPerfLoading': 'Calcolo del rendimento per conto…',
 	'investments.perfByHolding': 'Per posizione',
 	'investments.perfByAccount': 'Per conto',
 	'investments.perfTrading': 'Trading',

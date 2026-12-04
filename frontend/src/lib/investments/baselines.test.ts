@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { BaselineOption, Session } from '#lib/types.js';
 import { load } from '../../routes/investments/+page.js';
+import { perfCacheKey } from './portfolioPerformance.js';
 import {
 	COMPARE_STORAGE_KEY,
 	baselineLabel,
@@ -214,7 +215,17 @@ describe('benchmark persistence storage helpers', () => {
 });
 
 describe('investments page loader benchmark persistence', () => {
-	async function runLoad(href: string, session: Session, perfResponder: (url: URL) => Response) {
+	const json = (body: unknown, status = 200) =>
+		new Response(JSON.stringify(body), {
+			status,
+			headers: { 'content-type': 'application/json' }
+		});
+
+	async function runLoad(
+		href: string,
+		session: Session,
+		perfResponder: (url: URL) => Response | Promise<Response>
+	) {
 		const requested: string[] = [];
 		const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
 			const target = typeof input === 'string' ? input : input.toString();
@@ -226,10 +237,7 @@ describe('investments page loader benchmark persistence', () => {
 			) {
 				return perfResponder(parsed);
 			}
-			return new Response(JSON.stringify({ holdings: null, pensions: null, errors: [] }), {
-				status: 200,
-				headers: { 'content-type': 'application/json' }
-			});
+			return json({ holdings: null, pensions: null, errors: [] });
 		});
 		const event = {
 			fetch: fetchMock,
@@ -238,6 +246,7 @@ describe('investments page loader benchmark persistence', () => {
 			untrack: <T>(fn: () => T) => fn()
 		} as unknown as Parameters<typeof load>[0];
 		const result = await load(event);
+		if (!result) throw new Error('the load returned nothing');
 		return { result, requested };
 	}
 
@@ -246,12 +255,10 @@ describe('investments page loader benchmark persistence', () => {
 		const { result, requested } = await runLoad(
 			'/app/investments?owner=Anna&currency=USD&range=1y&accounts=Anna:IBKR',
 			session,
-			() =>
-				new Response(JSON.stringify({ performance: null, errors: [] }), {
-					status: 200,
-					headers: { 'content-type': 'application/json' }
-				})
+			() => json({ performance: null, errors: [] })
 		);
+		const first = await result.portfolioPerf;
+		await result.performance;
 		const perfCalls = requested.filter((item) => item.startsWith('/api/performance'));
 		expect(perfCalls).toHaveLength(1);
 		const perfUrl = new URL(perfCalls[0], 'http://127.0.0.1');
@@ -268,23 +275,23 @@ describe('investments page loader benchmark persistence', () => {
 		expect(portfolioUrl.searchParams.get('range')).toBe('1y');
 		expect(portfolioUrl.searchParams.get('accounts')).toBe('Anna:IBKR');
 		expect(portfolioUrl.searchParams.get('compare')).toBe('sp500|VT');
-		expect(result?.compareSelected).toEqual(['sp500', 'VT']);
+		expect(result.compareSelected).toEqual(['sp500', 'VT']);
+		expect(first?.compareSelected).toEqual(['sp500', 'VT']);
+		expect(first?.key).toBe(perfCacheKey('1y', 'Anna:IBKR', 'sp500|VT'));
+		expect(result.initialPortfolioPerfKey).toBe(first?.key);
+		expect(result.portfolioPerfLoader?.peek(first!.key)).toBe(first?.response);
 	});
 
 	it('retries /api/performance and /api/portfolio-performance once without compare when a stale persisted ticker returns 400', async () => {
 		const session = sampleSession({ editable: true, investments_compare: ['REMOVED'] });
 		const { result, requested } = await runLoad('/app/investments?range=ytd', session, (url) => {
 			if (url.searchParams.get('compare') === 'REMOVED') {
-				return new Response(JSON.stringify({ errors: ['Unknown benchmark: REMOVED.'] }), {
-					status: 400,
-					headers: { 'content-type': 'application/json' }
-				});
+				return json({ errors: ['Unknown benchmark: REMOVED.'] }, 400);
 			}
-			return new Response(JSON.stringify({ performance: null, errors: [] }), {
-				status: 200,
-				headers: { 'content-type': 'application/json' }
-			});
+			return json({ performance: null, errors: [] });
 		});
+		const first = await result.portfolioPerf;
+		await result.performance;
 		const perfCalls = requested.filter((item) => item.startsWith('/api/performance'));
 		expect(perfCalls).toHaveLength(2);
 		expect(new URL(perfCalls[0], 'http://127.0.0.1').searchParams.get('compare')).toBe('REMOVED');
@@ -298,21 +305,61 @@ describe('investments page loader benchmark persistence', () => {
 			'REMOVED'
 		);
 		expect(new URL(portfolioCalls[1], 'http://127.0.0.1').searchParams.has('compare')).toBe(false);
-		expect(result?.compareSelected).toEqual([]);
+		// The page opens with what was asked; the streamed answer says it was asked without it.
+		expect(result.compareSelected).toEqual(['REMOVED']);
+		expect(result.initialPortfolioPerfKey).toBe(perfCacheKey('ytd', null, 'REMOVED'));
+		expect(first?.compareSelected).toEqual([]);
+		expect(first?.key).toBe(perfCacheKey('ytd', null, null));
+		expect(result.portfolioPerfLoader?.peek(first!.key)).toBe(first?.response);
+		expect(result.portfolioPerfLoader?.peek(result.initialPortfolioPerfKey)).toBeUndefined();
 	});
 
-	it('propagates HTTP 400 for an explicit invalid ?compare= URL parameter', async () => {
+	it('streams HTTP 400 for an explicit invalid ?compare= URL parameter, still opening the page', async () => {
 		const session = sampleSession({ editable: true, investments_compare: ['sp500'] });
-		await expect(
-			runLoad(
-				'/app/investments?compare=UNKNOWN',
-				session,
-				() =>
-					new Response(JSON.stringify({ errors: ['Unknown benchmark: UNKNOWN.'] }), {
-						status: 400,
-						headers: { 'content-type': 'application/json' }
-					})
-			)
-		).rejects.toMatchObject({ status: 400 });
+		const { result, requested } = await runLoad('/app/investments?compare=UNKNOWN', session, () =>
+			json({ errors: ['Unknown benchmark: UNKNOWN.'] }, 400)
+		);
+		expect(result.held).toEqual({ holdings: null, pensions: null, errors: [] });
+		await expect(result.portfolioPerf).rejects.toMatchObject({ status: 400 });
+		await expect(result.performance).rejects.toMatchObject({ status: 400 });
+		expect(requested.filter((item) => item.includes('compare='))).toHaveLength(2);
+	});
+
+	it('opens the page once holdings and pensions are in, while both performances still stream', async () => {
+		const session = sampleSession({ editable: true, investments_compare: [] });
+		const slow: ((sent: Response) => void)[] = [];
+		const { result, requested } = await runLoad(
+			'/app/investments?view=holdings&holding=ACME%7CUSD%7CStocks',
+			session,
+			() => new Promise<Response>((resolve) => slow.push(resolve))
+		);
+		expect(result.held).not.toBeNull();
+		expect(result.pensions).not.toBeNull();
+		expect(requested.map((item) => new URL(item, 'http://127.0.0.1').pathname).sort()).toEqual([
+			'/api/holdings',
+			'/api/pensions',
+			'/api/performance',
+			'/api/portfolio-performance'
+		]);
+		let settled = false;
+		void result.portfolioPerf?.then(() => (settled = true));
+		await Promise.resolve();
+		expect(settled).toBe(false);
+
+		for (const resolve of slow) resolve(json({ performance: null, errors: [] }));
+		const first = await result.portfolioPerf;
+		expect(first?.response).toEqual({ performance: null, errors: [] });
+		expect(first?.compareSelected).toEqual([]);
+		await expect(result.performance).resolves.toEqual({ performance: null, errors: [] });
+	});
+
+	it('streams nothing for the payouts view', async () => {
+		const session = sampleSession({ editable: true, investments_compare: [] });
+		const { result } = await runLoad('/app/investments?view=payouts', session, () =>
+			json({ performance: null, errors: [] })
+		);
+		expect(result.performance).toBeNull();
+		expect(result.portfolioPerf).toBeNull();
+		expect(result.portfolioPerfLoader).toBeNull();
 	});
 });

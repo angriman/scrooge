@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Holding } from '#lib/types.js';
 import Holdings from './Holdings.svelte';
-import { allHoldingsHref, holdingHref, visibleHoldings } from './holdings.js';
+import { allHoldingsHref, holdingHref, isHeadedTo, visibleHoldings } from './holdings.js';
 
 const address = (search = '') => new URL(`http://127.0.0.1/app${search}`);
 
@@ -193,5 +193,63 @@ describe('Holdings.svelte rendering', () => {
 		expect(body).toContain('Holdings');
 		expect(body).toContain('Tiny Position');
 		expect(body).not.toContain('No securities held.');
+	});
+
+	it('preloads each row and the All holdings link on hover, and shows none busy at rest', () => {
+		const { body } = render(Holdings, {
+			props: { top, rest: null, logos: {}, currency: 'EUR', url: address('?owner=Anna') }
+		});
+		const links = body.match(/<a [^>]*>/g) ?? [];
+		expect(links).toHaveLength(3);
+		for (const link of links) {
+			expect(link).toContain('data-sveltekit-preload-data="hover"');
+		}
+		expect(body).toContain('href="/app/investments?view=holdings&amp;owner=Anna"');
+		expect(body).toContain(
+			'href="/app/investments?view=holdings&amp;owner=Anna&amp;holding=ACME%7CUSD%7CStocks"'
+		);
+		expect(body).not.toContain('aria-busy');
+		expect(body).not.toContain('animate-spin');
+	});
+});
+
+describe('isHeadedTo', () => {
+	const to = (href: string) => ({ url: new URL(href, 'http://127.0.0.1') });
+	const acme = '/app/investments?view=holdings&holding=ACME%7CUSD%7CStocks';
+
+	it('is false when nothing is navigating', () => {
+		expect(isHeadedTo(null, acme)).toBe(false);
+		expect(isHeadedTo(undefined, acme)).toBe(false);
+	});
+
+	it('matches the link being followed, and only it', () => {
+		expect(isHeadedTo(to(acme), acme)).toBe(true);
+		expect(
+			isHeadedTo(to(acme), '/app/investments?view=holdings&holding=OPT1%7CUSD%7COptions')
+		).toBe(false);
+		expect(isHeadedTo(to(acme), '/app/investments?view=holdings')).toBe(false);
+		expect(isHeadedTo(to('/app/investments?view=holdings'), acme)).toBe(false);
+		expect(isHeadedTo(to('/app/holdings?view=holdings&holding=ACME%7CUSD%7CStocks'), acme)).toBe(
+			false
+		);
+	});
+
+	it('tells the Pensions anchor apart from the plain holdings view', () => {
+		const pensions = '/app/investments?view=holdings#pensions';
+		expect(isHeadedTo(to(pensions), pensions)).toBe(true);
+		expect(isHeadedTo(to('/app/investments?view=holdings'), pensions)).toBe(false);
+		expect(isHeadedTo(to(pensions), '/app/investments?view=holdings')).toBe(false);
+	});
+
+	it('works on the links the card builds, owner and currency included', () => {
+		const url = address('?owner=Lukas&currency=EUR&range=1y');
+		const stock = { symbol: 'ACME', currency: 'USD', asset: 'Stocks' };
+		const href = holdingHref('/app/investments', url, stock);
+		expect(isHeadedTo(to(href), href)).toBe(true);
+		expect(isHeadedTo(to(href), allHoldingsHref('/app/investments', url))).toBe(false);
+	});
+
+	it('never matches another origin', () => {
+		expect(isHeadedTo(to(acme), `http://elsewhere.invalid${acme}`)).toBe(false);
 	});
 });
