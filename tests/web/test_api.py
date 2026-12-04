@@ -1532,6 +1532,56 @@ def test_portfolio_performance_serializes_series_and_history_bounds(client: Test
     assert none_accts["history_last"] == perf["history_last"]
 
 
+def test_portfolio_performance_api_serializes_interest_fees_and_cash_fx_slices(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        ibkr(
+            spent(
+                "25",
+                day(8),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.INTEREST,
+                category=categories.INTEREST,
+            ),
+            spent(
+                "-5",
+                day(12),
+                account="IBKR USD",
+                currency="USD",
+                kind=Kind.COMMISSION,
+                category=categories.FEES,
+            ),
+        ),
+    )
+    rate(conn, "USD", day(1, 8), "0.90")
+    rate(conn, "USD", day(20), "0.95")
+    conn.close()
+
+    local = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    resp = local.get("/api/portfolio-performance", params={"range": "all"})
+    assert resp.status_code == 200
+    perf = resp.json()["performance"]
+    by_kind = {item["kind"]: item for item in perf["by_holding"]}
+    assert set(by_kind) == {"interest", "fees", "cash"}
+    assert by_kind["interest"]["name"] == "Interest"
+    assert by_kind["interest"]["gain"] == "22.50"
+    assert by_kind["fees"]["name"] == "Fees"
+    assert by_kind["fees"]["gain"] == "-4.50"
+    assert by_kind["cash"]["name"] == "Cash & FX"
+    for item in by_kind.values():
+        assert item["twr"] is None
+        assert item["returns"] == []
+    assert sum(Decimal(item["gain"]) for item in perf["by_holding"]) == Decimal(
+        perf["totals"]["gain"]
+    )
+
+
 def test_options_in_holdings_and_detail_api_and_excluded_from_logos(tmp_path: Path) -> None:
     path = tmp_path / "scrooge.db"
     conn = db.connect(path)

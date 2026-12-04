@@ -224,6 +224,10 @@ export function sliceLabel(
 			return t('asset.Bills');
 		case 'trading':
 			return t('investments.perfTrading');
+		case 'interest':
+			return t('investments.perfInterest');
+		case 'fees':
+			return t('investments.perfFees');
 		case 'cash':
 			return t('investments.perfCash');
 		case 'others':
