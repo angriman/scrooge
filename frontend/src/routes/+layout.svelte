@@ -141,13 +141,10 @@
 		<div
 			class="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 sm:px-6"
 		>
-			<a
-				href={resolve('/')}
-				class="-my-2 flex min-h-11 items-center gap-2 text-title font-medium text-ink sm:my-0 sm:min-h-0"
-			>
+			<span class="flex items-center gap-2 text-title font-medium text-ink">
 				<span class="size-3 rounded-[3px] bg-brand" aria-hidden="true"></span>
 				scrooge
-			</a>
+			</span>
 
 			<nav
 				aria-label={t('nav.pages')}
