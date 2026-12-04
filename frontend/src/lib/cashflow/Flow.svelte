@@ -6,10 +6,14 @@ its amount. When more went out than came in, the difference comes from savings; 
 back and refunds come in on the left, income groups that lost money go out on the right, so
 both sides of the middle always carry the same total. Hovering,
 tapping, or focusing a node or band highlights its path and shows its exact amount and share;
-the header button downloads the diagram as a 2× PNG matching the active theme.
+clicking one that stands for a single category opens its transactions over the range (on a
+phone, the first tap shows the figures and a second opens them), while one that merges several
+stays highlighted. The header button downloads the diagram as a 2× PNG matching the active
+theme.
 -->
 <script lang="ts">
 	import Download from '@lucide/svelte/icons/download';
+	import { goto } from '$app/navigation';
 	import { Chart, Svg } from 'layerchart';
 	import { Sankey } from 'layerchart/graph';
 	import { currencySymbol, money, percent, short } from '#lib/format/number.js';
@@ -36,6 +40,8 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 		colors: Map<string, string>;
 		/** Range identifier used for the downloaded PNG filename (e.g. `ytd`, `2025`). */
 		rangeSlug?: string;
+		/** The address of the range's transactions narrowed by `changes` (e.g. a category). */
+		transactions?: (changes: Record<string, string>) => string;
 		class?: string;
 	}
 
@@ -52,7 +58,7 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 	// Room at the top for the hub's label, which sits above the hub, off the bands.
 	const PADDING = { left: 120, right: 140, top: 22, bottom: 6 };
 
-	let { report, colors, rangeSlug, class: className }: Props = $props();
+	let { report, colors, rangeSlug, transactions, class: className }: Props = $props();
 
 	const graph = $derived(buildFlowGraph(report, colors));
 	const details = $derived(buildFlowDetails(report));
@@ -69,6 +75,8 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 	let containerWidth = $state(640);
 	let tooltipWidth = $state(168);
 	let tooltipHeight = $state(72);
+	// How the last node or band was reached: a touch first shows the figures, then opens.
+	let pointer = $state<'mouse' | 'touch' | 'keyboard'>('mouse');
 
 	$effect.pre(() => {
 		void report;
@@ -170,7 +178,37 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 		return detail ? nodeAnnouncement(detail) : id;
 	}
 
+	/** Where a node or band leads: the transactions of its one category, or nowhere. */
+	function hrefOf(id: string): string | null {
+		const category = details.get(id)?.category;
+		return category && transactions ? transactions({ category }) : null;
+	}
+
+	/** Whether a click on a node or band that leads somewhere goes there now: a touch first
+	 * shows its figures, as hovering does. */
+	function opensNow(id: string): boolean {
+		return pointer !== 'touch' || pinnedId === id;
+	}
+
+	function activate(event: MouseEvent, id: string) {
+		if (hrefOf(id) !== null && opensNow(id)) return; // the link goes there
+		event.preventDefault();
+		event.stopPropagation();
+		togglePin(id);
+	}
+
+	function activateBand(id: string) {
+		const href = hrefOf(id);
+		if (href !== null && opensNow(id)) void goto(href);
+		else togglePin(id);
+	}
+
 	const activeLines = $derived(activeDetail ? detailLines(activeDetail) : []);
+	const activeHint = $derived(
+		activeDetail && hrefOf(activeDetail.id) !== null
+			? t(pointer === 'touch' ? 'cashflow.flowTapToOpen' : 'cashflow.flowClickToOpen')
+			: null
+	);
 	const liveAnnouncement = $derived(activeDetail ? nodeAnnouncement(activeDetail) : '');
 
 	function enterTarget(event: PointerEvent, id: string) {
@@ -193,6 +231,8 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 	}
 
 	function onNodeKeydown(event: KeyboardEvent, id: string) {
+		pointer = 'keyboard';
+		if (event.key === 'Enter' && hrefOf(id) !== null) return; // the link goes there
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
 			togglePin(id);
@@ -219,6 +259,7 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 		if (event.key === 'Escape' && activeId !== null) clearActive();
 	}}
 	onpointerdown={(event) => {
+		pointer = event.pointerType === 'touch' ? 'touch' : 'mouse';
 		if (
 			pinnedId !== null &&
 			event.target instanceof Element &&
@@ -295,12 +336,7 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 											class="cursor-pointer"
 											onpointerenter={(event) => enterTarget(event, focusId)}
 											onpointerleave={(event) => leaveTarget(event, focusId)}
-											onpointerdown={(event) => {
-												if (event.button === 0) {
-													event.stopPropagation();
-													togglePin(focusId);
-												}
-											}}
+											onclick={() => activateBand(focusId)}
 										/>
 									{/each}
 									{#each nodes as node (node.id)}
@@ -332,76 +368,83 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 											y1,
 											side: isHub ? 'hub' : left ? 'left' : 'right'
 										})}
+										{@const href = hrefOf(node.id)}
 										<g
-											role="button"
-											tabindex="0"
-											aria-label={nodeAriaLabel(node.id)}
-											aria-pressed={pinnedId === node.id}
 											data-flow-node={node.id}
 											data-flow-interactive="true"
 											data-export-opacity="1"
 											opacity={isDimmed ? 0.28 : 1}
-											class="cursor-pointer outline-none transition-opacity duration-150 motion-reduce:transition-none"
-											onpointerenter={(event) => enterTarget(event, node.id)}
-											onpointerleave={(event) => leaveTarget(event, node.id)}
-											onclick={(event) => {
-												event.stopPropagation();
-												togglePin(node.id);
-											}}
-											onkeydown={(event) => onNodeKeydown(event, node.id)}
-											onfocus={(event) => {
-												focusedId = node.id;
-												focusVisible = event.currentTarget.matches(':focus-visible');
-											}}
-											onblur={() => {
-												if (focusedId === node.id) {
-													focusedId = null;
-													focusVisible = false;
-												}
-											}}
+											class="cursor-pointer transition-opacity duration-150 motion-reduce:transition-none"
 										>
-											<rect
-												x={hitX}
-												y={hitY}
-												width={hitWidth}
-												height={hitHeight}
-												fill="transparent"
-												data-export-ignore="true"
-											/>
-											{#if isFocused}
-												<rect
-													x={x0 - 2}
-													y={y0 - 2}
-													width={nodeWidth + 4}
-													height={nodeHeight + 4}
-													rx="3"
-													fill="none"
-													stroke="var(--focus)"
-													stroke-width="2"
-													data-export-ignore="true"
-													class="pointer-events-none"
-												/>
-											{/if}
-											<rect
-												x={x0}
-												y={y0}
-												width={nodeWidth}
-												height={nodeHeight}
-												fill={node.fill}
-												rx="2"
-											/>
-											<text
-												x={label.x}
-												y={label.y}
-												dy={label.dy}
-												text-anchor={label.anchor}
-												class="pointer-events-none fill-ink text-caption"
+											<!-- A node of one category is a link to its transactions; one of several, or of
+											none, is a button that keeps its path highlighted. -->
+											<svelte:element
+												this={href ? 'a' : 'g'}
+												{href}
+												role={href ? undefined : 'button'}
+												tabindex="0"
+												aria-label={nodeAriaLabel(node.id)}
+												aria-pressed={href ? undefined : pinnedId === node.id}
+												data-flow-href={href ?? undefined}
+												class="outline-none"
+												onpointerenter={(event: PointerEvent) => enterTarget(event, node.id)}
+												onpointerleave={(event: PointerEvent) => leaveTarget(event, node.id)}
+												onclick={(event: MouseEvent) => activate(event, node.id)}
+												onkeydown={(event: KeyboardEvent) => onNodeKeydown(event, node.id)}
+												onfocus={(event: FocusEvent) => {
+													focusedId = node.id;
+													focusVisible = (event.currentTarget as Element).matches(':focus-visible');
+												}}
+												onblur={() => {
+													if (focusedId === node.id) {
+														focusedId = null;
+														focusVisible = false;
+													}
+												}}
 											>
-												{node.label}
-												{#if node.id !== FLOW_IN}<tspan class="fill-ink-muted"
-														>{short(String(Math.round(node.value ?? 0)))}</tspan
-													>{/if}
-											</text>
+												<rect
+													x={hitX}
+													y={hitY}
+													width={hitWidth}
+													height={hitHeight}
+													fill="transparent"
+													data-export-ignore="true"
+												/>
+												{#if isFocused}
+													<rect
+														x={x0 - 2}
+														y={y0 - 2}
+														width={nodeWidth + 4}
+														height={nodeHeight + 4}
+														rx="3"
+														fill="none"
+														stroke="var(--focus)"
+														stroke-width="2"
+														data-export-ignore="true"
+														class="pointer-events-none"
+													/>
+												{/if}
+												<rect
+													x={x0}
+													y={y0}
+													width={nodeWidth}
+													height={nodeHeight}
+													fill={node.fill}
+													rx="2"
+												/>
+												<text
+													x={label.x}
+													y={label.y}
+													dy={label.dy}
+													text-anchor={label.anchor}
+													class="pointer-events-none fill-ink text-caption"
+												>
+													{node.label}
+													{#if node.id !== FLOW_IN}<tspan class="fill-ink-muted"
+															>{short(String(Math.round(node.value ?? 0)))}</tspan
+														>{/if}
+												</text>
+											</svelte:element>
 										</g>
 									{/each}
 								{/snippet}
@@ -436,6 +479,9 @@ the header button downloads the diagram as a 2× PNG matching the active theme.
 									<li>{line}</li>
 								{/each}
 							</ul>
+						{/if}
+						{#if activeHint}
+							<p class="mt-1 text-caption text-brand">{activeHint}</p>
 						{/if}
 					</div>
 				{/if}
