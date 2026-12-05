@@ -104,9 +104,9 @@ RULES = """rules:
 """
 # Closes in the instrument's currency on the first day, and their yearly drift and volatility.
 STOCKS = {
-    "WIDG": ("EUR", "54.20", 0.09, 0.14),
-    "VELO": ("EUR", "68.50", 0.10, 0.22),
-    "ACME": ("USD", "96.40", 0.12, 0.26),
+    "VWCE": ("EUR", "54.20", 0.09, 0.14),
+    "SAP": ("EUR", "68.50", 0.10, 0.22),
+    "AAPL": ("USD", "96.40", 0.12, 0.26),
     "GOOG": ("USD", "166.10", 0.24, 0.26),
 }
 FUNDS = {
@@ -130,7 +130,7 @@ RATES = {
     "GBP": ("1.1210", 0.00, 0.05),
     "JPY": ("0.0058", -0.02, 0.08),
 }
-INSTRUMENTS = "instruments:\n  WIDG: {tab: ETFs}\n"
+INSTRUMENTS = "instruments:\n  VWCE: {tab: ETFs}\n"
 
 
 def build(
@@ -681,15 +681,15 @@ _DAX_PUT_RATIO: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, 
 _EQUITY_SINGLES: Mapping[
     int, tuple[str, str, str, Literal["C", "P"], int, int, str, str, str | None]
 ] = {
-    2: ("ACME", "USD", "CBOE", "P", -1, -5, "2.60", "1.45", None),
-    5: ("ACME", "USD", "CBOE", "C", -1, 10, "2.15", "1.10", None),
-    8: ("VELO", "EUR", "DTB", "C", -1, 5, "1.85", "0.95", None),
-    12: ("ACME", "USD", "CBOE", "P", -1, -5, "2.70", "3.45", "3.85"),
-    17: ("VELO", "EUR", "DTB", "C", -1, 5, "2.05", "1.10", "0.70"),
-    18: ("ACME", "USD", "CBOE", "C", -1, 10, "2.40", "1.30", "0.75"),
-    20: ("ACME", "USD", "CBOE", "P", -1, -5, "2.80", "1.40", None),
-    MONTHS - 1: ("ACME", "USD", "CBOE", "C", -1, 10, "2.25", "1.35", None),
-    MONTHS: ("VELO", "EUR", "DTB", "C", -1, 5, "1.95", "1.05", None),
+    2: ("AAPL", "USD", "CBOE", "P", -1, -5, "2.60", "1.45", None),
+    5: ("AAPL", "USD", "CBOE", "C", -1, 10, "2.15", "1.10", None),
+    8: ("SAP", "EUR", "DTB", "C", -1, 5, "1.85", "0.95", None),
+    12: ("AAPL", "USD", "CBOE", "P", -1, -5, "2.70", "3.45", "3.85"),
+    17: ("SAP", "EUR", "DTB", "C", -1, 5, "2.05", "1.10", "0.70"),
+    18: ("AAPL", "USD", "CBOE", "C", -1, 10, "2.40", "1.30", "0.75"),
+    20: ("AAPL", "USD", "CBOE", "P", -1, -5, "2.80", "1.40", None),
+    MONTHS - 1: ("AAPL", "USD", "CBOE", "C", -1, 10, "2.25", "1.35", None),
+    MONTHS: ("SAP", "EUR", "DTB", "C", -1, 5, "1.95", "1.05", None),
 }
 _GOOG_CALL_CREDIT: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, str | None]]] = {
     9: (("3.20", "1.80", None), ("1.40", "0.65", None)),
@@ -707,8 +707,8 @@ _MES_CALL_RATIO: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str,
     MONTHS: (("46.00", "29.00", None), ("26.00", "13.00", None)),
 }
 _LEAPS: Mapping[int, tuple[str, str, str, int, int, int | None, str]] = {
-    4: ("VELO", "EUR", "DTB", 5, 14, 14, "5.40"),
-    16: ("ACME", "USD", "CBOE", 0, 15, None, "6.80"),
+    4: ("SAP", "EUR", "DTB", 5, 14, 14, "5.40"),
+    16: ("AAPL", "USD", "CBOE", 0, 15, None, "6.80"),
 }
 _MARGIN_START = 12
 _MARGIN_REPAY_MONTHS = frozenset({18, 22, 25})
@@ -753,7 +753,7 @@ class Broker:
             if (leg.close_idx == idx) or (leg.close_idx is None and start <= leg.expiry <= end)
         ]
         to_open = self._planned_options(idx, start)
-        usd_pick = "ACME" if start.month % 4 == 1 else "GOOG" if start.month % 4 == 3 else ""
+        usd_pick = "AAPL" if start.month % 4 == 1 else "GOOG" if start.month % 4 == 3 else ""
         forex = self._fx(idx, start, usd_pick, to_close, to_open)
         after_fx = dict(self.cash)
         trades: list[str] = []
@@ -829,20 +829,20 @@ class Broker:
                     "Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code"
                 ),
                 (
-                    "Financial Instrument Information,Data,Stocks,ACME,ACME CORP,1001,US0000000001,"
-                    "ACME,NYSE,1,COMMON,"
+                    "Financial Instrument Information,Data,Stocks,AAPL,APPLE INC,1001,US0378331005,"
+                    "AAPL,NASDAQ,1,COMMON,"
                 ),
                 (
-                    "Financial Instrument Information,Data,Stocks,WIDG,WIDGET WORLD ETF,1003,"
-                    "DE0000000002,WIDG,IBIS,1,ETF,"
+                    "Financial Instrument Information,Data,Stocks,VWCE,"
+                    "VANGUARD FTSE ALL-WORLD,1003,IE00BK5BQT80,VWCE,IBIS,1,ETF,"
                 ),
                 (
                     "Financial Instrument Information,Data,Stocks,GOOG,ALPHABET INC-CL C,1004,"
-                    "US0000000003,GOOG,NASDAQ,1,COMMON,"
+                    "US02079K1079,GOOG,NASDAQ,1,COMMON,"
                 ),
                 (
-                    "Financial Instrument Information,Data,Stocks,VELO,VELOX INDUSTRIE SE,1005,"
-                    "DE0000000004,VELO,IBIS,1,COMMON,"
+                    "Financial Instrument Information,Data,Stocks,SAP,SAP SE,1005,"
+                    "DE0007164600,SAP,IBIS,1,COMMON,"
                 ),
                 *self._option_info(active_options),
                 "",
@@ -1225,9 +1225,9 @@ class Broker:
         return rows
 
     def _buy_stocks(self, idx: int, start: date, usd_pick: str) -> list[str]:
-        buys: list[tuple[str, Decimal]] = [("WIDG", Decimal("0.55"))]
+        buys: list[tuple[str, Decimal]] = [("VWCE", Decimal("0.55"))]
         if start.month % 4 == 2:
-            buys.append(("VELO", Decimal("0.70")))
+            buys.append(("SAP", Decimal("0.70")))
         elif usd_pick:
             buys.append((usd_pick, Decimal("0.9")))
         trade_day = start.replace(day=15)
@@ -1256,13 +1256,13 @@ class Broker:
         return rows
 
     def _dividends(self, start: date) -> tuple[list[str], list[str]]:
-        if start.month % 3 != 0 or not self.held.get("WIDG"):
+        if start.month % 3 != 0 or not self.held.get("VWCE"):
             return [], []
         paid_on = start.replace(day=22)
-        gross = (self.held["WIDG"] * Decimal("0.34")).quantize(CENT)
+        gross = (self.held["VWCE"] * Decimal("0.34")).quantize(CENT)
         tax = -(gross * Decimal("0.15")).quantize(CENT)
         self.cash["EUR"] += gross + tax
-        what = "WIDG(DE0000000002) Cash Dividend EUR 0.34 per Share"
+        what = "VWCE(IE00BK5BQT80) Cash Dividend EUR 0.34 per Share"
         return (
             [f"Dividends,Data,EUR,{paid_on},{what} (Ordinary Dividend),{gross}"],
             [f"Withholding Tax,Data,EUR,{paid_on},{what} - Tax,{tax},"],
