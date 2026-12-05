@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { MonthRecap } from '#lib/types.js';
 import MonthSection from './MonthSection.svelte';
+import { hasArrivedAccounts, savingsRateDetails, showTwelveMonthRate } from './monthRecap.js';
 
 function makeRecap(overrides: Partial<MonthRecap> = {}): MonthRecap {
 	return {
@@ -46,28 +47,88 @@ afterEach(() => {
 	setLanguage('en');
 });
 
+describe('monthRecap helpers', () => {
+	it('hides trailing 12-month rate only for completed 12-month YTD periods', () => {
+		expect(showTwelveMonthRate({ ytd: false, months: 1, over: true })).toBe(true);
+		expect(showTwelveMonthRate({ ytd: true, months: 9, over: true })).toBe(true);
+		expect(showTwelveMonthRate({ ytd: true, months: 12, over: false })).toBe(true);
+		expect(showTwelveMonthRate({ ytd: true, months: 12, over: true })).toBe(false);
+	});
+
+	it('builds savings-rate popover details and respects salaryMetrics', () => {
+		const recap = makeRecap();
+		expect(savingsRateDetails(recap, true)).toEqual({
+			rate: '50%',
+			salaryRate: '53%',
+			twelveMonthRate: '42%',
+			twelveMonthSalaryRate: '45%'
+		});
+		expect(savingsRateDetails(recap, false)).toEqual({
+			rate: '50%',
+			salaryRate: null,
+			twelveMonthRate: '42%',
+			twelveMonthSalaryRate: null
+		});
+		expect(savingsRateDetails(makeRecap({ rate: null }), true)).toBeNull();
+		expect(
+			savingsRateDetails(makeRecap({ ytd: true, months: 12, over: true, rate_year: '50.0' }), true)
+		).toEqual({
+			rate: '50%',
+			salaryRate: '53%',
+			twelveMonthRate: null,
+			twelveMonthSalaryRate: null
+		});
+	});
+
+	it('detects non-zero arrived account balances', () => {
+		expect(hasArrivedAccounts({ arrived: '0.00' })).toBe(false);
+		expect(hasArrivedAccounts({ arrived: '2500.00' })).toBe(true);
+		expect(hasArrivedAccounts({ arrived: '-100.00' })).toBe(true);
+	});
+});
+
 describe('MonthSection.svelte rendering', () => {
-	it('omits the redundant moved subtitle, spreads 3 metrics in a responsive grid, and explains 12-month rate', () => {
+	it('renders a single-line attribution footer with Saved, clickable rate hint, and Markets and other', () => {
 		const { body } = render(MonthSection, {
 			props: { recap: makeRecap() }
 		});
 		expect(body).toContain('How net worth moved');
 		expect(body).not.toContain('What was saved, and what markets and everything else added');
-		expect(body).toContain('grid-cols-2');
-		expect(body).toContain('sm:grid-cols-3');
-		expect(body).not.toContain('sm:grid-cols-2');
-		expect(body).toContain('Saved');
-		expect(body).toContain('Savings rate');
-		expect(body).toContain('12-month rate');
-		expect(body).toContain(
-			'title="Trailing 12-month rolling savings rate (compared with the selected period)"'
-		);
-		// Preserves #312 Spending right-aligned vs usual header (now clickable ColumnHint)
+		expect(body).toContain('Saved:');
+		expect(body).toContain('(50%)');
+		expect(body).toContain('aria-label="Savings rate: 50%"');
+		expect(body).toContain('Markets and other:');
+		// No legacy 3-column KPI grid or hover-only title tooltip in the footer
+		expect(body).not.toContain('sm:grid-cols-3');
+		expect(body).not.toContain('title="Trailing 12-month rolling savings rate');
+		// Preserves Spending right-aligned vs usual clickable ColumnHint
 		expect(body).toContain('vs usual');
 		expect(body).toContain('Compared with the usual month (median of the 12 preceding months)');
 	});
 
-	it('hides 12-month rate and switches to sm:grid-cols-2 when full-year YTD spans 12 complete months', () => {
+	it('includes New accounts in the attribution footer only when arrived is non-zero', () => {
+		const withoutArrived = render(MonthSection, {
+			props: { recap: makeRecap({ arrived: '0.00' }) }
+		}).body;
+		expect(withoutArrived).not.toContain('New accounts:');
+
+		const withArrived = render(MonthSection, {
+			props: { recap: makeRecap({ arrived: '2500.00' }) }
+		}).body;
+		expect(withArrived).toContain('New accounts:');
+		expect(withArrived).toContain('Markets and other:');
+	});
+
+	it('omits the rate trigger when savings rate is null and omits Markets and other when history starts mid-period', () => {
+		const { body } = render(MonthSection, {
+			props: { recap: makeRecap({ rate: null, before: null, moved: null, other: null }) }
+		});
+		expect(body).toContain('Saved:');
+		expect(body).not.toContain('aria-label="Savings rate:');
+		expect(body).not.toContain('Markets and other:');
+	});
+
+	it('uses YTD vs-usual explanation when full-year YTD spans multiple months', () => {
 		const fullYearYtd = makeRecap({
 			ytd: true,
 			months: 12,
@@ -80,56 +141,22 @@ describe('MonthSection.svelte rendering', () => {
 		const { body } = render(MonthSection, {
 			props: { recap: fullYearYtd }
 		});
-		expect(body).toContain('sm:grid-cols-2');
-		expect(body).not.toContain('sm:grid-cols-3');
-		expect(body).not.toContain('12-month rate');
-		expect(body).toContain('Savings rate');
+		expect(body).toContain('(45%)');
 		expect(body).toContain(
 			'Compared with 12 usual months (each category’s median of the 12 preceding months)'
 		);
 	});
 
-	it('keeps 12-month rate visible for partial-year YTD and incomplete December YTD', () => {
-		const nineMonthYtd = render(MonthSection, {
-			props: {
-				recap: makeRecap({
-					ytd: true,
-					months: 9,
-					first: '2026-01-01',
-					last: '2026-09-30',
-					over: true
-				})
-			}
-		}).body;
-		expect(nineMonthYtd).toContain('sm:grid-cols-3');
-		expect(nineMonthYtd).toContain('12-month rate');
-
-		const incompleteDecYtd = render(MonthSection, {
-			props: {
-				recap: makeRecap({
-					ytd: true,
-					months: 12,
-					first: '2026-01-01',
-					last: '2026-12-15',
-					over: false
-				})
-			}
-		}).body;
-		expect(incompleteDecYtd).toContain('sm:grid-cols-3');
-		expect(incompleteDecYtd).toContain('12-month rate');
-	});
-
-	it('localizes 12-month rate tooltip and Spending vs abituale header in Italian', () => {
+	it('localizes the attribution footer, rate aria-label, and Spending vs abituale header in Italian', () => {
 		setLanguage('it');
 		const { body } = render(MonthSection, {
-			props: { recap: makeRecap() }
+			props: { recap: makeRecap({ arrived: '1500.00' }) }
 		});
 		expect(body).toContain('Variazione del patrimonio');
-		expect(body).not.toContain('Il risparmio del mese e il contributo di mercati e altro');
-		expect(body).toContain('Tasso a 12 mesi');
-		expect(body).toContain(
-			'title="Tasso di risparmio mobile degli ultimi 12 mesi (rispetto al periodo selezionato)"'
-		);
+		expect(body).toContain('Risparmiato:');
+		expect(body).toContain('aria-label="Tasso di risparmio: 50%"');
+		expect(body).toContain('Nuovi conti:');
+		expect(body).toContain('Mercati e altro:');
 		expect(body).toContain('vs abituale');
 	});
 });

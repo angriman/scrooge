@@ -147,6 +147,31 @@ describe('monthBridge', () => {
 		);
 	});
 
+	it('colors markets and other by sign while keeping endpoints and new accounts neutral', () => {
+		const positive = bridgeSteps({ ...withArrivals, other: '100', after: '810' }, 600);
+		expect(positive.map((step) => step.tone)).toEqual([
+			'end',
+			'gain',
+			'loss',
+			'arrived',
+			'gain',
+			'end'
+		]);
+
+		const negative = bridgeSteps({ ...withArrivals, other: '-150', after: '560' }, 600);
+		expect(negative.map((step) => step.tone)).toEqual([
+			'end',
+			'gain',
+			'loss',
+			'arrived',
+			'loss',
+			'end'
+		]);
+
+		const flat = bridgeSteps({ ...withArrivals, arrived: '0', other: '0', after: '310' }, 600);
+		expect(flat.map((step) => step.tone)).toEqual(['end', 'gain', 'loss', 'other', 'end']);
+	});
+
 	it('localizes the bridge steps and screen-reader text in Italian', () => {
 		setLanguage('it');
 		try {

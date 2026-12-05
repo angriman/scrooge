@@ -43,6 +43,8 @@ export function bridgeSteps(input: BridgeInput, width: number): BridgeStep[] {
 	const afterSpending = afterIncome - approximate(spent);
 	const afterArrivals = afterSpending + approximate(arrived);
 	const end = approximate(after);
+	const marketMove = approximate(other);
+	const marketTone: Tone = marketMove > 0 ? 'gain' : marketMove < 0 ? 'loss' : 'other';
 	const arrivals: BridgeStep[] =
 		approximate(arrived) !== 0
 			? [
@@ -76,13 +78,13 @@ export function bridgeSteps(input: BridgeInput, width: number): BridgeStep[] {
 		},
 		...arrivals,
 		{
-			// Its full name where there is room; the panel's note says what else it holds.
+			// Its full name where there is room; directional tone signals whether markets added or subtracted.
 			name: width < 420 ? t('bridge.marketsShort') : t('bridge.marketsAndOther'),
 			spoken: t('bridge.marketsAndOther'),
 			from: afterArrivals,
 			to: end,
 			label: shortSigned(other),
-			tone: 'other'
+			tone: marketTone
 		},
 		{ name: to, spoken: null, from: null, to: end, label: short(after), tone: 'end' }
 	];
