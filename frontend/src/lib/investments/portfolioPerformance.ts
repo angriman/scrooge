@@ -1,5 +1,5 @@
 import { assetColor, stableColorMap } from '#lib/design/data.js';
-import { sum } from '#lib/format/number.js';
+import { signed, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
 import type { Range } from '#lib/period.js';
@@ -182,8 +182,10 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 	const rest = slices.slice(limit);
 	const length = rest[0]?.values.length ?? 0;
 	const values: Amount[] = [];
+	const contributions: Amount[] = [];
 	for (let idx = 0; idx < length; idx++) {
 		values.push(sum(rest.map((item) => item.values[idx])));
+		contributions.push(sum(rest.map((item) => item.contributions[idx] ?? '0')));
 	}
 	const others: PortfolioSlice = {
 		key: 'others',
@@ -197,7 +199,8 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 		twr: null,
 		twr_since: null,
 		values,
-		returns: []
+		returns: [],
+		contributions
 	};
 	return [...kept, others];
 }
@@ -221,6 +224,10 @@ export function sliceLabel(
 			return t('asset.Bills');
 		case 'trading':
 			return t('investments.perfTrading');
+		case 'interest':
+			return t('investments.perfInterest');
+		case 'fees':
+			return t('investments.perfFees');
 		case 'cash':
 			return t('investments.perfCash');
 		case 'others':
@@ -329,6 +336,18 @@ export function shownTwrAt(
 		};
 	}
 	return { twr: null, twrSince: null };
+}
+
+/** `+3.2 pp`: what `slice` added to the portfolio's return by day `index`, or undefined on a
+ * day the portfolio has no return. */
+export function contributionAt(
+	report: PortfolioPerformanceReport,
+	slice: PortfolioSlice,
+	index: number
+): string | undefined {
+	const points = slice.contributions[index];
+	if (points === undefined || (report.returns[index] ?? null) === null) return undefined;
+	return t('investments.points', { value: signed(points, 1) });
 }
 
 export function shownTwr(

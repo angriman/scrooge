@@ -2,11 +2,12 @@
 
 import io
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from scrooge import networth, overview
+from scrooge import importing, networth, overview, portfolio, portfolio_performance, staging
 from scrooge.storage import db
 from tests import make_demo_db, make_dev_db
 
@@ -47,17 +48,139 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
         }
         uncategorized = conn.execute("SELECT 1 FROM transactions WHERE category_id IS NULL")
         assert not uncategorized.fetchall()
-    assert files[:2] == ("2024-10-01", "2026-09-30")
+    assert files[:2] == ("2024-08-01", "2026-07-31")
     assert files[2] == files[3]
     assert {"EUR", "USD"} <= currencies
     assert {part.name for part in shown.people} == {"Lukas", "Anna"}
     assert {part.name for part in shown.assets} == {
         networth.CASH,
+        networth.OPTIONS,
         networth.PENSION,
         networth.ETFS,
         networth.STOCKS,
     }
     assert f"net worth {shown.total:,.2f} EUR on {shown.day}" in said
+    assert "11 unimported synthetic statements" in said
+
+
+def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
+    tmp_path: Path,
+) -> None:
+    built, _ = build(tmp_path / "demo", tmp_path)
+    with db.reading(built.database) as conn:
+        instruments = conn.execute(
+            "SELECT symbol, currency, underlying, multiplier, put_call "
+            "FROM instruments WHERE type = 'option'"
+        ).fetchall()
+        effects = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT tr.position_effect FROM trades tr "
+                "JOIN instruments i ON i.id = tr.instrument_id "
+                "WHERE i.type = 'option'"
+            )
+        }
+        expired = conn.execute(
+            "SELECT count(*) FROM trades tr "
+            "JOIN instruments i ON i.id = tr.instrument_id "
+            "WHERE i.type = 'option' AND tr.position_effect = 'close' AND tr.price = '0'"
+        ).fetchone()[0]
+        closed_early = conn.execute(
+            "SELECT count(*) FROM trades tr "
+            "JOIN instruments i ON i.id = tr.instrument_id "
+            "WHERE i.type = 'option' AND tr.position_effect = 'close' AND tr.price != '0'"
+        ).fetchone()[0]
+        ratio_legs = conn.execute(
+            "SELECT count(*) FROM trades tr "
+            "JOIN instruments i ON i.id = tr.instrument_id "
+            "WHERE i.type = 'option' AND abs(CAST(tr.quantity AS INTEGER)) = 2"
+        ).fetchone()[0]
+        leaps_snapshots = conn.execute(
+            "SELECT i.symbol, count(DISTINCT p.date), count(DISTINCT p.price) "
+            "FROM positions p JOIN instruments i ON i.id = p.instrument_id "
+            "WHERE i.type = 'option' GROUP BY i.id HAVING count(DISTINCT p.date) >= 8"
+        ).fetchall()
+        negative_cash = conn.execute(
+            "SELECT count(*) FROM balances WHERE amount_nano < 0"
+        ).fetchone()[0]
+        held = portfolio.run(conn, currency="EUR")
+        perf = portfolio_performance.run(conn, currency="EUR", range_="all")
+    assert {row[2] for row in instruments} == {"ACME", "DAX", "GOOG", "MES", "VELO"}
+    assert {row[1] for row in instruments} == {"EUR", "USD"}
+    assert {row[4] for row in instruments} == {"call", "put"}
+    assert effects == {"open", "close"}
+    assert expired > 0
+    assert closed_early > 0
+    assert ratio_legs > 0
+    assert len(leaps_snapshots) == 2
+    assert all(distinct_prices > 1 for _, _, distinct_prices in leaps_snapshots)
+    assert negative_cash == 0
+    open_options = [p for p in held.positions if p.option is not None]
+    assert len(open_options) == 4
+    assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
+    assert any(p.quantity == Decimal(-2) for p in open_options)
+    assert any(p.quantity == Decimal(1) for p in open_options)
+    holding_names = {s.name for s in perf.by_holding}
+    assert {
+        "ACME",
+        "ACME options",
+        "DAX options",
+        "GOOG",
+        "GOOG options",
+        "MES options",
+        "VELO",
+        "VELO options",
+    } <= holding_names
+
+
+def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> None:
+    folder = tmp_path / "demo"
+    built, _ = build(folder, tmp_path)
+    to_import = folder / make_demo_db.TO_IMPORT
+    lukas_files = sorted((to_import / "Lukas").iterdir())
+    anna_files = sorted((to_import / "Anna").iterdir())
+    assert [p.name for p in lukas_files] == [
+        "IBKR 2026-08.csv",
+        "IBKR 2026-09.csv",
+        "Migros 2026-08.csv",
+        "Migros 2026-09.csv",
+        "Revolut 2026-08.tsv",
+        "Revolut 2026-09.tsv",
+    ]
+    assert [p.name for p in anna_files] == [
+        "Migros 2026-08.csv",
+        "Migros 2026-09.csv",
+        "Revolut 2026-08.tsv",
+        "Revolut 2026-09.tsv",
+        "finpension.tsv",
+    ]
+    setup = importing.Setup([built.rules], built.instruments, make_dev_db._people(), {})
+    conn = db.connect(built.database)
+    try:
+        for owner, files in (("Lukas", lukas_files), ("Anna", anna_files)):
+            found = importing.stage(
+                conn, built.database, importing.read(owner, files, setup), setup, NOW
+            )
+            assert not found.refused
+            assert found.staged is not None
+            assert not found.staged.uncategorized
+            staging.commit_with_copy(conn, built.database, owner=owner, now=NOW)
+        span = conn.execute(
+            "SELECT min(period_start), max(period_end), count(*), count(committed_at) "
+            "FROM statement_files"
+        ).fetchone()
+        negative_cash = conn.execute(
+            "SELECT count(*) FROM balances WHERE amount_nano < 0"
+        ).fetchone()[0]
+        held = portfolio.run(conn, currency="EUR")
+    finally:
+        conn.close()
+    assert span[:2] == ("2024-08-01", "2026-09-30")
+    assert span[2] == span[3]
+    assert negative_cash == 0
+    open_options = [p for p in held.positions if p.option is not None]
+    assert len(open_options) == 3
+    assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
 
 
 def test_the_same_on_every_run(tmp_path: Path) -> None:

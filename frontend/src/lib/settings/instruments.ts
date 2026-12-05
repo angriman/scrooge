@@ -33,6 +33,17 @@ export function draftFromEntry(entry: InstrumentConfigEntry): InstrumentDraft {
 	};
 }
 
+export function draftFromKnown(item: KnownInstrumentInfo): InstrumentDraft {
+	return {
+		symbol: item.symbol,
+		tab: '',
+		ticker: '',
+		maturity: item.maturity ?? '',
+		price_symbol: item.price_symbol ?? '',
+		unpriced: false
+	};
+}
+
 export function hasAnyMetadata(draft: InstrumentDraft): boolean {
 	return Boolean(
 		draft.tab.trim() ||

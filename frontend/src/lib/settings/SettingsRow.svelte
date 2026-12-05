@@ -9,18 +9,32 @@ buttons, and an optional footer slot.
 
 	interface Props {
 		leading?: Snippet;
+		/** Vertical alignment between `leading` and main content (default `'baseline'`). */
+		align?: 'baseline' | 'center';
 		children: Snippet;
 		actions?: Snippet;
 		footer?: Snippet;
 		class?: string;
 	}
 
-	let { leading, children, actions, footer, class: className }: Props = $props();
+	let {
+		leading,
+		align = 'baseline',
+		children,
+		actions,
+		footer,
+		class: className
+	}: Props = $props();
 </script>
 
 <li class={cn('group py-2.5', className)}>
 	<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:flex-nowrap">
-		<div class="flex min-w-0 flex-1 items-baseline gap-3">
+		<div
+			class={cn(
+				'flex min-w-0 flex-1 gap-3',
+				align === 'center' ? 'items-center' : 'items-baseline'
+			)}
+		>
 			{#if leading}
 				<div class="shrink-0">{@render leading()}</div>
 			{/if}

@@ -10,6 +10,7 @@ import {
 	accountsButtonLabel,
 	accountsParamFor,
 	choiceState,
+	contributionAt,
 	isAllSelection,
 	isDefaultSelection,
 	parseTop,
@@ -38,6 +39,7 @@ function makeSlice(
 		twr_since: null,
 		values: ['0.00', '0.00'],
 		returns: [],
+		contributions: [],
 		...overrides
 	};
 }
@@ -240,21 +242,40 @@ describe('portfolioPerformance helpers', () => {
 				kind: 'holding',
 				symbol: 'BBB',
 				gain: '40.25',
-				values: ['0.00', '10.10', '40.25']
+				values: ['0.00', '10.10', '40.25'],
+				contributions: ['0.00', '1.01', '4.03']
+			}),
+			makeSlice({
+				key: 'interest',
+				kind: 'interest',
+				name: 'Interest',
+				gain: '12.00',
+				values: ['0.00', '4.00', '12.00'],
+				contributions: ['0.00', '0.40', '1.20']
+			}),
+			makeSlice({
+				key: 'fees',
+				kind: 'fees',
+				name: 'Fees',
+				gain: '-6.00',
+				values: ['0.00', '-2.00', '-6.00'],
+				contributions: ['0.00', '-0.20', '-0.60']
 			}),
 			makeSlice({
 				key: 'c',
 				kind: 'cash',
-				name: 'Cash',
+				name: 'Cash & FX',
 				gain: '-5.05',
-				values: ['0.00', '-2.00', '-5.05']
+				values: ['0.00', '-2.00', '-5.05'],
+				contributions: ['0.00', '-0.20', '-0.51']
 			})
 		];
 		const cut = topSlices(items, 2);
 		expect(cut.map((s) => s.key)).toEqual(['a', 't', 'others']);
-		expect(cut[2].values).toEqual(['0.00', '8.10', '35.20']);
-		expect(cut[2].gain).toBe('35.20');
+		expect(cut[2].values).toEqual(['0.00', '10.10', '41.20']);
+		expect(cut[2].gain).toBe('41.20');
 		expect(cut[2].returns).toEqual([]);
+		expect(cut[2].contributions).toEqual(['0.00', '1.01', '4.12']);
 
 		const colors = sliceColors(cut);
 		expect(colors.get('others')).toBe('var(--data-other)');
@@ -269,6 +290,34 @@ describe('portfolioPerformance helpers', () => {
 		const assetAssigned = sliceColors(etfAndCash);
 		expect(assetAssigned.get('h:widg')).toBe('var(--asset-etfs)');
 		expect(assetAssigned.get('cash')).toBe('var(--asset-cash)');
+		const allColors = sliceColors(items);
+		expect(allColors.get('interest')).toMatch(/^var\(--data-\d+\)$/);
+		expect(allColors.get('fees')).toMatch(/^var\(--data-\d+\)$/);
+		expect(allColors.get('interest')).not.toBe(allColors.get('fees'));
+	});
+
+	it('writes a slice contribution in percentage points on days the portfolio has a return', () => {
+		setLanguage('en');
+		const report = { returns: [null, '0.00', '4.10'] } as unknown as PortfolioPerformanceReport;
+		const slice = makeSlice({
+			key: 'a',
+			kind: 'holding',
+			contributions: ['0.00', '0.00', '3.25']
+		});
+		expect(contributionAt(report, slice, 2)).toBe('+3.2 pp');
+		expect(contributionAt(report, slice, 1)).toBe('+0.0 pp');
+		expect(contributionAt(report, slice, 0)).toBeUndefined();
+		expect(contributionAt(report, makeSlice({ key: 'b', kind: 'cash' }), 2)).toBeUndefined();
+		expect(
+			contributionAt(
+				report,
+				makeSlice({ key: 'c', kind: 'cash', contributions: ['0', '0', '-1.04'] }),
+				2
+			)
+		).toBe('−1.0 pp');
+		setLanguage('it');
+		expect(contributionAt(report, slice, 2)).toBe('+3.2 p.p.');
+		setLanguage('en');
 	});
 
 	it('builds localized slice labels and resolves headline TWR on legend filtering', () => {
@@ -306,11 +355,24 @@ describe('portfolioPerformance helpers', () => {
 
 		const shares = makeSlice({ key: 'h3', kind: 'holding', symbol: 'WIDG', asset: 'ETFs' });
 		const options = makeSlice({ key: 'h4', kind: 'holding', symbol: 'WIDG', asset: 'Options' });
-		expect(sliceLabel(shares, [shares, options], false)).toBe('WIDG');
-		expect(sliceLabel(options, [shares, options], false)).toBe('WIDG options');
+		const interest = makeSlice({ key: 'interest', kind: 'interest', name: 'Interest' });
+		const fees = makeSlice({ key: 'fees', kind: 'fees', name: 'Fees' });
+		const cash = makeSlice({ key: 'cash', kind: 'cash', name: 'Cash & FX' });
+		const special = [shares, options, interest, fees, cash];
+		expect(sliceLabel(shares, special, false)).toBe('WIDG');
+		expect(sliceLabel(options, special, false)).toBe('WIDG options');
+		expect(sliceLabel(interest, special, false)).toBe('Interest');
+		expect(sliceLabel(fees, special, false)).toBe('Fees');
+		expect(sliceLabel(cash, special, false)).toBe('Cash & FX');
 		setLanguage('it');
-		expect(sliceLabel(options, [shares, options], false)).toBe('Opzioni WIDG');
-		setLanguage('en');
+		try {
+			expect(sliceLabel(options, special, false)).toBe('Opzioni WIDG');
+			expect(sliceLabel(interest, special, false)).toBe('Interessi');
+			expect(sliceLabel(fees, special, false)).toBe('Commissioni');
+			expect(sliceLabel(cash, special, false)).toBe('Liquidità e cambi');
+		} finally {
+			setLanguage('en');
+		}
 
 		const report: PortfolioPerformanceReport = {
 			currency: 'CHF',

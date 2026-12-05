@@ -16,6 +16,7 @@ import {
 import type {
 	Holdings,
 	InvestmentCosts,
+	InvestmentDebt,
 	InvestmentIncome,
 	InvestmentPensions,
 	InvestmentPerformance,
@@ -51,6 +52,7 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		return {
 			held: null,
 			pensions: null,
+			debt: null,
 			performance: null,
 			portfolioPerf: null,
 			portfolioPerfLoader: null,
@@ -106,13 +108,15 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		})
 	);
 
-	const [held, pensions] = await Promise.all([
+	const [held, pensions, debt] = await Promise.all([
 		get<Holdings>(fetch, '/api/holdings', asked),
-		get<InvestmentPensions>(fetch, '/api/pensions', asked)
+		get<InvestmentPensions>(fetch, '/api/pensions', asked),
+		get<InvestmentDebt>(fetch, '/api/debt', pick(url, ['owner', 'currency', 'range']))
 	]);
 	return {
 		held,
 		pensions,
+		debt,
 		performance,
 		portfolioPerf,
 		portfolioPerfLoader,

@@ -27,6 +27,7 @@
 	import Costs from '#lib/investments/Costs.svelte';
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
+	import MarginDebt from '#lib/investments/MarginDebt.svelte';
 	import Pensions from '#lib/investments/Pensions.svelte';
 	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
 	import * as returns from '#lib/investments/performance.js';
@@ -65,6 +66,7 @@
 
 	const held = $derived(data.held?.holdings ?? null);
 	const pensions = $derived(data.pensions?.pensions ?? null);
+	const debtReport = $derived(data.debt?.debt ?? null);
 
 	// Performance by account and the first portfolio performance stream in after the page opens.
 	// Until the current load's answer lands, the last one shown stays (dimmed), or a placeholder
@@ -298,6 +300,7 @@
 		...new Set([
 			...(data.held?.errors ?? []),
 			...(data.pensions?.errors ?? []),
+			...(data.debt?.errors ?? []),
 			...(perfNow?.value?.errors ?? []),
 			...(perfNow?.error ? [perfNow.error] : []),
 			...(activePortfolioPerf?.errors ?? []),
@@ -383,6 +386,7 @@
 	const heroShown = $derived(showHero || heroPlaceholder);
 	const hasSecurities = $derived(Boolean(held && held.day && held.holdings.length > 0));
 	const hasPensions = $derived(Boolean(pensions?.day && pensions.pensions.length > 0));
+	const hasDebt = $derived(Boolean(debtReport?.active));
 	const showBills = $derived(Boolean(held && held.ladder.length >= 2 && held.ladder_day));
 
 	const holdingQuery = $derived(detailOf(here(), 'holding'));
@@ -517,7 +521,7 @@
 			<Costs costs={data.costs.sent?.costs ?? null} unavailable={data.costs.unavailable} {owner} />
 		{/if}
 	{/if}
-{:else if !heroShown && !hasSecurities && !hasPensions}
+{:else if !heroShown && !hasSecurities && !hasPensions && !hasDebt}
 	{#if !errors.length}
 		{#if held && held.day}
 			<EmptyState
@@ -746,6 +750,11 @@
 				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
 			{/if}
 		</div>
+	{/if}
+
+	<!-- 4b. Margin & Debt (hidden automatically when unused) -->
+	{#if hasDebt && debtReport}
+		<MarginDebt report={debtReport} {owner} {people} />
 	{/if}
 
 	<!-- 5. Accounts performance breakdown table -->

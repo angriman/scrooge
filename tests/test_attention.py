@@ -251,3 +251,14 @@ def test_dismissed_recurring_payment_is_excluded_from_changes(database: Path) ->
     with db.reading(database) as conn:
         restored = attention.changes(conn, owner=OWNER, currency="CHF")
     assert [c.found.name for c in restored.changes] == ["Cloudy", "Gymly"]
+
+
+def test_a_payment_back_in_its_pocket_currency_is_not_a_rise() -> None:
+    # A EUR price paid from the CHF pocket for two months, then again from the EUR one: the
+    # CHF amounts are another currency, not a price.
+    found = _recurrence(["-9.99", "-9.40", "-9.40", "-9.99", "-9.99"], through=date(2026, 8, 10))
+    rows = [
+        replace(row, currency="EUR", account="Wallet EUR") if row.amount == D("-9.99") else row
+        for row in found.rows
+    ]
+    assert attention._changed(replace(found, rows=tuple(rows)), date(2026, 8, 10)) is None

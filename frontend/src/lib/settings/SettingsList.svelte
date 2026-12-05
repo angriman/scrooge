@@ -8,15 +8,17 @@ a bordered `<Panel>` without inverting card elevation.
 	import { cn } from '#lib/ui/cn.js';
 
 	interface Props {
+		as?: 'ul' | 'ol';
 		variant?: 'card' | 'plain';
 		children: Snippet;
 		class?: string;
 	}
 
-	let { variant = 'card', children, class: className }: Props = $props();
+	let { as = 'ul', variant = 'card', children, class: className }: Props = $props();
 </script>
 
-<ul
+<svelte:element
+	this={as}
 	class={cn(
 		'divide-y divide-line',
 		variant === 'card' && 'rounded-panel border border-line bg-sunken/35 px-3',
@@ -24,4 +26,4 @@ a bordered `<Panel>` without inverting card elevation.
 	)}
 >
 	{@render children()}
-</ul>
+</svelte:element>

@@ -7,9 +7,9 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 
 from scrooge import benchmark, categories, networth, payouts, query
 from scrooge.models import CERTIFICATE_SOURCES
@@ -35,6 +35,8 @@ from scrooge.performance import (
     Days,
     Point,
     Prepared,
+    contribution_weights,
+    contributions,
     floors,
     measure,
     on_day,
@@ -58,8 +60,11 @@ SLICE_ACCOUNT = "account"
 SLICE_HOLDING = "holding"
 SLICE_BILLS = "bills"
 SLICE_TRADING = "trading"
+SLICE_INTEREST = "interest"
+SLICE_FEES = "fees"
 SLICE_CASH = "cash"
 SLICE_OTHERS = "others"
+_DROPPABLE_ZERO_SLICES = frozenset({SLICE_CASH, SLICE_INTEREST, SLICE_FEES})
 
 ALL_ACCOUNTS = "*"
 DEFAULT_TOP = 5
@@ -128,6 +133,9 @@ class Slice:
     twr: Decimal | None = None
     twr_since: date | None = None
     returns: tuple[Decimal | None, ...] = ()
+    # cumulative percentage points of the portfolio's time-weighted return, day by day: those
+    # of every slice of a breakdown add up to the portfolio's return
+    contributions: tuple[Decimal, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +246,7 @@ class _SecurityBuckets:
     holding_series: dict[tuple[str, str, str], list[Series]]
     holding_flows: dict[tuple[str, str, str], list[_Flow]]
     bill_flows: list[_Flow]
+    bill_interest_ids: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,12 +275,17 @@ def top_slices(slices: Sequence[Slice], top: int = DEFAULT_TOP) -> tuple[Slice, 
         sum(day_values, Decimal(0)).quantize(_CENT)
         for day_values in zip(*(item.values for item in rest), strict=True)
     )
+    added = tuple(
+        sum(day_points, Decimal(0)).quantize(_CENT)
+        for day_points in zip(*(item.contributions for item in rest), strict=True)
+    )
     others = Slice(
         key=SLICE_OTHERS,
         kind=SLICE_OTHERS,
         name="Others",
         gain=combined[-1] if combined else _ZERO,
         values=combined,
+        contributions=added,
     )
     return (*kept, others)
 
@@ -682,9 +696,12 @@ def _compute(
     range_days = [base, *days[span.start + 1 : span.stop]]
     baselines, missing_baselines = _compute_baselines(conn, span, range_days, every, totals)
     series = _build_series(range_days, every, daily_returns, baselines)
-    account_slices = _build_account_slices(measured_accounts, span, rounded_total)
+    weights = contribution_weights(every.values, every.flows, late=every.late, floor=span.floor)
+    account_slices = _build_account_slices(measured_accounts, span, weights, daily_returns)
     kept_ids = {member for _, members, _ in measured_accounts for member in members}
-    holding_slices = _build_holding_slices(conn, span, kept_ids, exact_total, rounded_total)
+    holding_slices = _build_holding_slices(
+        conn, span, kept_ids, exact_total, weights, daily_returns=daily_returns
+    )
     notes = _pillar2_notes(measured_accounts)
     return PortfolioPerformance(
         currency=span.currency,
@@ -972,7 +989,8 @@ def _cumulative_gains(daily: Days) -> list[Decimal]:
 def _build_account_slices(
     measured_accounts: Sequence[tuple[AccountChoice, list[int], Days]],
     span: _Span,
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
+    daily_returns: Sequence[Decimal | None] | None = None,
 ) -> tuple[Slice, ...]:
     exact_items: list[_ExactSlice] = []
     for choice, _, daily in measured_accounts:
@@ -996,19 +1014,23 @@ def _build_account_slices(
                 returns=slice_returns,
             )
         )
-    return _finalize_slices(exact_items, rounded_total, drop_zero_cash=False)
+    return _finalize_slices(exact_items, weights, drop_zero_cash=False, daily_returns=daily_returns)
 
 
-def _build_holding_slices(
+def _build_holding_slices(  # noqa: PLR0913  # valuation context, kept accounts, totals, weights and returns
     conn: sqlite3.Connection,
     span: _Span,
     kept_ids: set[int],
     exact_total: Sequence[Decimal],
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
+    *,
+    daily_returns: Sequence[Decimal | None] | None = None,
 ) -> tuple[Slice, ...]:
     instruments = _load_instruments(conn)
     holding_series, bill_series = _partition_security_series(span, kept_ids, instruments)
-    holding_flows, bill_flows = _security_flows(conn, span, kept_ids, instruments, holding_series)
+    holding_flows, bill_flows, bill_interest_ids = _security_flows(
+        conn, span, kept_ids, instruments, holding_series
+    )
     exact_items: list[_ExactSlice] = []
     measured: dict[str, Days] = {}  # by slice key: returns are worked out only for those kept
     for (symbol, inst_currency, asset), item_series in sorted(holding_series.items()):
@@ -1041,16 +1063,16 @@ def _build_holding_slices(
                     exact=_cumulative_gains(daily_bills),
                 )
             )
-    trading_exact = _trading_gains(conn, span, kept_ids)
-    if any(trading_exact):
-        exact_items.append(
-            _ExactSlice(
-                key=SLICE_TRADING,
-                kind=SLICE_TRADING,
-                name="Trading",
-                exact=trading_exact,
-            )
-        )
+    trading_exact, interest_exact, fees_exact = _transaction_gains(
+        conn, span, kept_ids, bill_interest_ids
+    )
+    for kind, name, exact in (
+        (SLICE_TRADING, "Trading", trading_exact),
+        (SLICE_INTEREST, "Interest", interest_exact),
+        (SLICE_FEES, "Fees", fees_exact),
+    ):
+        if any(exact):
+            exact_items.append(_ExactSlice(key=kind, kind=kind, name=name, exact=exact))
     non_cash = (
         [
             sum(day_vals, Decimal(0))
@@ -1065,13 +1087,13 @@ def _build_holding_slices(
             _ExactSlice(
                 key=SLICE_CASH,
                 kind=SLICE_CASH,
-                name="Cash, interest & fees",
+                name="Cash & FX",
                 exact=cash_exact,
             )
         )
     folded = _fold_others(exact_items, MAX_TOP)
     kept = [_with_returns(item, measured.get(item.key), span) for item in folded]
-    return _finalize_slices(kept, rounded_total, drop_zero_cash=True)
+    return _finalize_slices(kept, weights, drop_zero_cash=True, daily_returns=daily_returns)
 
 
 def _fold_others(items: Sequence[_ExactSlice], limit: int) -> list[_ExactSlice]:
@@ -1155,7 +1177,7 @@ def _security_flows(
     kept_ids: set[int],
     instruments: Mapping[int, _Instrument],
     holding_series: dict[tuple[str, str, str], list[Series]],
-) -> tuple[dict[tuple[str, str, str], list[_Flow]], list[_Flow]]:
+) -> tuple[dict[tuple[str, str, str], list[_Flow]], list[_Flow], set[str]]:
     days = span.valued.days
     encoded_ids = json.dumps(sorted(kept_ids))
     trade_rows = conn.execute(
@@ -1198,7 +1220,7 @@ def _security_flows(
             holding_flows[key].append(flow)
     buckets = _SecurityBuckets(instruments, holding_series, holding_flows, bill_flows)
     _add_payout_flows(conn, span, kept_ids, buckets, unlotted_bills)
-    return holding_flows, bill_flows
+    return holding_flows, bill_flows, buckets.bill_interest_ids
 
 
 def _unlotted_bill_disposals(
@@ -1235,7 +1257,7 @@ def _add_payout_flows(
     }
     encoded_ids = json.dumps(sorted(kept_ids))
     rows = conn.execute(
-        "SELECT t.account_id, t.booking_date, t.currency, t.amount_nano, t.counterparty, "
+        "SELECT t.id, t.account_id, t.booking_date, t.currency, t.amount_nano, t.counterparty, "
         "c.key, t.split_of IS NOT NULL "
         "FROM transactions t JOIN categories c ON c.id = t.category_id "
         "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
@@ -1253,7 +1275,7 @@ def _add_payout_flows(
             categories.INTEREST,
         ),
     )
-    for account_id, day_text, row_ccy, nano, counterparty, cat_key, is_split in rows:
+    for txn_id, account_id, day_text, row_ccy, nano, counterparty, cat_key, is_split in rows:
         acct = span.accounts[int(account_id)]
         booked = date.fromisoformat(day_text)
         if booked > span.valued.through.get(acct.owner, days[-1]):
@@ -1273,6 +1295,7 @@ def _add_payout_flows(
                 and (acct.id, matched_symbol, booked) in lotted_bill_accts
             ):
                 buckets.bill_flows.append(_Flow(booked, ccy, -amount))
+                buckets.bill_interest_ids.add(str(txn_id))
             continue
         holder = (acct.owner, _holder_name(acct, raw_names, span.conflicts))
         targets = by_acct.get((acct.id, matched_symbol)) or by_holder.get((holder, matched_symbol))
@@ -1364,28 +1387,52 @@ def _has_range_activity(daily: Days) -> bool:
     return any(daily.values) or any(daily.flows[1:])
 
 
-def _trading_gains(conn: sqlite3.Connection, span: _Span, kept_ids: set[int]) -> list[Decimal]:
+def _cumulative(daily: Sequence[Decimal]) -> list[Decimal]:
+    result = [Decimal(0)]
+    running = Decimal(0)
+    for idx in range(1, len(daily)):
+        running += daily[idx]
+        result.append(running)
+    return result
+
+
+def _transaction_gains(
+    conn: sqlite3.Connection,
+    span: _Span,
+    kept_ids: set[int],
+    bill_interest_ids: set[str],
+) -> tuple[list[Decimal], list[Decimal], list[Decimal]]:
     days = span.valued.days
     first_in_range = span.first
+    length = (span.last - (first_in_range - _ONE_DAY)).days + 1
+    if not kept_ids:
+        return [Decimal(0)] * length, [Decimal(0)] * length, [Decimal(0)] * length
     encoded_ids = json.dumps(sorted(kept_ids))
     rows = conn.execute(
-        "SELECT t.account_id, t.booking_date, t.currency, t.amount_nano "
+        "SELECT t.id, t.account_id, t.booking_date, t.currency, t.amount_nano, t.kind "
         "FROM transactions t "
         "LEFT JOIN categories c ON c.id = t.category_id "
         "LEFT JOIN categories p ON p.id = c.parent_id "
         "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
         "AND t.booking_date BETWEEN ? AND ? "
         "AND t.amount_nano <> 0 "
-        "AND (t.kind = 'trading' OR (t.kind IN ('income', 'expense') "
-        "AND coalesce(p.key, c.key, '') = ?)) "
+        "AND ("
+        "t.kind = 'trading' "
+        "OR (t.kind IN ('income', 'expense') AND coalesce(p.key, c.key, '') = ?) "
+        "OR (t.kind = 'interest' AND t.split_of IS NULL) "
+        "OR t.kind = 'commission'"
+        ") "
         "AND (t.statement_file_id IS NULL OR EXISTS ("
         "SELECT 1 FROM statement_files sf WHERE sf.id = t.statement_file_id "
         "AND sf.committed_at IS NOT NULL))",
         (encoded_ids, first_in_range.isoformat(), span.last.isoformat(), categories.TRADING),
     )
-    length = (span.last - (first_in_range - _ONE_DAY)).days + 1
-    daily_pnl = [Decimal(0)] * length
-    for account_id, day_text, row_ccy, nano in rows:
+    daily_trading = [Decimal(0)] * length
+    daily_interest = [Decimal(0)] * length
+    daily_fees = [Decimal(0)] * length
+    for txn_id, account_id, day_text, row_ccy, nano, kind in rows:
+        if kind == "interest" and str(txn_id) in bill_interest_ids:
+            continue
         acct = span.accounts[int(account_id)]
         booked = date.fromisoformat(day_text)
         if booked > span.valued.through.get(acct.owner, days[-1]):
@@ -1395,31 +1442,63 @@ def _trading_gains(conn: sqlite3.Connection, span: _Span, kept_ids: set[int]) ->
             continue
         rate_idx = (booked - days[0]).days
         range_idx = (booked - first_in_range).days + 1
-        daily_pnl[range_idx] += on_day(from_nano(nano), ccy, span.currency, span.rates, rate_idx)
-    cumulative = [Decimal(0)]
-    running = Decimal(0)
-    for idx in range(1, length):
-        running += daily_pnl[idx]
-        cumulative.append(running)
-    return cumulative
+        converted = on_day(from_nano(nano), ccy, span.currency, span.rates, rate_idx)
+        if kind == "interest":
+            daily_interest[range_idx] += converted
+        elif kind == "commission":
+            daily_fees[range_idx] += converted
+        else:
+            daily_trading[range_idx] += converted
+    return (
+        _cumulative(daily_trading),
+        _cumulative(daily_interest),
+        _cumulative(daily_fees),
+    )
+
+
+def _share_day(exact: list[Decimal], target: Decimal | None) -> list[Decimal]:
+    if target is None:
+        return shared_out(exact, _CENT)
+    parts = [value.quantize(_CENT, rounding=ROUND_FLOOR) for value in exact]
+    missing = int((target - sum(parts, Decimal(0))) / _CENT)
+    lost_most = sorted(range(len(exact)), key=lambda n: parts[n] - exact[n])
+    for n in lost_most[:missing]:
+        parts[n] += _CENT
+    return parts
+
+
+def _shared_by_day(
+    per_item: Sequence[Sequence[Decimal]],
+    targets: Sequence[Decimal | None] | None = None,
+) -> list[tuple[Decimal, ...]]:
+    """Each item's figures to the cent, shared out day by day so that they add up to the
+    rounded total of the day."""
+    by_day = [
+        _share_day(list(day_values), None if targets is None else (targets[idx] or _ZERO))
+        for idx, day_values in enumerate(zip(*per_item, strict=True))
+    ]
+    return list(zip(*by_day, strict=True))
 
 
 def _finalize_slices(
     items: Sequence[_ExactSlice],
-    rounded_total: Sequence[Decimal],
+    weights: Sequence[Decimal],
     *,
     drop_zero_cash: bool,
+    daily_returns: Sequence[Decimal | None] | None = None,
 ) -> tuple[Slice, ...]:
     if not items:
         return ()
-    length = len(rounded_total)
-    by_day = [
-        shared_out([item.exact[day_idx] for item in items], _CENT) for day_idx in range(length)
-    ]
-    per_slice = list(zip(*by_day, strict=True))
+    per_slice = _shared_by_day([item.exact for item in items])
+    points = _shared_by_day([contributions(item.exact, weights) for item in items], daily_returns)
     slices: list[Slice] = []
-    for item, values in zip(items, per_slice, strict=True):
-        if drop_zero_cash and item.kind == SLICE_CASH and not any(values):
+    for item, values, added in zip(items, per_slice, points, strict=True):
+        if (
+            drop_zero_cash
+            and item.kind in _DROPPABLE_ZERO_SLICES
+            and not any(values)
+            and not any(added)
+        ):
             continue
         normalized = tuple(v + 0 for v in values)
         slices.append(
@@ -1436,6 +1515,7 @@ def _finalize_slices(
                 twr=item.twr,
                 twr_since=item.twr_since,
                 returns=item.returns,
+                contributions=tuple(point + 0 for point in added),
             )
         )
     slices.sort(key=lambda s: (s.kind == SLICE_OTHERS, -abs(s.gain), -s.gain, s.key))

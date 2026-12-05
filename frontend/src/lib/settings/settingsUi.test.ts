@@ -7,7 +7,29 @@ const here = dirname(fileURLToPath(import.meta.url));
 const srcRoot = resolve(here, '../..');
 const read = (rel: string) => readFileSync(resolve(srcRoot, rel), 'utf8');
 
-describe('Settings UX Part 1 architecture invariants', () => {
+const ALL_SETTINGS_PAGES = [
+	'routes/settings/categories/+page.svelte',
+	'routes/settings/rules/+page.svelte',
+	'routes/settings/people/+page.svelte',
+	'routes/settings/accounts/+page.svelte',
+	'routes/settings/currencies/+page.svelte',
+	'routes/settings/benchmarks/+page.svelte',
+	'routes/settings/instruments/+page.svelte',
+	'routes/settings/logos/+page.svelte',
+	'routes/settings/appearance/+page.svelte'
+] as const;
+
+const DIALOG_FORM_PAGES = [
+	'routes/settings/categories/+page.svelte',
+	'routes/settings/rules/+page.svelte',
+	'routes/settings/people/+page.svelte',
+	'routes/settings/accounts/+page.svelte',
+	'routes/settings/currencies/+page.svelte',
+	'routes/settings/benchmarks/+page.svelte',
+	'routes/settings/instruments/+page.svelte'
+] as const;
+
+describe('Settings UX architecture invariants', () => {
 	it('removes the redundant header subtitle and keeps a conditional read-only notice', () => {
 		const layout = read('routes/settings/+layout.svelte');
 		expect(layout).not.toContain('settings.subtitle');
@@ -17,29 +39,66 @@ describe('Settings UX Part 1 architecture invariants', () => {
 		expect(layout).toContain('settings.readOnlyBanner');
 	});
 
-	it('uses Dialog, ConfirmDialog, SettingsList, Button, and Field with zero window.confirm() or <details> in the 4 migrated sections', () => {
-		const pages = [
-			'routes/settings/categories/+page.svelte',
-			'routes/settings/rules/+page.svelte',
-			'routes/settings/people/+page.svelte',
-			'routes/settings/accounts/+page.svelte'
+	it('eliminates window.confirm(), <details>, and duplicated local style constants across all 9 Settings routes and shared controls', () => {
+		const auditedFiles = [
+			...ALL_SETTINGS_PAGES,
+			'lib/settings/CategoryRow.svelte',
+			'lib/settings/RuleRow.svelte',
+			'lib/holdings/LogoControl.svelte'
 		];
-		for (const file of pages) {
+		for (const file of auditedFiles) {
 			const content = read(file);
 			expect(content, file).not.toMatch(/\b(?:window\.)?confirm\s*\(/);
 			expect(content, file).not.toContain('<details');
+			expect(content, file).not.toMatch(/\bconst\s+(?:field|iconBtn|iconButton|quiet)\s*=/);
+		}
+	});
+
+	it('uses shared SettingsList, Dialog, ConfirmDialog, Button, and Field primitives across Settings', () => {
+		for (const file of ALL_SETTINGS_PAGES) {
+			const content = read(file);
+			expect(content, file).toContain('SettingsList');
+		}
+
+		for (const file of DIALOG_FORM_PAGES) {
+			const content = read(file);
 			expect(content, file).toContain('Dialog');
 			expect(content, file).toContain('ConfirmDialog');
-			expect(content, file).toContain('SettingsList');
 			expect(content, file).toContain('Button');
 			expect(content, file).toContain('Field');
 		}
 
+		for (const file of ['routes/settings/logos/+page.svelte', 'lib/holdings/LogoControl.svelte']) {
+			const content = read(file);
+			expect(content, file).toContain('ConfirmDialog');
+			expect(content, file).toContain('Button');
+		}
+
 		for (const row of ['lib/settings/CategoryRow.svelte', 'lib/settings/RuleRow.svelte']) {
 			const content = read(row);
-			expect(content, row).not.toMatch(/\b(?:window\.)?confirm\s*\(/);
 			expect(content, row).toContain('SettingsRow');
 			expect(content, row).toContain('Button');
+		}
+	});
+
+	it('preserves ordered list semantics on Currencies and Benchmarks via SettingsList', () => {
+		const settingsList = read('lib/settings/SettingsList.svelte');
+		expect(settingsList).toContain("as?: 'ul' | 'ol'");
+		expect(settingsList).toContain('<svelte:element');
+
+		expect(read('routes/settings/currencies/+page.svelte')).toContain('<SettingsList as="ol">');
+		expect(read('routes/settings/benchmarks/+page.svelte')).toContain('<SettingsList as="ol">');
+	});
+
+	it('clarifies browser-local vs scrooge.yaml persistence scopes on Appearance and Currencies', () => {
+		for (const file of [
+			'routes/settings/appearance/+page.svelte',
+			'routes/settings/currencies/+page.svelte'
+		]) {
+			const content = read(file);
+			expect(content, file).toContain('SettingsRow');
+			expect(content, file).toContain('settings.scopeBrowser');
+			expect(content, file).toContain('settings.scopeConfig');
 		}
 	});
 

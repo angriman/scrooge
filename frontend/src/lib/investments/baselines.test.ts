@@ -336,6 +336,7 @@ describe('investments page loader benchmark persistence', () => {
 		expect(result.held).not.toBeNull();
 		expect(result.pensions).not.toBeNull();
 		expect(requested.map((item) => new URL(item, 'http://127.0.0.1').pathname).sort()).toEqual([
+			'/api/debt',
 			'/api/holdings',
 			'/api/pensions',
 			'/api/performance',

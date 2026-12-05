@@ -22,10 +22,11 @@ def _row(  # a row is many fields; the tests vary these
     parent: str | None = categories.GROUP_HOME,
     currency: str = "CHF",
     account: str = "Migros",
+    owner: str = "Anna",
 ) -> Row:
     return Row(
         str(n),
-        "Anna",
+        owner,
         account,
         on,
         on,
@@ -403,3 +404,167 @@ def test_dismissed_group_ids_are_excluded_from_recurring() -> None:
         "5": "monthly",
         "6": "monthly",
     }
+
+
+def test_a_payment_taken_from_whichever_pocket_has_the_money_is_one_and_goes_on() -> None:
+    # A card pays a EUR subscription from its EUR pocket while it has funds and from its CHF
+    # pocket, at the day's rate, otherwise: the EUR payments thin out, but the payee was paid
+    # each month all along.
+    eur = [(n, 2024, n) for n in range(1, 13)] + [(13, 2025, 2), (14, 2025, 4)]
+    chf = [(15, 2025, 1), (16, 2025, 3)] + [(n, 2025, n - 12) for n in range(17, 25)]
+    chf += [(25, 2026, 1), (26, 2026, 2)]
+    rows = [
+        _row(n, date(y, m, 5), "-9.99", "Streamly", currency="EUR", account="Wallet EUR")
+        for n, y, m in eur
+    ]
+    rows += [
+        _row(n, date(y, m, 5), f"-9.{n + 10}", "Streamly", account="Wallet CHF") for n, y, m in chf
+    ]
+    rows.append(_row(90, date(2026, 2, 28), "-30", "Kiosk", account="Wallet EUR"))
+    (found,) = query.recurrences(rows)
+    assert (found.account, found.every, found.id, len(found.rows)) == (
+        "Wallet CHF",
+        "monthly",
+        "1",
+        26,
+    )
+    assert not found.ended
+    assert query.recurring(rows) == {str(n): "monthly" for n in range(1, 27)}
+    # A CHF price after a EUR one is not a price change.
+    later = [
+        *rows[:-1],
+        _row(30, date(2026, 3, 6), "-9.99", "Streamly", currency="EUR", account="Wallet EUR"),
+    ]
+    (moved,) = query.recurrences(later)
+    assert (moved.account, moved.latest.id) == ("Wallet EUR", "30")
+    assert moved.previous is None
+
+
+def test_two_payments_to_one_payee_from_two_accounts_side_by_side_stay_apart() -> None:
+    # Two plans of the same service, one per card, both paid each month.
+    first = [
+        _row(n, date(2026, m, 3), "-12", "Streamly", account="Card A")
+        for n, m in ((1, 1), (2, 2), (3, 3), (4, 4))
+    ]
+    second = [
+        _row(n, date(2026, m, 17), "-12", "Streamly", account="Card B")
+        for n, m in ((5, 1), (6, 2), (7, 3), (8, 4))
+    ]
+    found = query.recurrences([*first, *second])
+    assert sorted(each.account for each in found) == ["Card A", "Card B"]
+
+
+def test_a_monthly_and_a_yearly_payment_to_one_payee_stay_apart() -> None:
+    monthly = [
+        _row(n, date(2026, m, 3), "-12", "Streamly", account="Card A")
+        for n, m in ((1, 1), (2, 2), (3, 3), (4, 4))
+    ]
+    yearly = [
+        _row(n, date(y, 2, 3), "-99", "Streamly", account="Card B")
+        for n, y in ((5, 2023), (6, 2024), (7, 2025))
+    ]
+    found = query.recurrences([*monthly, *yearly])
+    assert sorted(each.every for each in found) == ["monthly", "yearly"]
+
+
+def test_a_short_plan_beside_a_long_one_on_another_account_stays_apart() -> None:
+    # Two years of a plan on one card, and three months of a second plan on another card at
+    # the same time: all the dates together are mostly a month apart, but the switches between
+    # the cards are not.
+    long = [
+        _row(
+            n, date(2024 + (n - 1) // 12, (n - 1) % 12 + 1, 3), "-12", "Streamly", account="Card A"
+        )
+        for n in range(1, 25)
+    ]
+    short = [
+        _row(n, date(2025, n - 30, 18), "-12", "Streamly", account="Card B") for n in (34, 35, 36)
+    ]
+    found = query.recurrences([*long, *short])
+    assert sorted((each.account, len(each.rows)) for each in found) == [
+        ("Card A", 24),
+        ("Card B", 3),
+    ]
+
+
+def test_a_short_plan_on_a_third_account_stays_apart_from_two_alternating_pockets() -> None:
+    def month(n: int, day: int = 5) -> date:
+        year, m = divmod(n - 1, 12)
+        return date(2021 + year, m + 1, day)
+
+    first = [
+        _row(n, month(n), "-9.99", "Streamly", currency="EUR", account="Wallet EUR")
+        for n in range(1, 39)
+        if n <= 24 or n % 2 == 1
+    ]
+    second = [
+        _row(n, month(n), "-9.50", "Streamly", account="Wallet CHF")
+        for n in range(25, 63)
+        if n >= 39 or n % 2 == 0
+    ]
+    third = [_row(100 + n, month(n, 20), "-12", "Streamly", account="Card C") for n in (60, 61, 62)]
+    found = query.recurrences([*first, *second, *third])
+    assert sorted((each.account, len(each.rows)) for each in found) == [
+        ("Card C", 3),
+        ("Wallet CHF", 62),
+    ]
+
+
+def test_a_split_payment_ends_once_both_accounts_stop_and_yearly_splits_follow_same_rule() -> None:
+    eur = [
+        _row(n, date(2025, m, 5), "-9.99", "Streamly", currency="EUR", account="Wallet EUR")
+        for n, m in enumerate((1, 2, 3), 1)
+    ]
+    chf = [
+        _row(n, date(2025, m, 5), "-9.50", "Streamly", account="Wallet CHF")
+        for n, m in enumerate((4, 5, 6), 4)
+    ]
+    later = [
+        _row(90, date(2025, 11, 1), "-20", "Kiosk", account="Wallet EUR"),
+        _row(91, date(2025, 11, 1), "-20", "Kiosk", account="Wallet CHF"),
+    ]
+    (stopped,) = query.recurrences([*eur, *chf, *later])
+    assert (stopped.account, stopped.ended, len(stopped.rows)) == ("Wallet CHF", True, 6)
+
+    yearly_a = [
+        _row(n, date(y, 3, 1), "-100", "Cloud", currency="EUR", account="Wallet EUR")
+        for n, y in ((10, 2022), (11, 2023))
+    ]
+    yearly_b = [
+        _row(n, date(y, 3, 2), "-95", "Cloud", account="Wallet CHF")
+        for n, y in ((12, 2024), (13, 2025))
+    ]
+    (yearly,) = query.recurrences([*yearly_a, *yearly_b])
+    assert (yearly.every, yearly.account, len(yearly.rows), yearly.previous) == (
+        "yearly",
+        "Wallet CHF",
+        4,
+        None,
+    )
+
+    concurrent_a = [
+        _row(n, date(y, 2, 1), "-100", "Club", account="Card A")
+        for n, y in ((20, 2023), (21, 2024), (22, 2025))
+    ]
+    concurrent_b = [
+        _row(n, date(y, 8, 1), "-100", "Club", account="Card B")
+        for n, y in ((23, 2023), (24, 2024), (25, 2025))
+    ]
+    both = query.recurrences([*concurrent_a, *concurrent_b])
+    assert sorted(each.account for each in both) == ["Card A", "Card B"]
+
+
+def test_different_owners_paying_the_same_payee_on_different_accounts_stay_apart() -> None:
+    anna = [
+        _row(n, date(2026, m, 5), "-12", "Streamly", account="Card A", owner="Anna")
+        for n, m in enumerate((1, 2, 3), 1)
+    ]
+    marco = [
+        _row(n, date(2026, m, 5), "-12", "Streamly", account="Card B", owner="Marco")
+        for n, m in enumerate((4, 5, 6), 4)
+    ]
+    found = query.recurrences([*anna, *marco])
+    assert sorted((each.owner, each.account) for each in found) == [
+        ("Anna", "Card A"),
+        ("Marco", "Card B"),
+    ]

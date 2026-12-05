@@ -1000,7 +1000,8 @@ export interface PortfolioAccountChoice {
 	sub_accounts?: PortfolioSubAccountChoice[];
 }
 
-export type PortfolioSliceKind = 'account' | 'holding' | 'bills' | 'trading' | 'cash' | 'others';
+export type PortfolioSliceKind =
+	'account' | 'holding' | 'bills' | 'trading' | 'interest' | 'fees' | 'cash' | 'others';
 
 export interface PortfolioSlice {
 	key: string;
@@ -1015,6 +1016,8 @@ export interface PortfolioSlice {
 	twr_since: Day | null;
 	values: Amount[];
 	returns: (Amount | null)[];
+	/** Cumulative percentage points of the portfolio's TWR, day by day: a breakdown's add up to it. */
+	contributions: Amount[];
 }
 
 export interface PortfolioPerformanceReport {
@@ -1382,6 +1385,8 @@ export interface Cost {
 	commissions: Amount;
 	/** Withheld from what investments paid. */
 	tax: Amount;
+	/** Margin debit interest charged on broker accounts. */
+	interest: Amount;
 	total: Amount;
 }
 
@@ -1465,5 +1470,66 @@ export interface PensionsReport {
  * rate. */
 export interface InvestmentPensions {
 	pensions: PensionsReport;
+	errors: string[];
+}
+
+/** Daily total broker margin debt in the display currency (src/scrooge/debt.py `DailyPoint`). */
+export interface DebtDailyPoint {
+	day: Day;
+	debt: Amount;
+}
+
+/** Monthly gross broker debit interest paid in the display currency. */
+export interface DebtMonthlyInterest {
+	/** `YYYY-MM`. */
+	month: string;
+	interest: Amount;
+}
+
+/** Margin debt and debit interest for one `(owner, account, currency)` sub-account. */
+export interface AccountDebt {
+	owner: string;
+	account: string;
+	currency: string;
+	current_debt_native: Amount;
+	current_debt: Amount;
+	interest_native: Amount;
+	interest: Amount;
+	/** Effective annualized rate in percent (native currency); null when debt-days <= 0. */
+	apr: Amount | null;
+	/** True when APR fell back to trailing 12M because the active range is shorter than 60 days. */
+	apr_trailing: boolean;
+}
+
+/** Broker margin debt, leverage, gross debit interest, and effective APR (`wire.debt_report`). */
+export interface DebtReport {
+	currency: string;
+	range: string;
+	first: Day | null;
+	last: Day | null;
+	/** True when there is broker debt or debit interest in range or trailing 12M. */
+	active: boolean;
+	current_debt: Amount;
+	gross_securities: Amount;
+	net_broker_cash: Amount;
+	net_broker_equity: Amount;
+	/** Loan-to-value (`current_debt / gross_securities`) in percent; null when securities <= 0. */
+	ltv: Amount | null;
+	/** Gross securities / net broker equity ratio; null when securities or equity <= 0. */
+	leverage: Amount | null;
+	interest_paid: Amount;
+	interest_trailing_12m: Amount;
+	/** Blended display-currency effective APR in percent; null when debt-days <= 0. */
+	apr: Amount | null;
+	/** True when APR fell back to trailing 12M due to short-range billing lag. */
+	apr_trailing: boolean;
+	daily: DebtDailyPoint[];
+	months: DebtMonthlyInterest[];
+	accounts: AccountDebt[];
+}
+
+/** `/api/debt`. `errors` names each currency whose sub-accounts were left out for want of a rate. */
+export interface InvestmentDebt {
+	debt: DebtReport;
 	errors: string[];
 }

@@ -6,14 +6,21 @@
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
+	import SettingsList from '#lib/settings/SettingsList.svelte';
+	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
 		addCurrency,
 		availableCurrencies,
 		moveCurrency,
 		removeCurrency
 	} from '#lib/settings/currencies.js';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import { controlClass } from '#lib/ui/field.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -22,7 +29,17 @@
 	let languageProblem = $state<string | null>(null);
 	let currencyProblem = $state<string | null>(null);
 	let savingCurrency = $state(false);
+
+	type CurrencyModal = { kind: 'add' } | { kind: 'confirm-remove'; code: string };
+
+	let modal = $state<CurrencyModal | null>(null);
+	let triggerRef = $state<HTMLElement | null>(null);
+	let addButtonRef = $state<HTMLButtonElement | null>(null);
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
 	let toAdd = $state('');
+
+	const returnFocus = () => triggerRef;
 
 	const languageNames: Record<Language, () => string> = {
 		en: () => t('settings.languageEn'),
@@ -51,6 +68,27 @@
 		}
 	});
 
+	function openAdd() {
+		if (!remaining.length) return;
+		triggerRef = addButtonRef;
+		toAdd = remaining[0] ?? '';
+		problem = null;
+		modal = { kind: 'add' };
+	}
+
+	function openRemove(code: string, trigger: HTMLElement | null) {
+		if (settings.table_currencies.length <= 1) return;
+		triggerRef = trigger;
+		problem = null;
+		modal = { kind: 'confirm-remove', code };
+	}
+
+	function closeModal() {
+		if (busy) return;
+		modal = null;
+		problem = null;
+	}
+
 	async function chooseLanguage(chosen: Language) {
 		if (chosen === getLanguage()) return;
 		languageProblem = null;
@@ -63,47 +101,58 @@
 		await invalidateAll();
 	}
 
-	async function updateCurrencies(patch: { currency?: string; table_currencies?: string[] }) {
-		if (!settings.editable || savingCurrency) return;
-		savingCurrency = true;
-		currencyProblem = null;
+	async function updateCurrencies(
+		patch: { currency?: string; table_currencies?: string[] },
+		inModal: boolean
+	): Promise<boolean> {
+		if (!settings.editable || savingCurrency || busy) return false;
+		if (inModal) {
+			busy = true;
+			problem = null;
+		} else {
+			savingCurrency = true;
+			currencyProblem = null;
+		}
 		try {
 			const done = await send('/api/settings/currencies', patch, data.session.token);
 			if (!done.ok) {
-				currencyProblem = errorMessage(done);
-				return;
+				const message = errorMessage(done);
+				if (inModal) problem = message;
+				else currencyProblem = message;
+				return false;
 			}
 			await invalidateAll();
+			return true;
 		} finally {
-			savingCurrency = false;
+			if (inModal) busy = false;
+			else savingCurrency = false;
 		}
 	}
 
 	function chooseDefaultCurrency(chosen: string) {
 		if (chosen === settings.currency) return;
-		void updateCurrencies({ currency: chosen });
+		void updateCurrencies({ currency: chosen }, false);
 	}
 
 	function moveColumn(index: number, delta: -1 | 1) {
 		const next = moveCurrency(settings.table_currencies, index, delta);
-		void updateCurrencies({ table_currencies: next });
+		void updateCurrencies({ table_currencies: next }, false);
 	}
 
-	function removeColumn(code: string) {
-		if (settings.table_currencies.length <= 1) return;
-		const next = removeCurrency(settings.table_currencies, code);
-		void updateCurrencies({ table_currencies: next });
-	}
-
-	function addColumn(event: SubmitEvent) {
+	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
-		if (!toAdd) return;
+		if (!toAdd || busy) return;
 		const next = addCurrency(settings.table_currencies, toAdd);
-		void updateCurrencies({ table_currencies: next });
+		const ok = await updateCurrencies({ table_currencies: next }, true);
+		if (ok) modal = null;
 	}
 
-	const iconButton =
-		'inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent sm:size-7';
+	async function confirmRemove() {
+		if (modal?.kind !== 'confirm-remove' || settings.table_currencies.length <= 1 || busy) return;
+		const next = removeCurrency(settings.table_currencies, modal.code);
+		const ok = await updateCurrencies({ table_currencies: next }, true);
+		if (ok) modal = null;
+	}
 </script>
 
 <svelte:head>
@@ -112,115 +161,136 @@
 
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.languageTitle')} note={t('settings.languageNote')}>
-		<div class="flex flex-wrap items-center gap-3">
-			<Segmented
-				label={t('settings.languageLabel')}
-				value={getLanguage()}
-				options={languageOptions}
-				onchange={chooseLanguage}
-			/>
-		</div>
+		{#snippet actions()}
+			<span
+				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+			>
+				{t('settings.scopeBrowser')}
+			</span>
+		{/snippet}
+
+		<SettingsList>
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.languageLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.languageRowHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.languageLabel')}
+						value={getLanguage()}
+						options={languageOptions}
+						onchange={chooseLanguage}
+					/>
+				{/snippet}
+			</SettingsRow>
+		</SettingsList>
+
 		{#if languageProblem}
-			<p class="mt-2 text-small text-loss" role="alert">{languageProblem}</p>
+			<p class="mt-3 text-small text-loss" role="alert">{languageProblem}</p>
 		{/if}
+
+		<p class="mt-4 text-caption text-ink-muted">{t('settings.languageHint')}</p>
 	</Panel>
 
 	<Panel title={t('settings.currenciesTitle')} note={t('settings.currenciesNote')}>
+		{#snippet actions()}
+			<span
+				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+			>
+				{t('settings.scopeConfig')}
+			</span>
+			{#if settings.editable && remaining.length}
+				<Button
+					bind:ref={addButtonRef}
+					variant="primary"
+					disabled={savingCurrency || busy}
+					onclick={openAdd}
+				>
+					<Plus class="size-3.5" aria-hidden="true" />
+					{t('settings.currencyAddDialogButton')}
+				</Button>
+			{/if}
+		{/snippet}
+
 		{#each settings.errors as error (error)}
 			<p class="mb-2 text-small text-caution" role="status">{error}</p>
 		{/each}
 
-		<div class="divide-y divide-line">
-			<div class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
-				<div class="min-w-0">
-					<p class="text-body font-medium text-ink">{t('settings.currencyDefault')}</p>
-					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDefaultHint')}</p>
-				</div>
-				<Segmented
-					label={t('settings.currencyDefault')}
-					value={settings.currency}
-					options={currencyOptions}
-					disabled={!settings.editable || savingCurrency}
-					onchange={chooseDefaultCurrency}
-				/>
+		<SettingsList>
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.currencyDefault')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDefaultHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.currencyDefault')}
+						value={settings.currency}
+						options={currencyOptions}
+						disabled={!settings.editable || savingCurrency || busy}
+						onchange={chooseDefaultCurrency}
+					/>
+				{/snippet}
+			</SettingsRow>
+		</SettingsList>
+
+		<div class="mt-5">
+			<div class="mb-2.5 min-w-0">
+				<p class="text-body font-medium text-ink">{t('settings.currencyTable')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyTableHint')}</p>
 			</div>
 
-			<div class="py-3 last:pb-0">
-				<div class="min-w-0">
-					<p class="text-body font-medium text-ink">{t('settings.currencyTable')}</p>
-					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyTableHint')}</p>
-				</div>
+			<SettingsList as="ol">
+				{#each settings.table_currencies as code, index (code)}
+					<SettingsRow>
+						{#snippet leading()}
+							<span class="inline-block w-4 text-right text-caption text-ink-muted tabular-nums">
+								{index + 1}
+							</span>
+						{/snippet}
 
-				<ol class="mt-3 divide-y divide-line rounded-panel border border-line bg-sunken/35 px-3">
-					{#each settings.table_currencies as code, index (code)}
-						<li class="flex items-center justify-between gap-3 py-2">
-							<div class="flex items-baseline gap-3">
-								<span class="w-4 text-right text-caption text-ink-muted tabular-nums">
-									{index + 1}
-								</span>
-								<span class="text-body font-medium text-ink">{code}</span>
-							</div>
+						<span class="text-body font-medium text-ink">{code}</span>
+
+						{#snippet actions()}
 							{#if settings.editable}
-								<div class="flex items-center gap-1">
-									<button
-										type="button"
-										class={iconButton}
-										aria-label={t('settings.currencyMoveUpAria', { code })}
-										disabled={savingCurrency || index === 0}
-										onclick={() => moveColumn(index, -1)}
-									>
-										<ArrowUp class="size-4" aria-hidden="true" />
-									</button>
-									<button
-										type="button"
-										class={iconButton}
-										aria-label={t('settings.currencyMoveDownAria', { code })}
-										disabled={savingCurrency || index === settings.table_currencies.length - 1}
-										onclick={() => moveColumn(index, 1)}
-									>
-										<ArrowDown class="size-4" aria-hidden="true" />
-									</button>
-									<button
-										type="button"
-										class={iconButton}
-										aria-label={t('settings.currencyRemoveAria', { code })}
-										title={settings.table_currencies.length <= 1
-											? t('settings.currencyKeepOneHint')
-											: t('accounts.remove')}
-										disabled={savingCurrency || settings.table_currencies.length <= 1}
-										onclick={() => removeColumn(code)}
-									>
-										<Trash class="size-4" aria-hidden="true" />
-									</button>
-								</div>
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t('settings.currencyMoveUpAria', { code })}
+									title={t('settings.currencyMoveUpAria', { code })}
+									disabled={savingCurrency || busy || index === 0}
+									onclick={() => moveColumn(index, -1)}
+								>
+									<ArrowUp class="size-4" aria-hidden="true" />
+								</Button>
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t('settings.currencyMoveDownAria', { code })}
+									title={t('settings.currencyMoveDownAria', { code })}
+									disabled={savingCurrency ||
+										busy ||
+										index === settings.table_currencies.length - 1}
+									onclick={() => moveColumn(index, 1)}
+								>
+									<ArrowDown class="size-4" aria-hidden="true" />
+								</Button>
+								<Button
+									variant="danger-ghost"
+									size="icon"
+									aria-label={t('settings.currencyRemoveAria', { code })}
+									title={settings.table_currencies.length <= 1
+										? t('settings.currencyKeepOneHint')
+										: t('accounts.remove')}
+									disabled={savingCurrency || busy || settings.table_currencies.length <= 1}
+									onclick={(event) => openRemove(code, event.currentTarget)}
+								>
+									<Trash class="size-4" aria-hidden="true" />
+								</Button>
 							{/if}
-						</li>
-					{/each}
-				</ol>
-
-				{#if settings.editable && remaining.length}
-					<form onsubmit={addColumn} class="mt-3 flex flex-wrap items-center gap-2">
-						<select
-							bind:value={toAdd}
-							disabled={savingCurrency}
-							aria-label={t('settings.currencyAddPlaceholder')}
-							class="h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8"
-						>
-							{#each remaining as code (code)}
-								<option value={code}>{code}</option>
-							{/each}
-						</select>
-						<button
-							type="submit"
-							disabled={savingCurrency || !toAdd}
-							class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line px-3 text-small text-ink hover:border-line-strong disabled:opacity-60 sm:h-8"
-						>
-							<Plus class="size-3.5" aria-hidden="true" />
-							{t('settings.currencyAddButton')}
-						</button>
-					</form>
-				{/if}
-			</div>
+						{/snippet}
+					</SettingsRow>
+				{/each}
+			</SettingsList>
 		</div>
 
 		{#if currencyProblem}
@@ -238,3 +308,58 @@
 		{/if}
 	</Panel>
 </div>
+
+<Dialog
+	open={modal?.kind === 'add'}
+	title={t('settings.currencyAddDialogTitle')}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+>
+	{#if modal?.kind === 'add'}
+		<form onsubmit={submitAdd} class="flex flex-col gap-4">
+			<Field label={t('settings.currencyAddLabel')}>
+				<select
+					bind:value={toAdd}
+					disabled={busy}
+					aria-label={t('settings.currencyAddPlaceholder')}
+					class={controlClass({ className: 'w-full' })}
+				>
+					{#each remaining as code (code)}
+						<option value={code}>{code}</option>
+					{/each}
+				</select>
+			</Field>
+
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button type="submit" variant="primary" disabled={busy || !toAdd}>
+					{busy ? t('settings.saving') : t('settings.currencyAddButton')}
+				</Button>
+			</div>
+		</form>
+	{/if}
+</Dialog>
+
+<ConfirmDialog
+	open={modal?.kind === 'confirm-remove'}
+	title={modal?.kind === 'confirm-remove'
+		? t('settings.currencyConfirmRemoveTitle', { code: modal.code })
+		: ''}
+	message={modal?.kind === 'confirm-remove'
+		? t('settings.currencyConfirmRemove', { code: modal.code })
+		: ''}
+	confirmLabel={t('accounts.remove')}
+	tone="danger"
+	{busy}
+	error={problem}
+	{returnFocus}
+	onconfirm={confirmRemove}
+	oncancel={closeModal}
+/>
