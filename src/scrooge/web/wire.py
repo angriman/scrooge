@@ -104,6 +104,8 @@ def ui_preferences(prefs: configfile.UIPreferences, *, editable: bool) -> JSON:
         "cashflow_salary_metrics": prefs.cashflow_salary_metrics,
         "securities_show_options": prefs.securities_show_options,
         "investments_compare": list(prefs.investments_compare),
+        "asset_palette": prefs.asset_palette,
+        "asset_colors": dict(prefs.asset_colors),
         "editable": editable,
     }
 

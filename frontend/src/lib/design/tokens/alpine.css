@@ -47,17 +47,26 @@
 	--data-8: var(--coral-600);
 	--data-other: var(--slate-550);
 
-	/* Asset classes, in the same three visual families as Night, deepened for daylight
-	 * contrast (Card debt wears --loss): cool blues for cash & short-term reserves, warm
-	 * earth/gold for retirement pensions, and stepped violet-to-plum for equities. */
-	--asset-cash: var(--sky-600);
-	--asset-bills: var(--cobalt-700);
-	--asset-pillar-3a: var(--amber-600);
-	--asset-pillar-2: var(--copper-700);
-	--asset-etfs: var(--violet-700);
-	--asset-funds: var(--orchid-650);
-	--asset-stocks: var(--plum-600);
-	--asset-options: var(--coral-600);
+	/* Asset palette slots (Classic default), deepened for daylight contrast. Alternate palettes
+	 * override `--palette-1`..`--palette-8` in `palettes.css`. */
+	--palette-1: var(--sky-600);
+	--palette-2: var(--cobalt-700);
+	--palette-3: var(--amber-600);
+	--palette-4: var(--copper-700);
+	--palette-5: var(--violet-700);
+	--palette-6: var(--orchid-650);
+	--palette-7: var(--plum-600);
+	--palette-8: var(--coral-600);
+
+	/* Asset classes (Card debt wears --loss): default slot mapping into the active palette. */
+	--asset-cash: var(--palette-1);
+	--asset-bills: var(--palette-2);
+	--asset-pillar-3a: var(--palette-3);
+	--asset-pillar-2: var(--palette-4);
+	--asset-etfs: var(--palette-5);
+	--asset-funds: var(--palette-6);
+	--asset-stocks: var(--palette-7);
+	--asset-options: var(--palette-8);
 
 	/* Liquidity buckets: warm orange for Liquid (active/available funds) and neutral slate for
 	 * Frozen (locked/inaccessible funds), both distinct from every asset class. */

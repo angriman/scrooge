@@ -1,9 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { ASSET_PALETTES, PALETTE_SLOTS } from './palettes.js';
 
 const paletteCss = readFileSync(new URL('./tokens/palette.css', import.meta.url), 'utf8');
 const nightCss = readFileSync(new URL('./tokens/night.css', import.meta.url), 'utf8');
 const alpineCss = readFileSync(new URL('./tokens/alpine.css', import.meta.url), 'utf8');
+const palettesCss = readFileSync(new URL('./tokens/palettes.css', import.meta.url), 'utf8');
 const themeCss = readFileSync(new URL('./tokens/theme.css', import.meta.url), 'utf8');
 const chartsDir = new URL('../charts/', import.meta.url);
 
@@ -176,5 +178,65 @@ describe('semantic colour tokens and WCAG contrast', () => {
 				expect(theme.vars.get('--liquidity-frozen')).toMatch(/^var\(--slate-/);
 			});
 		});
+	}
+});
+
+function parsePaletteBlock(css: string, paletteId: string, alpine: boolean): Map<string, string> {
+	const pattern = alpine
+		? new RegExp(
+				`\\[data-theme='alpine'\\]\\[data-palette='${paletteId}'\\],\\s*\\[data-theme='alpine'\\] \\[data-palette='${paletteId}'\\]\\s*\\{([^}]*)\\}`
+			)
+		: new RegExp(`(?:^|\\n)\\[data-palette='${paletteId}'\\]\\s*\\{([^}]*)\\}`);
+	const match = pattern.exec(css);
+	if (!match) {
+		throw new Error(
+			`Missing CSS block for ${paletteId} (${alpine ? 'Alpine' : 'Night'}) in palettes.css`
+		);
+	}
+	return parseVars(match[1]);
+}
+
+describe('selectable asset colour palettes in palettes.css', () => {
+	const PALETTE_TOKENS = PALETTE_SLOTS.map((slot) => `--palette-${slot}`);
+
+	for (const paletteId of ASSET_PALETTES) {
+		for (const theme of THEMES) {
+			it(`${paletteId} (${theme.name}) defines 8 distinct swatches and liquidity tokens meeting WCAG contrast`, () => {
+				const block = parsePaletteBlock(palettesCss, paletteId, theme.name === 'Alpine');
+				expect(block.size, `${paletteId} (${theme.name}) block`).toBeGreaterThanOrEqual(10);
+
+				const merged = new Map([...theme.vars, ...block]);
+				const hex = (token: string) => resolveHex(token, merged, paletteVars);
+				const reserved = new Set([
+					hex('--brand'),
+					hex('--gain'),
+					hex('--loss'),
+					hex('--data-other')
+				]);
+
+				const slotHexes = PALETTE_TOKENS.map((token) => hex(token));
+				expect(new Set(slotHexes).size).toBe(PALETTE_TOKENS.length);
+
+				const liquidHex = hex('--liquidity-liquid');
+				const frozenHex = hex('--liquidity-frozen');
+				expect(liquidHex).not.toBe(frozenHex);
+				expect(slotHexes).not.toContain(liquidHex);
+				expect(slotHexes).not.toContain(frozenHex);
+
+				for (const token of [...PALETTE_TOKENS, ...LIQUIDITY_TOKENS]) {
+					expect(reserved.has(hex(token)), `${paletteId} ${theme.name} ${token}`).toBe(false);
+					for (const surface of SURFACES) {
+						expect(
+							contrastRatio(hex(token), hex(surface)),
+							`${paletteId} ${theme.name} ${token} on ${surface}`
+						).toBeGreaterThanOrEqual(4.0);
+					}
+					expect(
+						contrastRatio(hex(token), hex('--surface-panel')),
+						`${paletteId} ${theme.name} ${token} on --surface-panel`
+					).toBeGreaterThanOrEqual(4.7);
+				}
+			});
+		}
 	}
 });

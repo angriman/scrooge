@@ -69,6 +69,8 @@ function sampleSession(overrides: Partial<Session['ui']> = {}): Session {
 			cashflow_salary_metrics: true,
 			securities_show_options: true,
 			investments_compare: [],
+			asset_palette: 'classic',
+			asset_colors: {},
 			editable: true,
 			...overrides
 		}

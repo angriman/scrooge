@@ -1,0 +1,176 @@
+/* Asset colour palette presets (`ui.asset_palette` in `scrooge.yaml`).
+ *
+ * Every preset defines 8 WCAG-verified slots (`--palette-1`..`--palette-8`) plus matching
+ * `--liquidity-liquid` and `--liquidity-frozen` tokens for both Night (dark) and Alpine (light).
+ * Matching both `[data-theme='alpine'][data-palette='...']` and `[data-theme='alpine'] [data-palette='...']`
+ * lets `<html data-palette="...">` drive the whole app while nested preview cards in
+ * Settings -> Appearance display each preset's own swatches accurately. */
+
+/* Classic (explicitly scoped so a Classic preview card stays Classic even when another palette
+ * is active on <html>). */
+[data-palette='classic'] {
+	--palette-1: var(--sky-400);
+	--palette-2: var(--cobalt-300);
+	--palette-3: var(--amber-400);
+	--palette-4: var(--copper-400);
+	--palette-5: var(--violet-300);
+	--palette-6: var(--orchid-400);
+	--palette-7: var(--plum-400);
+	--palette-8: var(--coral-400);
+	--liquidity-liquid: var(--orange-400);
+	--liquidity-frozen: var(--slate-400);
+}
+
+[data-theme='alpine'][data-palette='classic'],
+[data-theme='alpine'] [data-palette='classic'] {
+	--palette-1: var(--sky-600);
+	--palette-2: var(--cobalt-700);
+	--palette-3: var(--amber-600);
+	--palette-4: var(--copper-700);
+	--palette-5: var(--violet-700);
+	--palette-6: var(--orchid-650);
+	--palette-7: var(--plum-600);
+	--palette-8: var(--coral-600);
+	--liquidity-liquid: var(--orange-600);
+	--liquidity-frozen: var(--slate-650);
+}
+
+/* Swiss Ledger (botanical): steel blues, antique brass/bronze, warm botanical greens, terracotta. */
+[data-palette='botanical'] {
+	--palette-1: #78b7e8;
+	--palette-2: #a9c7e2;
+	--palette-3: #e6be6a;
+	--palette-4: #c99252;
+	--palette-5: #98cf6a;
+	--palette-6: #6ec274;
+	--palette-7: #bdd96c;
+	--palette-8: #e0876b;
+	--liquidity-liquid: #f09446;
+	--liquidity-frozen: #95a3b8;
+}
+
+[data-theme='alpine'][data-palette='botanical'],
+[data-theme='alpine'] [data-palette='botanical'] {
+	--palette-1: #1a689e;
+	--palette-2: #345478;
+	--palette-3: #8f620a;
+	--palette-4: #7d4b19;
+	--palette-5: #3d7317;
+	--palette-6: #1f7333;
+	--palette-7: #5c6e0e;
+	--palette-8: #b34625;
+	--liquidity-liquid: #ae4c06;
+	--liquidity-frozen: #4a5d78;
+}
+
+/* Nordic Ocean: glacier cyan, warm sand/ochre, azure-to-lilac equities, soft coral. */
+[data-palette='nordic'] {
+	--palette-1: #66d1eb;
+	--palette-2: #a6ddf7;
+	--palette-3: #e6c796;
+	--palette-4: #cfa076;
+	--palette-5: #6ba8ed;
+	--palette-6: #aa98f5;
+	--palette-7: #d499f0;
+	--palette-8: #f09480;
+	--liquidity-liquid: #f2a054;
+	--liquidity-frozen: #8fa3bf;
+}
+
+[data-theme='alpine'][data-palette='nordic'],
+[data-theme='alpine'] [data-palette='nordic'] {
+	--palette-1: #0b7285;
+	--palette-2: #1b5e85;
+	--palette-3: #7d5e2e;
+	--palette-4: #874f26;
+	--palette-5: #1e5eb0;
+	--palette-6: #5744b8;
+	--palette-7: #823db0;
+	--palette-8: #ba4434;
+	--liquidity-liquid: #ae4c06;
+	--liquidity-frozen: #4a5d78;
+}
+
+/* Warm Mineral: cerulean, honey-gold/sandstone, terracotta/cinnamon/berry equities, olive. */
+[data-palette='mineral'] {
+	--palette-1: #6bb2d9;
+	--palette-2: #9dc2de;
+	--palette-3: #ebd06e;
+	--palette-4: #c9b082;
+	--palette-5: #e88b68;
+	--palette-6: #e09f58;
+	--palette-7: #d67ab8;
+	--palette-8: #a8d46f;
+	--liquidity-liquid: #f2a649;
+	--liquidity-frozen: #8fa3bf;
+}
+
+[data-theme='alpine'][data-palette='mineral'],
+[data-theme='alpine'] [data-palette='mineral'] {
+	--palette-1: #176a96;
+	--palette-2: #33587a;
+	--palette-3: #856506;
+	--palette-4: #755c32;
+	--palette-5: #b8471f;
+	--palette-6: #9c5308;
+	--palette-7: #9c2d73;
+	--palette-8: #487516;
+	--liquidity-liquid: #a85305;
+	--liquidity-frozen: #4a5d78;
+}
+
+/* High-Contrast (CVD-Safe): Okabe-Ito inspired separation across colour vision deficiencies. */
+[data-palette='colorblind'] {
+	--palette-1: #56b4e9;
+	--palette-2: #9ad0f5;
+	--palette-3: #f5df5b;
+	--palette-4: #e6a825;
+	--palette-5: #a992f5;
+	--palette-6: #d67cb4;
+	--palette-7: #f08256;
+	--palette-8: #a6d96a;
+	--liquidity-liquid: #f59d2a;
+	--liquidity-frozen: #95a5bd;
+}
+
+[data-theme='alpine'][data-palette='colorblind'],
+[data-theme='alpine'] [data-palette='colorblind'] {
+	--palette-1: #0072b2;
+	--palette-2: #1b4d89;
+	--palette-3: #856c00;
+	--palette-4: #995c00;
+	--palette-5: #5a42b8;
+	--palette-6: #9c3572;
+	--palette-7: #bf4215;
+	--palette-8: #457514;
+	--liquidity-liquid: #ad5500;
+	--liquidity-frozen: #4a5d78;
+}
+
+/* Quiet Focus: desaturated mineral slate and warm stone so gain/loss signals stand out. */
+[data-palette='quiet'] {
+	--palette-1: #8db5d4;
+	--palette-2: #b2cde0;
+	--palette-3: #cfc09f;
+	--palette-4: #baa088;
+	--palette-5: #a3abd4;
+	--palette-6: #b5a3cc;
+	--palette-7: #c9a3bf;
+	--palette-8: #d4a694;
+	--liquidity-liquid: #d6a77a;
+	--liquidity-frozen: #8b9ab0;
+}
+
+[data-theme='alpine'][data-palette='quiet'],
+[data-theme='alpine'] [data-palette='quiet'] {
+	--palette-1: #366587;
+	--palette-2: #4b6982;
+	--palette-3: #736038;
+	--palette-4: #7a583b;
+	--palette-5: #475185;
+	--palette-6: #644b85;
+	--palette-7: #804972;
+	--palette-8: #8c523e;
+	--liquidity-liquid: #8a5724;
+	--liquidity-frozen: #4f5f75;
+}

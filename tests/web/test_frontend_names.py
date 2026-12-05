@@ -6,9 +6,10 @@ A type of asset or a group of income renamed here and not there would quietly lo
 import re
 from pathlib import Path
 
-from scrooge import income, networth, settings
+from scrooge import configfile, income, networth, settings
 
 DATA = Path(__file__).parents[2] / "frontend" / "src" / "lib" / "design" / "data.ts"
+PALETTES = DATA.with_name("palettes.ts")
 
 
 def _entries(table: str) -> dict[str, str]:
@@ -60,3 +61,12 @@ def test_overview_and_investments_share_asset_colour_map() -> None:
         text = (root / relative).read_text()
         assert "assetColor" in text, f"{relative} should colour asset types via assetColor"
         assert "bg-data-" not in text, f"{relative} should not hardcode bg-data-* classes"
+
+
+def test_asset_palette_and_color_slots_match_backend_config() -> None:
+    assert set(configfile.DEFAULT_ASSET_COLOR_SLOTS) == _keys("ASSET_COLORS")
+    text = PALETTES.read_text()
+    found = re.search(r"export const ASSET_PALETTES\b[^=]*=\s*\[(.*?)\];", text, re.DOTALL)
+    assert found, "ASSET_PALETTES is not in palettes.ts"
+    ts_palettes = tuple(re.findall(r"'([^']+)'", found[1]))
+    assert ts_palettes == configfile.ASSET_PALETTES

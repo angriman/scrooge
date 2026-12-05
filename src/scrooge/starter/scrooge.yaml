@@ -58,5 +58,7 @@ currency: $currency
 #   cashflow_salary_metrics: true   # show % of salary lines on Cash Flow overview
 #   securities_show_options: true   # show option contracts in the Securities card
 #   investments_compare: []         # remembered benchmark keys or tickers on Investments
+#   asset_palette: classic          # classic, botanical, nordic, mineral, colorblind, or quiet
+#   asset_colors: {}                # optional per-asset swatch overrides (1-8 from asset_palette)
 
 $serve
