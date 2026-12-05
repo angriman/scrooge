@@ -40,7 +40,7 @@ A block of a page: a title, what it shows, the controls that change it, and its 
 								<Popover.Trigger
 									aria-label={infoLabel ?? title}
 									title={infoLabel ?? title}
-									class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
+									class="-my-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:size-7"
 								>
 									<Info class="size-3.5" aria-hidden="true" />
 								</Popover.Trigger>

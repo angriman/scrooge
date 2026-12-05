@@ -205,10 +205,9 @@
 
 	beforeNavigate((navigation) => {
 		if (allowLeave || pending.length === 0) return;
-		if (navigation.to?.url) {
-			navigation.cancel();
-			confirmModal = { kind: 'leave', targetUrl: navigation.to.url };
-		}
+		if (!navigation.to?.route.id) return;
+		navigation.cancel();
+		confirmModal = { kind: 'leave', targetUrl: navigation.to.url };
 	});
 
 	function handleBeforeUnload(event: BeforeUnloadEvent) {

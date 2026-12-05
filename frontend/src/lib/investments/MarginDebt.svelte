@@ -96,7 +96,13 @@ Omitted completely when `report.active` is false.
 </script>
 
 {#if report.active}
-	<Panel class="mt-10" id="margin-debt" title={t('debt.title')} {note}>
+	<Panel
+		class="mt-6"
+		id="margin-debt"
+		title={t('debt.title')}
+		{note}
+		info={t(report.apr_trailing ? 'debt.footnoteTrailing' : 'debt.footnote')}
+	>
 		<!-- Headline KPIs -->
 		<dl
 			class="grid grid-cols-2 gap-x-6 gap-y-3 border-b border-line pb-4 sm:grid-cols-3 lg:grid-cols-5"
@@ -149,7 +155,7 @@ Omitted completely when `report.active` is false.
 					<span>{formatApr(report.apr)}</span>
 					{#if report.apr_trailing && report.apr !== null}
 						<span
-							class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption font-normal text-ink-muted dark:bg-raised"
+							class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption font-normal text-ink-muted"
 							title={t('debt.trailing12mTitle')}
 						>
 							{t('debt.trailing12mBadge')}
@@ -166,7 +172,7 @@ Omitted completely when `report.active` is false.
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<svg
 					viewBox="0 0 {Math.max(240, width)} {HEIGHT}"
-					class="block h-[196px] w-full touch-pan-y select-none focus:outline-none"
+					class="block h-[196px] w-full touch-pan-y select-none rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
 					role="img"
 					aria-label={t('debt.chartAria')}
 					tabindex="0"
@@ -375,7 +381,7 @@ Omitted completely when `report.active` is false.
 									<span class="flex flex-wrap items-center gap-1.5">
 										<span class="font-medium text-ink">{row.account}</span>
 										<span
-											class="rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary dark:bg-raised"
+											class="rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
 										>
 											{row.currency}
 										</span>
@@ -411,7 +417,7 @@ Omitted completely when `report.active` is false.
 									{#if rowHasInterest}
 										<a
 											href={accountInterestHref(row)}
-											class="inline-block text-brand hover:text-brand-hover hover:underline"
+											class="-my-2 inline-flex min-h-11 items-center text-brand hover:text-brand-hover hover:underline sm:my-0 sm:inline sm:min-h-0"
 										>
 											<Amount value={row.interest} {currency} places={2} />
 										</a>
@@ -434,9 +440,5 @@ Omitted completely when `report.active` is false.
 				</table>
 			</div>
 		{/if}
-
-		<p class="mt-4 max-w-prose text-caption text-ink-muted">
-			{t(report.apr_trailing ? 'debt.footnoteTrailing' : 'debt.footnote')}
-		</p>
 	</Panel>
 {/if}

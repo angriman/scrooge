@@ -125,6 +125,16 @@ export function personColorMap(
 	);
 }
 
+/** Semantic tokens that share a palette hue with a categorical `--data-*` slot in both themes.
+ * Reserving the colliding slot alongside the semantic token keeps Pass 2 from assigning an
+ * identical hue to another slice in the same chart. */
+const SEMANTIC_SLOT_COLLISIONS: Readonly<Record<string, Slot>> = {
+	'var(--asset-pillar-3a)': 2,
+	'var(--asset-cash)': 3,
+	'var(--liquidity-frozen)': 7,
+	'var(--asset-options)': 8
+};
+
 /** Deterministic, rank-independent colour map for named series (instruments, accounts,
  * currencies). When a `preferred` semantic colour (such as `assetColor`) is supplied and has
  * not yet been claimed in the same chart, the first item with that preference wears it so
@@ -142,9 +152,13 @@ export function stableColorMap(
 	if (preferred) {
 		for (const key of sorted) {
 			const pref = preferred.get(key);
-			if (pref && pref !== 'var(--data-other)' && !used.has(pref)) {
+			if (!pref || pref === 'var(--data-other)') continue;
+			const collidingSlot = SEMANTIC_SLOT_COLLISIONS[pref];
+			const collidingColor = collidingSlot ? color(collidingSlot) : undefined;
+			if (!used.has(pref) && (!collidingColor || !used.has(collidingColor))) {
 				assigned.set(key, pref);
 				used.add(pref);
+				if (collidingColor) used.add(collidingColor);
 			}
 		}
 	}
