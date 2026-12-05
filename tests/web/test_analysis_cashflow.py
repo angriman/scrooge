@@ -1,4 +1,3 @@
-import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -15,7 +14,6 @@ from tests import test_savings as year
 from tests.storage import helpers
 from tests.storage.helpers import OWNER, PARTNER, txn
 from tests.web.builders import BUILT, close
-from tests.web.test_app import text
 
 SALARY = {"kind": Kind.INCOME, "category": categories.SALARY}
 SHARES = {"kind": Kind.SECURITY_TRADE, "category": categories.INVESTMENTS}
@@ -65,109 +63,6 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
 def hundredths(percent: str) -> Decimal:
     """A percent as sent, unrounded, to the hundredth."""
     return Decimal(percent).quantize(Decimal("0.01"))
-
-
-def tables(html: str) -> list[list[list[str]]]:
-    """The rows of every table body and foot on the page, in order, as their cells' text."""
-    found = []
-    for body in re.findall(r"<t(?:body|foot)>(.*?)</t(?:body|foot)>", html, re.DOTALL):
-        cell = r"<t[dh][^>]*>(.*?)</t[dh]>"
-        rows = [re.findall(cell, row, re.DOTALL) for row in body.split("</tr>")]
-        found.append([[text(each) for each in row] for row in rows if row])
-    return found
-
-
-def flow(page: str) -> str:
-    """The folded cash flow of the analysis: the part of the page after its summary."""
-    return page.partition("Income and expenses in each currency")[2]
-
-
-def get(client: TestClient, **params: str) -> str:
-    return client.get("/analysis", params={"currency": "CHF", **params}).text
-
-
-def test_each_currency_has_its_periods_newest_first_and_their_sum(client: TestClient) -> None:
-    response = client.get("/analysis", params={"currency": "CHF"})
-    assert response.status_code == 200
-    page = flow(response.text)
-    assert re.findall(r"<h3>(.*?)</h3>", page) == ["CHF", "EUR"]
-    chf, chf_sum, income, expenses, investing, eur, eur_sum, eur_expenses = tables(page)
-    assert chf == [
-        # Without what they paid each other.
-        ["2026-08", "6,100.00", "-60.00", "", "6,040.00", "-500.00"],
-        ["2026-07", "6,000.00", "-1,895.20", "", "4,104.80", "0.00"],
-    ]
-    assert chf_sum == [["All 2", "12,100.00", "-1,955.20", "", "10,144.80", "-500.00"]]
-    assert income == [["Salary", "12,100.00", "2"]]
-    assert expenses == [["Home", "-1,850.00", "1"], ["Food", "-105.20", "2"]]
-    assert investing == [["Investments", "-500.00", "1"]]
-    assert eur == [["2026-08", "0.00", "-30.00", "", "-30.00", "0.00"]]
-    assert eur_sum == [["All 1", "0.00", "-30.00", "", "-30.00", "0.00"]]
-    assert eur_expenses == [["Eating out", "-30.00", "1"]]
-    assert "what the two of you paid each other" in text(page)
-
-
-def test_the_bars_are_drawn_to_the_largest_amount_of_the_currency(client: TestClient) -> None:
-    page = flow(get(client))
-    bars = re.findall(r'<meter class="(\w+)" min="0" max="([\d.]+)" value="([\d.]+)"', page)
-    assert bars == [
-        ("income", "6100", "6100"),
-        ("expenses", "6100", "60"),
-        ("income", "6100", "6000"),
-        ("expenses", "6100", "1895.2"),
-        ("income", "30", "0"),
-        ("expenses", "30", "30"),
-    ]
-    assert 'title="Expenses -1,895.20"' in page
-    assert "style=" not in get(client)  # the page's own policy would refuse it
-
-
-def test_one_person_sees_what_they_paid_the_other(client: TestClient) -> None:
-    his, _, _, expenses, *_ = tables(flow(get(client, owner="Lukas")))
-    assert his[0] == ["2026-08", "6,100.00", "-200.00", "", "5,900.00", "-500.00"]
-    assert ["Gifts", "-200.00", "1"] in expenses
-    hers = flow(get(client, owner="Anna"))
-    assert tables(hers)[0] == [["2026-08", "200.00", "-60.00", "", "140.00", "0.00"]]
-    assert "what the two of you paid each other" not in text(hers)
-
-
-def test_periods_and_categories_link_to_their_transactions(client: TestClient) -> None:
-    page = flow(get(client, owner="Lukas", **{"from": "2026-08"}))
-    page = page.replace(f"{SITE}/transactions?from=", "?").replace("&amp;", "&")
-    assert '<a href="?2026-08-01&to=2026-08-31&owner=Lukas">2026-08</a>' in page
-    # A category is listed over the range shown, which the page spells out.
-    assert '<a href="?2026-08-01&to=2026-08-31&owner=Lukas&category=Gifts">Gifts</a>' in page
-    followed = client.get("/transactions?from=2026-08-01&to=2026-08-31&owner=Lukas&category=Gifts")
-    assert "1 transaction · -200.00 CHF" in text(followed.text)
-
-
-def test_the_range_and_the_grouping_come_from_the_form(client: TestClient) -> None:
-    year = get(client, by="year", to="2026-07")
-    assert tables(flow(year))[0] == [["2026", "6,000.00", "-1,895.20", "", "4,104.80", "0.00"]]
-    weeks = get(client, by="week", owner="Anna")
-    assert [row[0] for row in tables(flow(weeks))[0]] == ["2026-W35", "2026-W33"]
-    quarter = get(client, by="quarter")
-    assert "transactions?from=2026-07-01&amp;to=2026-09-30" in flow(quarter)
-
-
-def test_without_a_range_it_is_the_twelve_months_the_rest_of_the_page_shows(
-    client: TestClient,
-) -> None:
-    page = get(client)
-    assert "From 2026-07-01 to 2026-08-31" in text(page)
-    assert tables(flow(get(client, **{"from": "2026-08"})))[0][0][0] == "2026-08"
-    assert len(tables(flow(get(client, **{"from": "2026-08"})))[0]) == 1
-
-
-def test_an_empty_range_has_no_cash_flow(client: TestClient) -> None:
-    page = get(client, **{"from": "2030"})
-    assert "Income and expenses in each currency" not in page
-    assert "Nothing is committed in this range." in page
-
-
-def test_the_cash_flow_page_is_gone(client: TestClient) -> None:
-    assert client.get("/cashflow").status_code == 404
-    assert "Cash flow" not in client.get("/").text
 
 
 def test_what_was_saved_is_sent_as_a_part_of_income_and_of_salary(client: TestClient) -> None:

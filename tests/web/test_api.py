@@ -663,7 +663,7 @@ def test_the_page_may_run_its_own_script_and_no_other(database: Path, spa: Path)
 def test_the_servers_own_pages_keep_the_strict_policy(database: Path, spa: Path) -> None:
     client = TestClient(webapp.create_app(database, spa=spa), base_url=SITE, follow_redirects=False)
     strict = "default-src 'self'; frame-ancestors 'none'"
-    for address in ("/", "/months", "/api/session", "/apple"):
+    for address in ("/", "/transactions.csv", "/api/session", "/apple"):
         assert client.get(address).headers["content-security-policy"] == strict
 
 

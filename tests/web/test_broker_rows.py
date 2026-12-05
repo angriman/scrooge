@@ -86,9 +86,11 @@ def test_a_currency_the_broker_stopped_listing_holds_nothing_back(tmp_path: Path
     assert {p["name"]: p["covered"] for p in people}[OWNER] == "2026-10-31"
     assert client.get("/api/attention").json()["behind"] == []
     assert client.get("/api/month").json()["month"]["month"] == "2026-10"
-    page = client.get("/months").text
-    assert "ACME EUR" not in page
-    assert "Lukas, ACME: committed 2026-08-01 to 2026-10-31" in page
+    accounts = client.get("/api/statements").json()["accounts"]
+    acme = [a for a in accounts if a["account"].startswith("ACME")]
+    assert [(a["account"], a["committed"], a["spans"]) for a in acme] == [
+        ("ACME", "2026-10-31", [{"first": "2026-08-01", "last": "2026-10-31", "committed": True}])
+    ]
 
 
 def test_a_broker_behind_is_named_once_and_a_missing_month_is_a_gap(tmp_path: Path) -> None:

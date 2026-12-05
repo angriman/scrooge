@@ -54,19 +54,6 @@ def lines(conn: sqlite3.Connection, owner: str | None = None) -> tuple[months.Co
     return tuple(line for line, _ in grouped(found, months.statement_ids(conn, owner)))
 
 
-def rows(
-    conn: sqlite3.Connection,
-    owner: str | None = None,
-    held: Mapping[tuple[str, str], holds.Holds] | None = None,
-) -> tuple[Row, ...]:
-    """The accounts of `owner`, or of everyone, as the accounts page lists them, with what they
-    hold by `held` (`holds.of`; nothing known without it)."""
-    tracks = {(t.owner, t.account, t.source): t.spans for t in months.timeline(conn, owner)}
-    return arranged(
-        months.coverage(conn, owner), tracks, months.by_account(conn, owner), held or {}
-    )
-
-
 def arranged(
     lines: Sequence[months.Coverage],
     tracks: Mapping[tuple[str, str, str], Sequence[months.Span]],
