@@ -1,14 +1,15 @@
 <!--
 @component
 What investing cost each calendar year, newest first: the brokers' commissions, the tax withheld
-from what investments paid, broker debit interest (when non-zero), their total, and the tax as a
-part of what was paid; every year together; and each account, what cost the most first. Each
-figure opens its transactions. When the costs could not be loaded, the panel says why in their
-place.
+from what investments paid, debit interest on broker margin loans (when present), all together,
+and the tax as a part of what was paid; every year together; and each account, what cost the most
+first. Each figure opens its transactions. When the costs could not be loaded, the panel says why
+in their place.
 -->
 <script lang="ts">
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { resolve } from '$app/paths';
-	import { approximate, percent } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money, percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CostsReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -37,7 +38,10 @@ place.
 
 	const years = $derived(costs ? newestFirst(costs.years) : []);
 	const showInterest = $derived(costs ? hasInterest(costs) : false);
+	const unit = $derived(costs ? currencySymbol(costs.currency) : '');
 	const href = (what: CostFigure) => `${resolve('/transactions')}?${costsOf(what, owner)}`;
+	const exactTitle = (value: string) =>
+		t('costs.exactTooltip', { amount: `${money(value, 2)} ${unit}` });
 </script>
 
 {#snippet figure(value: string, what: CostFigure)}
@@ -46,7 +50,8 @@ place.
 	{:else}
 		<a
 			href={href(what)}
-			class="-my-3 inline-flex min-h-11 min-w-10 items-center justify-end hover:underline sm:my-0 sm:inline sm:min-h-0 sm:min-w-0"
+			title={exactTitle(value)}
+			class="-my-3 inline-flex min-h-11 min-w-10 items-center justify-end underline decoration-line-strong underline-offset-4 transition-colors hover:text-brand hover:decoration-brand sm:my-0 sm:inline sm:min-h-0 sm:min-w-0"
 			><Amount {value} places={Math.abs(approximate(value)) < 1 ? 2 : 0} /></a
 		>
 	{/if}
@@ -56,12 +61,24 @@ place.
 	class="mt-6"
 	title={t('costs.title')}
 	note={costs
-		? t(showInterest ? 'costs.noteWithInterest' : 'costs.note', { currency: costs.currency })
+		? t(showInterest ? 'costs.noteWithInterest' : 'costs.note', { currency: unit })
 		: undefined}
 	info={costs && costsAnything(costs)
 		? t(showInterest ? 'costs.footnoteWithInterest' : 'costs.footnote')
 		: undefined}
+	infoLabel={t('costs.infoAria')}
 >
+	{#snippet actions()}
+		{#if costs}
+			<span
+				class="inline-flex items-center rounded-control border border-line bg-sunken px-2 py-0.5 text-caption font-medium text-ink-secondary"
+				title={t('costs.allYearsScopeTitle')}
+			>
+				{t('costs.allYears')}
+			</span>
+		{/if}
+	{/snippet}
+
 	{#if !costs}
 		<p class="text-body text-ink-secondary" role="status">
 			{t('costs.unavailablePrefix', { why: unavailable || t('costs.unavailableDefault') })}
@@ -72,14 +89,26 @@ place.
 		<table class="w-full text-small tabular-nums">
 			<thead class="text-caption text-ink-muted">
 				<tr>
-					<th scope="col" class="pb-2 text-left font-normal">{t('costs.colYear')}</th>
-					<th scope="col" class="pb-2 text-right font-normal">{t('costs.colCommissions')}</th>
-					<th scope="col" class="pb-2 text-right font-normal">{t('costs.colTaxWithheld')}</th>
+					<th scope="col" class="w-full pb-2 text-left font-normal">{t('costs.colYear')}</th>
+					<th scope="col" class="w-[1%] pb-2 pl-4 text-right font-normal whitespace-nowrap sm:pl-8"
+						>{t('costs.colCommissions')}</th
+					>
+					<th scope="col" class="w-[1%] pb-2 pl-4 text-right font-normal whitespace-nowrap sm:pl-8"
+						>{t('costs.colTaxWithheld')}</th
+					>
 					{#if showInterest}
-						<th scope="col" class="pb-2 text-right font-normal">{t('costs.colInterest')}</th>
+						<th
+							scope="col"
+							class="w-[1%] pb-2 pl-4 text-right font-normal whitespace-nowrap sm:pl-8"
+							>{t('costs.colInterest')}</th
+						>
 					{/if}
-					<th scope="col" class="pb-2 text-right font-normal">{t('overview.total')}</th>
-					<th scope="col" class="hidden pb-2 pl-3 text-right font-normal sm:table-cell"
+					<th scope="col" class="w-[1%] pb-2 pl-4 text-right font-normal whitespace-nowrap sm:pl-8"
+						>{t('overview.total')}</th
+					>
+					<th
+						scope="col"
+						class="hidden w-[1%] pb-2 pl-8 text-right font-normal whitespace-nowrap sm:table-cell"
 						>{t('costs.colTaxOfWhatPaid')}</th
 					>
 				</tr>
@@ -88,24 +117,37 @@ place.
 				{#each years as year (year.year)}
 					<tr class="border-t border-line">
 						<th scope="row" class="py-3 text-left font-normal text-ink sm:py-2">
-							{year.year}{#if !year.whole}<span class="ml-1 text-ink-muted">{t('costs.soFar')}</span
-								>{/if}
+							<span class="block">
+								{year.year}{#if !year.whole}<span class="ml-1 text-ink-muted"
+										>{t('costs.soFar')}</span
+									>{/if}
+							</span>
+							{#if year.tax_share !== null}
+								<span class="block text-caption text-ink-muted sm:hidden">
+									{t('costs.taxOfGrossInline', { pct: percent(year.tax_share) })}
+								</span>
+							{/if}
 						</th>
-						<td class="py-3 text-right sm:py-2">
+						<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8">
 							{@render figure(year.commissions, { category: COMMISSIONS, year: year.year })}
 						</td>
-						<td class="py-3 text-right sm:py-2">
+						<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8">
 							{@render figure(year.tax, { category: TAX, year: year.year })}
 						</td>
 						{#if showInterest}
-							<td class="py-3 text-right sm:py-2">
+							<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8">
 								{@render figure(year.interest, { category: INTEREST_CHARGED, year: year.year })}
 							</td>
 						{/if}
-						<td class="py-3 text-right text-ink sm:py-2">
+						<td
+							class="py-3 pl-4 text-right whitespace-nowrap text-ink sm:py-2 sm:pl-8"
+							title={exactTitle(year.total)}
+						>
 							<Amount value={year.total} places={0} />
 						</td>
-						<td class="hidden py-2 text-right text-ink-secondary sm:table-cell">
+						<td
+							class="hidden py-2 pl-8 text-right whitespace-nowrap text-ink-secondary sm:table-cell"
+						>
 							{year.tax_share === null ? '–' : percent(year.tax_share)}
 						</td>
 					</tr>
@@ -114,22 +156,34 @@ place.
 			{#if years.length > 1}
 				<tfoot>
 					<tr class="border-t border-line-strong font-medium">
-						<th scope="row" class="py-3 text-left text-ink sm:py-2">{t('costs.allYears')}</th>
-						<td class="py-3 text-right sm:py-2"
+						<th scope="row" class="py-3 text-left text-ink sm:py-2">
+							<span class="block">{t('costs.allYears')}</span>
+							{#if costs.totals.tax_share !== null}
+								<span class="block text-caption font-normal text-ink-muted sm:hidden">
+									{t('costs.taxOfGrossInline', { pct: percent(costs.totals.tax_share) })}
+								</span>
+							{/if}
+						</th>
+						<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8"
 							>{@render figure(costs.totals.commissions, { category: COMMISSIONS })}</td
 						>
-						<td class="py-3 text-right sm:py-2"
+						<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8"
 							>{@render figure(costs.totals.tax, { category: TAX })}</td
 						>
 						{#if showInterest}
-							<td class="py-3 text-right sm:py-2"
+							<td class="py-3 pl-4 text-right whitespace-nowrap sm:py-2 sm:pl-8"
 								>{@render figure(costs.totals.interest, { category: INTEREST_CHARGED })}</td
 							>
 						{/if}
-						<td class="py-3 text-right text-ink sm:py-2">
+						<td
+							class="py-3 pl-4 text-right whitespace-nowrap text-ink sm:py-2 sm:pl-8"
+							title={exactTitle(costs.totals.total)}
+						>
 							<Amount value={costs.totals.total} places={0} />
 						</td>
-						<td class="hidden py-2 text-right text-ink-secondary sm:table-cell">
+						<td
+							class="hidden py-2 pl-8 text-right whitespace-nowrap text-ink-secondary sm:table-cell"
+						>
 							{costs.totals.tax_share === null ? '–' : percent(costs.totals.tax_share)}
 						</td>
 					</tr>
@@ -138,7 +192,7 @@ place.
 		</table>
 
 		{#if costs.accounts.length}
-			<h3 class="mt-6 mb-1 text-small font-medium text-ink">{t('costs.byAccountEveryYear')}</h3>
+			<h3 class="mt-6 mb-1.5 text-small font-medium text-ink">{t('costs.byAccountEveryYear')}</h3>
 			<ul>
 				{#each costs.accounts as each (`${each.owner}/${each.account}`)}
 					{@const acctHasInterest = approximate(each.interest) !== 0}
@@ -153,13 +207,16 @@ place.
 								hasInterest: acctHasInterest,
 								onlyInterest: acctOnlyInterest
 							})}
-							class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 py-2 text-small hover:bg-sunken dark:hover:bg-raised"
+							class="-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-control px-2 py-2.5 text-small hover:bg-sunken dark:hover:bg-raised"
 						>
 							<span class="min-w-0">
 								<span class="block truncate text-ink">{each.name}</span>
-								<span class="block truncate text-ink-muted">{parts(each)}</span>
+								<span class="block truncate text-ink-muted">{parts(each, costs.currency)}</span>
 							</span>
-							<Amount value={each.total} currency={costs.currency} places={0} class="text-ink" />
+							<span title={exactTitle(each.total)}>
+								<Amount value={each.total} currency={costs.currency} places={0} class="text-ink" />
+							</span>
+							<ChevronRight class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
 						</a>
 					</li>
 				{/each}

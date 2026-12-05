@@ -4,7 +4,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
-	import { rangeName, rangePillLabel } from '#lib/cashflow/names.js';
+	import { leadRangeLabel, rangePillLabel } from '#lib/cashflow/names.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import Bills from '#lib/holdings/Bills.svelte';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
@@ -514,13 +514,14 @@
 		<Income
 			income={data.income.income}
 			logos={data.income.logos}
-			range={rangeName(
+			range={leadRangeLabel(
 				chosen || null,
 				data.income.income.first,
 				data.income.income.last,
 				data.income.income.through
 			)}
 			{owner}
+			peopleCount={data.session.people.length}
 			firstMonth={firstStatementMonth(data.session.people, owner)}
 		/>
 		{#if data.costs}

@@ -7,15 +7,21 @@ import {
 	change,
 	firstStatementMonth,
 	highest,
+	INTEREST_COLOR,
 	isTrailing,
 	kindsOf,
+	maxGross,
 	monthLabel,
+	monthTickLabel,
 	net,
+	niceCeiling,
 	paid,
+	resolveMonthIndex,
 	stack,
 	summarizePayoutChange,
 	trailingFrom,
 	transactionsOf,
+	visibleTickIndices,
 	withheld
 } from './income.js';
 
@@ -185,6 +191,55 @@ describe('what investments paid', () => {
 		expect(summarizePayoutChange('0.04')).toEqual({ formatted: '0.0%', tone: 'neutral' });
 		expect(summarizePayoutChange(null)).toBeNull();
 	});
+
+	it('uses a high-contrast semantic token for interest and respects hidden series', () => {
+		expect(INTEREST_COLOR).toBe('var(--data-3)');
+		const payout = { dividends: '90', interest: '30', tax: '0' };
+		expect(stack(payout, 2, new Set(['dividends']))).toEqual({ dividends: 0, interest: 60 });
+		expect(stack(payout, 2, new Set(['interest']))).toEqual({ dividends: 180, interest: 0 });
+		expect(maxGross([payout])).toBe(120);
+		expect(maxGross([payout], new Set(['dividends']))).toBe(30);
+		expect(maxGross([{ dividends: '0', interest: '0', tax: '0' }])).toBe(0);
+	});
+
+	it('computes clean rounded y-axis ceilings and non-overlapping year-labeled x-axis ticks', () => {
+		expect(niceCeiling(0)).toBe(0);
+		expect(niceCeiling(-5)).toBe(0);
+		expect(niceCeiling(76)).toBe(80);
+		expect(niceCeiling(235)).toBe(250);
+		expect(niceCeiling(1000)).toBe(1000);
+
+		expect(monthTickLabel('2026-01', false)).toBe('Jan');
+		expect(monthTickLabel('2026-01', true)).toBe('Jan 2026');
+		expect(monthTickLabel('2026-03', true)).toBe('Mar');
+
+		setLanguage('it');
+		expect(monthTickLabel('2026-01', true)).toBe('Gen 2026');
+		setLanguage('en');
+
+		const twoYears = Array.from({ length: 24 }, (_, i) => {
+			const total = 2024 * 12 + 11 + i;
+			const y = Math.floor(total / 12);
+			const m = String((total % 12) + 1).padStart(2, '0');
+			return { month: `${y}-${m}` };
+		});
+		const narrow = visibleTickIndices(twoYears, 14, true);
+		expect(narrow.has(1)).toBe(true); // Jan 2025 prioritized
+		expect(narrow.has(13)).toBe(true); // Jan 2026 prioritized
+		expect(visibleTickIndices([], 20, false).size).toBe(0);
+	});
+
+	it('navigates chart months with keyboard keys', () => {
+		expect(resolveMonthIndex('ArrowLeft', 3, 12)).toBe(2);
+		expect(resolveMonthIndex('ArrowLeft', 0, 12)).toBe(0);
+		expect(resolveMonthIndex('ArrowRight', 11, 12)).toBe(11);
+		expect(resolveMonthIndex('ArrowRight', null, 12)).toBe(11);
+		expect(resolveMonthIndex('Home', 5, 12)).toBe(0);
+		expect(resolveMonthIndex('End', 5, 12)).toBe(11);
+		expect(resolveMonthIndex('Escape', 5, 12)).toBeNull();
+		expect(resolveMonthIndex('a', 5, 12)).toBeUndefined();
+		expect(resolveMonthIndex('ArrowLeft', 0, 0)).toBeUndefined();
+	});
 });
 
 function sampleReport(overrides: Partial<PayoutsReport> = {}): PayoutsReport {
@@ -202,25 +257,39 @@ function sampleReport(overrides: Partial<PayoutsReport> = {}): PayoutsReport {
 	};
 }
 
-describe('investments Income.svelte YoY badge rendering', () => {
-	it('renders the compact YoY chip with tooltip and persistent after-tax note in English', () => {
+describe('investments Income.svelte rendering', () => {
+	it('renders the compact YoY chip, After tax meta with info trigger, default LogoBadge without uploaded logos, and Net column in English', () => {
 		setLanguage('en');
 		const { body } = render(Income, {
 			props: {
 				income: sampleReport(),
 				logos: {},
-				range: 'over the past year',
-				owner: null
+				range: 'Past year · 1 Sep 2025 – 31 Aug 2026',
+				owner: null,
+				peopleCount: 2
 			}
 		});
+		expect(body).toContain('<h2 id="paid"');
+		expect(body).toContain('Household payouts');
 		expect(body).toContain('+28.6% YoY');
 		expect(body).toContain('bg-gain-soft text-gain');
 		expect(body).toContain('title="Compared with the same dates a year earlier"');
-		expect(body).toContain('Dividends and interest, after the tax withheld.');
+		expect(body).toContain('After tax');
+		expect(body).toContain('aria-label="About investment payouts"');
+		expect(body).toContain('Past year · 1 Sep 2025 – 31 Aug 2026');
+		expect(body).toContain('role="button"');
+		expect(body).toContain('data-month-hit="0"');
+		expect(body).toContain('stroke-chart-grid');
+		expect(body).toContain('overflow-hidden rounded-panel border border-line bg-panel');
+		// Default LogoBadge is rendered even when no uploaded logos exist (#363)
+		expect(body).toContain('>AC<');
+		expect(body).toContain('Net');
+		expect(body).toContain('gross 180 · tax 14');
+		expect(body).toContain('166'); // net(ACME) = 180 - 13.50 = 166.50
 		expect(body).not.toContain('on the same months a year before');
 	});
 
-	it('localizes the compact a/a chip and tooltip in Italian', () => {
+	it('localizes the compact a/a chip, owner title, and info trigger in Italian', () => {
 		setLanguage('it');
 		const { body } = render(Income, {
 			props: {
@@ -229,14 +298,17 @@ describe('investments Income.svelte YoY badge rendering', () => {
 					year_before: { dividends: '100.00', interest: '0.00', tax: '-15.00', net: '85.00' }
 				}),
 				logos: {},
-				range: 'nell’ultimo anno',
-				owner: null
+				range: 'Ultimo anno',
+				owner: 'Anna',
+				peopleCount: 2
 			}
 		});
+		expect(body).toContain('Proventi di Anna');
 		expect(body).toContain('−17.6% a/a');
 		expect(body).toContain('bg-loss-soft text-loss');
 		expect(body).toContain('title="Rispetto alle stesse date un anno prima"');
-		expect(body).toContain('Dividendi e interessi, al netto delle ritenute.');
+		expect(body).toContain('Al netto delle ritenute');
+		expect(body).toContain('aria-label="Informazioni sui proventi da investimenti"');
 		expect(body).not.toContain('rispetto agli stessi mesi dell’anno scorso');
 	});
 
@@ -249,23 +321,41 @@ describe('investments Income.svelte YoY badge rendering', () => {
 					year_before: { dividends: '100.00', interest: '0.00', tax: '0.00', net: '100.00' }
 				}),
 				logos: {},
-				range: 'over the past year',
+				range: 'Past year',
 				owner: null
 			}
 		});
 		expect(flat.body).toContain('0.0% YoY');
 		expect(flat.body).toContain('bg-sunken text-ink-secondary dark:bg-raised');
-		expect(flat.body).toContain('Dividends and interest, after the tax withheld.');
 
 		const noPrior = render(Income, {
 			props: {
 				income: sampleReport({ year_before: null }),
 				logos: {},
-				range: 'over the past year',
+				range: 'Past year',
 				owner: null
 			}
 		});
 		expect(noPrior.body).not.toContain('YoY');
-		expect(noPrior.body).toContain('Dividends and interest, after the tax withheld.');
+	});
+
+	it('omits the chart SVG and uses singular copy on an empty 1-month range', () => {
+		setLanguage('en');
+		const { body } = render(Income, {
+			props: {
+				income: sampleReport({
+					totals: { dividends: '0.00', interest: '0.00', tax: '0.00', net: '0.00' },
+					year_before: null,
+					months: [{ month: '2026-11', dividends: '0.00', interest: '0.00', tax: '0.00' }],
+					holdings: []
+				}),
+				logos: {},
+				range: 'Past month',
+				owner: null
+			}
+		});
+		expect(body).toContain('Nothing was paid this month.');
+		expect(body).not.toContain('role="img"');
+		expect(body).not.toContain('data-month-hit');
 	});
 });
