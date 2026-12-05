@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scrooge import networth, overview
+from scrooge import networth, overview, portfolio, portfolio_performance
 from scrooge.storage import db
 from tests import make_demo_db, make_dev_db
 
@@ -53,11 +53,58 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
     assert {part.name for part in shown.people} == {"Lukas", "Anna"}
     assert {part.name for part in shown.assets} == {
         networth.CASH,
+        networth.OPTIONS,
         networth.PENSION,
         networth.ETFS,
         networth.STOCKS,
     }
     assert f"net worth {shown.total:,.2f} EUR on {shown.day}" in said
+
+
+def test_options_trades_reconcile_and_surface_in_holdings_and_performance(tmp_path: Path) -> None:
+    built, _ = build(tmp_path / "demo", tmp_path)
+    with db.reading(built.database) as conn:
+        instruments = conn.execute(
+            "SELECT symbol, currency, underlying, multiplier FROM instruments WHERE type = 'option'"
+        ).fetchall()
+        effects = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT tr.position_effect FROM trades tr "
+                "JOIN instruments i ON i.id = tr.instrument_id "
+                "WHERE i.type = 'option'"
+            )
+        }
+        expired = conn.execute(
+            "SELECT count(*) FROM trades tr "
+            "JOIN instruments i ON i.id = tr.instrument_id "
+            "WHERE i.type = 'option' AND tr.position_effect = 'close' AND tr.price = '0'"
+        ).fetchone()[0]
+        closed_early = conn.execute(
+            "SELECT count(*) FROM trades tr "
+            "JOIN instruments i ON i.id = tr.instrument_id "
+            "WHERE i.type = 'option' AND tr.position_effect = 'close' AND tr.price != '0'"
+        ).fetchone()[0]
+        negative_cash = conn.execute(
+            "SELECT count(*) FROM balances WHERE amount_nano < 0"
+        ).fetchone()[0]
+        held = portfolio.run(conn, currency="EUR")
+        perf = portfolio_performance.run(conn, currency="EUR", range_="all")
+    underlyings = {row[2] for row in instruments}
+    currencies = {row[1] for row in instruments}
+    assert underlyings == {"ACME", "DAX", "MES"}
+    assert currencies == {"EUR", "USD"}
+    assert effects == {"open", "close"}
+    assert expired > 0
+    assert closed_early > 0
+    assert negative_cash == 0
+    open_options = [p for p in held.positions if p.option is not None]
+    assert len(open_options) == 3
+    assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
+    assert any(p.quantity < 0 for p in open_options)
+    assert any(p.quantity > 0 for p in open_options)
+    holding_names = {s.name for s in perf.by_holding}
+    assert {"ACME", "ACME options", "DAX options", "MES options"} <= holding_names
 
 
 def test_the_same_on_every_run(tmp_path: Path) -> None:
