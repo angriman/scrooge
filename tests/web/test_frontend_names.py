@@ -51,7 +51,7 @@ def test_overview_and_investments_share_asset_colour_map() -> None:
     for relative in (
         "overview/Allocation.svelte",
         "overview/Holdings.svelte",
-        "holdings/Spread.svelte",
+        "holdings/spread.ts",
         "holdings/HoldingsMap.svelte",
         "holdings/HoldingsList.svelte",
         "holdings/HoldingDetails.svelte",
@@ -60,3 +60,4 @@ def test_overview_and_investments_share_asset_colour_map() -> None:
         text = (root / relative).read_text()
         assert "assetColor" in text, f"{relative} should colour asset types via assetColor"
         assert "bg-data-" not in text, f"{relative} should not hardcode bg-data-* classes"
+    assert "bg-data-" not in (root / "holdings/Spread.svelte").read_text()
