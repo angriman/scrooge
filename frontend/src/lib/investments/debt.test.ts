@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import type { DebtDailyPoint, DebtMonthlyInterest } from '#lib/types.js';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { DebtDailyPoint, DebtMonthlyInterest, DebtReport } from '#lib/types.js';
+import MarginDebt from './MarginDebt.svelte';
 import {
+	debtAccountSubtitle,
 	debtChartGeometry,
 	formatApr,
 	formatAxisTick,
@@ -11,6 +15,10 @@ import {
 	nearestDayIndex,
 	niceCeiling
 } from './debt.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const DAILY: DebtDailyPoint[] = [
 	{ day: '2026-01-15', debt: '5000.00' },
@@ -115,5 +123,67 @@ describe('margin debt helpers', () => {
 		expect(monthInterestForDay(MONTHS, '2026-02-15')).toBe('22.50');
 		expect(monthInterestForDay(MONTHS, '2026-01-15')).toBe('0.00');
 		expect(monthInterestForDay(MONTHS, '2025-12-31')).toBe('0.00');
+	});
+
+	it('omits redundant currency codes in account subtitles while keeping owner when household view', () => {
+		expect(
+			debtAccountSubtitle({ owner: 'Lukas', account: 'IBKR USD', currency: 'USD' }, true)
+		).toBe('Lukas');
+		expect(
+			debtAccountSubtitle({ owner: 'Lukas', account: 'IBKR USD', currency: 'USD' }, false)
+		).toBe('');
+		expect(
+			debtAccountSubtitle({ owner: 'Anna', account: 'Tastytrade', currency: 'USD' }, true)
+		).toBe('Anna · USD');
+		expect(
+			debtAccountSubtitle({ owner: 'Anna', account: 'Tastytrade', currency: 'USD' }, false)
+		).toBe('USD');
+	});
+
+	it('renders unified Option A hero layout, top-right As of date, clean resting chart, and footer link', () => {
+		const report: DebtReport = {
+			active: true,
+			range: 'ytd',
+			currency: 'EUR',
+			first: '2026-01-15',
+			last: '2026-03-15',
+			current_debt: '4200.00',
+			gross_securities: '24388.00',
+			net_broker_cash: '-4200.00',
+			net_broker_equity: '20188.00',
+			ltv: '17.2',
+			leverage: '1.21',
+			interest_paid: '40.75',
+			interest_trailing_12m: '248.60',
+			apr: '5.92',
+			apr_trailing: true,
+			daily: DAILY,
+			months: MONTHS,
+			accounts: [
+				{
+					owner: 'Lukas',
+					account: 'IBKR USD',
+					currency: 'USD',
+					current_debt: '3340.00',
+					current_debt_native: '3620.00',
+					interest: '30.50',
+					interest_native: '33.00',
+					apr: '6.05',
+					apr_trailing: true
+				}
+			]
+		};
+		const { body } = render(MarginDebt, {
+			props: { report, owner: null, people: true }
+		});
+		expect(body).toContain('Margin debt');
+		expect(body).toContain('As of 15 Mar 2026');
+		expect(body).toContain('17.2% LTV');
+		expect(body).toContain('1.21× leverage');
+		expect(body).toContain('Interest transactions');
+		expect(body).toContain('role="slider"');
+		// Crosshair and floating hover readout stay hidden at rest.
+		expect(body).not.toContain('stroke-dasharray="2 2"');
+		expect(body).not.toContain('data-chart-readout');
 	});
 });

@@ -690,7 +690,7 @@ export const it: Messages = {
 	'costs.footnoteWithInterest':
 		'Commissioni e interessi passivi includono quelli addebitati sui conti broker (oltre alle spese previdenziali); spese bancarie e interessi di scoperto bancario sono esclusi. È indicata anche l’aliquota delle ritenute sui proventi lordi dell’anno. I movimenti in valute prive di tasso di cambio sono comunque visibili nei dettagli.',
 
-	'debt.title': 'Margine e debito',
+	'debt.title': 'Debito a margine',
 	'debt.note':
 		'Indebitamento a margine e interessi passivi sui conti broker in {currency}, al {date}',
 	'debt.currentDebt': 'Debito a margine',
@@ -698,6 +698,8 @@ export const it: Messages = {
 	'debt.ltvTitle': 'Debito a margine attuale diviso per i titoli lordi sui conti broker',
 	'debt.leverage': 'Leva',
 	'debt.leverageTitle': 'Titoli lordi sui conti broker divisi per il patrimonio netto sui broker',
+	'debt.ratioLtv': '{value} LTV',
+	'debt.ratioLeverage': 'leva {value}',
 	'debt.interestPaid': 'Interessi pagati',
 	'debt.effectiveApr': 'Tasso effettivo',
 	'debt.trailing12mBadge': 'media 12m',
@@ -709,13 +711,14 @@ export const it: Messages = {
 	'debt.readoutDebt': 'Debito',
 	'debt.readoutMonthInterest': 'Interessi {month}',
 	'debt.colAccount': 'Conto',
-	'debt.colDebt': 'Debito attuale',
-	'debt.colInterest': 'Interessi pagati',
-	'debt.colApr': 'Tasso effettivo',
+	'debt.colDebt': 'Debito',
+	'debt.colInterest': 'Interessi',
+	'debt.colApr': 'Tasso',
+	'debt.seeInterestTransactions': 'Movimenti interessi',
 	'debt.footnote':
-		'Calcolato per singolo sottoconto valutario broker senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi.',
+		'LTV è il debito a margine attuale diviso per i titoli lordi sui conti broker; la leva è il rapporto tra titoli lordi e patrimonio netto sui broker. Calcolato per singolo sottoconto valutario senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi.',
 	'debt.footnoteTrailing':
-		'Calcolato per singolo sottoconto valutario broker senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi. Poiché i broker addebitano gli interessi passivi a fine mese, sui periodi inferiori a 60 giorni il tasso effettivo usa la media degli ultimi 12 mesi.',
+		'LTV è il debito a margine attuale diviso per i titoli lordi sui conti broker; la leva è il rapporto tra titoli lordi e patrimonio netto sui broker. Calcolato per singolo sottoconto valutario senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi. Poiché i broker addebitano gli interessi passivi a fine mese, sui periodi inferiori a 60 giorni il tasso effettivo usa la media degli ultimi 12 mesi.',
 
 	'pensions.typedFor': 'inserito al {date}',
 	'pensions.certificateOf': 'certificato del {date}',
