@@ -118,8 +118,8 @@ def test_the_published_copy_is_shown_from_a_folder_nothing_can_be_written_in(
     share.chmod(0o555)
     try:
         client = TestClient(webapp.create_app(copy, read_only=True), base_url="http://127.0.0.1")
-        assert "2026-08" in client.get("/months").text
-        assert client.get("/transactions").status_code == 200
+        assert client.get("/api/statements").status_code == 200
+        assert client.get("/api/transactions").status_code == 200
     finally:
         share.chmod(0o755)
     assert names(share) == ["scrooge.db"]

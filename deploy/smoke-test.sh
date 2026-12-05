@@ -105,7 +105,7 @@ step "import and commit"
 cp "$repo/tests/fixtures/migros/migros.csv" "$work/data/users/test/statements/"
 compose exec -T scrooge scrooge import users/test/statements || fail "import"
 compose exec -T scrooge scrooge commit || fail "commit"
-curl -fsS -b "$jar" "$base/statements/1" | grep -q migros.csv || fail "the statement's page"
+curl -fsS -b "$jar" "$base/api/statements" | grep -q migros.csv || fail "the statements API"
 
 step "backup and migrate --dry-run"
 backup=

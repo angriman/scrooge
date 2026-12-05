@@ -31,7 +31,7 @@ source and SQL conventions, see [CONTRIBUTING.md](CONTRIBUTING.md). For Docker d
   hostnames. All static assets are vendored (no CDN).
 - **Read-only replicas**: `serve: {read_only: true}` never creates, migrates, or writes the
   database; missing DBs or mismatched schemas are refused; mutating POSTs return `403`
-  (`/import` returns `404`). `scrooge publish <folder>` snapshots and atomically renames the DB.
+  (`/api/import` returns `404`). `scrooge publish <folder>` snapshots and atomically renames the DB.
 - **No sensitive data in git**: statements, databases, backups, and `users/` stay git-ignored.
   Fixtures (`tests/fixtures/`), starter configs (`src/scrooge/starter/`), demos, screenshots,
   docs, and commit messages must use **completely invented** names, account numbers, and amounts.
@@ -69,9 +69,9 @@ source and SQL conventions, see [CONTRIBUTING.md](CONTRIBUTING.md). For Docker d
     `performance.py`, `holding_returns.py`, `benchmark.py`, `costs.py`, `payouts.py`,
     `pensions.py`, `marketdata.py`, `prices.py`.
 - Web & frontend:
-  - `src/scrooge/web/`: Starlette app (`app.py` server-rendered Jinja pages + `api.py` /
+  - `src/scrooge/web/`: Starlette app (`app.py` SPA shell, auth, downloads, CSV export + `api.py` /
     `settings_api.py` JSON endpoints under `/api` serialized via `wire.py`), `auth.py`,
-    `forms.py`, `uploads.py`, `shapes.py`. Handlers stay thin and delegate to domain services.
+    `forms.py`, `uploads.py`. Handlers stay thin and delegate to domain services.
   - `frontend/`: SvelteKit static SPA (`adapter-static`, TypeScript, EN/IT localization), built
     by `make web` into `src/scrooge/web/spa/` and served at `/app`.
 - `src/scrooge/starter/`: invented starter YAML files copied by `scrooge init` and used in tests.

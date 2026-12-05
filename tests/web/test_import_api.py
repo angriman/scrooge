@@ -23,7 +23,19 @@ from tests.conftest import INSTRUMENTS_YAML, MATURED
 from tests.fakes import FakeMaturities
 from tests.storage.helpers import PEOPLE, batch, statement, txn
 from tests.web.builders import BUILT, CLICKED, Site
-from tests.web.test_maturity_lookup import BILL, MATURES, undated
+
+BILL = "912797ZZ1"  # the bill the Tastytrade fixture buys
+MATURES = date(2026, 12, 24)
+
+
+def undated(site: Site, source: FakeMaturities | None) -> TestClient:
+    """The app of `site`, with an instruments file that does not date the bill bought."""
+    site.setup.instruments.write_text(
+        INSTRUMENTS_YAML.replace(f"  {BILL}: {{maturity: 2026-12-24}}\n", "") + MATURED,
+        encoding="utf-8",
+    )
+    site.client = site.app(imports=site.setup, maturities=source)
+    return site.client
 
 
 def _headers(site: Site) -> dict[str, str]:

@@ -125,8 +125,7 @@ def person(shown: query.Person, covered: date | None = None) -> JSON:
 
 
 def _parts(parts: Sequence[overview.Part], whole: Decimal) -> list[JSON]:
-    """`parts` with their shares of `whole` to the tenth (`tenths`), not the services' two
-    decimals, which the Jinja pages show."""
+    """`parts` with their shares of `whole` to the tenth (`tenths`)."""
     return [
         {
             "name": part.name,
@@ -423,8 +422,7 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
     which the pensions (`pensions_report`) count instead."""
     returned = returned or holding_returns.Found()
     instruments = held.holdings
-    # Of all securities, to the tenth the app shows (`tenths`): not the two decimals of
-    # `portfolio`, which the Jinja page shows.
+    # Of all securities, to the tenth the app shows (`tenths`).
     shares = _of_securities([h.value for h in instruments], held.total)
     positions: dict[tuple[str, str, str], list[portfolio.Position]] = {}
     for position in held.positions:

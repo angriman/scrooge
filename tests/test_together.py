@@ -1,4 +1,4 @@
-"""A broker's accounts in each currency as one account of the accounts page (`together.rows`)."""
+"""A broker's accounts in each currency as one account of the accounts page (`together`)."""
 
 from dataclasses import replace
 from datetime import date

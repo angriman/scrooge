@@ -1,13 +1,10 @@
-"""The JSON of the pages, for a frontend of its own (`/app`): the same services as the pages
-of `web/app.py`, and what they return as `web/wire.py` writes it.
+"""The JSON API for the frontend (`/app`), serialized via `web/wire.py`.
 
-Like the pages, every route opens the database read-only, and nothing here writes yet. A
-query field that cannot be read is a 400 with `errors`, one sentence each; a figure that
-cannot be worked out (a rate that is missing) leaves it `null` and says why in `errors`, with
-everything else the route shows.
+Read routes open the database read-only. A query field that cannot be read is a 400 with
+`errors`, one sentence each; a figure that cannot be worked out (a rate that is missing)
+leaves it `null` and says why in `errors`, with everything else the route shows.
 
-The figures are in the currency the address names, else in the config's: the cookie of the
-pages' header is theirs, and a frontend of its own keeps its own choice.
+The figures are in the currency the address names, else in the config's.
 """
 
 from __future__ import annotations

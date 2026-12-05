@@ -97,6 +97,7 @@ def test_an_account_that_is_behind_is_closed_all_the_same(site: Site) -> None:
         a["account"]: a["behind"] for a in site.client.get("/api/statements").json()["accounts"]
     }
     assert shown == {"Migros": False, "Revolut": False}
+    assert site.client.get("/api/attention").json()["behind"] == []
 
 
 def test_a_broker_is_closed_in_every_currency_or_in_none(site: Site) -> None:

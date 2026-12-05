@@ -3,13 +3,11 @@
 Kept here, next to the tests that use them, so that the pages do not depend on how the
 storage tests build their own."""
 
-import re
 import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from httpx2 import Response
 from starlette.testclient import TestClient
 
 from scrooge import categories, importing, staging
@@ -124,12 +122,6 @@ def file_id(database: Path, owner: str, committed: bool) -> int:
     return int(found[0])
 
 
-def token(page: str) -> str:
-    found = re.search(r'name="token" value="([^"]+)"', page)
-    assert found
-    return found.group(1)
-
-
 def category_of(database: Path, row: str) -> tuple[str | None, str | None]:
     """The category of a row and where it came from."""
     conn = sqlite3.connect(database)
@@ -175,10 +167,6 @@ class Site:
 
     def uploads(self, *names: str) -> list[Upload]:
         return [("file", (name, (self.folder / name).read_bytes())) for name in names or FILES]
-
-    def send(self, files: list[Upload], owner: str = "Lukas", **fields: str) -> Response:
-        form = {"token": self.token, "owner": owner} | fields
-        return self.client.post("/import", data=form, files=files)
 
     @property
     def token(self) -> str:
