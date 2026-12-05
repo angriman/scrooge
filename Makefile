@@ -102,7 +102,7 @@ dev-db: ## (Re)build output/dev/scrooge.db from the fixtures, for two invented p
 	$(UV) run python -m tests.make_dev_db $(DEV_DB)
 
 demo: ## (Re)build output/demo/scrooge.db: two years of invented history, for screenshots
-	$(UV) run python -m tests.make_demo_db $(DEMO_DB)
+	$(UV) run python -m tests.make_demo_db --real-benchmarks $(DEMO_DB)
 
 clean: ## Remove caches and coverage artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov
