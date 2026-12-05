@@ -105,7 +105,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 						onclick={(event) => ondetail('merchant', row.merchant!, event.currentTarget)}
 						title={t('transactions.merchantDetailsTitle', { merchant: row.merchant })}
 						class={cn(
-							'inline-flex min-h-8 max-w-full min-w-0 items-end pt-2.5 pb-0.5 text-left text-body transition-colors hover:text-brand hover:underline hover:decoration-line-strong hover:underline-offset-2 md:min-h-0 md:items-baseline md:py-0',
+							'inline-flex min-h-11 max-w-full min-w-0 items-end pt-2.5 pb-0.5 text-left text-body transition-colors hover:text-brand hover:underline hover:decoration-line-strong hover:underline-offset-2 md:min-h-0 md:items-baseline md:py-0',
 							merchantActive ? 'font-medium text-brand' : 'text-ink'
 						)}
 					>
@@ -148,7 +148,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 					aria-expanded={categoryActive}
 					onclick={(event) => ondetail('category', row.category!, event.currentTarget)}
 					title={t('transactions.categoryDetailsTitle', { category: row.category })}
-					class="group inline-flex min-h-9 max-w-full min-w-0 items-center py-2 text-caption md:min-h-7 md:py-0.5"
+					class="group inline-flex min-h-11 max-w-full min-w-0 items-center py-2 text-caption md:min-h-7 md:py-0.5"
 				>
 					<span
 						class={cn(
@@ -177,7 +177,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 					onclick={(event) => onedit(row, event.currentTarget)}
 					title={t('transactions.changeCategoryTitle')}
 					aria-label={t('transactions.changeCategoryAria', { category: row.category ?? '' })}
-					class="inline-flex size-9 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-ink md:size-7"
+					class="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-ink md:size-7"
 				>
 					<Pencil class="size-3.5" aria-hidden="true" />
 				</button>
@@ -186,7 +186,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 
 		<!-- 4. Account (aligned fixed-width column on desktop; row 2 right on mobile) -->
 		<div
-			class="order-4 flex min-w-0 items-center justify-end gap-1 text-caption text-ink-muted md:order-none md:justify-start"
+			class="order-4 flex min-w-0 items-center justify-end gap-1 text-caption text-ink-muted md:order-none md:justify-between"
 		>
 			<span class="truncate">
 				{row.account}{#if people}, {row.owner}{/if}
@@ -195,7 +195,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 				<a
 					href={row.original}
 					data-sveltekit-reload
-					class="relative -mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-sunken hover:text-brand md:mr-0 md:size-7 md:after:hidden"
+					class="relative -mr-3.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-brand md:mr-0 md:size-7"
 					title={t('transactions.statementFileTitle')}
 					aria-label={t('transactions.statementFileAria', { account: row.account })}
 				>

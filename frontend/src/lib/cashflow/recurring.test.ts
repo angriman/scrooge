@@ -363,18 +363,21 @@ describe('Recurring.svelte rendering and layout', () => {
 		expect(readOnly).not.toContain('Show the 1 dismissed');
 	});
 
-	it('switches between 2-column internal grid and compact single-column layout', () => {
+	it('switches between full-width structured table columns and compact paired layout', () => {
 		const fullWidth = render(RecurringCard, {
 			props: { recurring: makeList(), transactions, compact: false }
 		}).body;
-		expect(fullWidth).toContain('lg:grid-cols-2');
-		expect(fullWidth).toContain('lg:[&amp;:nth-child(2)]:border-t-0');
+		expect(fullWidth).toContain('Next due');
+		expect(fullWidth).toContain('Cadence');
+		expect(fullWidth).toContain(
+			'md:grid-cols-[minmax(0,1fr)_7.5rem_6rem_minmax(7rem,11rem)_8.5rem]'
+		);
 
 		const compact = render(RecurringCard, {
 			props: { recurring: makeList(), transactions, compact: true }
 		}).body;
-		expect(compact).not.toContain('lg:grid-cols-2');
-		expect(compact).not.toContain('nth-child(2)');
+		expect(compact).not.toContain('Next due');
+		expect(compact).toContain('min-w-22');
 	});
 
 	it('wires side-by-side Recurring + WhoPaid layout and compact prop in Cash Flow page', () => {

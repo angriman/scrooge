@@ -49,9 +49,12 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 	</div>
 
 	{#each days as group (group.day)}
-		<section aria-label={weekday(group.day, thisYear)}>
+		<section
+			aria-label={weekday(group.day, thisYear)}
+			style="content-visibility: auto; contain-intrinsic-size: auto 120px;"
+		>
 			<header class="flex items-baseline justify-between gap-4 px-3 pb-1">
-				<h3 class="text-small font-medium text-ink-secondary">{weekday(group.day, thisYear)}</h3>
+				<h2 class="text-small font-medium text-ink-secondary">{weekday(group.day, thisYear)}</h2>
 				<p class="text-right text-caption text-ink-muted tabular-nums">
 					{#each group.totals as total, index (total.currency)}{@const last =
 							index === group.totals.length - 1}{#if index}, {' '}{/if}<span
@@ -64,7 +67,7 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 						>{/each}
 				</p>
 			</header>
-			<ul class="rounded-panel bg-panel">
+			<ul class="overflow-hidden rounded-panel border border-line bg-panel">
 				{#each group.rows as row (row.id)}
 					<TransactionRow
 						{row}

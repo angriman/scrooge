@@ -90,7 +90,7 @@ the choice as a rule for future imports.
 					bind:value={category}
 					autofocus
 					disabled={saving}
-					class="h-11 w-full rounded-control border border-line bg-raised px-2.5 text-body text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-9"
+					class="h-11 w-full rounded-control border border-line bg-raised px-2.5 text-body text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
 				>
 					{#each leaves as group (group.heading)}
 						<optgroup label={group.heading}>

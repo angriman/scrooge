@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ASSET_COLORS, LIQUIDITY_COLORS, assetColor, liquidityColor } from './data.js';
+import {
+	ASSET_COLORS,
+	LIQUIDITY_COLORS,
+	assetColor,
+	liquidityColor,
+	personColorMap,
+	stableColorMap
+} from './data.js';
 
 describe('shared semantic asset class colour map', () => {
 	it('assigns one unique --asset-* token per non-card asset type', () => {
@@ -37,5 +44,30 @@ describe('shared semantic liquidity colour map', () => {
 
 	it('uses fallback token for unknown liquidity buckets', () => {
 		expect(liquidityColor('Unknown')).toBe('var(--data-other)');
+	});
+});
+
+describe('canonical person and stable entity colour maps', () => {
+	it('anchors each person to their position in the household list', () => {
+		const map = personColorMap(['Anna', 'Lukas'], ['Lukas']);
+		expect(map.get('Lukas')).toBe('var(--data-2)');
+		const both = personColorMap(['Anna', 'Lukas']);
+		expect(both.get('Anna')).toBe('var(--data-1)');
+		expect(both.get('Lukas')).toBe('var(--data-2)');
+	});
+
+	it('assigns deterministic rank-independent colours and honours unique semantic preferences', () => {
+		const prefs = new Map([
+			['WIDG', assetColor('ETFs')],
+			['ACME', assetColor('Stocks')],
+			['VELO', assetColor('Stocks')]
+		]);
+		const first = stableColorMap(['WIDG', 'ACME', 'VELO'], prefs);
+		const reordered = stableColorMap(['VELO', 'WIDG', 'ACME'], prefs);
+		expect(first).toEqual(reordered);
+		expect(first.get('WIDG')).toBe('var(--asset-etfs)');
+		expect(first.get('ACME')).toBe('var(--asset-stocks)');
+		expect(first.get('VELO')).not.toBe('var(--asset-stocks)');
+		expect(first.get('VELO')).toMatch(/^var\(--data-\d+\)$/);
 	});
 });

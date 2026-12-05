@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { coveredUpTo } from '#lib/coverage/covered.js';
 	import {
 		assetColor,
 		assetName,
-		inOrder,
 		liquidityColor,
-		liquidityName
+		liquidityName,
+		personColorMap
 	} from '#lib/design/data.js';
 	import { addDays } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -34,7 +35,8 @@
 	import { parseRange, resolveRange } from '#lib/period.js';
 	import type { Month, NetWorth } from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import { here, isTableOpen, oneOf, setTableOpen, show } from '#lib/view.js';
+	import Notice from '#lib/ui/Notice.svelte';
+	import { here, isTableOpen, oneOf, pick, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -262,9 +264,14 @@
 				: assetName
 	);
 	const colors = $derived.by(() => {
-		if (seriesBy === 'owner') return inOrder(data.session.people.map((person) => person.name));
+		if (seriesBy === 'owner')
+			return personColorMap(data.session.people.map((person) => person.name));
 		const of = seriesBy === 'liquidity' ? liquidityColor : assetColor;
 		return new Map((series?.parts ?? []).map((part) => [part.name, of(part.name)]));
+	});
+	const cashFlowHref = $derived.by(() => {
+		const query = pick(here(), ['owner', 'currency']).toString();
+		return `${resolve('/cashflow')}${query ? `?${query}` : ''}`;
 	});
 	const pageErrors = $derived([
 		...new Set([...data.shown.errors, ...activeWorth.errors, ...activeMonth.errors])
@@ -275,6 +282,10 @@
 	<title>{t('overview.pageTitle')}</title>
 </svelte:head>
 
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+	<h1 class="text-heading font-medium text-ink">{t('nav.overview')}</h1>
+</div>
+
 <Notices
 	attention={data.attention}
 	onePerson={single || owner !== null}
@@ -282,23 +293,18 @@
 />
 
 {#each pageErrors as error (error)}
-	<p
-		class="mb-4 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-4 py-3 text-body text-ink"
-		role="status"
-	>
-		<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-		{error}
-	</p>
+	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
 {/each}
 
 {#if !figures || !figures.day || !series}
 	<EmptyState
+		level="h2"
 		heading={t('overview.emptyHeading')}
 		body={t('overview.emptyBody')}
 		importCta={!data.session.read_only}
 	/>
 {:else}
-	<div class="grid grid-cols-1 gap-4">
+	<div class="grid grid-cols-1 gap-5">
 		<NetWorthCard
 			{series}
 			{seriesBy}
@@ -344,6 +350,7 @@
 				mode={recapMode}
 				onmode={onrecapMode}
 				{onmonth}
+				{cashFlowHref}
 				loading={monthLoading}
 				error={monthError}
 			/>

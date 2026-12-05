@@ -62,11 +62,9 @@ describe('MonthSection.svelte rendering', () => {
 		expect(body).toContain(
 			'title="Trailing 12-month rolling savings rate (compared with the selected period)"'
 		);
-		// Preserves #312 Spending right-aligned vs usual header
+		// Preserves #312 Spending right-aligned vs usual header (now clickable ColumnHint)
 		expect(body).toContain('vs usual');
-		expect(body).toContain(
-			'title="Compared with the usual month (median of the 12 preceding months)"'
-		);
+		expect(body).toContain('Compared with the usual month (median of the 12 preceding months)');
 	});
 
 	it('hides 12-month rate and switches to sm:grid-cols-2 when full-year YTD spans 12 complete months', () => {
@@ -87,7 +85,7 @@ describe('MonthSection.svelte rendering', () => {
 		expect(body).not.toContain('12-month rate');
 		expect(body).toContain('Savings rate');
 		expect(body).toContain(
-			'title="Compared with 12 usual months (each category’s median of the 12 preceding months)"'
+			'Compared with 12 usual months (each category’s median of the 12 preceding months)'
 		);
 	});
 

@@ -369,15 +369,15 @@
 			</SettingsList>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if listed.editable}
-				{t('settings.peopleSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.peopleReadOnlyHint')}
-			{:else}
-				{t('settings.peopleNoConfigHint')}
-			{/if}
-		</p>
+		{#if !listed.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.peopleReadOnlyHint')}
+				{:else}
+					{t('settings.peopleNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 </div>
 

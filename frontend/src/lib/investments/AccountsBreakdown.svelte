@@ -8,6 +8,7 @@ sub-accounts of one broker) with current value, net flows, gain, TWR, and MWR ov
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Day, MeasuredAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { described, direction } from './performance.js';
 
@@ -27,19 +28,16 @@ sub-accounts of one broker) with current value, net flows, gain, TWR, and MWR ov
 </script>
 
 {#if accounts.length > 0}
-	<section class="mt-10" aria-labelledby="accounts-title">
-		<header class="mb-4 border-b border-line pb-3">
-			<h2 id="accounts-title" class="text-heading font-medium text-ink">
-				{accounts.length === 1
-					? t('accounts.countOne')
-					: t('accounts.countMany', { count: accounts.length })}
-			</h2>
-			<p class="text-small text-ink-secondary">
-				{t('investments.brokersSubtitle')}
-			</p>
-		</header>
+	<Panel
+		id="accounts-title"
+		class="mt-6"
+		title={accounts.length === 1
+			? t('accounts.countOne')
+			: t('accounts.countMany', { count: accounts.length })}
+		info={t('investments.brokersSubtitle')}
+	>
 		<div
-			class="hidden grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem_6rem] gap-x-4 px-4 pb-2 text-caption text-ink-muted sm:grid"
+			class="hidden grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem_6rem] gap-x-4 px-1 pb-2 text-caption text-ink-muted sm:grid"
 			aria-hidden="true"
 		>
 			<span>{t('investments.colAccount')}</span>
@@ -49,11 +47,11 @@ sub-accounts of one broker) with current value, net flows, gain, TWR, and MWR ov
 			<span class="text-right">{t('investments.colTwr')}</span>
 			<span class="text-right">{t('investments.colMwr')}</span>
 		</div>
-		<ul class="rounded-panel bg-panel">
+		<ul>
 			{#each accounts as row (`${row.owner}|${row.name}`)}
 				{@const about = described(row, people, since)}
 				<li
-					class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-line px-4 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem_6rem]"
+					class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-line px-1 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem_6rem]"
 				>
 					<span class="min-w-0">
 						<span class="block truncate font-medium text-ink">{row.name}</span>
@@ -90,5 +88,5 @@ sub-accounts of one broker) with current value, net flows, gain, TWR, and MWR ov
 				</li>
 			{/each}
 		</ul>
-	</section>
+	</Panel>
 {/if}

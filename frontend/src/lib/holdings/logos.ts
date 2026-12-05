@@ -9,7 +9,13 @@ const ASSET_BY_TYPE: Readonly<Record<string, string>> = {
 	fund: 'Funds',
 	bill: 'Bills',
 	bond: 'Bills',
-	option: 'Options'
+	option: 'Options',
+	'pillar 3a': 'Pillar 3a',
+	pillar_3a: 'Pillar 3a',
+	pillar3a: 'Pillar 3a',
+	'pillar 2': 'Pillar 2',
+	pillar_2: 'Pillar 2',
+	pillar2: 'Pillar 2'
 };
 
 /** Map an instrument `type` (`etf`, `stock`, `fund`, `bill`, `bond`, `option`) or unnamed paying

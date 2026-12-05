@@ -15,6 +15,7 @@
 	import { FIELDS, filtered } from '#lib/transactions/filter.js';
 	import type { KnownMerchants, Transaction, Transactions } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { detailOf, here, pick, setDetail, withQuery } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -157,7 +158,51 @@
 		importCta={!session.read_only}
 	/>
 {:else}
-	<h1 class="sr-only">{t('transactions.heading')}</h1>
+	{@const clearHref = withQuery(here(), {
+		...Object.fromEntries(FIELDS.map((name) => [name, null])),
+		view: null
+	})}
+	<div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+		<div>
+			<h1 class="text-heading font-medium text-ink">{t('transactions.heading')}</h1>
+			<p class="mt-0.5 text-small text-ink-secondary" aria-live="polite">
+				<span class="font-medium text-ink">
+					{listed.count === 1
+						? t('transactions.countOne')
+						: t('transactions.countMany', { count: money(String(listed.count), 0) })}
+				</span>
+				{#if listed.totals.length}
+					<span class="ml-1">{t('transactions.addUpTo')}</span>
+					{#each listed.totals as total, index (total.currency)}
+						{#if index === 0}{' '}{:else if index === listed.totals.length - 1}{' '}
+							{t('common.andWord')}{' '}{:else},{' '}
+						{/if}<Amount value={total.total} currency={total.currency} class="text-ink" />
+					{/each}
+				{/if}
+			</p>
+		</div>
+		<span class="flex items-center gap-4">
+			{#if cut}
+				<a
+					href={clearHref}
+					class="-my-2 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+				>
+					{t('transactions.clearFilters')}
+				</a>
+			{/if}
+			{#if listed.count}
+				<a
+					href={csv}
+					data-sveltekit-reload
+					class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-3 text-small text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
+				>
+					<Download class="size-3.5 text-ink-secondary" aria-hidden="true" />
+					{t('transactions.downloadCsv')}
+				</a>
+			{/if}
+		</span>
+	</div>
+
 	<Filters
 		{values}
 		accounts={listed.choices.accounts}
@@ -185,51 +230,18 @@
 		</div>
 	{/if}
 
-	<div class="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-		<p class="text-body text-ink-secondary" aria-live="polite">
-			<span class="text-title font-medium text-ink">
-				{listed.count === 1
-					? t('transactions.countOne')
-					: t('transactions.countMany', { count: money(String(listed.count), 0) })}
-			</span>
-			{#if listed.totals.length}
-				<span class="ml-1">{t('transactions.addUpTo')}</span>
-				{#each listed.totals as total, index (total.currency)}
-					{#if index === 0}{' '}{:else if index === listed.totals.length - 1}{' '}
-						{t('common.andWord')}{' '}{:else},
-					{/if}<Amount value={total.total} currency={total.currency} class="text-ink" />
-				{/each}
-			{/if}
-		</p>
-		<span class="flex items-center gap-4">
+	{#if !listed.count}
+		<section class="mt-6 rounded-panel border border-line bg-panel px-6 py-12 text-center">
+			<p class="text-title font-medium text-ink">{t('transactions.noMatchHeading')}</p>
+			<p class="mt-1 text-body text-ink-secondary">{t('transactions.noMatchBody')}</p>
 			{#if cut}
 				<a
-					href={withQuery(here(), {
-						...Object.fromEntries(FIELDS.map((name) => [name, null])),
-						view: null
-					})}
-					class="-my-2 inline-flex min-h-11 items-center text-small text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+					href={clearHref}
+					class="mt-4 inline-flex h-11 items-center justify-center rounded-control border border-line bg-sunken px-3.5 text-small font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
 				>
 					{t('transactions.clearFilters')}
 				</a>
 			{/if}
-			{#if listed.count}
-				<a
-					href={csv}
-					data-sveltekit-reload
-					class="-my-2 inline-flex min-h-11 items-center gap-1.5 text-small text-ink-secondary hover:text-ink sm:my-0 sm:min-h-0"
-				>
-					<Download class="size-4" aria-hidden="true" />
-					{t('transactions.downloadCsv')}
-				</a>
-			{/if}
-		</span>
-	</div>
-
-	{#if !listed.count}
-		<section class="mt-6 rounded-panel bg-panel px-6 py-12 text-center">
-			<p class="text-title text-ink">{t('transactions.noMatchHeading')}</p>
-			<p class="mt-1 text-body text-ink-secondary">{t('transactions.noMatchBody')}</p>
 		</section>
 	{:else}
 		<div class="mt-4">
@@ -251,14 +263,9 @@
 							total: money(String(listed.count), 0)
 						})}</span
 					>
-					<button
-						type="button"
-						onclick={showMore}
-						disabled={fetching}
-						class="h-11 rounded-control border border-line bg-panel px-3 text-ink hover:border-line-strong disabled:opacity-60 sm:h-8"
-					>
+					<Button variant="secondary" onclick={showMore} disabled={fetching}>
 						{t(fetching ? 'transactions.loadingMore' : 'transactions.showMore')}
-					</button>
+					</Button>
 				</div>
 				{#if unloaded}
 					<p class="mt-2 text-center text-small text-loss" role="alert">{unloaded}</p>

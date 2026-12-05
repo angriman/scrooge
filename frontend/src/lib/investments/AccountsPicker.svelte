@@ -113,7 +113,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 			<Popover.Content
 				sideOffset={6}
 				align="end"
-				class="z-50 max-h-[min(26rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto rounded-panel border border-line bg-raised p-2 shadow-float"
+				class="z-50 max-h-[min(26rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-2 shadow-float"
 			>
 				<ul class="grid gap-0.5" aria-label={t('investments.perfAccountsAria')}>
 					{#each choices as choice (choice.key)}
@@ -138,7 +138,10 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 										class="-ml-1 grid min-h-9 min-w-7 shrink-0 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-6 sm:min-h-0 sm:min-w-0"
 									>
 										<ChevronDown
-											class={cn('size-3.5 transition-transform', !isExpanded && '-rotate-90')}
+											class={cn(
+												'size-3.5 transition-transform motion-reduce:transition-none',
+												!isExpanded && '-rotate-90'
+											)}
 											aria-hidden="true"
 										/>
 									</button>
@@ -169,12 +172,13 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 										<span class="block truncate text-ink">{displayName}</span>
 										<span class="block text-caption text-ink-muted">
 											{accountKindLabel(choice.kind)}{#if hasSubs}
-												· {t('accounts.currenciesCount', { count: subs.length })}{/if}
+												{' · '}{t('accounts.currenciesCount', { count: subs.length })}{/if}
 										</span>
 									</span>
 								</button>
 								<button
 									type="button"
+									aria-label="{t('investments.perfAccountOnly')}: {displayName}"
 									onclick={() => selectOnlyAccount(choice)}
 									class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
 								>
@@ -211,6 +215,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 											</button>
 											<button
 												type="button"
+												aria-label="{t('investments.perfAccountOnly')}: {sub.name}"
 												onclick={() => selectOnlySubAccount(sub.key)}
 												class="shrink-0 rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover"
 											>

@@ -202,7 +202,7 @@ closing/reopening.
 								<a
 									href={statement.original}
 									data-sveltekit-reload
-									class="inline-flex items-center gap-1 text-brand hover:text-brand-hover"
+									class="-my-2 inline-flex min-h-11 items-center gap-1 text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 									aria-label={t('accounts.downloadAria', { filename: statement.filename })}
 								>
 									<Download class="size-3.5" aria-hidden="true" />{t('accounts.file')}
@@ -219,7 +219,7 @@ closing/reopening.
 										statement.committed ? 'accounts.takeBackAria' : 'accounts.removeAria',
 										{ filename: statement.filename }
 									)}
-									class="text-brand hover:text-brand-hover"
+									class="-my-2 inline-flex min-h-11 items-center text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 								>
 									{t(statement.committed ? 'accounts.takeBack' : 'accounts.remove')}
 								</button>
@@ -283,7 +283,7 @@ closing/reopening.
 									account: item.account,
 									day: day(item.day)
 								})}
-								class="shrink-0 text-small text-brand hover:text-brand-hover disabled:opacity-60"
+								class="-my-2 inline-flex min-h-11 shrink-0 items-center px-1 text-small text-brand hover:text-brand-hover disabled:opacity-60 sm:my-0 sm:min-h-0 sm:px-0"
 							>
 								{t('accounts.remove')}
 							</button>

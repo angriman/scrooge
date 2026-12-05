@@ -21,6 +21,7 @@
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
 	import { formatDetail, parseDetail, type DetailKind } from '#lib/transactions/detail.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
@@ -150,13 +151,7 @@
 </div>
 
 {#each flow.errors as error (error)}
-	<p
-		class="mb-4 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-4 py-3 text-body text-ink"
-		role="status"
-	>
-		<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-		{error}
-	</p>
+	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
 {/each}
 
 {#if !report?.totals}

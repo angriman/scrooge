@@ -105,6 +105,9 @@
 								<img
 									src={logoUrl}
 									alt=""
+									width="32"
+									height="32"
+									loading="lazy"
 									class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 								/>
 							{:else}

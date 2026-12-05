@@ -56,9 +56,11 @@ describe('Settings UX Part 1 architecture invariants', () => {
 		expect(patternTest).toContain('/api/settings/people/test');
 	});
 
-	it('protects destructive confirmations by autofocusing Cancel and locking dismissal while busy', () => {
+	it('protects destructive confirmations with AlertDialog, focusing Cancel and locking dismissal while busy', () => {
 		const confirmDialog = read('lib/ui/ConfirmDialog.svelte');
-		expect(confirmDialog).toContain('dismissible={!busy}');
-		expect(confirmDialog).toContain("autofocus={tone === 'danger' ? true : undefined}");
+		expect(confirmDialog).toContain('AlertDialog');
+		expect(confirmDialog).toContain("escapeKeydownBehavior={busy ? 'ignore' : 'close'}");
+		expect(confirmDialog).toContain("interactOutsideBehavior={busy ? 'ignore' : 'close'}");
+		expect(confirmDialog).toContain("tone === 'danger' && cancelRef");
 	});
 });

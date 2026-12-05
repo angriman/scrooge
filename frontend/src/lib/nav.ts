@@ -11,14 +11,31 @@ export interface NavPage {
 	readonly key: NavPageKey;
 	readonly path: NavPagePath;
 	readonly labelKey: MessageKey;
+	/** Compact label for the 5-column mobile bottom navigation bar. */
+	readonly mobileLabelKey: MessageKey;
 }
 
 export const NAV_PAGES: readonly NavPage[] = [
-	{ key: 'overview', path: '/', labelKey: 'nav.overview' },
-	{ key: 'investments', path: '/investments', labelKey: 'nav.investments' },
-	{ key: 'cashflow', path: '/cashflow', labelKey: 'nav.cashflow' },
-	{ key: 'transactions', path: '/transactions', labelKey: 'nav.transactions' },
-	{ key: 'accounts', path: '/accounts', labelKey: 'nav.accounts' }
+	{ key: 'overview', path: '/', labelKey: 'nav.overview', mobileLabelKey: 'nav.overview' },
+	{
+		key: 'investments',
+		path: '/investments',
+		labelKey: 'nav.investments',
+		mobileLabelKey: 'nav.investments'
+	},
+	{
+		key: 'cashflow',
+		path: '/cashflow',
+		labelKey: 'nav.cashflow',
+		mobileLabelKey: 'nav.cashflowShort'
+	},
+	{
+		key: 'transactions',
+		path: '/transactions',
+		labelKey: 'nav.transactions',
+		mobileLabelKey: 'nav.transactions'
+	},
+	{ key: 'accounts', path: '/accounts', labelKey: 'nav.accounts', mobileLabelKey: 'nav.accounts' }
 ];
 
 // Between pages, whose figures, their currency and the period go along (`lib/period.ts`);

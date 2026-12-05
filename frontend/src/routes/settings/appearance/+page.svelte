@@ -102,7 +102,6 @@
 				onchange={chooseTheme}
 			/>
 		</div>
-		<p class="mt-4 text-caption text-ink-muted">{t('settings.themeHint')}</p>
 	</Panel>
 
 	<Panel title={t('settings.preferencesTitle')} note={t('settings.preferencesNote')}>
@@ -154,14 +153,14 @@
 			<p class="mt-3 text-small text-loss" role="alert">{problem}</p>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if editable}
-				{t('settings.preferencesHint')}
-			{:else if data.session.read_only}
-				{t('settings.preferencesReadOnlyHint')}
-			{:else}
-				{t('settings.preferencesNoConfigHint')}
-			{/if}
-		</p>
+		{#if !editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.preferencesReadOnlyHint')}
+				{:else}
+					{t('settings.preferencesNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 </div>

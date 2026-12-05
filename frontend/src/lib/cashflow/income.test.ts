@@ -207,21 +207,19 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(button).not.toContain('rounded-[2px]');
 	});
 
-	it('replaces panel notes with discoverable column header tooltips in Income.svelte and Spending.svelte', () => {
+	it('replaces panel notes with clickable ColumnHint popovers in Income.svelte and Spending.svelte', () => {
 		for (const svelte of [incomeSource, spendingSource]) {
 			expect(svelte).not.toContain("t('cashflow.spendingNote')");
 			expect(svelte).not.toContain("t('cashflow.topPlacesNote')");
-			expect(svelte).toContain("title={t('cashflow.colPerMonthTitle')}");
-			expect(svelte).toContain("title={t('common.vsUsualTitle')}");
+			expect(svelte).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
+			expect(svelte).toContain("hint={t('cashflow.colPerMonthTitle')}");
+			expect(svelte).toContain("hint={t('common.vsUsualTitle')}");
 			expect(svelte).toContain("t('common.vsUsual')");
-			expect(svelte).toContain("title={t('common.yoyTitle')}");
+			expect(svelte).toContain("hint={t('common.yoyTitle')}");
 			expect(svelte).toContain("t('common.yoy')");
 			expect(svelte).toContain("t('common.yoyPct'");
-			expect(svelte).toContain('cursor-help');
+			expect(svelte).not.toContain('cursor-help');
 			expect(svelte).toContain('justify-self-end');
-			expect(svelte).toContain('decoration-dotted');
-			expect(svelte).toContain('decoration-line-strong');
-			expect(svelte).toContain('underline-offset-4');
 		}
 	});
 
@@ -249,11 +247,11 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(incomeHtml).toContain('RSU');
 		expect(incomeHtml).toContain('3×');
 		expect(incomeHtml).toContain('1×');
-		expect(incomeHtml).toContain('title="Monthly average over the selected period"');
+		expect(incomeHtml).toContain('Monthly average over the selected period');
 		expect(incomeHtml).toContain(
-			'title="Compared with the usual month (median of the 12 preceding months)"'
+			'Compared with the usual month (median of the 12 preceding months)'
 		);
-		expect(incomeHtml).toContain('title="Compared with the same dates a year earlier"');
+		expect(incomeHtml).toContain('Compared with the same dates a year earlier');
 		expect(incomeHtml).not.toContain('Per month is the monthly average over the selected period');
 
 		const spendingEn = render(Spending, {
@@ -283,6 +281,6 @@ describe('Income.svelte & Spending.svelte contract', () => {
 			}
 		}).body;
 		expect(spendingIt).toContain('Principali beneficiari');
-		expect(spendingIt).toContain('title="Media mensile nel periodo selezionato"');
+		expect(spendingIt).toContain('Media mensile nel periodo selezionato');
 	});
 });

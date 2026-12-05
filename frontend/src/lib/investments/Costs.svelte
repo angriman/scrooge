@@ -49,9 +49,10 @@ the costs could not be loaded, the panel says why in their place.
 {/snippet}
 
 <Panel
-	class="mt-10"
+	class="mt-6"
 	title={t('costs.title')}
 	note={costs ? t('costs.note', { currency: costs.currency }) : undefined}
+	info={costs && costsAnything(costs) ? t('costs.footnote') : undefined}
 >
 	{#if !costs}
 		<p class="text-body text-ink-secondary" role="status">
@@ -134,9 +135,5 @@ the costs could not be loaded, the panel says why in their place.
 				{/each}
 			</ul>
 		{/if}
-
-		<p class="mt-4 max-w-prose text-caption text-ink-muted">
-			{t('costs.footnote')}
-		</p>
 	{/if}
 </Panel>

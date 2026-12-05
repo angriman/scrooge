@@ -7,6 +7,11 @@ export const LIGHT_MEDIA_QUERY = '(prefers-color-scheme: light)';
 export type ThemePreference = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'night' | 'alpine';
 
+export const THEME_COLORS: Readonly<Record<ResolvedTheme, string>> = {
+	night: '#0d1017',
+	alpine: '#f6f7f9'
+};
+
 let preference = $state<ThemePreference>('system');
 let activeTheme = $state<ResolvedTheme>('night');
 
@@ -95,6 +100,12 @@ export function applyTheme(
 	activeTheme = resolved;
 	if (root) {
 		root.dataset.theme = resolved;
+		const doc = root.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+		const meta =
+			doc && typeof doc.querySelector === 'function'
+				? doc.querySelector('meta[name="theme-color"]')
+				: null;
+		meta?.setAttribute('content', THEME_COLORS[resolved]);
 	}
 	return resolved;
 }

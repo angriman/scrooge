@@ -7,6 +7,7 @@ sources by the backend, or removed.
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { LogosFetched } from '#lib/types.js';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 
 	interface Props {
 		symbol: string;
@@ -21,9 +22,11 @@ sources by the backend, or removed.
 
 	let busy = $state(false);
 	let fetching = $state(false);
+	let confirmRemoveOpen = $state(false);
 	let problem = $state<string | null>(null);
 	let note = $state<string | null>(null);
 	let input = $state<HTMLInputElement>();
+	let removeButton = $state<HTMLButtonElement | null>(null);
 
 	const working = $derived(busy || fetching);
 
@@ -71,8 +74,8 @@ sources by the backend, or removed.
 		note = t('holdings.logoNotFound', { symbol });
 	}
 
-	async function remove() {
-		if (!confirm(t('holdings.logoConfirmRemove', { symbol }))) return;
+	async function confirmRemove() {
+		confirmRemoveOpen = false;
 		await answer('/api/logos/remove', { symbol });
 	}
 
@@ -87,6 +90,8 @@ sources by the backend, or removed.
 		type="file"
 		accept="image/png,image/svg+xml,.png,.svg"
 		class="sr-only"
+		tabindex="-1"
+		aria-hidden="true"
 		aria-label={t('holdings.logoChooseAria', { symbol })}
 		onchange={chosen}
 	/>
@@ -97,7 +102,13 @@ sources by the backend, or removed.
 		{fetching ? t('holdings.logoFetching') : t('holdings.logoFetch')}
 	</button>
 	{#if has}
-		<button type="button" class={quiet} disabled={working} onclick={remove}>
+		<button
+			bind:this={removeButton}
+			type="button"
+			class={quiet}
+			disabled={working}
+			onclick={() => (confirmRemoveOpen = true)}
+		>
 			{t('accounts.remove')}
 		</button>
 	{/if}
@@ -105,3 +116,13 @@ sources by the backend, or removed.
 	{#if note}<p class="basis-full text-small text-ink-muted" role="status">{note}</p>{/if}
 	{#if problem}<p class="basis-full text-small text-loss" role="alert">{problem}</p>{/if}
 </div>
+
+<ConfirmDialog
+	bind:open={confirmRemoveOpen}
+	title={t('accounts.remove')}
+	message={t('holdings.logoConfirmRemove', { symbol })}
+	confirmLabel={t('accounts.remove')}
+	{busy}
+	returnFocus={() => removeButton}
+	onconfirm={confirmRemove}
+/>

@@ -32,10 +32,10 @@ in a group of its own, income, or a move between accounts. Every import from now
 	}
 
 	const field =
-		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none sm:h-8';
+		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 </script>
 
-<details class="group rounded-panel bg-panel px-4 py-3">
+<details class="group rounded-panel border border-line bg-panel px-4 py-3">
 	<summary
 		class="-my-2.5 cursor-pointer py-2.5 text-body text-ink-secondary marker:text-ink-muted hover:text-ink sm:my-0 sm:py-0"
 	>

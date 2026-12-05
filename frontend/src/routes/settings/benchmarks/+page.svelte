@@ -97,7 +97,7 @@
 	}
 
 	const field =
-		'h-11 rounded-control border border-line bg-raised px-2.5 text-small text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8';
+		'h-11 rounded-control border border-line bg-raised px-2.5 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8';
 	const iconBtn =
 		'inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent sm:size-7';
 </script>
@@ -144,7 +144,7 @@
 	{#if !settings.benchmarks.length}
 		<p class="text-body text-ink-secondary">{t('settings.benchmarksEmpty')}</p>
 	{:else}
-		<ol class="divide-y divide-line rounded-panel border border-line bg-page px-3">
+		<ol class="divide-y divide-line rounded-panel border border-line bg-sunken/35 px-3">
 			{#each settings.benchmarks as symbol, index (symbol)}
 				<li class="flex items-center justify-between gap-3 py-2">
 					<div class="flex items-baseline gap-3">
@@ -237,13 +237,13 @@
 		<p class="mt-3 text-small text-loss" role="alert">{problem}</p>
 	{/if}
 
-	<p class="mt-4 text-caption text-ink-muted">
-		{#if settings.editable}
-			{t('settings.benchmarksSavedHint')}
-		{:else if data.session.read_only}
-			{t('settings.benchmarksReadOnlyHint')}
-		{:else}
-			{t('settings.benchmarksNoConfigHint')}
-		{/if}
-	</p>
+	{#if !settings.editable}
+		<p class="mt-4 text-caption text-ink-muted">
+			{#if data.session.read_only}
+				{t('settings.benchmarksReadOnlyHint')}
+			{:else}
+				{t('settings.benchmarksNoConfigHint')}
+			{/if}
+		</p>
+	{/if}
 </Panel>

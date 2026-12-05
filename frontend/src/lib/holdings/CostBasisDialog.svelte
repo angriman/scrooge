@@ -203,7 +203,7 @@ an optional acquisition date for FX conversion, and an optional note.
 						disabled={busy}
 						placeholder="0.00"
 						oninput={() => (problem = null)}
-						class="h-11 w-full rounded-control border border-line bg-raised pr-14 pl-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none disabled:opacity-60 sm:h-9"
+						class="h-11 w-full rounded-control border border-line bg-raised pr-14 pl-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
 					/>
 					<span
 						class="pointer-events-none absolute right-3 text-small text-ink-muted"
@@ -233,7 +233,7 @@ an optional acquisition date for FX conversion, and an optional note.
 					bind:value={costDate}
 					max={maxDate}
 					disabled={busy}
-					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none disabled:opacity-60 sm:h-9"
+					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
 				/>
 				<p class="text-caption text-ink-muted">{t('holdings.costBasisDateHint')}</p>
 			</label>
@@ -246,7 +246,7 @@ an optional acquisition date for FX conversion, and an optional note.
 					bind:value={note}
 					disabled={busy}
 					placeholder={t('holdings.costBasisNotePlaceholder')}
-					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-9"
+					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
 				/>
 			</label>
 

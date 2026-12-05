@@ -18,6 +18,7 @@
 		type InstrumentDraft
 	} from '#lib/settings/instruments.js';
 	import type { InstrumentConfigEntry, KnownInstrumentInfo } from '#lib/types.js';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import type { PageProps } from './$types';
@@ -38,6 +39,8 @@
 	let editProblem = $state<string | null>(null);
 
 	let removingSymbol = $state<string | null>(null);
+	let confirmRemoveSymbol = $state<string | null>(null);
+	let removeTriggerRef = $state<HTMLElement | null>(null);
 	let removeProblem = $state<string | null>(null);
 
 	const knownLookup = $derived(knownBySymbol(settings.known));
@@ -124,9 +127,16 @@
 		}
 	}
 
-	async function removeEntry(symbol: string) {
+	function askRemoveEntry(symbol: string, trigger: HTMLElement | null) {
 		if (!settings.editable || removingSymbol) return;
-		if (!confirm(t('settings.instrumentsConfirmRemove', { symbol }))) return;
+		removeTriggerRef = trigger;
+		removeProblem = null;
+		confirmRemoveSymbol = symbol;
+	}
+
+	async function confirmRemoveEntry() {
+		const symbol = confirmRemoveSymbol;
+		if (!settings.editable || !symbol || removingSymbol) return;
 		removingSymbol = symbol;
 		removeProblem = null;
 		try {
@@ -135,6 +145,7 @@
 				removeProblem = errorMessage(done);
 				return;
 			}
+			confirmRemoveSymbol = null;
 			if (editingSymbol === symbol) editingSymbol = null;
 			await invalidateAll();
 		} finally {
@@ -143,7 +154,7 @@
 	}
 
 	const field =
-		'h-11 rounded-control border border-line bg-raised px-2.5 text-small text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8';
+		'h-11 rounded-control border border-line bg-raised px-2.5 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8';
 	const iconBtn =
 		'inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent sm:size-7';
 </script>
@@ -173,7 +184,7 @@
 		{#if !settings.entries.length}
 			<p class="text-body text-ink-secondary">{t('settings.instrumentsEmpty')}</p>
 		{:else}
-			<ul class="divide-y divide-line rounded-panel border border-line bg-page px-3">
+			<ul class="divide-y divide-line rounded-panel border border-line bg-sunken/35 px-3">
 				{#each settings.entries as entry (entry.symbol)}
 					{@const known = knownLookup.get(entry.symbol)}
 					<li class="py-3">
@@ -332,7 +343,7 @@
 											class={iconBtn}
 											disabled={removingSymbol === entry.symbol}
 											aria-label={t('settings.instrumentsRemoveAria', { symbol: entry.symbol })}
-											onclick={() => removeEntry(entry.symbol)}
+											onclick={(event) => askRemoveEntry(entry.symbol, event.currentTarget)}
 										>
 											<Trash class="size-4" aria-hidden="true" />
 										</button>
@@ -454,15 +465,15 @@
 			</details>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if settings.editable}
-				{t('settings.instrumentsSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.instrumentsReadOnlyHint')}
-			{:else}
-				{t('settings.instrumentsNoFileHint')}
-			{/if}
-		</p>
+		{#if !settings.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.instrumentsReadOnlyHint')}
+				{:else}
+					{t('settings.instrumentsNoFileHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 
 	{#if unconfigured.length}
@@ -505,3 +516,25 @@
 		</Panel>
 	{/if}
 </div>
+
+<ConfirmDialog
+	open={confirmRemoveSymbol !== null}
+	title={confirmRemoveSymbol
+		? t('settings.instrumentsConfirmRemoveTitle', { symbol: confirmRemoveSymbol })
+		: ''}
+	message={confirmRemoveSymbol
+		? t('settings.instrumentsConfirmRemove', { symbol: confirmRemoveSymbol })
+		: ''}
+	confirmLabel={t('accounts.remove')}
+	tone="danger"
+	busy={removingSymbol !== null}
+	error={removeProblem}
+	returnFocus={() => removeTriggerRef}
+	onconfirm={confirmRemoveEntry}
+	oncancel={() => {
+		if (!removingSymbol) {
+			confirmRemoveSymbol = null;
+			removeProblem = null;
+		}
+	}}
+/>

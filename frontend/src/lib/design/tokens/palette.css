@@ -12,38 +12,38 @@
  * series hue reads at 4:1 or more (4.7:1+ on panels). */
 
 :root {
-	/* Night's neutrals: the navy of the surfaces and lines, the mist of the text. */
-	--navy-950: #10162a;
-	--navy-900: #141b2d;
-	--navy-850: #1b2440;
-	--navy-800: #232e50;
-	--navy-750: #2a3554;
-	--navy-700: #6b7ca0;
-	--navy-600: #5b6684;
-	--mist-500: #949db4;
-	--mist-400: #a9b2c6;
-	--mist-100: #e6eaf2;
+	/* Night's neutrals: obsidian slate surfaces and crisp hairlines, cool mist text. */
+	--navy-950: #090b10;
+	--navy-900: #0d1017;
+	--navy-850: #131720;
+	--navy-800: #1a202c;
+	--navy-750: #232a38;
+	--navy-700: #5d687d;
+	--navy-600: #546078;
+	--mist-500: #8892a6;
+	--mist-400: #9aa4b8;
+	--mist-100: #edf0f7;
 
-	/* Alpine's neutrals: crisp paper panels on cool snow, slate lines and ink. */
+	/* Alpine's neutrals: crisp paper panels on cool neutral snow, slate lines and carbon ink. */
 	--white: #ffffff;
-	--snow-50: #f4f6fa;
-	--mist-150: #e9eef6;
-	--mist-200: #d5dde9;
-	--slate-500: #77859e;
-	--slate-550: #65748c;
-	--slate-600: #55637d;
-	--slate-650: #4a5d78;
-	--slate-700: #3b4863;
+	--snow-50: #f6f7f9;
+	--mist-150: #eceff4;
+	--mist-200: #dfe3ec;
+	--slate-500: #737f96;
+	--slate-550: #606d85;
+	--slate-600: #525e75;
+	--slate-650: #465770;
+	--slate-700: #39445c;
 
 	/* The hues of the data and the signals: 300–400 for Night, 600–700 for Alpine. */
-	--indigo-300: #a3aefb;
-	--indigo-400: #8796f9;
+	--indigo-300: #99a7fb;
+	--indigo-400: #7c8ef8;
 	--indigo-600: #3b4bc8;
 	--indigo-700: #2e3cb0;
-	--indigo-950: #12173a;
-	--teal-400: #3cc8b4;
+	--indigo-950: #0c1026;
+	--teal-400: #38c7ae;
 	--teal-700: #0a6b5e;
-	--amber-400: #f2b84b;
+	--amber-400: #ebb347;
 	--amber-600: #9e5f06;
 	--amber-700: #8a5104;
 	--copper-400: #d9824c;

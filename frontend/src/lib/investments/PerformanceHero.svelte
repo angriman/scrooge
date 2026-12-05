@@ -68,6 +68,7 @@ with a segmented toggle between:
 		range: Range;
 		ranges: readonly { value: string; label: string }[];
 		selectedRange: string;
+		showRangePicker?: boolean;
 		mode: ChartMode;
 		onmode: (mode: ChartMode) => void;
 		by: PerfBreakdown;
@@ -92,6 +93,7 @@ with a segmented toggle between:
 		range,
 		ranges,
 		selectedRange,
+		showRangePicker = true,
 		mode,
 		onmode,
 		by,
@@ -462,6 +464,13 @@ with a segmented toggle between:
 			`${t('overview.gain')} ${cumulativeGain(active)} ${unit}`
 		].join(', ');
 	});
+	const hasToolbarContent = $derived(
+		mode === 'attribution' ||
+			(mode === 'twr' && Boolean(totals && baselines.length > 0)) ||
+			(mode === 'absolute' && compareSelected.length > 0) ||
+			Boolean(missingNote) ||
+			fetchErrors.length > 0
+	);
 </script>
 
 <section
@@ -469,26 +478,116 @@ with a segmented toggle between:
 	aria-labelledby="portfolio-performance"
 	data-chart-mode={mode}
 >
-	<HeroHeader
-		id="portfolio-performance"
-		title={shownTitle}
-		value={activeValue}
-		{currency}
-		places={0}
-		live
-		busy={loading}
-		amount={deltaAmount}
-		percent={deltaPercent}
-		suffix={deltaSuffix}
-		emptyText={deltaEmptyText}
-	>
-		{#snippet controls()}
-			<Segmented
-				label={t('investments.chartModeAria')}
-				value={mode}
-				options={modeOptions}
-				onchange={onmode}
-			/>
+	<!-- Hero balance + quiet inline secondary stats (Start, Net flows, MWR — no duplicate Gain row) -->
+	<div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+		<HeroHeader
+			id="portfolio-performance"
+			headingTag="h2"
+			title={shownTitle}
+			value={activeValue}
+			{currency}
+			places={0}
+			live
+			busy={loading}
+			amount={deltaAmount}
+			percent={deltaPercent}
+			suffix={deltaSuffix}
+			emptyText={deltaEmptyText}
+		>
+			{#snippet deltaExtra()}
+				{#if showTwrInfo}
+					<Popover.Root bind:open={twrInfoOpen}>
+						<Popover.Trigger
+							aria-label={t('investments.twrInfoAria')}
+							title={t('investments.twrInfoAria')}
+							class="-my-2 inline-flex size-10 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink sm:my-0 sm:size-6"
+						>
+							<Info class="size-3.5" aria-hidden="true" />
+						</Popover.Trigger>
+						<Popover.Portal>
+							<Popover.Content
+								sideOffset={6}
+								align="start"
+								class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+							>
+								<div class="grid gap-1.5 text-caption text-ink-secondary">
+									<p>
+										{t('investments.twrChartNote', {
+											weekly: weekly ? t('investments.weeklyNote') : ''
+										})}
+									</p>
+									{#if baselines.length > 0}
+										<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
+									{/if}
+									{#if sinceNote}
+										<p>{sinceNote}</p>
+									{/if}
+								</div>
+							</Popover.Content>
+						</Popover.Portal>
+					</Popover.Root>
+				{/if}
+			{/snippet}
+		</HeroHeader>
+
+		<dl
+			aria-busy={loading}
+			class={cn(
+				'grid grid-cols-3 gap-x-5 gap-y-1.5 border-t border-line pt-3 transition-opacity md:flex md:flex-wrap md:items-end md:gap-x-6 md:border-t-0 md:pt-0 md:text-right',
+				loading && 'opacity-60'
+			)}
+		>
+			<div class="min-w-0">
+				<dt class="truncate text-caption text-ink-muted">
+					{hovering || attrDayPoint ? t('investments.investedLabel') : t('investments.atTheStart')}
+				</dt>
+				<dd class="mt-0.5 text-body font-medium text-ink tabular-nums">
+					{#if activeInvestedOrStart !== null}
+						<Amount value={activeInvestedOrStart} {currency} places={0} />
+					{:else}
+						<span class="text-ink-muted">–</span>
+					{/if}
+				</dd>
+			</div>
+			<div class="min-w-0">
+				<dt class="truncate text-caption text-ink-muted">{t('investments.netFlows')}</dt>
+				<dd class="mt-0.5 text-body font-medium text-ink tabular-nums">
+					{#if activeNetFlows !== null}
+						<Amount value={activeNetFlows} {currency} places={0} sign />
+					{:else}
+						<span class="text-ink-muted">–</span>
+					{/if}
+				</dd>
+			</div>
+			<div class="min-w-0">
+				<dt
+					class="truncate text-caption text-ink-muted"
+					title={totals?.mwr != null ? `${t('investments.colMwr')} (${mwrPer(totals)})` : undefined}
+				>
+					{t('investments.colMwr')}
+				</dt>
+				<dd
+					class={cn(
+						'mt-0.5 text-body font-medium tabular-nums',
+						totals?.mwr == null ? 'text-ink-muted' : tone(totals.mwr, 1)
+					)}
+					title={totals?.mwr != null ? mwrPer(totals) : undefined}
+				>
+					{totals?.mwr == null ? '–' : signedPercent(totals.mwr)}
+				</dd>
+			</div>
+		</dl>
+	</div>
+
+	<!-- Primary chart controls row: cleanly separated below hero balance on both desktop and mobile -->
+	<div class="mt-5 flex flex-wrap items-center justify-between gap-2">
+		<Segmented
+			label={t('investments.chartModeAria')}
+			value={mode}
+			options={modeOptions}
+			onchange={onmode}
+		/>
+		<div class="flex flex-wrap items-center gap-2">
 			<AccountsPicker {choices} {multiplePeople} onchange={onaccounts} />
 			<BaselinePicker
 				options={report.available_baselines}
@@ -497,7 +596,7 @@ with a segmented toggle between:
 				disabledTitle={t('investments.benchmarksDisabledHint')}
 				onchange={oncompare}
 			/>
-			{#if ranges.length > 0}
+			{#if showRangePicker && ranges.length > 0}
 				<Segmented
 					label={t('overview.rangeAria')}
 					value={selectedRange}
@@ -505,319 +604,230 @@ with a segmented toggle between:
 					onchange={onrange}
 				/>
 			{/if}
-		{/snippet}
-		{#snippet deltaExtra()}
-			{#if showTwrInfo}
-				<Popover.Root bind:open={twrInfoOpen}>
-					<Popover.Trigger
-						aria-label={t('investments.twrInfoAria')}
-						title={t('investments.twrInfoAria')}
-						class="inline-flex size-5 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
-					>
-						<Info class="size-3.5" aria-hidden="true" />
-					</Popover.Trigger>
-					<Popover.Portal>
-						<Popover.Content
-							sideOffset={6}
-							align="start"
-							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
-						>
-							<div class="grid gap-1.5 text-caption text-ink-secondary">
-								<p>
-									{t('investments.twrChartNote', {
-										weekly: weekly ? t('investments.weeklyNote') : ''
-									})}
-								</p>
-								{#if baselines.length > 0}
-									<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
-								{/if}
-								{#if sinceNote}
-									<p>{sinceNote}</p>
-								{/if}
-							</div>
-						</Popover.Content>
-					</Popover.Portal>
-				</Popover.Root>
-			{/if}
-		{/snippet}
-	</HeroHeader>
+		</div>
+	</div>
 
 	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
-		<!-- KPI strip: Gain, Net flows, MWR, At the start / Invested (fixed desktop height) -->
-		<dl
-			class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:h-[3.75rem] sm:grid-cols-4"
-		>
-			<div>
-				<dt class="text-caption text-ink-secondary">{t('overview.gain')}</dt>
-				<dd
-					class={cn(
-						'mt-0.5 text-title font-medium tabular-nums',
-						activeGain === null ? 'text-ink-muted' : tone(activeGain, 0)
-					)}
-				>
-					{#if activeGain !== null}
-						<Amount value={activeGain} {currency} places={0} sign />
-					{:else}
-						–
-					{/if}
-				</dd>
-			</div>
-			<div>
-				<dt class="text-caption text-ink-secondary">{t('investments.netFlows')}</dt>
-				<dd class="mt-0.5 text-title font-medium text-ink tabular-nums">
-					{#if activeNetFlows !== null}
-						<Amount value={activeNetFlows} {currency} places={0} sign />
-					{:else}
-						<span class="text-ink-muted">–</span>
-					{/if}
-				</dd>
-			</div>
-			<div>
-				<dt class="text-caption text-ink-secondary">{t('investments.colMwr')}</dt>
-				<dd class="mt-0.5 flex flex-nowrap items-baseline gap-x-1.5">
-					<span
-						class={cn(
-							'shrink-0 text-title font-medium tabular-nums',
-							totals?.mwr == null ? 'text-ink-muted' : tone(totals.mwr, 1)
-						)}
-					>
-						{totals?.mwr == null ? '–' : signedPercent(totals.mwr)}
-					</span>
-					{#if totals?.mwr != null}
-						<span class="truncate text-caption text-ink-muted">{mwrPer(totals)}</span>
-					{/if}
-				</dd>
-			</div>
-			<div>
-				<dt class="text-caption text-ink-secondary">
-					{hovering || attrDayPoint ? t('investments.investedLabel') : t('investments.atTheStart')}
-				</dt>
-				<dd class="mt-0.5 text-title font-medium text-ink tabular-nums">
-					{#if activeInvestedOrStart !== null}
-						<Amount value={activeInvestedOrStart} {currency} places={0} />
-					{:else}
-						<span class="text-ink-muted">–</span>
-					{/if}
-				</dd>
-			</div>
-		</dl>
-
-		<!-- Fixed-height secondary toolbar / benchmark bar shared across all 3 modes -->
-		<div
-			class="mt-3 flex flex-col gap-1.5 border-t border-line pt-3 sm:h-16 sm:overflow-y-auto"
-			data-hero-toolbar
-		>
-			{#if mode === 'twr'}
-				{#if totals && baselines.length > 0}
-					<ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-small">
-						{#each baselines as bench, index (bench.key)}
-							{@const benchRet =
-								hovering && active ? (active.benchmark_returns[index] ?? null) : bench.return}
-							{@const delta = benchmarkDelta(activeTwr, benchRet)}
-							{@const deltaText = deltaLabel(delta)}
-							<li class="flex flex-wrap items-baseline gap-x-1.5">
-								<span
-									class="inline-block h-0 w-3 shrink-0 self-center border-t-2 border-dashed"
-									style:border-color={benchmarkColor(index)}
-									aria-hidden="true"
-								></span>
-								<span class="text-ink-secondary">{baselineLabel(bench.key)}</span>
-								<span class="font-medium text-ink tabular-nums">
-									{benchRet === null ? '–' : signedPercent(benchRet)}
-								</span>
-								{#if deltaText}
-									<span class={cn('text-caption tabular-nums', tone(delta, 1))}>
-										({deltaText})
+		<!-- Contextual secondary toolbar: renders only when populated (zero 64px blank void) -->
+		{#if hasToolbarContent}
+			<div class="mt-3 flex flex-col gap-1.5 border-t border-line pt-3" data-hero-toolbar>
+				{#if mode === 'twr'}
+					{#if totals && baselines.length > 0}
+						<ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-small">
+							{#each baselines as bench, index (bench.key)}
+								{@const benchRet =
+									hovering && active ? (active.benchmark_returns[index] ?? null) : bench.return}
+								{@const delta = benchmarkDelta(activeTwr, benchRet)}
+								{@const deltaText = deltaLabel(delta)}
+								<li class="flex flex-wrap items-baseline gap-x-1.5">
+									<span
+										class="inline-block h-0 w-3 shrink-0 self-center border-t-2 border-dashed"
+										style:border-color={benchmarkColor(index)}
+										aria-hidden="true"
+									></span>
+									<span class="text-ink-secondary">{baselineLabel(bench.key)}</span>
+									<span class="font-medium text-ink tabular-nums">
+										{benchRet === null ? '–' : signedPercent(benchRet)}
 									</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
-				{#if missingNote}
-					<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-						<span>{missingNote}</span>
-						{#if token}
-							<button
-								type="button"
-								class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
-								disabled={fetching}
-								onclick={fetchPrices}
-							>
-								{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
-							</button>
-						{/if}
-					</p>
-				{/if}
-				{#if fetchErrors.length > 0}
-					<div class="grid gap-0.5 text-caption text-loss" role="alert">
-						{#each fetchErrors as problem (problem)}
-							<p>{problem}</p>
-						{/each}
-					</div>
-				{/if}
-			{:else if mode === 'absolute'}
-				{#if compareSelected.length > 0}
-					<div
-						class="flex flex-wrap items-center justify-between gap-2 text-caption text-ink-muted"
-						data-saved-benchmarks-notice
-					>
-						<span>
-							{t(
-								compareSelected.length === 1
-									? 'investments.benchmarksSavedOne'
-									: 'investments.benchmarksSavedMany',
-								{ benchmarks: joinList(compareSelected.map(baselineLabel)) }
-							)}
-						</span>
-						<button
-							type="button"
-							class="font-medium text-brand hover:text-brand-hover"
-							onclick={() => onmode('twr')}
+									{#if deltaText}
+										<span class={cn('text-caption tabular-nums', tone(delta, 1))}>
+											({deltaText})
+										</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if missingNote}
+						<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+							<span>{missingNote}</span>
+							{#if token}
+								<button
+									type="button"
+									class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+									disabled={fetching}
+									onclick={fetchPrices}
+								>
+									{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+								</button>
+							{/if}
+						</p>
+					{/if}
+					{#if fetchErrors.length > 0}
+						<div class="grid gap-0.5 text-caption text-loss" role="alert">
+							{#each fetchErrors as problem (problem)}
+								<p>{problem}</p>
+							{/each}
+						</div>
+					{/if}
+				{:else if mode === 'absolute'}
+					{#if compareSelected.length > 0}
+						<div
+							class="flex flex-wrap items-center justify-between gap-2 text-caption text-ink-muted"
+							data-saved-benchmarks-notice
 						>
-							{t('investments.switchToTwr')}
-						</button>
-					</div>
-				{/if}
-			{:else}
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<Segmented
-						label={t('overview.cutChartByAria')}
-						value={by}
-						options={attrBreakdowns}
-						onchange={onby}
-					/>
-					<div class="flex shrink-0 items-center gap-1.5">
-						{#if infoNotes.length > 0}
-							<Popover.Root bind:open={notesOpen}>
-								<Popover.Trigger
-									aria-label={t('investments.perfNotesAria')}
-									title={t('investments.perfNotesAria')}
-									class="inline-flex size-9 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink sm:size-7"
-								>
-									<Info class="size-3.5" aria-hidden="true" />
-								</Popover.Trigger>
-								<Popover.Portal>
-									<Popover.Content
-										sideOffset={6}
-										align="end"
-										class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
-									>
-										<div class="grid gap-1.5 text-caption text-ink-secondary">
-											{#each infoNotes as note (note)}
-												<p>{note}</p>
-											{/each}
-										</div>
-									</Popover.Content>
-								</Popover.Portal>
-							</Popover.Root>
-						{/if}
-						{#if by !== 'total'}
-							<Popover.Root bind:open={topOpen}>
-								<Popover.Trigger
-									aria-label={t('investments.perfTopAria')}
-									class="inline-flex h-9 items-center gap-1 rounded-control border border-line bg-sunken px-2 text-small text-ink hover:border-line-strong sm:h-7"
-								>
-									<span class="tabular-nums">{t('investments.perfTopButton', { count: top })}</span>
-									<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
-								</Popover.Trigger>
-								<Popover.Portal>
-									<Popover.Content
-										sideOffset={6}
-										align="end"
-										class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
-									>
-										<div class="grid grid-cols-4 gap-1">
-											{#each TOP_PRESETS as preset (preset)}
-												<button
-													type="button"
-													onclick={() => {
-														ontop(preset);
-														topOpen = false;
-													}}
-													class={cn(
-														'min-h-9 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
-														top === preset
-															? 'bg-brand text-on-brand'
-															: 'bg-sunken text-ink-secondary hover:text-ink'
-													)}
-												>
-													{preset}
-												</button>
-											{/each}
-										</div>
-										<div
-											class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"
-										>
-											<label for="perf-top-custom" class="text-small text-ink-secondary">
-												{t('investments.perfTopCustomLabel')}
-											</label>
-											<div
-												class="inline-flex items-center rounded-control border border-line bg-sunken"
-											>
-												<button
-													type="button"
-													aria-label={t('investments.perfDecreaseTopAria')}
-													disabled={top <= MIN_TOP}
-													onclick={() => ontop(clampTop(top - 1))}
-													class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
-												>
-													<Minus class="size-3.5" aria-hidden="true" />
-												</button>
-												<input
-													id="perf-top-custom"
-													type="number"
-													min={MIN_TOP}
-													max={MAX_TOP}
-													value={top}
-													onchange={(event) =>
-														ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
-													class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
-												/>
-												<button
-													type="button"
-													aria-label={t('investments.perfIncreaseTopAria')}
-													disabled={top >= MAX_TOP}
-													onclick={() => ontop(clampTop(top + 1))}
-													class="grid size-9 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
-												>
-													<Plus class="size-3.5" aria-hidden="true" />
-												</button>
-											</div>
-										</div>
-									</Popover.Content>
-								</Popover.Portal>
-							</Popover.Root>
-						{/if}
-					</div>
-				</div>
-				{#if missingNote}
-					<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-						<span>{missingNote}</span>
-						{#if token}
+							<span>
+								{t(
+									compareSelected.length === 1
+										? 'investments.benchmarksSavedOne'
+										: 'investments.benchmarksSavedMany',
+									{ benchmarks: joinList(compareSelected.map(baselineLabel)) }
+								)}
+							</span>
 							<button
 								type="button"
-								class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
-								disabled={fetching}
-								onclick={fetchPrices}
+								class="font-medium text-brand hover:text-brand-hover"
+								onclick={() => onmode('twr')}
 							>
-								{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+								{t('investments.switchToTwr')}
 							</button>
-						{/if}
-					</p>
-				{/if}
-				{#if fetchErrors.length > 0}
-					<div class="grid gap-0.5 text-caption text-loss" role="alert">
-						{#each fetchErrors as problem (problem)}
-							<p>{problem}</p>
-						{/each}
+						</div>
+					{/if}
+				{:else}
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<Segmented
+							label={t('overview.cutChartByAria')}
+							value={by}
+							options={attrBreakdowns}
+							onchange={onby}
+						/>
+						<div class="flex shrink-0 items-center gap-1.5">
+							{#if infoNotes.length > 0}
+								<Popover.Root bind:open={notesOpen}>
+									<Popover.Trigger
+										aria-label={t('investments.perfNotesAria')}
+										title={t('investments.perfNotesAria')}
+										class="inline-flex size-11 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink sm:size-7"
+									>
+										<Info class="size-3.5" aria-hidden="true" />
+									</Popover.Trigger>
+									<Popover.Portal>
+										<Popover.Content
+											sideOffset={6}
+											align="end"
+											class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+										>
+											<div class="grid gap-1.5 text-caption text-ink-secondary">
+												{#each infoNotes as note (note)}
+													<p>{note}</p>
+												{/each}
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+							{/if}
+							{#if by !== 'total'}
+								<Popover.Root bind:open={topOpen}>
+									<Popover.Trigger
+										aria-label={t('investments.perfTopAria')}
+										class="inline-flex h-11 items-center gap-1 rounded-control border border-line bg-sunken px-2.5 text-small text-ink hover:border-line-strong sm:h-7 sm:px-2"
+									>
+										<span class="tabular-nums"
+											>{t('investments.perfTopButton', { count: top })}</span
+										>
+										<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
+									</Popover.Trigger>
+									<Popover.Portal>
+										<Popover.Content
+											sideOffset={6}
+											align="end"
+											class="z-50 w-56 rounded-panel border border-line bg-raised p-3 shadow-float"
+										>
+											<div class="grid grid-cols-4 gap-1">
+												{#each TOP_PRESETS as preset (preset)}
+													<button
+														type="button"
+														onclick={() => {
+															ontop(preset);
+															topOpen = false;
+														}}
+														class={cn(
+															'min-h-11 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
+															top === preset
+																? 'bg-brand text-on-brand'
+																: 'bg-sunken text-ink-secondary hover:text-ink'
+														)}
+													>
+														{preset}
+													</button>
+												{/each}
+											</div>
+											<div
+												class="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"
+											>
+												<label for="perf-top-custom" class="text-small text-ink-secondary">
+													{t('investments.perfTopCustomLabel')}
+												</label>
+												<div
+													class="inline-flex items-center rounded-control border border-line bg-sunken focus-within:border-brand focus-within:ring-2 focus-within:ring-focus"
+												>
+													<button
+														type="button"
+														aria-label={t('investments.perfDecreaseTopAria')}
+														disabled={top <= MIN_TOP}
+														onclick={() => ontop(clampTop(top - 1))}
+														class="grid size-11 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+													>
+														<Minus class="size-3.5" aria-hidden="true" />
+													</button>
+													<input
+														id="perf-top-custom"
+														name="perf-top"
+														type="number"
+														inputmode="numeric"
+														autocomplete="off"
+														min={MIN_TOP}
+														max={MAX_TOP}
+														value={top}
+														onchange={(event) =>
+															ontop(parseTop((event.currentTarget as HTMLInputElement).value))}
+														class="w-10 bg-transparent text-center text-small text-ink tabular-nums focus:outline-none"
+													/>
+													<button
+														type="button"
+														aria-label={t('investments.perfIncreaseTopAria')}
+														disabled={top >= MAX_TOP}
+														onclick={() => ontop(clampTop(top + 1))}
+														class="grid size-11 place-items-center text-ink-secondary hover:text-ink disabled:opacity-40 sm:size-7"
+													>
+														<Plus class="size-3.5" aria-hidden="true" />
+													</button>
+												</div>
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+							{/if}
+						</div>
 					</div>
+					{#if missingNote}
+						<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+							<span>{missingNote}</span>
+							{#if token}
+								<button
+									type="button"
+									class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+									disabled={fetching}
+									onclick={fetchPrices}
+								>
+									{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+								</button>
+							{/if}
+						</p>
+					{/if}
+					{#if fetchErrors.length > 0}
+						<div class="grid gap-0.5 text-caption text-loss" role="alert">
+							{#each fetchErrors as problem (problem)}
+								<p>{problem}</p>
+							{/each}
+						</div>
+					{/if}
 				{/if}
-			{/if}
-		</div>
+			</div>
+		{/if}
 
-		<!-- Fixed-height bordered graph box containing all 3 modes and empty/no-TWR states -->
-		<div class="mt-4 h-[312px] rounded-panel border border-line bg-sunken/25 p-3" data-chart-box>
+		<!-- Open-canvas graph area directly on the panel (no box-in-a-box framing) -->
+		<div class="mt-4 h-[296px]" data-chart-box>
 			{#if !totals}
 				<div class="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
 					{#if !hasIncludedAccounts}
@@ -836,6 +846,15 @@ with a segmented toggle between:
 					{:else}
 						<p class="text-title font-medium text-ink">{t('investments.noRangeDataHeading')}</p>
 						<p class="max-w-md text-body text-ink-secondary">{t('investments.noRangeDataBody')}</p>
+						{#if range !== 'all' && ranges.some((option) => option.value === 'all')}
+							<button
+								type="button"
+								onclick={() => onrange('all')}
+								class="mt-2 inline-flex h-11 items-center rounded-control border border-line bg-sunken px-3 text-small font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
+							>
+								{t('range.all')}
+							</button>
+						{/if}
 					{/if}
 				</div>
 			{:else if mode === 'twr' && twrDrawn}
@@ -1215,8 +1234,8 @@ with a segmented toggle between:
 			{/if}
 		</div>
 
-		<!-- Fixed-height legend & caption slot with generous spacing below the graph frame -->
-		<div class="mt-4 h-20 overflow-y-auto" data-legend-box>
+		<!-- Natural-height legend row with hairline divider (zero empty 80px scroll well) -->
+		<div class="mt-3 border-t border-line pt-3" data-legend-box>
 			{#if totals && mode === 'twr' && twrDrawn?.hasReturns}
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
 					<span class="flex items-center gap-1.5">
@@ -1254,7 +1273,11 @@ with a segmented toggle between:
 					})}
 				</p>
 			{:else if totals && mode === 'attribution' && attrSeries.total.length >= 2}
-				<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+					<span class="flex items-center gap-1.5 text-small text-ink">
+						<span class="h-0.5 w-3.5 shrink-0 bg-ink" aria-hidden="true"></span>
+						{t('investments.viewPerformance')}
+					</span>
 					<SeriesLegend
 						items={attrLegendItems}
 						hidden={attrHidden}

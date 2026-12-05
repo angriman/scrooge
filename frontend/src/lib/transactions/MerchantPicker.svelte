@@ -76,7 +76,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 			placeholder={t('transactions.merchantsSearchPlaceholder')}
 			autocomplete="off"
 			spellcheck="false"
-			class="h-11 w-full rounded-control border border-line bg-sunken pr-2 pl-8 text-small text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none sm:h-8"
+			class="h-11 w-full rounded-control border border-line bg-sunken pr-2 pl-8 text-small text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8"
 		/>
 	</label>
 	{#if known?.since}
@@ -85,7 +85,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 			<span>{currencySymbol(known.currency)}</span>
 		</p>
 	{/if}
-	<Command.List class="mt-1 max-h-72 overflow-y-auto">
+	<Command.List class="mt-1 max-h-72 overflow-y-auto overscroll-contain">
 		<Command.Viewport>
 			{#each shown as merchant (merchant.name)}
 				<Command.Item value={merchant.name} onSelect={() => onpick(merchant.name)} class={item}>

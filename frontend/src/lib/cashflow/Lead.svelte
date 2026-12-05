@@ -137,8 +137,10 @@ structured year-over-year comparisons, and a horizontal split bar.
 	class="rounded-lead border border-line bg-panel px-5 py-5"
 	aria-labelledby="cashflow-overview"
 >
-	<header class="flex items-baseline justify-end">
-		<h2 id="cashflow-overview" class="sr-only">{t('cashflow.overviewHeading')}</h2>
+	<header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+		<h2 id="cashflow-overview" class="text-title font-medium text-ink">
+			{t('cashflow.overviewHeading')}
+		</h2>
 		<p class="text-right text-small text-ink-muted tabular-nums">{range}</p>
 	</header>
 

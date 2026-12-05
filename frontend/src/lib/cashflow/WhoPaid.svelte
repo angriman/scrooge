@@ -63,7 +63,7 @@ other, and each person's share after settling up.
 			{@const share = amount === 'spent' ? person.share : person.settled_share}
 			<li class="flex items-baseline gap-2">
 				<span
-					class="size-2 shrink-0 self-center rounded-[2px]"
+					class="size-2 shrink-0 self-center rounded-mark"
 					style:background={colors.get(person.name)}
 				></span>
 				<span class="min-w-0 truncate text-body text-ink">{person.name}</span>
@@ -76,7 +76,7 @@ other, and each person's share after settling up.
 	</ul>
 {/snippet}
 
-<Panel title={t('cashflow.whoPaidTitle')} note={t('cashflow.whoPaidNote')}>
+<Panel title={t('cashflow.whoPaidTitle')} info={t('cashflow.whoPaidNote')}>
 	{@render shares('spent')}
 	<div class="mt-3">{@render bar(whole, said(whole))}</div>
 

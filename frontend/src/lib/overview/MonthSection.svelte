@@ -11,6 +11,7 @@ read as complete.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleDashed from '@lucide/svelte/icons/circle-dashed';
+	import { resolve } from '$app/paths';
 	import MonthBridge from '#lib/charts/MonthBridge.svelte';
 	import { addDays, dayOfYear, monthName } from '#lib/format/date.js';
 	import {
@@ -25,6 +26,7 @@ read as complete.
 	import type { RecapMode } from '#lib/overview/lazy.js';
 	import type { MonthCategory, MonthRecap } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -38,13 +40,23 @@ read as complete.
 		onmode?: (mode: RecapMode) => void;
 		/** Shallowly switch to an adjacent month on unmodified primary click. */
 		onmonth?: (month: string) => void;
+		/** Link target for the Spending card footer CTA (preserves owner/currency when supplied). */
+		cashFlowHref?: string;
 		/** Whether an uncached month or YTD recap is currently being fetched. */
 		loading?: boolean;
 		/** Inline error message when a lazy recap fetch failed. */
 		error?: string | null;
 	}
 
-	let { recap, mode, onmode, onmonth, loading = false, error = null }: Props = $props();
+	let {
+		recap,
+		mode,
+		onmode,
+		onmonth,
+		cashFlowHref = resolve('/cashflow'),
+		loading = false,
+		error = null
+	}: Props = $props();
 
 	const SHOWN = 5; // categories listed on their own; the rest are one line
 	// A category within this many percent of its usual month spent as usual.
@@ -74,6 +86,14 @@ read as complete.
 		recap.ytd && recap.months > 1
 			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
 			: t('common.vsUsualTitle')
+	);
+	const movedAmount = $derived(recap.moved === null ? null : approximate(recap.moved));
+	const movedTone = $derived(
+		movedAmount === null || movedAmount === 0
+			? 'text-ink-secondary'
+			: movedAmount > 0
+				? 'text-gain'
+				: 'text-loss'
 	);
 
 	const step = (month: string | null, key: MessageKey) =>
@@ -134,8 +154,9 @@ read as complete.
 							onclick={(event) => chooseMonth(event, link.month)}
 							class="grid size-11 place-items-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:size-8 dark:hover:bg-raised"
 						>
-							{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
+							{#if index === 0}<ChevronLeft class="size-4" aria-hidden="true" />{:else}<ChevronRight
 									class="size-4"
+									aria-hidden="true"
 								/>{/if}
 						</a>
 					{:else}
@@ -143,8 +164,9 @@ read as complete.
 							class="grid size-11 place-items-center text-ink-muted/40 sm:size-8"
 							aria-hidden="true"
 						>
-							{#if index === 0}<ChevronLeft class="size-4" />{:else}<ChevronRight
+							{#if index === 0}<ChevronLeft class="size-4" aria-hidden="true" />{:else}<ChevronRight
 									class="size-4"
+									aria-hidden="true"
 								/>{/if}
 						</span>
 					{/if}
@@ -191,26 +213,35 @@ read as complete.
 		aria-busy={loading}
 		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
 	>
-		<Panel title={t('monthSection.movedTitle')}>
-			{#if recap.before !== null && recap.other !== null}
-				<MonthBridge
-					before={recap.before}
-					income={recap.income}
-					spent={recap.spent}
-					arrived={recap.arrived}
-					other={recap.other}
-					after={recap.after}
-					from={dayOfYear(startDay)}
-					to={dayOfYear(recap.last)}
-				/>
-			{:else}
-				<p class="py-6 text-body text-ink-secondary">
-					{recap.ytd ? t('monthSection.historyStartsYear') : t('monthSection.historyStarts')}
-				</p>
-			{/if}
+		<Panel title={t('monthSection.movedTitle')} class="flex flex-col">
+			{#snippet actions()}
+				{#if recap.moved !== null}
+					<span class={cn('text-title font-medium tabular-nums', movedTone)}>
+						<Amount value={recap.moved} currency={recap.currency} places={0} sign />
+					</span>
+				{/if}
+			{/snippet}
+			<div class="flex-1">
+				{#if recap.before !== null && recap.other !== null}
+					<MonthBridge
+						before={recap.before}
+						income={recap.income}
+						spent={recap.spent}
+						arrived={recap.arrived}
+						other={recap.other}
+						after={recap.after}
+						from={dayOfYear(startDay)}
+						to={dayOfYear(recap.last)}
+					/>
+				{:else}
+					<p class="py-6 text-body text-ink-secondary">
+						{recap.ytd ? t('monthSection.historyStartsYear') : t('monthSection.historyStarts')}
+					</p>
+				{/if}
+			</div>
 			<dl
 				class={cn(
-					'mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3',
+					'mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3',
 					showTwelveMonthRate ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
 				)}
 			>
@@ -247,72 +278,86 @@ read as complete.
 			</dl>
 		</Panel>
 
-		<Panel title={t('monthSection.spendingTitle')}>
+		<Panel title={t('monthSection.spendingTitle')} class="flex flex-col">
 			{#snippet actions()}
-				<span class="text-title"
+				<span class="text-title font-medium text-ink tabular-nums"
 					><Amount value={recap.spent} currency={recap.currency} places={0} /></span
 				>
 			{/snippet}
-			{#if listed.length}
-				<div
-					class="mb-2 grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 border-b border-line pb-1.5 text-caption font-medium text-ink-muted"
-				>
-					<span></span>
-					<span></span>
-					<span></span>
-					<span class="text-right whitespace-nowrap" title={vsUsualTitle}>
-						{t('common.vsUsual')}
-					</span>
-				</div>
-				<ul
-					class="grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 gap-y-2.5"
-				>
-					{#each listed as category (category.name)}
-						{@const against =
-							category.against_usual === null ? null : approximate(category.against_usual)}
-						<li class="contents">
-							<span class="truncate text-body text-ink">{category.name}</span>
-							<span class="block h-1.5 rounded-mark bg-sunken" aria-hidden="true">
+			<div class="flex-1">
+				{#if listed.length}
+					<div
+						class="mb-2 grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 border-b border-line pb-1.5 text-caption font-medium text-ink-muted"
+					>
+						<span></span>
+						<span></span>
+						<span></span>
+						<ColumnHint
+							label={t('common.vsUsual')}
+							hint={vsUsualTitle}
+							class="justify-self-end text-right whitespace-nowrap"
+						/>
+					</div>
+					<ul
+						class="grid grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)] items-center gap-x-3 gap-y-2.5"
+					>
+						{#each listed as category (category.name)}
+							{@const against =
+								category.against_usual === null ? null : approximate(category.against_usual)}
+							<li class="contents">
+								<span class="truncate text-body text-ink">{category.name}</span>
+								<span class="block h-1.5 rounded-mark bg-sunken" aria-hidden="true">
+									<span
+										class="block h-full rounded-mark bg-ink-muted"
+										style:width="{(Math.max(0, approximate(category.spent)) / widest) * 100}%"
+									></span>
+								</span>
+								<span class="text-right"><Amount value={category.spent} places={0} /></span>
 								<span
-									class="block h-full rounded-mark bg-ink-muted"
-									style:width="{(Math.max(0, approximate(category.spent)) / widest) * 100}%"
-								></span>
-							</span>
-							<span class="text-right"><Amount value={category.spent} places={0} /></span>
-							<span
-								class={cn(
-									'text-right text-small whitespace-nowrap',
-									against === null || Math.abs(against) < AS_USUAL
-										? 'text-ink-muted'
-										: against > 0
-											? 'text-loss'
-											: 'text-gain'
-								)}
-							>
-								{#if category.against_usual === null}{t(
-										'monthSection.new'
-									)}{:else if against !== null && Math.abs(against) < AS_USUAL}{t(
-										'monthSection.asUsual'
-									)}{:else if against !== null && against >= 100}{times(
-										category
-									)}{:else}{signedPercent(category.against_usual, 0)}{/if}
-							</span>
-						</li>
-					{/each}
-					{#if rest !== null}
-						<li class="contents text-ink-secondary">
-							<span class="text-body">{t('monthSection.otherCategories')}</span>
-							<span></span>
-							<span class="text-right"><Amount value={rest} places={0} /></span>
-							<span></span>
-						</li>
-					{/if}
-				</ul>
-			{:else}
-				<p class="py-6 text-body text-ink-secondary">
-					{recap.ytd ? t('monthSection.nothingSpentYtd') : t('monthSection.nothingSpent')}
-				</p>
-			{/if}
+									class={cn(
+										'text-right text-small whitespace-nowrap',
+										against === null || Math.abs(against) < AS_USUAL
+											? 'text-ink-muted'
+											: against > 0
+												? 'text-loss'
+												: 'text-gain'
+									)}
+								>
+									{#if category.against_usual === null}{t(
+											'monthSection.new'
+										)}{:else if against !== null && Math.abs(against) < AS_USUAL}{t(
+											'monthSection.asUsual'
+										)}{:else if against !== null && against >= 100}{times(
+											category
+										)}{:else}{signedPercent(category.against_usual, 0)}{/if}
+								</span>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="py-6 text-body text-ink-secondary">
+						{recap.ytd ? t('monthSection.nothingSpentYtd') : t('monthSection.nothingSpent')}
+					</p>
+				{/if}
+			</div>
+			<div
+				class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-small"
+			>
+				{#if rest !== null}
+					<span class="text-ink-secondary">
+						{t('monthSection.otherCategories')}:
+						<Amount value={rest} currency={recap.currency} places={0} class="ml-1 text-ink" />
+					</span>
+				{:else}
+					<span></span>
+				{/if}
+				<a
+					href={cashFlowHref}
+					class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+				>
+					{t('monthSection.seeCashFlow')}
+				</a>
+			</div>
 		</Panel>
 	</div>
 </section>

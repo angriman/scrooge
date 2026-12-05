@@ -53,6 +53,7 @@
 	} from '#lib/types.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
@@ -445,26 +446,29 @@
 	<title>{pageTitle}</title>
 </svelte:head>
 
-<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<Segmented
-		label={t('overview.showAria')}
-		value={view}
-		options={views}
-		onchange={(value) =>
-			show(
-				here(),
-				value === 'holdings'
-					? { view: null, from: null, to: null }
-					: {
-							view: 'payouts',
-							holding: null,
-							mode: null,
-							perf_by: null,
-							top: null,
-							accounts: null
-						}
-			)}
-	/>
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+	<div class="flex flex-wrap items-center gap-3">
+		<h1 class="text-heading font-medium text-ink">{t('nav.investments')}</h1>
+		<Segmented
+			label={t('overview.showAria')}
+			value={view}
+			options={views}
+			onchange={(value) =>
+				show(
+					here(),
+					value === 'holdings'
+						? { view: null, from: null, to: null }
+						: {
+								view: 'payouts',
+								holding: null,
+								mode: null,
+								perf_by: null,
+								top: null,
+								accounts: null
+							}
+				)}
+		/>
+	</div>
 	{#if view === 'payouts' && ranges.length}
 		<Segmented
 			label={t('overview.rangeAria')}
@@ -472,25 +476,29 @@
 			options={ranges.map((item) => ({ value: item.key, label: rangePillLabel(item) }))}
 			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
 		/>
+	{:else if view !== 'payouts' && showHero && perfRanges.length > 0}
+		<Segmented
+			label={t('overview.rangeAria')}
+			value={perfSelectedRange}
+			options={perfRanges}
+			onchange={(value) => show(here(), { range: value })}
+		/>
 	{/if}
 </div>
 
 {#each errors as error (error)}
-	<p
-		class="mb-4 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-4 py-3 text-body text-ink"
-		role="status"
-	>
-		<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-		{error}
-	</p>
+	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
 {/each}
 
 {#if data.income}
 	{#if !data.income.income?.through}
 		{#if !errors.length}
-			<EmptyState heading={t('overview.emptyHeading')} body={t('investments.incomeEmptyBody')} />
-		{:else}
-			<h1 class="sr-only">{t('nav.investments')}</h1>
+			<EmptyState
+				level="h2"
+				heading={t('overview.emptyHeading')}
+				body={t('investments.incomeEmptyBody')}
+				importCta={!data.session.read_only}
+			/>
 		{/if}
 	{:else}
 		<Income
@@ -513,14 +521,19 @@
 	{#if !errors.length}
 		{#if held && held.day}
 			<EmptyState
+				level="h2"
 				heading={t('investments.noSecuritiesHeading')}
 				body={t('investments.noSecuritiesBody')}
+				importCta={!data.session.read_only}
 			/>
 		{:else}
-			<EmptyState heading={t('overview.emptyHeading')} body={t('investments.holdingsEmptyBody')} />
+			<EmptyState
+				level="h2"
+				heading={t('overview.emptyHeading')}
+				body={t('investments.holdingsEmptyBody')}
+				importCta={!data.session.read_only}
+			/>
 		{/if}
-	{:else}
-		<h1 class="sr-only">{t('nav.investments')}</h1>
 	{/if}
 {:else}
 	<!-- 1. Unified Performance & Value hero card (TWR % | Absolute | Attribution) -->
@@ -530,6 +543,7 @@
 			{range}
 			ranges={perfRanges}
 			selectedRange={perfSelectedRange}
+			showRangePicker={false}
 			mode={heroMode}
 			onmode={(chosenMode) =>
 				show(here(), { mode: chosenMode === 'twr' ? null : chosenMode }, { shallow: true })}
@@ -575,7 +589,7 @@
 		>
 			<HeroHeader
 				id="securities"
-				headingTag={heroShown ? 'h2' : 'h1'}
+				headingTag="h2"
 				prominence={heroShown ? 'section' : 'hero'}
 				{title}
 				value={held.total}
@@ -600,44 +614,45 @@
 			<div class="mt-5">
 				<HoldingsMap holdings={held.holdings} currency={held.currency} onchoose={chooseFromMap} />
 			</div>
-		</section>
 
-		{#if held.unknown_cost > 0}
-			<div
-				class="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-panel border border-caution/30 bg-caution-soft px-4 py-3 text-small text-ink"
-				role="status"
-			>
-				<span class="flex min-w-0 flex-1 items-start gap-2.5">
-					<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-					<span>
-						{t(
-							held.unknown_cost === 1
-								? 'holdings.missingCostBannerOne'
-								: 'holdings.missingCostBannerMany',
-							{ count: held.unknown_cost }
-						)}
+			{#if held.unknown_cost > 0}
+				<div
+					class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-control border border-caution/30 bg-caution-soft px-3.5 py-2.5 text-small text-ink"
+					role="status"
+				>
+					<span class="flex min-w-0 flex-1 items-start gap-2.5">
+						<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+						<span>
+							{t(
+								held.unknown_cost === 1
+									? 'holdings.missingCostBannerOne'
+									: 'holdings.missingCostBannerMany',
+								{ count: held.unknown_cost }
+							)}
+						</span>
 					</span>
-				</span>
-				{#if editToken && missingCosts.length}
-					<button
-						type="button"
-						onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
-						class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
-					>
-						{t('holdings.setCostBasis')}
-					</button>
-				{/if}
-			</div>
-		{/if}
+					{#if editToken && missingCosts.length}
+						<button
+							type="button"
+							onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
+							class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
+						>
+							{t('holdings.setCostBasis')}
+						</button>
+					{/if}
+				</div>
+			{/if}
 
-		<HoldingsList
-			holdings={held.holdings}
-			logos={data.held?.logos ?? {}}
-			currency={held.currency}
-			selected={chosenKey}
-			onchoose={chooseFromList}
-			oneditcost={editToken ? openCostBasis : null}
-		/>
+			<HoldingsList
+				embedded
+				holdings={held.holdings}
+				logos={data.held?.logos ?? {}}
+				currency={held.currency}
+				selected={chosenKey}
+				onchoose={chooseFromList}
+				oneditcost={editToken ? openCostBasis : null}
+			/>
+		</section>
 
 		<SidePanel
 			open={Boolean(chosenHolding)}
@@ -651,6 +666,8 @@
 					<img
 						src={data.held.logos[panelHolding.symbol]}
 						alt=""
+						width="32"
+						height="32"
 						class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 					/>
 				{/if}
@@ -717,8 +734,14 @@
 
 	<!-- 4. Asset allocation (Spread) & T-bills ladder -->
 	{#if hasSecurities && held}
-		<div class={cn('mt-10 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
-			<Spread spread={held.spread} largest={held.holdings[0]} currency={held.currency} {people} />
+		<div class={cn('mt-6 grid grid-cols-1 gap-4', showBills && 'lg:grid-cols-2')}>
+			<Spread
+				spread={held.spread}
+				largest={held.holdings[0]}
+				currency={held.currency}
+				{people}
+				peopleOrder={data.session.people.map((person) => person.name)}
+			/>
 			{#if showBills && held.ladder_day}
 				<Bills ladder={held.ladder} from={held.ladder_day} {people} />
 			{/if}

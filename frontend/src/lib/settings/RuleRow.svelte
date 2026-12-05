@@ -82,16 +82,55 @@ page-level dialogs.
 	{/if}
 
 	{#snippet actions()}
-		<Button
-			bind:ref={tryBtn}
-			variant="ghost"
-			size="icon"
-			aria-label={t('settings.tryRuleAria', { match: rule.match })}
-			title={t('settings.tryPatternTitle')}
-			onclick={() => ontry(tryBtn)}
+		<div
+			class="flex items-center gap-0.5 transition-opacity motion-reduce:transition-none md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
 		>
-			<Search class="size-4" aria-hidden="true" />
-		</Button>
+			<Button
+				bind:ref={tryBtn}
+				variant="ghost"
+				size="icon"
+				aria-label={t('settings.tryRuleAria', { match: rule.match })}
+				title={t('settings.tryPatternTitle')}
+				onclick={() => ontry(tryBtn)}
+			>
+				<Search class="size-4" aria-hidden="true" />
+			</Button>
+			{#if editable && !rule.fixed}
+				{#if canMoveFile}
+					<Button
+						bind:ref={moveFileBtn}
+						variant="ghost"
+						size="icon"
+						aria-label={t('settings.moveRuleAria', { match: rule.match })}
+						title={t('settings.moveRuleTitle')}
+						disabled={moving}
+						onclick={() => onmoveto(moveFileBtn)}
+					>
+						<ArrowLeftRight class="size-4" aria-hidden="true" />
+					</Button>
+				{/if}
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label={t('settings.moveUpAria', { match: rule.match })}
+					title={t('settings.triedEarlierTitle')}
+					disabled={first || moving}
+					onclick={() => onmove(-1)}
+				>
+					<ArrowUp class="size-4" aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label={t('settings.moveDownAria', { match: rule.match })}
+					title={t('settings.triedLaterTitle')}
+					disabled={last || moving}
+					onclick={() => onmove(1)}
+				>
+					<ArrowDown class="size-4" aria-hidden="true" />
+				</Button>
+			{/if}
+		</div>
 		{#if editable && !rule.fixed}
 			<Button
 				bind:ref={editBtn}
@@ -99,42 +138,10 @@ page-level dialogs.
 				size="icon"
 				aria-label={t('settings.editRuleAria', { match: rule.match })}
 				title={t('settings.edit')}
+				class="md:opacity-65 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
 				onclick={() => onedit(editBtn)}
 			>
 				<Pencil class="size-4" aria-hidden="true" />
-			</Button>
-			{#if canMoveFile}
-				<Button
-					bind:ref={moveFileBtn}
-					variant="ghost"
-					size="icon"
-					aria-label={t('settings.moveRuleAria', { match: rule.match })}
-					title={t('settings.moveRuleTitle')}
-					disabled={moving}
-					onclick={() => onmoveto(moveFileBtn)}
-				>
-					<ArrowLeftRight class="size-4" aria-hidden="true" />
-				</Button>
-			{/if}
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={t('settings.moveUpAria', { match: rule.match })}
-				title={t('settings.triedEarlierTitle')}
-				disabled={first || moving}
-				onclick={() => onmove(-1)}
-			>
-				<ArrowUp class="size-4" aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={t('settings.moveDownAria', { match: rule.match })}
-				title={t('settings.triedLaterTitle')}
-				disabled={last || moving}
-				onclick={() => onmove(1)}
-			>
-				<ArrowDown class="size-4" aria-hidden="true" />
 			</Button>
 			<Button
 				bind:ref={removeBtn}
@@ -143,6 +150,7 @@ page-level dialogs.
 				aria-label={t('settings.removeRuleAria', { match: rule.match })}
 				title={t('accounts.remove')}
 				disabled={moving}
+				class="md:opacity-65 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
 				onclick={() => onremove(removeBtn)}
 			>
 				<Trash class="size-4" aria-hidden="true" />
