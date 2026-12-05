@@ -31,6 +31,8 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 	const days = $derived(groupByDay(rows, booking));
 	const wideCurrency = $derived(hasWideCurrency(rows.map((row) => row.currency)));
 	const slotWidth = $derived(wideCurrency ? 'w-[3.2ch]' : 'w-[1.5ch]');
+	const hasEditable = $derived(changeable && rows.some((row) => row.changeable));
+	const hasOriginals = $derived(rows.some((row) => Boolean(row.original)));
 </script>
 
 <div class="space-y-3">
@@ -43,8 +45,8 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 	>
 		<span>{t('transactions.colDate')}</span>
 		<span>{t('transactions.colDescription')}</span>
-		<span>{t('transactions.colCategory')}</span>
-		<span>{t('transactions.colAccount')}</span>
+		<span class={hasEditable ? 'pl-8' : undefined}>{t('transactions.colCategory')}</span>
+		<span class={hasOriginals ? 'pl-8' : undefined}>{t('transactions.colAccount')}</span>
 		<span class="text-right">{t('transactions.colAmount')}</span>
 	</div>
 
@@ -75,6 +77,8 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 						{thisYear}
 						{people}
 						{changeable}
+						{hasEditable}
+						{hasOriginals}
 						{wideCurrency}
 						{activeDetail}
 						{ondetail}

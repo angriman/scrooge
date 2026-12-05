@@ -74,9 +74,10 @@ describe('TransactionRow statement download alignment', () => {
 		expect(linkTag).toContain('md:opacity-50');
 		expect(linkTag).toContain('md:group-hover/row:opacity-100');
 
-		// Keeps mobile icon right-aligned flush with Amount and desktop icon hugging Account name.
+		// Keeps mobile icon right-aligned flush with Amount and desktop icon vertically aligned before Account name.
 		expect(linkTag).toContain('relative');
 		expect(linkTag).toContain('-mr-3.5');
+		expect(linkTag).toContain('md:order-first');
 		expect(linkTag).toContain('md:mr-0');
 		expect(extractAccountBlock()).toContain('md:justify-start');
 	});
