@@ -81,7 +81,6 @@ opening its transactions.
 	let shown = $state<number | null>(null);
 	const detail = $derived(income.months[shown ?? income.months.length - 1]);
 
-	const withLogos = $derived(income.holdings.some((h) => h.symbol && logos[h.symbol]));
 	const href = (holding: PayoutsReport['holdings'][number]) =>
 		`${resolve('/transactions')}?${transactionsOf(holding, income, owner)}`;
 </script>
@@ -277,23 +276,21 @@ opening its transactions.
 						class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 hover:bg-sunken sm:grid-cols-[minmax(0,1fr)_7rem_7rem_7rem_7rem] dark:hover:bg-raised"
 					>
 						<span class="flex min-w-0 items-center gap-3">
-							{#if withLogos}
-								{#if logo}
-									<img
-										src={logo}
-										alt=""
-										width="28"
-										height="28"
-										loading="lazy"
-										class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-									/>
-								{:else}
-									<LogoBadge
-										symbol={holding.symbol ?? holding.key}
-										name={title}
-										asset={assetOfInstrumentType(holding.type, holding.account)}
-									/>
-								{/if}
+							{#if logo}
+								<img
+									src={logo}
+									alt=""
+									width="28"
+									height="28"
+									loading="lazy"
+									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+								/>
+							{:else}
+								<LogoBadge
+									symbol={holding.symbol ?? holding.key}
+									name={title}
+									asset={assetOfInstrumentType(holding.type, holding.account)}
+								/>
 							{/if}
 							<span class="min-w-0">
 								<span class="block truncate font-medium text-ink">{title}</span>

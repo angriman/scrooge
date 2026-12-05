@@ -26,6 +26,7 @@ const SESSION: Session = {
 		currency_display: 'symbol',
 		top_bar_selectors: false,
 		cashflow_salary_metrics: true,
+		securities_show_options: true,
 		investments_compare: [],
 		editable: true
 	}

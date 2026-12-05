@@ -27,6 +27,7 @@ _UI_KEYS = frozenset(
         "currency_display",
         "top_bar_selectors",
         "cashflow_salary_metrics",
+        "securities_show_options",
         "investments_compare",
     }
 )
@@ -46,6 +47,7 @@ class UIPreferences:
     currency_display: CurrencyDisplay = "symbol"
     top_bar_selectors: bool = False
     cashflow_salary_metrics: bool = True
+    securities_show_options: bool = True
     investments_compare: tuple[str, ...] = ()
 
     def to_yaml(self) -> dict[str, object]:
@@ -54,6 +56,7 @@ class UIPreferences:
             "currency_display": self.currency_display,
             "top_bar_selectors": self.top_bar_selectors,
             "cashflow_salary_metrics": self.cashflow_salary_metrics,
+            "securities_show_options": self.securities_show_options,
         }
         if self.investments_compare:
             data["investments_compare"] = list(self.investments_compare)
@@ -104,6 +107,11 @@ def parse_ui(config: Mapping[str, object], path: Path) -> UIPreferences:
         "cashflow_salary_metrics",
         path,
     )
+    options = _parse_bool(
+        raw.get("securities_show_options", True),
+        "securities_show_options",
+        path,
+    )
     compare = normalize_compare_tickers(
         raw.get("investments_compare", []),
         where=f"{path}: ui: investments_compare",
@@ -112,6 +120,7 @@ def parse_ui(config: Mapping[str, object], path: Path) -> UIPreferences:
         currency_display=display,
         top_bar_selectors=top_bar,
         cashflow_salary_metrics=salary,
+        securities_show_options=options,
         investments_compare=compare,
     )
 
@@ -315,38 +324,47 @@ def remove_section(
     return update_sections(path, removals=(key,), validate=validate)
 
 
-def update_ui(
-    path: Path,
-    *,
-    currency_display: CurrencyDisplay | UnsetType = UNSET,
-    top_bar_selectors: bool | UnsetType = UNSET,
-    cashflow_salary_metrics: bool | UnsetType = UNSET,
-    investments_compare: Sequence[str] | UnsetType = UNSET,
-) -> UIPreferences:
-    """Merge partial updates into the `ui` section of `path` and persist atomically."""
+@dataclass(frozen=True, slots=True)
+class UIUpdate:
+    """Partial update to `UIPreferences`; omitted fields stay unchanged."""
+
+    currency_display: CurrencyDisplay | UnsetType = UNSET
+    top_bar_selectors: bool | UnsetType = UNSET
+    cashflow_salary_metrics: bool | UnsetType = UNSET
+    securities_show_options: bool | UnsetType = UNSET
+    investments_compare: Sequence[str] | UnsetType = UNSET
+
+
+def update_ui(path: Path, changes: UIUpdate) -> UIPreferences:
+    """Merge partial `changes` into the `ui` section of `path` and persist atomically."""
     with yamlfiles.LOCK:
         _, text = _read_config_text(path)
         current = parse_ui(_load_yaml(text, path), path)
         merged: dict[str, object] = {
             "currency_display": (
                 current.currency_display
-                if isinstance(currency_display, UnsetType)
-                else currency_display
+                if isinstance(changes.currency_display, UnsetType)
+                else changes.currency_display
             ),
             "top_bar_selectors": (
                 current.top_bar_selectors
-                if isinstance(top_bar_selectors, UnsetType)
-                else top_bar_selectors
+                if isinstance(changes.top_bar_selectors, UnsetType)
+                else changes.top_bar_selectors
             ),
             "cashflow_salary_metrics": (
                 current.cashflow_salary_metrics
-                if isinstance(cashflow_salary_metrics, UnsetType)
-                else cashflow_salary_metrics
+                if isinstance(changes.cashflow_salary_metrics, UnsetType)
+                else changes.cashflow_salary_metrics
+            ),
+            "securities_show_options": (
+                current.securities_show_options
+                if isinstance(changes.securities_show_options, UnsetType)
+                else changes.securities_show_options
             ),
             "investments_compare": (
                 list(current.investments_compare)
-                if isinstance(investments_compare, UnsetType)
-                else list(investments_compare)
+                if isinstance(changes.investments_compare, UnsetType)
+                else list(changes.investments_compare)
             ),
         }
         updated = parse_ui({"ui": merged}, path)

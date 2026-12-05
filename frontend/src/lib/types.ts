@@ -29,6 +29,7 @@ export interface UIPreferences {
 	currency_display: CurrencyDisplay;
 	top_bar_selectors: boolean;
 	cashflow_salary_metrics: boolean;
+	securities_show_options: boolean;
 	investments_compare: string[];
 	editable: boolean;
 }

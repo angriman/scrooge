@@ -184,15 +184,17 @@ debit interest transactions. Omitted completely when `report.active` is false.
 			</div>
 
 			<dl
-				class="grid grid-cols-2 gap-x-6 gap-y-1.5 border-t border-line pt-3 tabular-nums sm:flex sm:flex-wrap sm:items-end sm:border-t-0 sm:pt-0 sm:text-right"
+				class="grid grid-cols-2 gap-x-6 gap-y-1.5 border-t border-line pt-3 tabular-nums sm:flex sm:flex-wrap sm:items-start sm:border-t-0 sm:pt-0 sm:text-right"
 			>
 				<div class="min-w-0">
-					<dt class="text-caption text-ink-muted">{t('debt.interestPaid')}</dt>
-					<dd class="mt-0.5 text-body font-medium text-ink">
+					<dt class="text-caption leading-4 text-ink-muted">{t('debt.interestPaid')}</dt>
+					<dd
+						class="mt-1 flex items-baseline gap-1.5 text-title font-medium leading-snug text-ink sm:justify-end"
+					>
 						{#if hasInterestPaid}
 							<a
 								href={totalInterestHref}
-								class="-my-2 inline-flex min-h-11 items-center transition-colors hover:text-brand hover:underline sm:my-0 sm:inline sm:min-h-0"
+								class="-my-2 inline-flex min-h-11 items-center transition-colors hover:text-brand hover:underline sm:my-0 sm:inline-flex sm:min-h-0"
 							>
 								<Amount value={report.interest_paid} {currency} places={2} />
 							</a>
@@ -208,14 +210,16 @@ debit interest transactions. Omitted completely when `report.active` is false.
 				</div>
 
 				<div class="min-w-0">
-					<dt class="text-caption text-ink-muted">{t('debt.effectiveApr')}</dt>
+					<dt class="text-caption leading-4 text-ink-muted">{t('debt.effectiveApr')}</dt>
 					<dd
-						class="mt-0.5 inline-flex flex-wrap items-baseline gap-1.5 text-body font-medium text-ink"
+						class="mt-1 flex flex-wrap items-baseline gap-1.5 text-title font-medium leading-snug text-ink sm:justify-end"
 					>
-						<span>{formatApr(report.apr)}</span>
+						<span class={cn(report.apr === null && 'text-ink-secondary')}>
+							{formatApr(report.apr)}
+						</span>
 						{#if report.apr_trailing && report.apr !== null}
 							<span
-								class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption font-normal text-ink-muted"
+								class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption font-normal leading-none text-ink-muted"
 							>
 								{t('debt.trailing12mBadge')}
 							</span>

@@ -35,7 +35,7 @@ so nothing below jumps when they arrive, and says what is being worked out.
 			</div>
 		</div>
 		<div
-			class="mt-6 flex h-[296px] flex-col items-center justify-center gap-2 text-center"
+			class="mt-6 flex h-[clamp(220px,38vh,360px)] flex-col items-center justify-center gap-2 text-center"
 			role="status"
 		>
 			<LoaderCircle

@@ -670,6 +670,7 @@ _PREFERENCE_KEYS = frozenset(
         "currency_display",
         "top_bar_selectors",
         "cashflow_salary_metrics",
+        "securities_show_options",
         "investments_compare",
     }
 )
@@ -685,14 +686,7 @@ def _preferences(request: Request) -> Response:
     )
 
 
-def _parse_preference_updates(
-    sent: dict[str, object],
-) -> tuple[
-    configfile.CurrencyDisplay | configfile.UnsetType,
-    bool | configfile.UnsetType,
-    bool | configfile.UnsetType,
-    tuple[str, ...] | configfile.UnsetType,
-]:
+def _parse_preference_updates(sent: dict[str, object]) -> configfile.UIUpdate:
     if not sent:
         msg = "Send at least one preference to update."
         raise _UnreadableError(msg)
@@ -714,6 +708,7 @@ def _parse_preference_updates(
 
     top_bar = _optional_bool(sent, "top_bar_selectors")
     salary = _optional_bool(sent, "cashflow_salary_metrics")
+    options = _optional_bool(sent, "securities_show_options")
 
     compare: tuple[str, ...] | configfile.UnsetType = configfile.UNSET
     if "investments_compare" in sent:
@@ -724,7 +719,13 @@ def _parse_preference_updates(
             )
         except ConfigError as exc:
             raise _UnreadableError(wire.sentence(exc)) from None
-    return display, top_bar, salary, compare
+    return configfile.UIUpdate(
+        currency_display=display,
+        top_bar_selectors=top_bar,
+        cashflow_salary_metrics=salary,
+        securities_show_options=options,
+        investments_compare=compare,
+    )
 
 
 def _optional_bool(sent: dict[str, object], name: str) -> bool | configfile.UnsetType:
@@ -746,19 +747,13 @@ async def _update_preferences(request: Request) -> Response:
     if sent is None:
         return _refused(("Send the preferences to update as JSON.",))
     try:
-        display, top_bar, salary, compare = _parse_preference_updates(sent)
+        changes = _parse_preference_updates(sent)
     except _UnreadableError as exc:
         return _refused((str(exc),))
 
     def act() -> configfile.UIPreferences:
         with yamlfiles.LOCK:
-            updated = configfile.update_ui(
-                config_path,
-                currency_display=display,
-                top_bar_selectors=top_bar,
-                cashflow_salary_metrics=salary,
-                investments_compare=compare,
-            )
+            updated = configfile.update_ui(config_path, changes)
             request.app.state.ui = updated
             return updated
 

@@ -72,6 +72,7 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
         "currency_display": "symbol",
         "top_bar_selectors": False,
         "cashflow_salary_metrics": True,
+        "securities_show_options": True,
         "investments_compare": [],
         "editable": False,
     }
@@ -88,6 +89,7 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         currency_display="code",
         top_bar_selectors=True,
         cashflow_salary_metrics=False,
+        securities_show_options=False,
         investments_compare=("sp500", "VTI"),
     )
     app_client = TestClient(
@@ -99,6 +101,7 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "currency_display": "code",
         "top_bar_selectors": True,
         "cashflow_salary_metrics": False,
+        "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
         "editable": True,
     }
@@ -114,6 +117,7 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "currency_display": "symbol",
         "top_bar_selectors": False,
         "cashflow_salary_metrics": True,
+        "securities_show_options": True,
         "investments_compare": [],
         "editable": True,
     }

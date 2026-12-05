@@ -11,6 +11,7 @@
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
 	import HoldingsMap from '#lib/holdings/HoldingsMap.svelte';
+	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
 	import Spread from '#lib/holdings/Spread.svelte';
 	import { missingCostPositions, type CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import {
@@ -20,7 +21,12 @@
 		optionExpiry,
 		optionMultiplier
 	} from '#lib/holdings/names.js';
-	import { findHolding, holdingKey, holdingParam } from '#lib/holdings/returns.js';
+	import {
+		findHolding,
+		holdingKey,
+		holdingParam,
+		visibleSecurities
+	} from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import AccountsBreakdown from '#lib/investments/AccountsBreakdown.svelte';
 	import { parseCompareParam, writeStoredCompare } from '#lib/investments/baselines.js';
@@ -64,6 +70,9 @@
 	let { data }: PageProps = $props();
 
 	const held = $derived(data.held?.holdings ?? null);
+	const shownHeld = $derived(
+		held ? visibleSecurities(held, data.session.ui.securities_show_options) : null
+	);
 	const pensions = $derived(data.pensions?.pensions ?? null);
 	const debtReport = $derived(data.debt?.debt ?? null);
 
@@ -134,14 +143,14 @@
 	);
 
 	const securitiesSummary = $derived(
-		held
+		shownHeld && shownHeld.holdings.length > 0
 			? t(
-					held.accounts === 1
+					shownHeld.accounts === 1
 						? 'investments.holdingsSummaryOneAccount'
 						: 'investments.holdingsSummaryManyAccounts',
 					{
-						holdings: held.holdings.length,
-						accounts: held.accounts
+						holdings: shownHeld.holdings.length,
+						accounts: shownHeld.accounts
 					}
 				)
 			: ''
@@ -149,23 +158,29 @@
 
 	// Coverage badge when only part of securities have a known cost basis.
 	const totalPositions = $derived(
-		held ? held.holdings.reduce((total, holding) => total + holding.positions.length, 0) : 0
+		shownHeld
+			? shownHeld.holdings.reduce((total, holding) => total + holding.positions.length, 0)
+			: 0
 	);
-	const knownPositions = $derived(held ? Math.max(0, totalPositions - held.unknown_cost) : 0);
+	const knownPositions = $derived(
+		shownHeld ? Math.max(0, totalPositions - shownHeld.unknown_cost) : 0
+	);
 	const allCostUnknown = $derived(
-		Boolean(held && held.unknown_cost > 0 && (held.cost === '0' || knownPositions === 0))
+		Boolean(
+			shownHeld && shownHeld.unknown_cost > 0 && (shownHeld.cost === '0' || knownPositions === 0)
+		)
 	);
 	const coverageLabel = $derived.by(() => {
-		if (!held || held.unknown_cost === 0 || allCostUnknown) return null;
-		const knownHoldings = held.holdings.filter((holding) =>
+		if (!shownHeld || shownHeld.unknown_cost === 0 || allCostUnknown) return null;
+		const knownHoldings = shownHeld.holdings.filter((holding) =>
 			holding.positions.every((position) => position.cost_native !== null)
 		).length;
-		const hasSplitHolding = held.holdings.some(
+		const hasSplitHolding = shownHeld.holdings.some(
 			(holding) =>
 				holding.positions.some((position) => position.cost_native !== null) &&
 				holding.positions.some((position) => position.cost_native === null)
 		);
-		if (hasSplitHolding || knownHoldings === held.holdings.length) {
+		if (hasSplitHolding || knownHoldings === shownHeld.holdings.length) {
 			return t('investments.gainCoveragePositions', {
 				known: knownPositions,
 				total: totalPositions
@@ -173,7 +188,7 @@
 		}
 		return t('investments.gainCoverage', {
 			known: knownHoldings,
-			total: held.holdings.length
+			total: shownHeld.holdings.length
 		});
 	});
 
@@ -424,7 +439,7 @@
 	}
 
 	const editToken = $derived(data.session.read_only ? null : data.session.token);
-	const missingCosts = $derived(held ? missingCostPositions(held.holdings) : []);
+	const missingCosts = $derived(shownHeld ? missingCostPositions(shownHeld.holdings) : []);
 	let costTarget = $state<CostBasisTarget | null>(null);
 
 	function openCostBasis(holding: HeldInstrument, position: Position) {
@@ -477,13 +492,6 @@
 			value={chosen}
 			options={ranges.map((item) => ({ value: item.key, label: rangePillLabel(item) }))}
 			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
-		/>
-	{:else if view !== 'payouts' && showHero && perfRanges.length > 0}
-		<Segmented
-			label={t('overview.rangeAria')}
-			value={perfSelectedRange}
-			options={perfRanges}
-			onchange={(value) => show(here(), { range: value })}
 		/>
 	{/if}
 </div>
@@ -545,7 +553,6 @@
 			{range}
 			ranges={perfRanges}
 			selectedRange={perfSelectedRange}
-			showRangePicker={false}
 			mode={heroMode}
 			onmode={(chosenMode) =>
 				show(here(), { mode: chosenMode === 'twr' ? null : chosenMode }, { shallow: true })}
@@ -581,7 +588,7 @@
 	{/if}
 
 	<!-- 2. Holdings Map (treemap) & 3. Holdings List + SidePanel -->
-	{#if hasSecurities && held}
+	{#if hasSecurities && held && shownHeld}
 		<section
 			class={cn(
 				heroShown ? 'mt-6 rounded-panel' : 'rounded-lead',
@@ -594,13 +601,17 @@
 				headingTag="h2"
 				prominence={heroShown ? 'section' : 'hero'}
 				{title}
-				value={held.total}
-				currency={held.currency}
-				amount={allCostUnknown ? null : held.gain}
-				percent={allCostUnknown ? null : held.return_percent}
-				suffix={allCostUnknown ? undefined : t('holdings.sinceBoughtLower')}
-				emptyText={t('holdings.costNotKnown')}
-				asideText={securitiesSummary}
+				value={shownHeld.total}
+				currency={shownHeld.currency}
+				amount={allCostUnknown || shownHeld.holdings.length === 0 ? null : shownHeld.gain}
+				percent={allCostUnknown || shownHeld.holdings.length === 0
+					? null
+					: shownHeld.return_percent}
+				suffix={allCostUnknown || shownHeld.holdings.length === 0
+					? undefined
+					: t('holdings.sinceBoughtLower')}
+				emptyText={shownHeld.holdings.length === 0 ? '–' : t('holdings.costNotKnown')}
+				asideText={securitiesSummary || undefined}
 			>
 				{#snippet deltaExtra()}
 					{#if coverageLabel}
@@ -613,47 +624,57 @@
 					{/if}
 				{/snippet}
 			</HeroHeader>
-			<div class="mt-5">
-				<HoldingsMap holdings={held.holdings} currency={held.currency} onchoose={chooseFromMap} />
-			</div>
-
-			{#if held.unknown_cost > 0}
-				<div
-					class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-control border border-caution/30 bg-caution-soft px-3.5 py-2.5 text-small text-ink"
-					role="status"
-				>
-					<span class="flex min-w-0 flex-1 items-start gap-2.5">
-						<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-						<span>
-							{t(
-								held.unknown_cost === 1
-									? 'holdings.missingCostBannerOne'
-									: 'holdings.missingCostBannerMany',
-								{ count: held.unknown_cost }
-							)}
-						</span>
-					</span>
-					{#if editToken && missingCosts.length}
-						<button
-							type="button"
-							onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
-							class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
-						>
-							{t('holdings.setCostBasis')}
-						</button>
-					{/if}
+			{#if shownHeld.holdings.length === 0}
+				<p class="mt-4 border-t border-line pt-4 text-small text-ink-muted">
+					{t('investments.optionsHiddenOnly')}
+				</p>
+			{:else}
+				<div class="mt-5">
+					<HoldingsMap
+						holdings={shownHeld.holdings}
+						currency={shownHeld.currency}
+						onchoose={chooseFromMap}
+					/>
 				</div>
-			{/if}
 
-			<HoldingsList
-				embedded
-				holdings={held.holdings}
-				logos={data.held?.logos ?? {}}
-				currency={held.currency}
-				selected={chosenKey}
-				onchoose={chooseFromList}
-				oneditcost={editToken ? openCostBasis : null}
-			/>
+				{#if shownHeld.unknown_cost > 0}
+					<div
+						class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-control border border-caution/30 bg-caution-soft px-3.5 py-2.5 text-small text-ink"
+						role="status"
+					>
+						<span class="flex min-w-0 flex-1 items-start gap-2.5">
+							<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+							<span>
+								{t(
+									shownHeld.unknown_cost === 1
+										? 'holdings.missingCostBannerOne'
+										: 'holdings.missingCostBannerMany',
+									{ count: shownHeld.unknown_cost }
+								)}
+							</span>
+						</span>
+						{#if editToken && missingCosts.length}
+							<button
+								type="button"
+								onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
+								class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
+							>
+								{t('holdings.setCostBasis')}
+							</button>
+						{/if}
+					</div>
+				{/if}
+
+				<HoldingsList
+					embedded
+					holdings={shownHeld.holdings}
+					logos={data.held?.logos ?? {}}
+					currency={shownHeld.currency}
+					selected={chosenKey}
+					onchoose={chooseFromList}
+					oneditcost={editToken ? openCostBasis : null}
+				/>
+			{/if}
 		</section>
 
 		<SidePanel
@@ -664,14 +685,23 @@
 			returnFocus={returnHoldingFocus}
 		>
 			{#snippet leading()}
-				{#if panelHolding && data.held?.logos?.[panelHolding.symbol]}
-					<img
-						src={data.held.logos[panelHolding.symbol]}
-						alt=""
-						width="32"
-						height="32"
-						class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-					/>
+				{#if panelHolding}
+					{#if data.held?.logos?.[panelHolding.symbol]}
+						<img
+							src={data.held.logos[panelHolding.symbol]}
+							alt=""
+							width="32"
+							height="32"
+							class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+						/>
+					{:else}
+						<LogoBadge
+							symbol={panelHolding.symbol}
+							name={holdingName(panelHolding)}
+							asset={panelHolding.asset}
+							size="md"
+						/>
+					{/if}
 				{/if}
 			{/snippet}
 			{#snippet meta()}
