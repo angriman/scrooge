@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { money } from '#lib/format/number.js';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
-import type { HeldInstrument, HoldingReturns, Position } from '#lib/types.js';
+import type { HeldInstrument, HoldingReturns, Portfolio, Position } from '#lib/types.js';
 import HoldingsList from './HoldingsList.svelte';
 import {
 	HOLDINGS_GRID,
@@ -17,6 +17,7 @@ import {
 	returnHeaderKey,
 	sortHoldings,
 	sortOptions,
+	visibleSecurities,
 	withheldNote,
 	yearOf,
 	yearReturn
@@ -412,5 +413,112 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(billsIdx).toBeGreaterThan(spreadIdx);
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
 		expect(pageSource).toContain('pensions={hasPensions ? pensions : null}');
+	});
+});
+
+describe('visibleSecurities', () => {
+	function portfolio(holdings: HeldInstrument[], overrides: Partial<Portfolio> = {}): Portfolio {
+		return {
+			currency: 'EUR',
+			day: '2026-11-25',
+			through: '2026-11-25',
+			total: '1500.00',
+			cost: '1200.00',
+			gain: '300.00',
+			return_percent: '25.00',
+			unknown_cost: 0,
+			accounts: 2,
+			holdings,
+			spread: { asset: [], currency: [], account: [], owner: [] },
+			ladder_day: null,
+			ladder: [],
+			notes: [],
+			...overrides
+		};
+	}
+
+	it('returns the portfolio untouched when showOptions is true or no options exist', () => {
+		const etf = holding('VT', { value: '1000.00', share: '80.0' });
+		const opt = holding('AAPL260619C00250000', {
+			asset: 'Options',
+			type: 'option',
+			value: '250.00',
+			cost: '200.00',
+			gain: '50.00',
+			share: '20.0'
+		});
+		const withOpt = portfolio([etf, opt]);
+		expect(visibleSecurities(withOpt, true)).toBe(withOpt);
+		const withoutOpt = portfolio([etf]);
+		expect(visibleSecurities(withoutOpt, false)).toBe(withoutOpt);
+	});
+
+	it('filters out options and recomputes total, gain, return %, accounts, unknown_cost, and shares', () => {
+		const etf = holding('VT', {
+			value: '1000.00',
+			cost: '800.00',
+			gain: '200.00',
+			share: '50.0',
+			positions: [POSITION]
+		});
+		const stock = holding('MSFT', {
+			asset: 'Stocks',
+			type: 'stock',
+			value: '500.00',
+			cost: '400.00',
+			gain: '100.00',
+			share: '25.0',
+			positions: [{ ...POSITION, account: 'IBKR' }]
+		});
+		const opt = holding('AAPL260619C00250000', {
+			asset: 'Options',
+			type: 'option',
+			value: '500.00',
+			cost: '450.00',
+			gain: '50.00',
+			share: '25.0',
+			positions: [{ ...POSITION, account: 'Tastytrade', cost_native: null }]
+		});
+		const base = portfolio([etf, stock, opt], {
+			total: '2000.00',
+			cost: '1650.00',
+			gain: '350.00',
+			return_percent: '21.21',
+			unknown_cost: 1,
+			accounts: 2
+		});
+
+		const filtered = visibleSecurities(base, false);
+		expect(filtered.holdings.map((h) => h.symbol)).toEqual(['VT', 'MSFT']);
+		expect(filtered.total).toBe('1500.00');
+		expect(filtered.cost).toBe('1200.00');
+		expect(filtered.gain).toBe('300.00');
+		expect(filtered.return_percent).toBe('25.00');
+		expect(filtered.unknown_cost).toBe(0);
+		expect(filtered.accounts).toBe(1);
+		expect(filtered.holdings.map((h) => h.share)).toEqual(['66.7', '33.3']);
+		// Original spread stays untouched.
+		expect(filtered.spread).toBe(base.spread);
+	});
+
+	it('handles an options-only portfolio cleanly when options are hidden', () => {
+		const opt = holding('AAPL260619C00250000', {
+			asset: 'Options',
+			type: 'option',
+			value: '250.00',
+			cost: '200.00',
+			gain: '50.00',
+			share: '100.0'
+		});
+		const filtered = visibleSecurities(
+			portfolio([opt], { total: '250.00', cost: '200.00', gain: '50.00', accounts: 1 }),
+			false
+		);
+		expect(filtered.holdings).toEqual([]);
+		expect(filtered.total).toBe('0');
+		expect(filtered.cost).toBe('0.00');
+		expect(filtered.gain).toBe('0.00');
+		expect(filtered.return_percent).toBeNull();
+		expect(filtered.accounts).toBe(0);
 	});
 });

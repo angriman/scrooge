@@ -1277,6 +1277,7 @@ def test_serve_parses_ui_preferences_and_refuses_malformed_ui(
         "  currency_display: code\n"
         "  top_bar_selectors: true\n"
         "  cashflow_salary_metrics: false\n"
+        "  securities_show_options: false\n"
         "  investments_compare: [SP500, vti]\n",
         encoding="utf-8",
     )
@@ -1286,6 +1287,7 @@ def test_serve_parses_ui_preferences_and_refuses_malformed_ui(
         currency_display="code",
         top_bar_selectors=True,
         cashflow_salary_metrics=False,
+        securities_show_options=False,
         investments_compare=("sp500", "VTI"),
     )
 

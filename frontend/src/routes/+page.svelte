@@ -16,6 +16,7 @@
 	import { percent, signed, signedPercent } from '#lib/format/number.js';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
+	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
 	import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import {
 		holdingDue,
@@ -553,6 +554,8 @@
 					height="32"
 					class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 				/>
+			{:else if panelSymbol && panelAsset}
+				<LogoBadge symbol={panelSymbol} name={panelTitle} asset={panelAsset} size="md" />
 			{/if}
 		{/snippet}
 		{#snippet meta()}

@@ -9,6 +9,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import { resolve } from '$app/paths';
 	import { navigating } from '$app/state';
 	import { assetColor, assetName } from '#lib/design/data.js';
+	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -42,8 +43,6 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	const shown = $derived(visibleHoldings(top));
 	const totalCount = $derived(top.length + (rest?.count ?? 0));
 	const hasHidden = $derived(shown.length < totalCount);
-	// A logo is worth a column only once one is kept; letters would repeat the name beside them.
-	const withLogos = $derived(shown.some((holding) => logos[holding.symbol]));
 </script>
 
 {#snippet rowContent(holding: Holding, busy: boolean)}
@@ -51,19 +50,17 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	{@const display = holdingName(holding)}
 	{@const due = holdingDue(holding)}
 	{@const shareMetrics = computeShareMetrics(holding.share)}
-	{#if withLogos}
-		{#if logos[holding.symbol]}
-			<img
-				src={logos[holding.symbol]}
-				alt=""
-				width="28"
-				height="28"
-				loading="lazy"
-				class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-			/>
-		{:else}
-			<span class="size-7 shrink-0" aria-hidden="true"></span>
-		{/if}
+	{#if logos[holding.symbol]}
+		<img
+			src={logos[holding.symbol]}
+			alt=""
+			width="28"
+			height="28"
+			loading="lazy"
+			class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+		/>
+	{:else}
+		<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
 	{/if}
 	<span class="min-w-0 flex-1">
 		<span class="block truncate font-medium text-ink" title={display}>

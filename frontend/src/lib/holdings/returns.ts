@@ -4,9 +4,15 @@
 // when it is held in several. And the order the list can be sorted in.
 
 import { day } from '#lib/format/date.js';
-import { approximate } from '#lib/format/number.js';
+import { approximate, difference, percentOf, sum } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { Amount, HeldInstrument, HoldingReturns, PeriodReturn } from '#lib/types.js';
+import type {
+	Amount,
+	HeldInstrument,
+	HoldingReturns,
+	PeriodReturn,
+	Portfolio
+} from '#lib/types.js';
 
 /** Fixed-width desktop grid shared by the column header bar and every holding row:
  * holding · share · value · gain/return · chevron. */
@@ -192,4 +198,58 @@ export function dashNotes(columns: Column[], lines: Line[]): string[] {
 	);
 	if (unheld) notes.push(t('holdings.unheldNote'));
 	return notes;
+}
+
+const isOptionHolding = (holding: HeldInstrument) =>
+	holding.type === 'option' || holding.asset === 'Options';
+
+/** Securities card view of `portfolio`, optionally excluding option contracts and recomputing
+ * displayed totals, gain, return %, account count, unknown-cost count, and row shares over the
+ * visible holdings while leaving portfolio-wide totals elsewhere untouched. */
+export function visibleSecurities(portfolio: Portfolio, showOptions: boolean): Portfolio {
+	if (showOptions || !portfolio.holdings.some(isOptionHolding)) return portfolio;
+	const kept = portfolio.holdings.filter((holding) => !isOptionHolding(holding));
+	const removed = portfolio.holdings.filter(isOptionHolding);
+	const total = sum(kept.map((holding) => holding.value));
+	const removedSplitCost = removed.some(
+		(holding) =>
+			holding.cost === null && holding.positions.some((position) => position.cost_native !== null)
+	);
+	const cost = removedSplitCost
+		? sum(kept.flatMap((holding) => (holding.cost !== null ? [holding.cost] : [])))
+		: difference(
+				portfolio.cost,
+				sum(removed.flatMap((holding) => (holding.cost !== null ? [holding.cost] : [])))
+			);
+	const gain = removedSplitCost
+		? sum(kept.flatMap((holding) => (holding.gain !== null ? [holding.gain] : [])))
+		: difference(
+				portfolio.gain,
+				sum(removed.flatMap((holding) => (holding.gain !== null ? [holding.gain] : [])))
+			);
+	const return_percent = percentOf(gain, cost, 2);
+	const unknown_cost = kept.reduce(
+		(count, holding) =>
+			count + holding.positions.filter((position) => position.cost_native === null).length,
+		0
+	);
+	const accounts = new Set(
+		kept.flatMap((holding) =>
+			holding.positions.map((position) => `${position.owner}\0${position.account}`)
+		)
+	).size;
+	const holdings = kept.map((holding) => ({
+		...holding,
+		share: percentOf(holding.value, total, 1) ?? '0'
+	}));
+	return {
+		...portfolio,
+		total,
+		cost,
+		gain,
+		return_percent,
+		unknown_cost,
+		accounts,
+		holdings
+	};
 }

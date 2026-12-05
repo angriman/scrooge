@@ -102,6 +102,7 @@ def ui_preferences(prefs: configfile.UIPreferences, *, editable: bool) -> JSON:
         "currency_display": prefs.currency_display,
         "top_bar_selectors": prefs.top_bar_selectors,
         "cashflow_salary_metrics": prefs.cashflow_salary_metrics,
+        "securities_show_options": prefs.securities_show_options,
         "investments_compare": list(prefs.investments_compare),
         "editable": editable,
     }

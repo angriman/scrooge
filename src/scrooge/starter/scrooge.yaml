@@ -56,6 +56,7 @@ currency: $currency
 #   currency_display: symbol        # "symbol" or "code" (ISO 4217 codes)
 #   top_bar_selectors: false        # show currency and language dropdowns in the header
 #   cashflow_salary_metrics: true   # show % of salary lines on Cash Flow overview
+#   securities_show_options: true   # show option contracts in the Securities card
 #   investments_compare: []         # remembered benchmark keys or tickers on Investments
 
 $serve

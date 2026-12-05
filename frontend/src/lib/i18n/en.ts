@@ -1168,6 +1168,9 @@ export const en = {
 	'settings.cashflowSalaryLabel': 'Cash Flow % of salary metrics',
 	'settings.cashflowSalaryHint':
 		'Show cash salary share and % of salary lines on Cash Flow overview (excluding RSU) when cash salary is present.',
+	'settings.securitiesShowOptionsLabel': 'Options in Securities',
+	'settings.securitiesShowOptionsHint':
+		'Show option contracts in the Securities treemap and holdings list; portfolio totals stay unchanged.',
 	'settings.prefOn': 'On',
 	'settings.prefOff': 'Off',
 	'settings.preferencesHint': 'Saved in scrooge.yaml under the ui section.',
@@ -1576,6 +1579,8 @@ export const en = {
 	'baselines.sub.permanent': '25% US Stocks · 25% Long Bonds · 25% Gold · 25% T-Bills',
 
 	'investments.investmentAccountsGroup': 'Investment accounts',
+	'investments.optionsHiddenOnly':
+		'Only option contracts are held. Show options in Settings → Appearance to list them here.',
 	'overview.loadingHoldingDetails': 'Loading holding details…',
 	'overview.seePensionsOnInvestments': 'View pensions on Investments'
 } as const;

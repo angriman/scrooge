@@ -587,6 +587,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "currency_display": "symbol",
             "top_bar_selectors": False,
             "cashflow_salary_metrics": True,
+            "securities_show_options": True,
             "investments_compare": [],
             "editable": True,
         },
@@ -605,6 +606,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "currency_display": "code",
             "top_bar_selectors": True,
             "cashflow_salary_metrics": True,
+            "securities_show_options": True,
             "investments_compare": [],
             "editable": True,
         },
@@ -615,6 +617,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "/api/settings/preferences",
         json={
             "cashflow_salary_metrics": False,
+            "securities_show_options": False,
             "investments_compare": ["SP500", "vti", "sp500"],
         },
         headers={"x-token": token},
@@ -624,6 +627,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "currency_display": "code",
         "top_bar_selectors": True,
         "cashflow_salary_metrics": False,
+        "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
         "editable": True,
     }
@@ -636,6 +640,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "currency_display": "code",
         "top_bar_selectors": True,
         "cashflow_salary_metrics": False,
+        "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
     }
 
@@ -666,6 +671,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         {"top_bar_selectors": "true"},
         {"top_bar_selectors": 1},
         {"cashflow_salary_metrics": 0},
+        {"securities_show_options": "false"},
         {"investments_compare": "sp500"},
         {"investments_compare": [""]},
     ):

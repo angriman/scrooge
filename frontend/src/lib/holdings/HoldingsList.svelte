@@ -61,7 +61,6 @@ year. Choosing a row opens its details in the side panel.
 	let sort = $state<Sort>('value');
 
 	const sorted = $derived(sortHoldings(holdings, sort));
-	const withLogos = $derived(holdings.some((holding) => logos[holding.symbol]));
 	const sorts = $derived(sortOptions());
 </script>
 
@@ -144,19 +143,17 @@ year. Choosing a row opens its details in the side panel.
 					)}
 				>
 					<span class="flex min-w-0 items-center gap-3">
-						{#if withLogos}
-							{#if logos[holding.symbol]}
-								<img
-									src={logos[holding.symbol]}
-									alt=""
-									width="28"
-									height="28"
-									loading="lazy"
-									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-								/>
-							{:else}
-								<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
-							{/if}
+						{#if logos[holding.symbol]}
+							<img
+								src={logos[holding.symbol]}
+								alt=""
+								width="28"
+								height="28"
+								loading="lazy"
+								class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+							/>
+						{:else}
+							<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
 						{/if}
 						<span class="min-w-0">
 							<span class="block truncate font-medium text-ink">{display}</span>

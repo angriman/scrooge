@@ -1188,6 +1188,9 @@ export const it: Messages = {
 	'settings.cashflowSalaryLabel': 'Metriche % dello stipendio in Flusso di cassa',
 	'settings.cashflowSalaryHint':
 		'Mostra la quota di stipendio in contanti e le righe % dello stipendio nel riepilogo Flusso di cassa (escluso RSU) quando è presente uno stipendio.',
+	'settings.securitiesShowOptionsLabel': 'Contratti d’opzione in Titoli',
+	'settings.securitiesShowOptionsHint':
+		'Mostra i contratti d’opzione nella mappa e nell’elenco Titoli; i totali di portafoglio restano invariati.',
 	'settings.prefOn': 'Attivo',
 	'settings.prefOff': 'Disattivo',
 	'settings.preferencesHint': 'Salvate in scrooge.yaml nella sezione ui.',
@@ -1599,6 +1602,8 @@ export const it: Messages = {
 	'baselines.sub.permanent': '25% Azioni USA · 25% Obbl. lunghe · 25% Oro · 25% T-Bill',
 
 	'investments.investmentAccountsGroup': 'Conti di investimento',
+	'investments.optionsHiddenOnly':
+		'Sono presenti solo contratti d’opzione. Attivali in Impostazioni → Aspetto per mostrarli qui.',
 	'overview.loadingHoldingDetails': 'Caricamento dettagli titolo…',
 	'overview.seePensionsOnInvestments': 'Vedi previdenza in Investimenti'
 };

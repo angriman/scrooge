@@ -49,7 +49,13 @@
 
 	async function updatePreference(
 		patch: Partial<
-			Pick<UIPreferences, 'currency_display' | 'top_bar_selectors' | 'cashflow_salary_metrics'>
+			Pick<
+				UIPreferences,
+				| 'currency_display'
+				| 'top_bar_selectors'
+				| 'cashflow_salary_metrics'
+				| 'securities_show_options'
+			>
 		>
 	) {
 		if (!editable || saving) return;
@@ -87,6 +93,12 @@
 		const next = chosen === 'on';
 		if (next === ui.cashflow_salary_metrics) return;
 		void updatePreference({ cashflow_salary_metrics: next });
+	}
+
+	function chooseSecuritiesShowOptions(chosen: 'show' | 'hide') {
+		const next = chosen === 'show';
+		if (next === ui.securities_show_options) return;
+		void updatePreference({ securities_show_options: next });
 	}
 </script>
 
@@ -172,6 +184,21 @@
 						options={toggleOptions}
 						disabled={!editable || saving}
 						onchange={chooseCashflowSalaryMetrics}
+					/>
+				{/snippet}
+			</SettingsRow>
+
+			<SettingsRow>
+				<p class="text-body font-medium text-ink">{t('settings.securitiesShowOptionsLabel')}</p>
+				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.securitiesShowOptionsHint')}</p>
+
+				{#snippet actions()}
+					<Segmented
+						label={t('settings.securitiesShowOptionsLabel')}
+						value={ui.securities_show_options ? 'show' : 'hide'}
+						options={visibilityOptions}
+						disabled={!editable || saving}
+						onchange={chooseSecuritiesShowOptions}
 					/>
 				{/snippet}
 			</SettingsRow>

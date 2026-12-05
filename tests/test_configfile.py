@@ -19,6 +19,7 @@ class TestParseUI:
             currency_display="symbol",
             top_bar_selectors=False,
             cashflow_salary_metrics=True,
+            securities_show_options=True,
             investments_compare=(),
         )
         assert configfile.parse_ui({"ui": None}, path) == configfile.UIPreferences()
@@ -31,6 +32,7 @@ class TestParseUI:
                     "currency_display": "code",
                     "top_bar_selectors": True,
                     "cashflow_salary_metrics": False,
+                    "securities_show_options": False,
                     "investments_compare": ["SP500", " vti ", "sp500", "60_40", "aapl", "VTI"],
                 }
             },
@@ -40,6 +42,7 @@ class TestParseUI:
             currency_display="code",
             top_bar_selectors=True,
             cashflow_salary_metrics=False,
+            securities_show_options=False,
             investments_compare=("sp500", "VTI", "60_40", "AAPL"),
         )
 
@@ -57,6 +60,8 @@ class TestParseUI:
             ({"top_bar_selectors": 0}, "top_bar_selectors"),
             ({"cashflow_salary_metrics": "false"}, "cashflow_salary_metrics"),
             ({"cashflow_salary_metrics": 1}, "cashflow_salary_metrics"),
+            ({"securities_show_options": "false"}, "securities_show_options"),
+            ({"securities_show_options": 1}, "securities_show_options"),
             ({"investments_compare": "sp500"}, "investments_compare"),
             ({"investments_compare": None}, "investments_compare"),
             ({"investments_compare": [""]}, "investments_compare"),
@@ -75,11 +80,14 @@ class TestUpdateSectionAndUI:
         original = "# Header comment\ndatabase: scrooge.db\n# Middle comment\ncurrency: CHF\n"
         cfg.write_text(original, encoding="utf-8")
 
-        updated = configfile.update_ui(cfg, currency_display="code", top_bar_selectors=True)
+        updated = configfile.update_ui(
+            cfg, configfile.UIUpdate(currency_display="code", top_bar_selectors=True)
+        )
         assert updated == configfile.UIPreferences(
             currency_display="code",
             top_bar_selectors=True,
             cashflow_salary_metrics=True,
+            securities_show_options=True,
             investments_compare=(),
         )
         text = cfg.read_text(encoding="utf-8")
@@ -91,6 +99,7 @@ class TestUpdateSectionAndUI:
             "currency_display": "code",
             "top_bar_selectors": True,
             "cashflow_salary_metrics": True,
+            "securities_show_options": True,
         }
 
     def test_replaces_block_ui_preserving_surrounding_comments_and_order(
@@ -110,11 +119,15 @@ class TestUpdateSectionAndUI:
             encoding="utf-8",
         )
 
-        updated = configfile.update_ui(cfg, cashflow_salary_metrics=False)
+        updated = configfile.update_ui(
+            cfg,
+            configfile.UIUpdate(cashflow_salary_metrics=False, securities_show_options=False),
+        )
         assert updated == configfile.UIPreferences(
             currency_display="symbol",
             top_bar_selectors=False,
             cashflow_salary_metrics=False,
+            securities_show_options=False,
             investments_compare=("sp500",),
         )
         text = cfg.read_text(encoding="utf-8")
@@ -140,7 +153,7 @@ class TestUpdateSectionAndUI:
         cfg = tmp_path / "scrooge.yaml"
         cfg.write_text(before, encoding="utf-8")
 
-        updated = configfile.update_ui(cfg, top_bar_selectors=True)
+        updated = configfile.update_ui(cfg, configfile.UIUpdate(top_bar_selectors=True))
         assert updated.top_bar_selectors is True
         after = cfg.read_text(encoding="utf-8")
         if "# keep" in before:
@@ -170,7 +183,7 @@ class TestUpdateSectionAndUI:
         cfg.write_text(
             "database: scrooge.db\nui:\n  investments_compare: [sp500]\n", encoding="utf-8"
         )
-        updated = configfile.update_ui(cfg, investments_compare=[])
+        updated = configfile.update_ui(cfg, configfile.UIUpdate(investments_compare=[]))
         assert updated.investments_compare == ()
         loaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
         assert "investments_compare" not in loaded["ui"]
@@ -179,25 +192,26 @@ class TestUpdateSectionAndUI:
     def test_handles_empty_or_comment_only_file(self, tmp_path: Path) -> None:
         empty = tmp_path / "empty.yaml"
         empty.write_text("", encoding="utf-8")
-        configfile.update_ui(empty, currency_display="code")
+        configfile.update_ui(empty, configfile.UIUpdate(currency_display="code"))
         assert yaml.safe_load(empty.read_text(encoding="utf-8"))["ui"]["currency_display"] == "code"
 
         comments = tmp_path / "comments.yaml"
         comments.write_text("# only comments\n", encoding="utf-8")
-        configfile.update_ui(comments, top_bar_selectors=True)
+        configfile.update_ui(comments, configfile.UIUpdate(top_bar_selectors=True))
         text = comments.read_text(encoding="utf-8")
         assert text.startswith("# only comments\n")
         assert yaml.safe_load(text)["ui"]["top_bar_selectors"] is True
 
         no_nl = tmp_path / "no_nl.yaml"
         no_nl.write_text("database: scrooge.db", encoding="utf-8")
-        configfile.update_ui(no_nl, top_bar_selectors=True)
+        configfile.update_ui(no_nl, configfile.UIUpdate(top_bar_selectors=True))
         assert yaml.safe_load(no_nl.read_text(encoding="utf-8")) == {
             "database": "scrooge.db",
             "ui": {
                 "currency_display": "symbol",
                 "top_bar_selectors": True,
                 "cashflow_salary_metrics": True,
+                "securities_show_options": True,
             },
         }
 
@@ -208,7 +222,7 @@ class TestUpdateSectionAndUI:
         link = tmp_path / "scrooge.yaml"
         link.symlink_to(real)
 
-        configfile.update_ui(link, currency_display="code")
+        configfile.update_ui(link, configfile.UIUpdate(currency_display="code"))
         assert link.is_symlink()
         assert link.resolve() == real.resolve()
         assert (real.stat().st_mode & 0o777) == 0o600
@@ -220,7 +234,7 @@ class TestUpdateSectionAndUI:
         cfg.write_text(original, encoding="utf-8")
 
         with pytest.raises(ConfigError):
-            configfile.update_ui(cfg, currency_display="code")
+            configfile.update_ui(cfg, configfile.UIUpdate(currency_display="code"))
         assert cfg.read_text(encoding="utf-8") == original
 
     def test_rejects_flow_root_duplicate_keys_non_mapping_and_missing_file(
@@ -230,27 +244,27 @@ class TestUpdateSectionAndUI:
         with pytest.raises(ConfigError, match="no such config file"):
             configfile.update_section(missing, "ui", {})
         with pytest.raises(ConfigError, match="no such config file"):
-            configfile.update_ui(missing, top_bar_selectors=True)
+            configfile.update_ui(missing, configfile.UIUpdate(top_bar_selectors=True))
 
         flow = tmp_path / "flow.yaml"
         flow.write_text("{database: scrooge.db}\n", encoding="utf-8")
         with pytest.raises(ConfigError, match="flow-style"):
-            configfile.update_ui(flow, top_bar_selectors=True)
+            configfile.update_ui(flow, configfile.UIUpdate(top_bar_selectors=True))
 
         dup = tmp_path / "dup.yaml"
         dup.write_text("ui: {}\nui: {}\n", encoding="utf-8")
         with pytest.raises(ConfigError, match="duplicate"):
-            configfile.update_ui(dup, top_bar_selectors=True)
+            configfile.update_ui(dup, configfile.UIUpdate(top_bar_selectors=True))
 
         non_map = tmp_path / "list.yaml"
         non_map.write_text("- a\n- b\n", encoding="utf-8")
         with pytest.raises(ConfigError, match="YAML mapping"):
-            configfile.update_ui(non_map, top_bar_selectors=True)
+            configfile.update_ui(non_map, configfile.UIUpdate(top_bar_selectors=True))
 
         bad_utf8 = tmp_path / "bad.yaml"
         bad_utf8.write_bytes(b"\xff\xfe")
         with pytest.raises(ConfigError):
-            configfile.update_ui(bad_utf8, top_bar_selectors=True)
+            configfile.update_ui(bad_utf8, configfile.UIUpdate(top_bar_selectors=True))
         with pytest.raises(ConfigError):
             configfile.update_section(bad_utf8, "ui", {})
 
@@ -268,7 +282,7 @@ class TestUpdateSectionAndUI:
 
         monkeypatch.setattr(yamlfiles, "write", fail_write)
         with pytest.raises(OSError, match="disk full"):
-            configfile.update_ui(cfg, currency_display="code")
+            configfile.update_ui(cfg, configfile.UIUpdate(currency_display="code"))
         assert cfg.read_text(encoding="utf-8") == original
 
     def test_rolls_back_or_refuses_when_validator_fails(self, tmp_path: Path) -> None:
@@ -300,14 +314,24 @@ class TestUpdateSectionAndUI:
 
         threads = [
             threading.Thread(
-                target=run, args=(lambda: configfile.update_ui(cfg, currency_display="code"),)
-            ),
-            threading.Thread(
-                target=run, args=(lambda: configfile.update_ui(cfg, top_bar_selectors=True),)
+                target=run,
+                args=(
+                    lambda: configfile.update_ui(cfg, configfile.UIUpdate(currency_display="code")),
+                ),
             ),
             threading.Thread(
                 target=run,
-                args=(lambda: configfile.update_ui(cfg, cashflow_salary_metrics=False),),
+                args=(
+                    lambda: configfile.update_ui(cfg, configfile.UIUpdate(top_bar_selectors=True)),
+                ),
+            ),
+            threading.Thread(
+                target=run,
+                args=(
+                    lambda: configfile.update_ui(
+                        cfg, configfile.UIUpdate(cashflow_salary_metrics=False)
+                    ),
+                ),
             ),
         ]
         for thread in threads:
