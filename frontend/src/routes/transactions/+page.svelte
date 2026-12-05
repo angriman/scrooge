@@ -162,25 +162,23 @@
 		...Object.fromEntries(FIELDS.map((name) => [name, null])),
 		view: null
 	})}
-	<div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-		<div>
-			<h1 class="text-heading font-medium text-ink">{t('transactions.heading')}</h1>
-			<p class="mt-0.5 text-small text-ink-secondary" aria-live="polite">
-				<span class="font-medium text-ink">
-					{listed.count === 1
-						? t('transactions.countOne')
-						: t('transactions.countMany', { count: money(String(listed.count), 0) })}
-				</span>
-				{#if listed.totals.length}
-					<span class="ml-1">{t('transactions.addUpTo')}</span>
-					{#each listed.totals as total, index (total.currency)}
-						{#if index === 0}{' '}{:else if index === listed.totals.length - 1}{' '}
-							{t('common.andWord')}{' '}{:else},{' '}
-						{/if}<Amount value={total.total} currency={total.currency} class="text-ink" />
-					{/each}
-				{/if}
-			</p>
-		</div>
+	<h1 class="sr-only">{t('transactions.heading')}</h1>
+	<div class="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+		<p class="text-small text-ink-secondary" aria-live="polite">
+			<span class="font-medium text-ink">
+				{listed.count === 1
+					? t('transactions.countOne')
+					: t('transactions.countMany', { count: money(String(listed.count), 0) })}
+			</span>
+			{#if listed.totals.length}
+				<span class="ml-1">{t('transactions.addUpTo')}</span>
+				{#each listed.totals as total, index (total.currency)}
+					{#if index === 0}{' '}{:else if index === listed.totals.length - 1}{' '}
+						{t('common.andWord')}{' '}{:else},{' '}
+					{/if}<Amount value={total.total} currency={total.currency} class="text-ink" />
+				{/each}
+			{/if}
+		</p>
 		<span class="flex items-center gap-4">
 			{#if cut}
 				<a

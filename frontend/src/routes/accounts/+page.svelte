@@ -176,12 +176,7 @@
 	<title>{t('accounts.pageTitle')}</title>
 </svelte:head>
 
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-heading font-medium text-ink">{t('accounts.title')}</h1>
-	{#if canTypeAny}
-		{@render manualBalanceButton()}
-	{/if}
-</div>
+<h1 class="sr-only">{t('accounts.title')}</h1>
 
 <Notices
 	attention={data.attention}
@@ -213,19 +208,29 @@
 		importCta={!data.session.read_only}
 	/>
 	{#if canTypeAny}
-		<p class="mt-3 text-center text-caption text-ink-muted">{t('typed.note')}</p>
+		<div class="mt-4 flex flex-col items-center gap-2">
+			{@render manualBalanceButton()}
+			<p class="text-center text-caption text-ink-muted">{t('typed.note')}</p>
+		</div>
 	{/if}
 {:else}
 	<!-- The lead: what the accounts hold now, then up to when every statement of them is in. -->
 	<section class="rounded-lead border border-line bg-panel px-5 py-5" aria-labelledby="accounts">
-		<h2 id="accounts" class="text-small text-ink-secondary">{title}</h2>
-		<p class="mt-1 text-figure font-medium tracking-tight text-ink sm:text-hero">
-			{#if held.total !== null}
-				<Amount value={held.total} currency={listed.currency} />
-			{:else}
-				<span class="text-figure text-ink-secondary">{t('accounts.noBalance')}</span>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="min-w-0">
+				<h2 id="accounts" class="text-small text-ink-secondary">{title}</h2>
+				<p class="mt-1 text-figure font-medium tracking-tight text-ink sm:text-hero">
+					{#if held.total !== null}
+						<Amount value={held.total} currency={listed.currency} />
+					{:else}
+						<span class="text-figure text-ink-secondary">{t('accounts.noBalance')}</span>
+					{/if}
+				</p>
+			</div>
+			{#if canTypeAny}
+				{@render manualBalanceButton()}
 			{/if}
-		</p>
+		</div>
 		<p class="mt-1 text-small text-ink-muted">
 			{opened.length === 1
 				? t('accounts.countOne')

@@ -28,7 +28,6 @@
 	import Income from '#lib/investments/Income.svelte';
 	import { DEFAULT_RANGE, firstStatementMonth } from '#lib/investments/income.js';
 	import MarginDebt from '#lib/investments/MarginDebt.svelte';
-	import Pensions from '#lib/investments/Pensions.svelte';
 	import PerformanceHero from '#lib/investments/PerformanceHero.svelte';
 	import * as returns from '#lib/investments/performance.js';
 	import {
@@ -450,29 +449,28 @@
 	<title>{pageTitle}</title>
 </svelte:head>
 
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-	<div class="flex flex-wrap items-center gap-3">
-		<h1 class="text-heading font-medium text-ink">{t('nav.investments')}</h1>
-		<Segmented
-			label={t('overview.showAria')}
-			value={view}
-			options={views}
-			onchange={(value) =>
-				show(
-					here(),
-					value === 'holdings'
-						? { view: null, from: null, to: null }
-						: {
-								view: 'payouts',
-								holding: null,
-								mode: null,
-								perf_by: null,
-								top: null,
-								accounts: null
-							}
-				)}
-		/>
-	</div>
+<h1 class="sr-only">{t('nav.investments')}</h1>
+
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+	<Segmented
+		label={t('overview.showAria')}
+		value={view}
+		options={views}
+		onchange={(value) =>
+			show(
+				here(),
+				value === 'holdings'
+					? { view: null, from: null, to: null }
+					: {
+							view: 'payouts',
+							holding: null,
+							mode: null,
+							perf_by: null,
+							top: null,
+							accounts: null
+						}
+			)}
+	/>
 	{#if view === 'payouts' && ranges.length}
 		<Segmented
 			label={t('overview.rangeAria')}
@@ -757,33 +755,20 @@
 		<MarginDebt report={debtReport} {owner} {people} />
 	{/if}
 
-	<!-- 5. Accounts performance breakdown table -->
-	{#if perfReport?.totals && perfReport.accounts.length > 0}
-		<div aria-busy={perfPending} class={cn('transition-opacity', perfPending && 'opacity-60')}>
-			<AccountsBreakdown
-				accounts={perfReport.accounts}
-				currency={perfReport.currency}
-				{people}
-				since={perfReport.totals.twr_since ?? perfReport.first}
-			/>
-		</div>
+	<!-- 5. Unified Accounts & Pensions breakdown -->
+	{#if (perfReport?.totals && perfReport.accounts.length > 0) || hasPensions}
+		<AccountsBreakdown
+			accounts={perfReport?.totals ? perfReport.accounts : []}
+			currency={perfReport?.currency ?? pensions?.currency ?? data.session.currency}
+			{people}
+			since={perfReport?.totals?.twr_since ?? perfReport?.first ?? null}
+			pensions={hasPensions ? pensions : null}
+			{range}
+			picker={!heroShown}
+			onrange={(value) => show(here(), { range: value })}
+			loading={perfPending}
+		/>
 	{:else if perfPending}
 		<PerformancePending kind="accounts" />
 	{/if}
-
-	<!-- 6. Pensions -->
-	{@render pensionGroup()}
 {/if}
-
-{#snippet pensionGroup()}
-	{#if hasPensions && pensions}
-		<!-- Over the range of the time picker above; the card offers it when there is none. -->
-		<Pensions
-			report={pensions}
-			{range}
-			{people}
-			picker={!heroShown}
-			onrange={(value) => show(here(), { range: value })}
-		/>
-	{/if}
-{/snippet}

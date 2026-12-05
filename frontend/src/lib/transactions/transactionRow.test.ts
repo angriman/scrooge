@@ -65,19 +65,20 @@ describe('TransactionRow statement download alignment', () => {
 		expect(linkTag).not.toMatch(/(?:^|[\s"':])-ml-/);
 		expect(linkTag).not.toContain('md:-mr-');
 
-		// Uses a real 44x44px mobile tap target (28px desktop) with smooth hover transition.
+		// Uses a real 44x44px mobile tap target (28px desktop) with smooth hover transition and dim-at-rest.
 		expect(linkTag).toContain('inline-flex');
 		expect(linkTag).toContain('size-11');
 		expect(linkTag).toContain('md:size-7');
 		expect(linkTag).toContain('items-center');
 		expect(linkTag).toContain('justify-center');
-		expect(linkTag).toContain('transition-colors');
+		expect(linkTag).toContain('md:opacity-50');
+		expect(linkTag).toContain('md:group-hover/row:opacity-100');
 
-		// Keeps mobile icon right-aligned flush with Amount and desktop icon column-aligned.
+		// Keeps mobile icon right-aligned flush with Amount and desktop icon hugging Account name.
 		expect(linkTag).toContain('relative');
 		expect(linkTag).toContain('-mr-3.5');
 		expect(linkTag).toContain('md:mr-0');
-		expect(extractAccountBlock()).toContain('md:justify-between');
+		expect(extractAccountBlock()).toContain('md:justify-start');
 	});
 
 	it('preserves download link behavior, hover tokens, and localized accessible labels', () => {

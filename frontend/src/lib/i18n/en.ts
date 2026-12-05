@@ -1570,7 +1570,11 @@ export const en = {
 	'baselines.sub.global_bonds': 'Global investment-grade bonds · BNDW',
 	'baselines.sub.60_40': '60% MSCI World · 40% Global Bonds',
 	'baselines.sub.80_20': '80% MSCI World · 20% Global Bonds',
-	'baselines.sub.permanent': '25% US Stocks · 25% Long Bonds · 25% Gold · 25% T-Bills'
+	'baselines.sub.permanent': '25% US Stocks · 25% Long Bonds · 25% Gold · 25% T-Bills',
+
+	'investments.investmentAccountsGroup': 'Investment accounts',
+	'overview.loadingHoldingDetails': 'Loading holding details…',
+	'overview.seePensionsOnInvestments': 'View pensions on Investments'
 } as const;
 
 export type MessageKey = keyof typeof en;

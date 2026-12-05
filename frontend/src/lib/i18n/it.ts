@@ -1593,5 +1593,9 @@ export const it: Messages = {
 	'baselines.sub.global_bonds': 'Obbligazioni globali investment-grade · BNDW',
 	'baselines.sub.60_40': '60% MSCI World · 40% Obbligazioni globali',
 	'baselines.sub.80_20': '80% MSCI World · 20% Obbligazioni globali',
-	'baselines.sub.permanent': '25% Azioni USA · 25% Obbl. lunghe · 25% Oro · 25% T-Bill'
+	'baselines.sub.permanent': '25% Azioni USA · 25% Obbl. lunghe · 25% Oro · 25% T-Bill',
+
+	'investments.investmentAccountsGroup': 'Conti di investimento',
+	'overview.loadingHoldingDetails': 'Caricamento dettagli titolo…',
+	'overview.seePensionsOnInvestments': 'Vedi previdenza in Investimenti'
 };

@@ -15,17 +15,23 @@ high data-to-ink ratio, vendored `IBM Plex Sans`, tabular numerals everywhere, u
 
 - **Keep all visualizations**: Never remove existing charts or data views (e.g. Allocation donut,
   treemap, Sankey, sparklines) when simplifying or decluttering a page.
-- **Unified page title bars**: Every top-level page leads with the same top bar
-  (`mb-5 flex flex-wrap items-center justify-between gap-3`) containing a visible
-  `<h1 class="text-heading font-medium text-ink">` matching its nav tab on the left and the
-  page’s primary range picker or action button on the right. First-card labels underneath use `<h2>`.
+- **No redundant page titles**: The active nav tab (desktop top bar + mobile bottom bar) already
+  names the current page; keep a semantic `<h1 class="sr-only">` per route and only render a
+  compact top utility bar when the page has page-level controls (e.g. Investments view/range
+  switchers, Cash Flow range picker). First-card labels use `<h2>`.
 - **Unified card & header grammar**:
   - Every primary section or list sits inside a `1px` `border-line` `Panel` (do not pair a
     bordered card with a floating naked `<h2>` list for the same subject — e.g. Securities +
-    Holdings share one card; Accounts sits in a `Panel`).
+    Holdings share one card; Brokers + Pensions share one `Accounts` card; Accounts timeline sits
+    in a `Panel`).
   - `Panel` headers follow one layout: visible left-aligned `h2` title + optional `(i)` popover
-    for methodology notes; right-aligned `actions` slot for controls, links, headline KPIs, or
-    `As of` dates.
+    for methodology notes; right-aligned `actions` slot for view controls only (never detached
+    top-right headline numbers). Place card KPI figures left-aligned directly under the title
+    (`text-figure`) and place drill-down links (`→`) and overflow counts in `border-t border-line
+pt-3` card footers.
+  - Hero cards (`NetWorthCard` and `PerformanceHero`) share one header grammar: title + top-right
+    `As of <date>` (`On <date>` on hover), `text-hero` balance, and compact delta + `(i)` popover
+    (with secondary breakdown metrics like Start / Net flows / MWR tucked inside the `(i)` popover).
   - Drop redundant filler sublabels (`Of net worth, by type`, `Of securities`, `"Saved in
 scrooge.yaml"` on editable settings). Never hide a top summary card’s title with `sr-only`.
   - Side-by-side paired cards must align in header rhythm and footer structure (`flex flex-col`
@@ -35,12 +41,16 @@ scrooge.yaml"` on editable settings). Never hide a top summary card’s title wi
   `stableColorMap`). Never color entities purely by current-range rank.
 - **Alignment & touch targets**:
   - Keep search inputs full width when adjacent filter chips or tables span full width.
-  - Pin desktop row action icons into straight vertical columns (`md:justify-between`); keep
-    mobile interactive targets at least `44×44px` (`size-11` / `min-h-11`) while aligning icon
-    edges flush with adjacent figures.
+  - Keep inline row action icons close to the value they act on (`md:justify-start gap-1`, subtly
+    dimmed at rest on desktop and revealed on row hover/focus) so they never look attached to the
+    adjacent column; keep mobile interactive targets at least `44×44px` (`size-11` / `min-h-11`)
+    while aligning icon edges flush with adjacent figures.
   - Use aligned table columns for full-width lists and fixed-width metadata slots for paired
     lists so chips and pills never zig-zag vertically.
 - **Accessible, clickable interactions**:
+  - `SidePanel` dismisses on Escape and on outside click (while clicking another `[aria-haspopup="dialog"]`
+    trigger switches directly to that item in place, and clicking inside a nested modal/popover
+    keeps the underlying panel open).
   - Never use non-clickable `cursor-help` tooltips on column headers or labels — use clickable
     `ColumnHint` / Bits UI `Popover` triggers.
   - Never use native `window.confirm()` — always use `ConfirmDialog` (Bits UI `AlertDialog`).

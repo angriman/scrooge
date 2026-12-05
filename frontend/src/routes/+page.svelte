@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { coveredUpTo } from '#lib/coverage/covered.js';
@@ -12,9 +13,28 @@
 		personColorMap
 	} from '#lib/design/data.js';
 	import { addDays } from '#lib/format/date.js';
+	import { percent, signed, signedPercent } from '#lib/format/number.js';
+	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
+	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
+	import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
+	import {
+		holdingDue,
+		holdingName,
+		optionDirection,
+		optionExpiry,
+		optionMultiplier
+	} from '#lib/holdings/names.js';
+	import { findHolding, holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import {
+		changeOf,
+		described as describedPension,
+		measuredOver,
+		shownRange
+	} from '#lib/investments/pensions.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Holdings from '#lib/overview/Holdings.svelte';
+	import { holdingHref } from '#lib/overview/holdings.js';
 	import {
 		BREAKDOWNS,
 		createLatestRunner,
@@ -33,10 +53,30 @@
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
 	import { parseRange, resolveRange } from '#lib/period.js';
-	import type { Month, NetWorth } from '#lib/types.js';
+	import type {
+		HeldInstrument,
+		Holding,
+		Holdings as HoldingsResponse,
+		InvestmentPensions,
+		Month,
+		NetWorth,
+		Position
+	} from '#lib/types.js';
+	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
-	import { here, isTableOpen, oneOf, pick, setTableOpen, show } from '#lib/view.js';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
+	import Swatch from '#lib/ui/Swatch.svelte';
+	import {
+		detailOf,
+		here,
+		isTableOpen,
+		oneOf,
+		pick,
+		setDetail,
+		setTableOpen,
+		show
+	} from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -276,15 +316,153 @@
 	const pageErrors = $derived([
 		...new Set([...data.shown.errors, ...activeWorth.errors, ...activeMonth.errors])
 	]);
+
+	// In-place Holding SidePanel: clicking a holding in Largest holdings opens its details right
+	// on Overview without navigating away to Investments.
+	const holdingQuery = $derived(detailOf(here(), 'holding'));
+	const chosenSummary = $derived(
+		holdingQuery && figures
+			? (figures.top.find((item) => holdingKey(item) === holdingQuery) ?? null)
+			: null
+	);
+	const isPillar3a = $derived(chosenSummary?.asset === 'Pillar 3a');
+
+	let heldState = $state.raw<{
+		loader: typeof data.loadHoldings;
+		value: HoldingsResponse | null;
+		loading: boolean;
+		error: string | null;
+	} | null>(null);
+	let pensionsState = $state.raw<{
+		loader: typeof data.loadPensions;
+		value: InvestmentPensions | null;
+		loading: boolean;
+		error: string | null;
+	} | null>(null);
+
+	$effect(() => {
+		if (!holdingQuery || isPillar3a) return;
+		const loader = data.loadHoldings;
+		const current = untrack(() => heldState);
+		if (current?.loader === loader && current.value !== null) return;
+		let cancelled = false;
+		heldState = { loader, value: null, loading: true, error: null };
+		loader().then(
+			(sent) => {
+				if (!cancelled) heldState = { loader, value: sent, loading: false, error: null };
+			},
+			() => {
+				if (!cancelled) {
+					heldState = { loader, value: null, loading: false, error: t('api.unreachable') };
+				}
+			}
+		);
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	$effect(() => {
+		if (!holdingQuery || !isPillar3a) return;
+		const loader = data.loadPensions;
+		const current = untrack(() => pensionsState);
+		if (current?.loader === loader && current.value !== null) return;
+		let cancelled = false;
+		pensionsState = { loader, value: null, loading: true, error: null };
+		loader().then(
+			(sent) => {
+				if (!cancelled) pensionsState = { loader, value: sent, loading: false, error: null };
+			},
+			() => {
+				if (!cancelled) {
+					pensionsState = { loader, value: null, loading: false, error: t('api.unreachable') };
+				}
+			}
+		);
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	const resolvedHeld = $derived(heldState?.loader === data.loadHoldings ? heldState : null);
+	const heldReport = $derived(resolvedHeld?.value?.holdings ?? null);
+	const heldLogos = $derived(resolvedHeld?.value?.logos ?? data.shown.logos);
+	const chosenHeld = $derived(
+		holdingQuery && !isPillar3a && heldReport
+			? findHolding(heldReport.holdings, holdingQuery)
+			: null
+	);
+	const resolvedPensions = $derived(
+		pensionsState?.loader === data.loadPensions ? pensionsState : null
+	);
+	const pillar3aAccounts = $derived(
+		resolvedPensions?.value?.pensions?.pensions.filter((p) => p.pillar === 'Pillar 3a') ?? []
+	);
+	const pillar3aRange = $derived(
+		pillar3aAccounts.length ? shownRange(pillar3aAccounts, 'ytd') : ('ytd' as const)
+	);
+
+	const holdingPanelOpen = $derived(Boolean(holdingQuery && (chosenSummary || chosenHeld)));
+	const chosenHoldingKey = $derived(
+		chosenHeld ? holdingKey(chosenHeld) : chosenSummary ? holdingKey(chosenSummary) : null
+	);
+
+	let lastHoldingKey = $state<string | null>(null);
+	let displayedSummary = $state<Holding | null>(null);
+	let displayedHeld = $state<HeldInstrument | null>(null);
+	$effect(() => {
+		if (chosenHoldingKey) lastHoldingKey = chosenHoldingKey;
+		if (chosenSummary) displayedSummary = chosenSummary;
+		if (chosenHeld) displayedHeld = chosenHeld;
+		else if (chosenSummary) displayedHeld = null;
+	});
+	const panelSummary = $derived(chosenSummary ?? displayedSummary);
+	const panelHeld = $derived(chosenHeld ?? (chosenSummary ? null : displayedHeld));
+	const panelTitle = $derived(
+		panelHeld ? holdingName(panelHeld) : panelSummary ? holdingName(panelSummary) : ''
+	);
+	const panelSymbol = $derived(panelHeld?.symbol ?? panelSummary?.symbol ?? null);
+	const panelAsset = $derived(panelHeld?.asset ?? panelSummary?.asset ?? null);
+	const panelLogoUrl = $derived(panelSymbol ? heldLogos[panelSymbol] : undefined);
+	const editToken = $derived(data.session.read_only ? null : data.session.token);
+	const showPeople = $derived(!single && !owner);
+
+	let costTarget = $state<CostBasisTarget | null>(null);
+
+	function chooseHolding(holding: Holding) {
+		const key = holdingKey(holding);
+		void setDetail('holding', chosenHoldingKey === key ? null : key);
+	}
+
+	function closeHolding() {
+		void setDetail('holding', null);
+	}
+
+	function returnHoldingFocus(): HTMLElement | null {
+		if (!lastHoldingKey) return null;
+		return (
+			document
+				.getElementById(`overview-holding-${lastHoldingKey}`)
+				?.querySelector<HTMLElement>('button') ?? null
+		);
+	}
+
+	function openCostBasis(holding: HeldInstrument, position: Position) {
+		if (!editToken) return;
+		costTarget = { holding, position };
+	}
+
+	async function handleHoldingMutated() {
+		heldState = null;
+		await invalidateAll();
+	}
 </script>
 
 <svelte:head>
 	<title>{t('overview.pageTitle')}</title>
 </svelte:head>
 
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-heading font-medium text-ink">{t('nav.overview')}</h1>
-</div>
+<h1 class="sr-only">{t('nav.overview')}</h1>
 
 <Notices
 	attention={data.attention}
@@ -341,6 +519,8 @@
 				logos={data.shown.logos}
 				{currency}
 				url={here()}
+				selected={chosenHoldingKey}
+				onchoose={chooseHolding}
 			/>
 		</div>
 
@@ -356,4 +536,166 @@
 			/>
 		{/if}
 	</div>
+
+	<SidePanel
+		open={holdingPanelOpen}
+		title={panelTitle}
+		subject={chosenHoldingKey}
+		onclose={closeHolding}
+		returnFocus={returnHoldingFocus}
+	>
+		{#snippet leading()}
+			{#if panelLogoUrl}
+				<img
+					src={panelLogoUrl}
+					alt=""
+					width="32"
+					height="32"
+					class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
+				/>
+			{/if}
+		{/snippet}
+		{#snippet meta()}
+			{#if panelHeld}
+				{@const display = holdingName(panelHeld)}
+				{@const due = holdingDue(panelHeld)}
+				{@const optDir = optionDirection(panelHeld)}
+				{@const optExp = optionExpiry(panelHeld)}
+				{@const optMult = optionMultiplier(panelHeld)}
+				<span class="flex flex-wrap items-center gap-1.5">
+					<Swatch color={assetColor(panelHeld.asset)} class="size-2 rounded-full" />
+					<span class="text-ink-secondary">{assetName(panelHeld.asset)}</span>
+					{#if optDir}<span
+							class="rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
+							>{optDir}</span
+						>{/if}
+					{#if optExp}<span class="text-ink-secondary">{optExp}</span>{/if}
+					{#if optMult}<span class="tabular-nums">{optMult}</span>{/if}
+					{#if due}<span class="text-ink-secondary">{due}</span>{/if}
+					{#if display !== panelHeld.symbol}<span>{panelHeld.symbol}</span>{/if}
+					{#if panelHeld.positions.length > 1}
+						<span>{t('holdings.inAccounts', { count: panelHeld.positions.length })}</span>
+					{/if}
+				</span>
+			{:else if panelSummary && panelAsset}
+				{@const display = holdingName(panelSummary)}
+				{@const due = holdingDue(panelSummary)}
+				<span class="flex flex-wrap items-center gap-1.5">
+					<Swatch color={assetColor(panelAsset)} class="size-2 rounded-full" />
+					<span class="text-ink-secondary">{assetName(panelAsset)}</span>
+					{#if due}<span class="text-ink-secondary">{due}</span>{/if}
+					{#if display !== panelSummary.symbol}<span>{panelSummary.symbol}</span>{/if}
+				</span>
+			{/if}
+		{/snippet}
+
+		{#if panelHeld && heldReport?.day}
+			<HoldingDetails
+				holding={panelHeld}
+				hasLogo={Boolean(panelLogoUrl)}
+				currency={heldReport.currency}
+				lastDay={heldReport.day}
+				people={showPeople}
+				{owner}
+				token={editToken}
+				onlogo={handleHoldingMutated}
+				oneditcost={editToken ? openCostBasis : null}
+			/>
+		{:else if panelSummary && panelSummary.asset === 'Pillar 3a'}
+			<div class="space-y-5">
+				<div class="flex flex-wrap items-baseline justify-between gap-3">
+					<Amount
+						value={panelSummary.value}
+						{currency}
+						places={0}
+						class="text-figure font-medium text-ink"
+					/>
+					{#if panelSummary.share !== null}
+						<span class="text-small text-ink-secondary tabular-nums">
+							{percent(panelSummary.share)}
+							{t('overview.ofNetWorth')}
+						</span>
+					{/if}
+				</div>
+
+				{#if resolvedPensions?.loading}
+					<p class="text-small text-ink-muted">{t('overview.loadingHoldingDetails')}</p>
+				{:else if resolvedPensions?.error}
+					<p class="text-small text-caution" role="status">{resolvedPensions.error}</p>
+				{:else if pillar3aAccounts.length > 0}
+					<div>
+						<h3 class="mb-2 text-small font-medium text-ink">{t('pensions.title')}</h3>
+						<ul class="divide-y divide-line border-t border-line">
+							{#each pillar3aAccounts as pension (`${pension.owner}|${pension.account}`)}
+								{@const measured = measuredOver(pension, pillar3aRange)}
+								{@const change = changeOf(pension, pillar3aRange)}
+								<li class="flex items-baseline justify-between gap-3 py-2.5 text-small">
+									<span class="min-w-0">
+										<span class="block truncate font-medium text-ink">{pension.account}</span>
+										<span class="block truncate text-caption text-ink-muted">
+											{describedPension(pension, showPeople)}
+										</span>
+									</span>
+									<span class="shrink-0 text-right tabular-nums">
+										<Amount
+											value={measured.end}
+											currency={resolvedPensions?.value?.pensions.currency ?? currency}
+											places={0}
+											class="block font-medium text-ink"
+										/>
+										{#if measured.twr !== null || change !== null}
+											<span class="text-caption text-ink-secondary">
+												{change !== null
+													? signed(change, 0)
+													: ''}{#if change !== null && measured.twr !== null}{' · '}{/if}{measured.twr !==
+												null
+													? signedPercent(measured.twr)
+													: ''}
+											</span>
+										{/if}
+									</span>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+
+				<div class="border-t border-line pt-4">
+					<a
+						href={holdingHref(resolve('/investments'), here(), panelSummary)}
+						class="inline-flex min-h-11 items-center gap-1 text-small font-medium text-brand hover:text-brand-hover sm:min-h-0"
+					>
+						{t('overview.seePensionsOnInvestments')}<span aria-hidden="true">→</span>
+					</a>
+				</div>
+			</div>
+		{:else if resolvedHeld?.loading}
+			<p class="py-6 text-small text-ink-muted">{t('overview.loadingHoldingDetails')}</p>
+		{:else if resolvedHeld?.error}
+			<p class="py-4 text-small text-caution" role="status">{resolvedHeld.error}</p>
+		{:else if panelSummary}
+			<div class="space-y-4">
+				<Amount
+					value={panelSummary.value}
+					{currency}
+					places={0}
+					class="text-figure font-medium text-ink"
+				/>
+				<a
+					href={holdingHref(resolve('/investments'), here(), panelSummary)}
+					class="inline-flex min-h-11 items-center gap-1 text-small font-medium text-brand hover:text-brand-hover sm:min-h-0"
+				>
+					{t('overview.allHoldingsLink')}<span aria-hidden="true">→</span>
+				</a>
+			</div>
+		{/if}
+	</SidePanel>
+
+	<CostBasisDialog
+		target={costTarget}
+		token={editToken}
+		people={showPeople}
+		onclose={() => (costTarget = null)}
+		onsaved={handleHoldingMutated}
+	/>
 {/if}

@@ -399,7 +399,6 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		const spreadIdx = pageSource.indexOf('<Spread');
 		const billsIdx = pageSource.indexOf('<Bills');
 		const accountsIdx = pageSource.indexOf('<AccountsBreakdown');
-		const pensionsIdx = pageSource.indexOf('{@render pensionGroup()}');
 
 		expect(pageSource).toContain('<HeroHeader');
 		expect(pageSource).not.toContain('held.notes');
@@ -412,6 +411,6 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(spreadIdx).toBeGreaterThan(holdingsIdx);
 		expect(billsIdx).toBeGreaterThan(spreadIdx);
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
-		expect(pensionsIdx).toBeGreaterThan(accountsIdx);
+		expect(pageSource).toContain('pensions={hasPensions ? pensions : null}');
 	});
 });

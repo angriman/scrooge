@@ -11,7 +11,7 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 	import { MediaQuery } from 'svelte/reactivity';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { cn } from './cn.js';
-	import { lockScroll, PHONE_QUERY } from './sidePanel.js';
+	import { lockScroll, PHONE_QUERY, shouldKeepSidePanelOpen } from './sidePanel.js';
 
 	interface Props {
 		/** Whether the panel is open. */
@@ -98,7 +98,10 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 			bind:ref={contentRef}
 			preventScroll={false}
 			trapFocus={mobile}
-			interactOutsideBehavior="ignore"
+			interactOutsideBehavior="close"
+			onInteractOutside={(event) => {
+				if (shouldKeepSidePanelOpen(event.target)) event.preventDefault();
+			}}
 			escapeKeydownBehavior="close"
 			onCloseAutoFocus={handleCloseAutoFocus}
 			class={cn(

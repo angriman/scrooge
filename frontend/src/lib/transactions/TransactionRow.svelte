@@ -76,7 +76,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 	);
 </script>
 
-<li class="border-t border-line first:border-t-0">
+<li class="group/row border-t border-line first:border-t-0">
 	<div
 		class={cn(
 			'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0 px-3 pt-0 pb-1 md:gap-y-0.5 md:py-1.5',
@@ -140,7 +140,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 		</div>
 
 		<!-- 3. Category (aligned fixed-width column on desktop; row 2 left on mobile) -->
-		<div class="order-3 flex min-w-0 items-center gap-0 md:order-none md:justify-between md:gap-1">
+		<div class="order-3 flex min-w-0 items-center gap-0 md:order-none md:justify-start md:gap-1">
 			{#if row.category && row.category_context}
 				<button
 					type="button"
@@ -177,7 +177,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 					onclick={(event) => onedit(row, event.currentTarget)}
 					title={t('transactions.changeCategoryTitle')}
 					aria-label={t('transactions.changeCategoryAria', { category: row.category ?? '' })}
-					class="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-ink md:size-7"
+					class="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:size-7 md:opacity-50 md:group-hover/row:opacity-100"
 				>
 					<Pencil class="size-3.5" aria-hidden="true" />
 				</button>
@@ -186,7 +186,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 
 		<!-- 4. Account (aligned fixed-width column on desktop; row 2 right on mobile) -->
 		<div
-			class="order-4 flex min-w-0 items-center justify-end gap-1 text-caption text-ink-muted md:order-none md:justify-between"
+			class="order-4 flex min-w-0 items-center justify-end gap-1 text-caption text-ink-muted md:order-none md:justify-start"
 		>
 			<span class="truncate">
 				{row.account}{#if people}, {row.owner}{/if}
@@ -195,7 +195,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 				<a
 					href={row.original}
 					data-sveltekit-reload
-					class="relative -mr-3.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-brand md:mr-0 md:size-7"
+					class="relative -mr-3.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-brand focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:mr-0 md:size-7 md:opacity-50 md:group-hover/row:opacity-100"
 					title={t('transactions.statementFileTitle')}
 					aria-label={t('transactions.statementFileAria', { account: row.account })}
 				>

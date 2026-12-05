@@ -211,6 +211,29 @@ describe('Holdings.svelte rendering', () => {
 		expect(body).not.toContain('aria-busy');
 		expect(body).not.toContain('animate-spin');
 	});
+
+	it('renders interactive dialog buttons instead of links when onchoose is provided, keeping All holdings in the footer', () => {
+		const { body } = render(Holdings, {
+			props: {
+				top,
+				rest: { count: 1, value: '100.00', share: '1.0' },
+				logos: {},
+				currency: 'EUR',
+				url: address('?owner=Anna'),
+				selected: 'ACME|USD|Stocks',
+				onchoose: () => {}
+			}
+		});
+		const buttons = body.match(/<button [^>]*>/g) ?? [];
+		expect(buttons).toHaveLength(2);
+		expect(buttons[0]).toContain('aria-haspopup="dialog"');
+		expect(buttons[0]).toContain('aria-expanded="true"');
+		expect(buttons[1]).toContain('aria-expanded="false"');
+		// Only the footer "All holdings" link remains as an <a>.
+		const links = body.match(/<a [^>]*>/g) ?? [];
+		expect(links).toHaveLength(1);
+		expect(links[0]).toContain('href="/app/investments?view=holdings&amp;owner=Anna"');
+	});
 });
 
 describe('isHeadedTo', () => {
