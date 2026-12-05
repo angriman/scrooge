@@ -1,18 +1,23 @@
 <!--
 @component
-The allocation of securities, how they are spread: by type, currency, account and (several
-people's) person, each a bar of the whole with its parts. It leads with what one bar cannot say:
-how much the largest single holding weighs. The overview has the allocation of net worth.
+The allocation of securities, how they are spread: by type (semantic asset-class stacked bar),
+by currency and account (per-row brand-tone Share bars so neither borrows an asset class's
+colour), and (several people's) by person (canonical person colours matching Overview and Cash
+Flow). It leads with what one bar cannot say: how much the largest single holding weighs. The
+overview has the allocation of net worth.
 -->
 <script lang="ts">
-	import { assetColor, assetName, personColorMap, stableColorMap } from '#lib/design/data.js';
+	import { assetName } from '#lib/design/data.js';
 	import { approximate, percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { HeldInstrument, Portfolio } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
+	import Share from '#lib/ui/Share.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import { holdingName } from './names.js';
+	import { buildSpreadLenses, SPREAD_BAR_COLOR } from './spread.js';
 
 	interface Props {
 		spread: Portfolio['spread'];
@@ -26,26 +31,7 @@ how much the largest single holding weighs. The overview has the allocation of n
 
 	let { spread, largest, currency, people, peopleOrder = [] }: Props = $props();
 
-	const lenses = $derived(
-		[
-			{ id: 'asset', title: t('overview.byAsset'), slices: spread.asset, byType: true },
-			{ id: 'currency', title: t('holdings.byCurrency'), slices: spread.currency, byType: false },
-			{ id: 'account', title: t('holdings.byAccount'), slices: spread.account, byType: false },
-			...(people
-				? [{ id: 'owner', title: t('overview.byOwner'), slices: spread.owner, byType: false }]
-				: [])
-		].filter((lens) => lens.slices.length)
-	);
-	const colorsOf = (lens: (typeof lenses)[number]) => {
-		if (lens.byType) {
-			return new Map(lens.slices.map((slice) => [slice.name, assetColor(slice.name)]));
-		}
-		const names = lens.slices.map((slice) => slice.name);
-		if (lens.id === 'owner') {
-			return personColorMap(peopleOrder, names);
-		}
-		return stableColorMap(names);
-	};
+	const lenses = $derived(buildSpreadLenses(spread, people, peopleOrder));
 </script>
 
 <Panel title={t('holdings.spreadTitle')}>
@@ -61,32 +47,60 @@ how much the largest single holding weighs. The overview has the allocation of n
 	{/if}
 	<div class="grid gap-5">
 		{#each lenses as lens (lens.id)}
-			{@const colors = colorsOf(lens)}
 			<div>
 				<h3 class="mb-2 text-small text-ink-secondary">{lens.title}</h3>
-				<div class="flex h-2.5 gap-0.5" aria-hidden="true">
-					{#each lens.slices.filter((slice) => approximate(slice.share) > 0) as slice (slice.name)}
-						<span
-							class="h-full rounded-mark"
-							style:width="{approximate(slice.share)}%"
-							style:background-color={colors.get(slice.name)}
-						></span>
-					{/each}
-				</div>
-				<ul
-					class="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 gap-y-1 text-small"
-				>
-					{#each lens.slices as slice (slice.name)}
-						<li class="contents">
-							<Swatch color={colors.get(slice.name) ?? 'var(--data-other)'} />
-							<span class="truncate text-ink-secondary"
-								>{lens.byType ? assetName(slice.name) : slice.name}</span
+				{#if lens.display === 'stacked'}
+					<div class="flex h-2.5 gap-0.5" aria-hidden="true">
+						{#each lens.slices.filter((slice) => approximate(slice.share) > 0) as slice (slice.name)}
+							<span
+								class="h-full rounded-mark"
+								style:width="{approximate(slice.share)}%"
+								style:background-color={lens.colors?.get(slice.name) ?? 'var(--data-other)'}
+							></span>
+						{/each}
+					</div>
+					<ul
+						class="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-x-2 gap-y-1 text-small"
+					>
+						{#each lens.slices as slice (slice.name)}
+							<li class="contents">
+								<Swatch color={lens.colors?.get(slice.name) ?? 'var(--data-other)'} />
+								<span class="truncate text-ink-secondary"
+									>{lens.id === 'asset' ? assetName(slice.name) : slice.name}</span
+								>
+								<span class="text-right"><Amount value={slice.value} {currency} places={0} /></span>
+								<span
+									class={cn(
+										'text-right tabular-nums',
+										approximate(slice.share) < 0 ? 'text-loss' : 'text-ink-muted'
+									)}>{percent(slice.share)}</span
+								>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<ul class="divide-y divide-line/60 text-small">
+						{#each lens.slices as slice (slice.name)}
+							<li
+								class="grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-2.5 py-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto_3.5rem]"
 							>
-							<span class="text-right"><Amount value={slice.value} {currency} places={0} /></span>
-							<span class="text-right text-ink-muted tabular-nums">{percent(slice.share)}</span>
-						</li>
-					{/each}
-				</ul>
+								<span class="truncate text-ink-secondary">{slice.name}</span>
+								<span class="text-right"><Amount value={slice.value} {currency} places={0} /></span>
+								<Share
+									share={slice.share}
+									color={SPREAD_BAR_COLOR}
+									showLabel
+									class="contents"
+									barClass="hidden justify-self-end sm:block"
+									labelClass={cn(
+										'min-w-0 justify-self-end',
+										!(approximate(slice.share) < 0) && 'text-ink-muted'
+									)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			</div>
 		{/each}
 	</div>

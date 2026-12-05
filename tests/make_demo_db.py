@@ -140,6 +140,7 @@ def build(
     now: datetime | None = None,
     real: Sequence[Path] = REAL,
     config: Path = REAL_CONFIG,
+    real_benchmarks: bool = False,
 ) -> Built:
     """(Re)build the demo database in `folder`; what it prints goes to `out`."""
     folder = folder.expanduser().resolve()
@@ -154,7 +155,9 @@ def build(
     built = _files(folder)
     setup = importing.Setup([built.rules], built.instruments, _people(), {})
     first = _month(now.date(), -(MONTHS + IMPORT_MONTHS))
-    market = Market.walk(first - timedelta(days=7), now.date() - timedelta(days=1))
+    market = Market.walk(
+        first - timedelta(days=7), now.date() - timedelta(days=1), real_benchmarks=real_benchmarks
+    )
     scans = can_read_scans()
     if not scans:
         out.write("No Tesseract: the pension certificates are left out (make ocr).\n")
@@ -237,7 +240,7 @@ class Market:
     last: date
 
     @classmethod
-    def walk(cls, first: date, last: date) -> Market:
+    def walk(cls, first: date, last: date, *, real_benchmarks: bool = False) -> Market:
         draw = random.Random(SEED)  # noqa: S311  # invented figures, the same on every run
         days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
         walks = {
@@ -246,10 +249,12 @@ class Market:
             **{prices.rate_symbol(c, marketdata.BASE): spec for c, spec in RATES.items()},
             **BENCHMARKS,  # last: the walks before them stay as they were
         }
-        return cls(
-            {symbol: _walk(draw, days, *spec) for symbol, spec in walks.items()},
-            last,
-        )
+        closes = {symbol: _walk(draw, days, *spec) for symbol, spec in walks.items()}
+        if real_benchmarks:
+            yahoo = prices.Yahoo()
+            for symbol in (*BENCHMARKS, *(prices.rate_symbol(c, marketdata.BASE) for c in RATES)):
+                closes[symbol] = _yahoo_series(yahoo, symbol, days)
+        return cls(closes, last)
 
     def close(self, symbol: str, day: date) -> Decimal:
         return self.closes[symbol][day]
@@ -266,6 +271,20 @@ class Market:
             },
             isins={isin: symbol for isin, (symbol, *_) in FUNDS.items()},
         )
+
+
+def _yahoo_series(
+    source: prices.PriceSource, symbol: str, days: Sequence[date]
+) -> dict[date, Decimal]:
+    """Fetch real closes for `symbol` and forward-fill across every calendar day in `days`."""
+    history = source.history(symbol, days[0] - timedelta(days=7), days[-1])
+    by_day = dict(history.closes)
+    filled: dict[date, Decimal] = {}
+    last = history.closes[0][1]
+    for day in days:
+        last = by_day.get(day, last)
+        filled[day] = last
+    return filled
 
 
 def _walk(
@@ -1361,10 +1380,12 @@ class Pension:
 
 
 def main(argv: Sequence[str], out: TextIO) -> int:
-    folder = Path(argv[0]) if argv else DEFAULT
+    real_benchmarks = "--real-benchmarks" in argv
+    args = [arg for arg in argv if arg != "--real-benchmarks"]
+    folder = Path(args[0]) if args else DEFAULT
     try:
-        built = build(folder, out)
-    except RefusedError as exc:
+        built = build(folder, out, real_benchmarks=real_benchmarks)
+    except (RefusedError, prices.PriceError) as exc:
         out.write(f"error: {exc}\n")
         return 1
     out.write(f"Serve it with:\n  {built.serve()}\n")
