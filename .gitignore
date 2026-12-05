@@ -50,6 +50,7 @@ AGENTS.md
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/scrooge-factory/
+!.agents/skills/scrooge-ui/
 
 # Tooling caches
 .mypy_cache/
