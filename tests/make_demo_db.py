@@ -11,12 +11,13 @@ synthetic statements are written under `to_import/<owner>/`, chained onto the co
 and open positions, for testing the import flow.
 
 Lukas has a Migros EUR account his salary is paid into, Revolut for his card and an IBKR
-account that buys a world ETF in euros every month plus European and US stocks and a mix of
+account that buys a world ETF in euros every month plus European and US stocks, a mix of
 invented option strategies (naked puts, put and call credit spreads, 1x2 ratio spreads, covered
-calls, and multi-month LEAPS); Anna has her own Migros EUR and Revolut accounts and a
-finpension 3a she pays into every month. Each half of the rent goes from each person's bank
-account. Every name, amount and price is invented: the closes and rates are random walks, the
-same on every run (`SEED`), and nothing connects (D9).
+calls, and multi-month LEAPS), EUR credit interest, and USD margin borrowing with debit
+interest; Anna has her own Migros EUR and Revolut accounts and a finpension 3a she pays into
+every month. Each half of the rent goes from each person's bank account. Every name, amount and
+price is invented: the closes and rates are random walks, the same on every run (`SEED`), and
+nothing connects (D9).
 
 Like `make dev-db`, only a folder this script made is ever emptied, and never the real
 database's.
@@ -709,6 +710,12 @@ _LEAPS: Mapping[int, tuple[str, str, str, int, int, int | None, str]] = {
     4: ("SAP", "EUR", "DTB", 5, 14, 14, "5.40"),
     16: ("AAPL", "USD", "CBOE", 0, 15, None, "6.80"),
 }
+_MARGIN_START = 12
+_MARGIN_REPAY_MONTHS = frozenset({18, 22, 25})
+_MARGIN_FLOOR_USD = Decimal(-3000)
+_MARGIN_BUY_USD = Decimal(950)
+_CREDIT_RATES = {"EUR": Decimal("0.022"), "USD": Decimal("0.038")}
+_DEBIT_RATES = {"EUR": Decimal("0.042"), "USD": Decimal("0.058")}
 
 
 @dataclass(slots=True)
@@ -721,10 +728,17 @@ class Broker:
     cost: dict[str, Decimal] = field(default_factory=dict)  # paid in the stock's currency
     options: dict[str, OptionLeg] = field(default_factory=dict)
     next_conid: int = 20001
+    prev_label: str = ""
+    prev_days: int = 0
+    prev_avg_cash: dict[str, Decimal] = field(
+        default_factory=lambda: {"EUR": Decimal(0), "USD": Decimal(0)}
+    )
 
     def statement(self, idx: int, start: date, end: date, deposit: Decimal) -> str:
-        """One month's activity statement: deposit, FX, options, stock buys, and dividends."""
+        """One month's activity statement: interest, deposit, FX, options, buys, and dividends."""
         opening = dict(self.cash)
+        interest = self._interest(start)
+        after_interest = dict(self.cash)
         deposits = [
             (
                 f"Deposits & Withdrawals,Data,EUR,{start.replace(day=12)},"
@@ -732,6 +746,7 @@ class Broker:
             )
         ]
         self.cash["EUR"] += deposit
+        after_deposit = dict(self.cash)
         to_close = [
             leg
             for leg in self.options.values()
@@ -739,13 +754,28 @@ class Broker:
         ]
         to_open = self._planned_options(idx, start)
         usd_pick = "AAPL" if start.month % 4 == 1 else "GOOG" if start.month % 4 == 3 else ""
-        forex = self._fx(start, usd_pick, to_close, to_open)
+        forex = self._fx(idx, start, usd_pick, to_close, to_open)
+        after_fx = dict(self.cash)
         trades: list[str] = []
         active_options: dict[str, OptionLeg] = dict(self.options)
         trades += self._close_options(start, to_close)
         trades += self._open_options(start, to_open, active_options)
-        trades += self._buy_stocks(start, usd_pick)
+        after_options = dict(self.cash)
+        trades += self._buy_stocks(idx, start, usd_pick)
         dividends, withheld = self._dividends(start)
+        days = (end - start).days + 1
+        self._record_average_cash(
+            start,
+            days,
+            (
+                (2, opening),
+                (9, after_interest),
+                (1, after_deposit),
+                (1, after_fx),
+                (1, after_options),
+                (days - 14, self.cash),
+            ),
+        )
         return "\n".join(
             [
                 "Statement,Header,Field Name,Field Value",
@@ -792,6 +822,8 @@ class Broker:
                 *dividends,
                 "Withholding Tax,Header,Currency,Date,Description,Amount,Code",
                 *withheld,
+                "Interest,Header,Currency,Date,Description,Amount",
+                *interest,
                 (
                     "Financial Instrument Information,Header,Asset Category,Symbol,Description,"
                     "Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code"
@@ -816,6 +848,48 @@ class Broker:
                 "",
             ]
         )
+
+    def _interest(self, start: date) -> list[str]:
+        if not self.prev_days:
+            return []
+        paid_on = start.replace(day=3)
+        rows: list[str] = []
+        for ccy in sorted(self.cash):
+            avg = self.prev_avg_cash[ccy]
+            if avg < Decimal(-50):
+                amount = -(
+                    abs(avg) * _DEBIT_RATES[ccy] * Decimal(self.prev_days) / Decimal(365)
+                ).quantize(CENT)
+                kind = "Debit"
+            elif avg > Decimal(150):
+                amount = (
+                    avg * _CREDIT_RATES[ccy] * Decimal(self.prev_days) / Decimal(365)
+                ).quantize(CENT)
+                kind = "Credit"
+            else:
+                continue
+            if amount == 0:
+                continue
+            self.cash[ccy] += amount
+            rows.append(
+                f"Interest,Data,{ccy},{paid_on},"
+                f"{ccy} {kind} Interest for {self.prev_label},{amount}"
+            )
+        return rows
+
+    def _record_average_cash(
+        self,
+        start: date,
+        days: int,
+        stages: Sequence[tuple[int, Mapping[str, Decimal]]],
+    ) -> None:
+        self.prev_label = f"{start:%b-%Y}"
+        self.prev_days = days
+        self.prev_avg_cash = {
+            ccy: sum((balances[ccy] * weight for weight, balances in stages), Decimal(0))
+            / Decimal(days)
+            for ccy in self.cash
+        }
 
     def _new_conid(self) -> int:
         conid = self.next_conid
@@ -1056,35 +1130,46 @@ class Broker:
 
     def _fx(
         self,
+        idx: int,
         start: date,
         usd_pick: str,
         to_close: Sequence[OptionLeg],
         to_open: Sequence[OptionLeg],
     ) -> list[str]:
-        needed_usd = self._option_outflow("USD", start, to_close, to_open)
         needed_eur = self._option_outflow("EUR", start, to_close, to_open)
-        shortfall = max(Decimal(0), needed_usd + Decimal(40) - self.cash["USD"])
-        if not usd_pick and shortfall <= 0:
-            return []
         fx_day = start.replace(day=13)
         eur_per_usd = (self.market.rate("USD", fx_day) / self.market.rate("EUR", fx_day)).quantize(
             Decimal("0.0001")
         )
-        regular = (
-            ((self.cash["EUR"] * Decimal("0.42")) / eur_per_usd).quantize(Decimal(1), ROUND_DOWN)
-            if usd_pick
-            else Decimal(0)
-        )
-        top_up = (
-            (shortfall + Decimal(1)).quantize(Decimal(1), ROUND_DOWN)
-            if shortfall > 0
-            else Decimal(0)
-        )
-        eur_reserve = needed_eur + Decimal(80)
+        eur_reserve = needed_eur + Decimal(260)
         max_affordable = ((self.cash["EUR"] - eur_reserve) / eur_per_usd).quantize(
             Decimal(1), ROUND_DOWN
         )
-        dollars = min(max(regular, top_up), max_affordable)
+        if idx >= _MARGIN_START:
+            if idx not in _MARGIN_REPAY_MONTHS or self.cash["USD"] >= 0:
+                return []
+            target = ((self.cash["EUR"] * Decimal("0.38")) / eur_per_usd).quantize(
+                Decimal(1), ROUND_DOWN
+            )
+            dollars = min(target, max_affordable)
+        else:
+            needed_usd = self._option_outflow("USD", start, to_close, to_open)
+            shortfall = max(Decimal(0), needed_usd + Decimal(40) - self.cash["USD"])
+            if not usd_pick and shortfall <= 0:
+                return []
+            regular = (
+                ((self.cash["EUR"] * Decimal("0.42")) / eur_per_usd).quantize(
+                    Decimal(1), ROUND_DOWN
+                )
+                if usd_pick
+                else Decimal(0)
+            )
+            top_up = (
+                (shortfall + Decimal(1)).quantize(Decimal(1), ROUND_DOWN)
+                if shortfall > 0
+                else Decimal(0)
+            )
+            dollars = min(max(regular, top_up), max_affordable)
         if dollars <= 0:
             return []
         paid = -(dollars * eur_per_usd)
@@ -1139,10 +1224,10 @@ class Broker:
             )
         return rows
 
-    def _buy_stocks(self, start: date, usd_pick: str) -> list[str]:
-        buys: list[tuple[str, Decimal]] = [("VWCE", Decimal("0.65"))]
+    def _buy_stocks(self, idx: int, start: date, usd_pick: str) -> list[str]:
+        buys: list[tuple[str, Decimal]] = [("VWCE", Decimal("0.55"))]
         if start.month % 4 == 2:
-            buys.append(("SAP", Decimal("0.85")))
+            buys.append(("SAP", Decimal("0.70")))
         elif usd_pick:
             buys.append((usd_pick, Decimal("0.9")))
         trade_day = start.replace(day=15)
@@ -1150,7 +1235,14 @@ class Broker:
         for symbol, share in buys:
             ccy = STOCKS[symbol][0]
             price = self.market.close(symbol, trade_day)
-            quantity = ((self.cash[ccy] - 5) * share / price).quantize(Decimal(1), ROUND_DOWN)
+            if ccy == "USD" and idx >= _MARGIN_START:
+                budget = min(_MARGIN_BUY_USD, max(Decimal(0), self.cash["USD"] - _MARGIN_FLOOR_USD))
+                quantity = (budget / price).quantize(Decimal(1), ROUND_DOWN)
+            else:
+                reserve = Decimal(260) if ccy == "EUR" else Decimal(5)
+                quantity = ((self.cash[ccy] - reserve) * share / price).quantize(
+                    Decimal(1), ROUND_DOWN
+                )
             if quantity <= 0:
                 continue
             proceeds = -(quantity * price)
