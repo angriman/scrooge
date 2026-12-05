@@ -481,12 +481,12 @@ describe('Lead.svelte contract', () => {
 		);
 	});
 
-	it('removes visible Overview title, right-aligns range header, and gates salary rows on salaryMetrics', () => {
+	it('renders visible Overview title, right-aligns range header, and gates salary rows on salaryMetrics', () => {
 		expect(source).toContain('grid-cols-1');
 		expect(source).toContain('md:grid-cols-3');
 		expect(source).toContain('salaryMetrics = true');
 		expect(source).toContain('const showSalary = $derived(salaryMetrics && summary.hasSalary)');
-		expect(source).toContain('<h2 id="cashflow-overview" class="sr-only">');
+		expect(source).toContain('<h2 id="cashflow-overview" class="text-title font-medium text-ink">');
 		expect(source).toContain('text-right text-small text-ink-muted tabular-nums');
 		expect(source).not.toContain('overviewTitle');
 		expect(source).not.toContain('aria-pressed');

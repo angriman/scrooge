@@ -2,7 +2,7 @@
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import { untrack } from 'svelte';
-	import { invalidate } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { send } from '#lib/api.js';
@@ -30,6 +30,8 @@
 		Upload
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { here, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -193,24 +195,37 @@
 		}
 	}
 
-	async function remove(file: StagedFile) {
-		const asked = t(
+	type ImportConfirm =
+		| { kind: 'remove-file'; file: StagedFile; message: string }
+		| { kind: 'discard-many'; mode: 'selected' | 'all'; targets: StagedFile[]; message: string }
+		| { kind: 'leave'; targetUrl: URL };
+
+	let confirmModal = $state<ImportConfirm | null>(null);
+	let allowLeave = false;
+
+	beforeNavigate((navigation) => {
+		if (allowLeave || pending.length === 0) return;
+		if (navigation.to?.url) {
+			navigation.cancel();
+			confirmModal = { kind: 'leave', targetUrl: navigation.to.url };
+		}
+	});
+
+	function handleBeforeUnload(event: BeforeUnloadEvent) {
+		if (pending.length === 0) return;
+		event.preventDefault();
+		event.returnValue = '';
+	}
+
+	function remove(file: StagedFile) {
+		const message = t(
 			file.transactions === 1 ? 'accounts.confirmDiscardOne' : 'accounts.confirmDiscardMany',
 			{ filename: file.filename, count: file.transactions }
 		);
-		if (!confirm(asked)) return;
-		removing = file.id;
-		problems = [];
-		try {
-			const done = await send(`/api/statements/${file.id}/discard`, {}, token);
-			problems = done.sent.errors ?? [];
-			await invalidate('api:import');
-		} finally {
-			removing = null;
-		}
+		confirmModal = { kind: 'remove-file', file, message };
 	}
 
-	async function discardMany(mode: 'selected' | 'all') {
+	function discardMany(mode: 'selected' | 'all') {
 		const selectedSet = new Set(selected);
 		const targets =
 			mode === 'all' ? staged.files : staged.files.filter((file) => selectedSet.has(file.id));
@@ -218,7 +233,7 @@
 		const totalRows = targets.reduce((sum, file) => sum + file.transactions, 0);
 		const rowsText =
 			totalRows === 1 ? t('accounts.rowsOne') : t('accounts.rowsMany', { count: totalRows });
-		const asked =
+		const message =
 			mode === 'all'
 				? t('import.confirmDiscardAll', { count: targets.length, rows: rowsText })
 				: t(
@@ -227,19 +242,49 @@
 							: 'import.confirmDiscardSelectedMany',
 						{ count: targets.length, rows: rowsText }
 					);
-		if (!confirm(asked)) return;
-		removing = mode;
+		confirmModal = { kind: 'discard-many', mode, targets, message };
+	}
+
+	async function executeConfirm() {
+		const modal = confirmModal;
+		if (!modal) return;
+		if (modal.kind === 'leave') {
+			const destination = modal.targetUrl;
+			confirmModal = null;
+			allowLeave = true;
+			try {
+				await goto(destination);
+			} finally {
+				allowLeave = false;
+			}
+			return;
+		}
+		if (modal.kind === 'remove-file') {
+			removing = modal.file.id;
+			problems = [];
+			try {
+				const done = await send(`/api/statements/${modal.file.id}/discard`, {}, token);
+				problems = done.sent.errors ?? [];
+				confirmModal = null;
+				await invalidate('api:import');
+			} finally {
+				removing = null;
+			}
+			return;
+		}
+		removing = modal.mode;
 		problems = [];
 		const payload =
-			mode === 'all'
+			modal.mode === 'all'
 				? { owner: staged.owner, all: true }
-				: { owner: staged.owner, ids: targets.map((file) => file.id) };
+				: { owner: staged.owner, ids: modal.targets.map((file) => file.id) };
 		try {
 			const done = await send<DiscardResult>('/api/import/discard', payload, token);
 			problems = done.sent.errors ?? [];
-			if (done.ok && targets.length === staged.files.length) {
+			if (done.ok && modal.targets.length === staged.files.length) {
 				answer = null;
 			}
+			confirmModal = null;
 			await invalidate('api:import');
 		} finally {
 			removing = null;
@@ -307,6 +352,8 @@
 	);
 </script>
 
+<svelte:window onbeforeunload={handleBeforeUnload} />
+
 <svelte:head>
 	<title>{t('import.pageTitle')}</title>
 </svelte:head>
@@ -339,26 +386,24 @@
 	</section>
 {:else}
 	{#if committed !== null}
-		<p
-			class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-panel border border-gain/30 bg-gain-soft px-4 py-2.5 text-body text-ink"
-			role="status"
-		>
-			<CircleCheck class="size-4 text-gain" aria-hidden="true" />
-			<span class="flex-1">
-				{committed
-					? t(committed === 1 ? 'import.oneCommitted' : 'import.manyCommitted', {
-							count: committed
-						})
-					: t('import.nothingStagedToCommit')}
-			</span>
-			{#if committed}
-				<a
-					href={transactions}
-					class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
-					>{t('import.seeTransactions')}</a
-				>
-			{/if}
-		</p>
+		<Notice tone="gain" icon={CircleCheck} class="mb-4 items-center">
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+				<span class="flex-1 text-body">
+					{committed
+						? t(committed === 1 ? 'import.oneCommitted' : 'import.manyCommitted', {
+								count: committed
+							})
+						: t('import.nothingStagedToCommit')}
+				</span>
+				{#if committed}
+					<a
+						href={transactions}
+						class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+						>{t('import.seeTransactions')}</a
+					>
+				{/if}
+			</div>
+		</Notice>
 	{/if}
 
 	{#if offers.length || unoffered}
@@ -408,7 +453,10 @@
 					/>
 				{/if}
 
-				<details class="rounded-panel bg-panel px-4 py-3" open={!staged.groups.length}>
+				<details
+					class="rounded-panel border border-line bg-panel px-4 py-3"
+					open={!staged.groups.length}
+				>
 					<summary
 						class="-my-2.5 cursor-pointer py-2.5 text-title font-medium text-ink sm:my-0 sm:py-0"
 					>
@@ -509,3 +557,20 @@
 		</div>
 	{/if}
 {/if}
+
+<ConfirmDialog
+	open={confirmModal !== null}
+	title={confirmModal?.kind === 'leave' ? t('import.leaveTitle') : t('import.confirmDiscardTitle')}
+	message={confirmModal?.kind === 'leave'
+		? t('import.leaveMessage')
+		: (confirmModal?.message ?? '')}
+	confirmLabel={confirmModal?.kind === 'leave'
+		? t('import.leaveConfirm')
+		: t('import.confirmDiscardButton')}
+	tone="danger"
+	busy={removing !== null}
+	onconfirm={executeConfirm}
+	oncancel={() => {
+		if (removing === null) confirmModal = null;
+	}}
+/>

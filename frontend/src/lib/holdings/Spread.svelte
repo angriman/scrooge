@@ -5,7 +5,7 @@ people's) person, each a bar of the whole with its parts. It leads with what one
 how much the largest single holding weighs. The overview has the allocation of net worth.
 -->
 <script lang="ts">
-	import { assetColor, assetName, inOrder } from '#lib/design/data.js';
+	import { assetColor, assetName, personColorMap, stableColorMap } from '#lib/design/data.js';
 	import { approximate, percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { HeldInstrument, Portfolio } from '#lib/types.js';
@@ -20,9 +20,11 @@ how much the largest single holding weighs. The overview has the allocation of n
 		currency: string;
 		/** Whether several people's securities are shown: then they are cut by person too. */
 		people: boolean;
+		/** Canonical household member order so person colours match Overview and Cash Flow. */
+		peopleOrder?: readonly string[];
 	}
 
-	let { spread, largest, currency, people }: Props = $props();
+	let { spread, largest, currency, people, peopleOrder = [] }: Props = $props();
 
 	const lenses = $derived(
 		[
@@ -34,13 +36,19 @@ how much the largest single holding weighs. The overview has the allocation of n
 				: [])
 		].filter((lens) => lens.slices.length)
 	);
-	const colorsOf = (lens: (typeof lenses)[number]) =>
-		lens.byType
-			? new Map(lens.slices.map((slice) => [slice.name, assetColor(slice.name)]))
-			: inOrder(lens.slices.map((slice) => slice.name));
+	const colorsOf = (lens: (typeof lenses)[number]) => {
+		if (lens.byType) {
+			return new Map(lens.slices.map((slice) => [slice.name, assetColor(slice.name)]));
+		}
+		const names = lens.slices.map((slice) => slice.name);
+		if (lens.id === 'owner') {
+			return personColorMap(peopleOrder, names);
+		}
+		return stableColorMap(names);
+	};
 </script>
 
-<Panel title={t('holdings.spreadTitle')} note={t('holdings.spreadNote')}>
+<Panel title={t('holdings.spreadTitle')}>
 	{#if largest}
 		<p class="mb-4 text-body text-ink-secondary">
 			{t('holdings.largestBefore')}

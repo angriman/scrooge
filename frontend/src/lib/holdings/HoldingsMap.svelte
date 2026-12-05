@@ -57,15 +57,17 @@ much one of them weighs. A tile chosen opens that holding in the list.
 		{@const holding = tile.holding}
 		{@const color = assetColor(holding.asset)}
 		{@const roomy = tile.w >= 84 && tile.h >= 52}
+		{@const tileLabel = t('holdings.mapTileTitle', {
+			name: holdingName(holding),
+			value: short(holding.value),
+			currency: currencySymbol(currency),
+			share: percent(holding.share)
+		})}
 		<button
 			type="button"
 			onclick={() => onchoose(holding)}
-			title={t('holdings.mapTileTitle', {
-				name: holdingName(holding),
-				value: short(holding.value),
-				currency: currencySymbol(currency),
-				share: percent(holding.share)
-			})}
+			aria-label={tileLabel}
+			title={tileLabel}
 			class="absolute flex flex-col justify-start overflow-hidden rounded-control border-t-2 text-left transition-[filter] hover:brightness-95 focus-visible:z-10 dark:hover:brightness-125"
 			style:left="{tile.x}px"
 			style:top="{tile.y}px"

@@ -294,15 +294,15 @@
 		<p class="mt-3 text-small text-loss" role="alert">{inlineProblem}</p>
 	{/if}
 
-	<p class="mt-4 text-caption text-ink-muted">
-		{#if settings.editable}
-			{t('settings.benchmarksSavedHint')}
-		{:else if data.session.read_only}
-			{t('settings.benchmarksReadOnlyHint')}
-		{:else}
-			{t('settings.benchmarksNoConfigHint')}
-		{/if}
-	</p>
+	{#if !settings.editable}
+		<p class="mt-4 text-caption text-ink-muted">
+			{#if data.session.read_only}
+				{t('settings.benchmarksReadOnlyHint')}
+			{:else}
+				{t('settings.benchmarksNoConfigHint')}
+			{/if}
+		</p>
+	{/if}
 </Panel>
 
 <Dialog

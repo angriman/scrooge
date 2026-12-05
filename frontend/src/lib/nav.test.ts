@@ -79,12 +79,21 @@ describe('header navigation', () => {
 		expect(isCurrentNavPath('/app/cashflow', '/app/investments')).toBe(false);
 	});
 
-	it('wires Statements up to coverage label and tooltip in +layout.svelte', () => {
-		expect(layoutSource).toContain('coveredUpTo(data.session.people, owner)');
-		expect(layoutSource).toContain("t('nav.statementsUpTo', { date: day(covered) })");
-		expect(layoutSource).toContain("t('nav.statementsCompleteLabel', { date: day(covered) })");
-		expect(layoutSource).toContain("t('nav.statementsCompleteTitle')");
-		expect(layoutSource).toContain("t('nav.upTo', { date: dayOfYear(covered) })");
+	it('keeps global top bar free of redundant coverage text and wires mobile bottom nav + translate="no"', () => {
 		expect(layoutSource).not.toContain('nav.completeUpTo');
+		expect(layoutSource).not.toContain('nav.statementsUpTo');
+		expect(layoutSource).toContain('translate="no"');
+		expect(layoutSource).toContain('item.mobileLabel');
+		expect(layoutSource).toContain('showOwnerPicker');
+		expect(layoutSource).toContain('!onSettings');
+		setLanguage('it');
+		expect(NAV_PAGES.map((item) => t(item.mobileLabelKey))).toEqual([
+			'Home',
+			'Investimenti',
+			'Flussi',
+			'Movimenti',
+			'Conti'
+		]);
+		setLanguage('en');
 	});
 });

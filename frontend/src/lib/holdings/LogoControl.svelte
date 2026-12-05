@@ -130,6 +130,8 @@ sources by the backend, or removed.
 		type="file"
 		accept="image/png,image/svg+xml,.png,.svg"
 		class="sr-only"
+		tabindex="-1"
+		aria-hidden="true"
 		aria-label={t('holdings.logoChooseAria', { symbol })}
 		onchange={chosen}
 	/>

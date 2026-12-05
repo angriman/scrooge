@@ -88,7 +88,7 @@ can also be marked quiet: used now and then, so it is behind only after half a y
 					type="date"
 					bind:value={when}
 					required
-					class="h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none sm:h-8"
+					class="h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8"
 				/>
 			</label>
 			<button type="submit" disabled={busy} class={button}>

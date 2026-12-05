@@ -140,6 +140,27 @@ over each range, its latest committed transactions, and its logo.
 		hovered = nearestPoint(geometry.points, x);
 	}
 
+	function handleChartKey(event: KeyboardEvent) {
+		if (!geometry || geometry.points.length <= 1) return;
+		const last = geometry.points.length - 1;
+		const current = hovered ?? last;
+		if (event.key === 'ArrowLeft') {
+			event.preventDefault();
+			hovered = Math.max(0, current - 1);
+		} else if (event.key === 'ArrowRight') {
+			event.preventDefault();
+			hovered = Math.min(last, current + 1);
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			hovered = 0;
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			hovered = last;
+		} else if (event.key === 'Escape') {
+			hovered = null;
+		}
+	}
+
 	const priced = (position: Position) => {
 		if (position.price === null) return '–';
 		return exact(position.price);
@@ -250,13 +271,26 @@ over each range, its latest committed transactions, and its logo.
 			</p>
 		{/each}
 	{:else if geometry}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<svg
 			viewBox="0 0 {CHART_W} {CHART_H}"
-			class="block h-28 w-full touch-pan-y select-none"
-			role="img"
+			class="block h-28 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+			role={geometry.points.length > 1 ? 'slider' : 'img'}
+			tabindex={geometry.points.length > 1 ? 0 : undefined}
 			aria-label={t('holdings.chartAria', { name: displayName, currency })}
+			aria-valuemin={geometry.points.length > 1 ? 0 : undefined}
+			aria-valuemax={geometry.points.length > 1 ? geometry.points.length - 1 : undefined}
+			aria-valuenow={geometry.points.length > 1
+				? (hovered ?? geometry.points.length - 1)
+				: undefined}
+			aria-valuetext={activePoint
+				? `${day(activePoint.day)}, ${money(activePoint.value)} ${currency}`
+				: undefined}
+			onpointerdown={handlePointerMove}
 			onpointermove={handlePointerMove}
 			onpointerleave={() => (hovered = null)}
+			onkeydown={handleChartKey}
+			onblur={() => (hovered = null)}
 		>
 			<line
 				x1="6"
@@ -433,7 +467,7 @@ over each range, its latest committed transactions, and its logo.
 								<a
 									href={row.original}
 									data-sveltekit-reload
-									class="inline-flex text-ink-muted hover:text-brand"
+									class="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center text-ink-muted hover:text-brand sm:my-0 sm:min-h-0 sm:min-w-0"
 									title={t('transactions.statementFileTitle')}
 									aria-label={t('transactions.statementFileAria', { account: row.account })}
 								>

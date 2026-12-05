@@ -464,11 +464,11 @@ together with its legend item.
 				{@const isDimmed = interactive && resolvedSlice !== null && resolvedSlice !== s.key}
 				<Area
 					seriesKey={s.key}
-					fillOpacity={1}
-					opacity={isDimmed ? 0.32 : 1}
+					fillOpacity={parts.length > 0 ? 0.62 : 0.18}
+					opacity={isDimmed ? 0.28 : 1}
 					line={{
 						strokeWidth: 1.25,
-						opacity: isDimmed ? 0.32 : 1,
+						opacity: isDimmed ? 0.28 : 1,
 						class:
 							'stroke-panel pointer-events-none transition-opacity duration-150 motion-reduce:transition-none'
 					}}
@@ -512,7 +512,7 @@ together with its legend item.
 			{#if parts.length}
 				<Spline
 					y={(row: Day) => line[row.index]}
-					class="pointer-events-none fill-none stroke-ink stroke-[1.5]"
+					class="pointer-events-none fill-none stroke-ink/80 stroke-[1.5]"
 				/>
 			{/if}
 			{#each overlayLines as overlay (overlay.key)}

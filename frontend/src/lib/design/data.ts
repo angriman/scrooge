@@ -108,3 +108,62 @@ export function inOrder(names: readonly string[]): Map<string, string> {
 		names.map((name, index) => [name, color(index < 8 ? ((index + 1) as Slot) : null)])
 	);
 }
+
+/** Canonical colour map for household members, anchored to the app's configured `everyone`
+ * order so each person wears the same colour on Overview, Investments, and Cash Flow regardless
+ * of who has figures in a given view or period. */
+export function personColorMap(
+	everyone: readonly string[],
+	names: readonly string[] = everyone
+): Map<string, string> {
+	const order = [...everyone, ...names.filter((name) => !everyone.includes(name))];
+	return new Map(
+		names.map((name) => {
+			const idx = order.indexOf(name);
+			return [name, color(idx >= 0 && idx < 8 ? ((idx + 1) as Slot) : null)];
+		})
+	);
+}
+
+/** Deterministic, rank-independent colour map for named series (instruments, accounts,
+ * currencies). When a `preferred` semantic colour (such as `assetColor`) is supplied and has
+ * not yet been claimed in the same chart, the first item with that preference wears it so
+ * single-asset holdings match Overview and HoldingsMap; remaining items take unused `--data-*`
+ * slots in canonical key order so switching date ranges never scrambles colours. */
+export function stableColorMap(
+	keys: readonly string[],
+	preferred?: ReadonlyMap<string, string>
+): Map<string, string> {
+	const assigned = new Map<string, string>();
+	const used = new Set<string>();
+	const sorted = [...new Set(keys)].sort((a, b) => a.localeCompare(b));
+
+	// Pass 1: claim preferred semantic colours (e.g. asset-class tokens) when unique.
+	if (preferred) {
+		for (const key of sorted) {
+			const pref = preferred.get(key);
+			if (pref && pref !== 'var(--data-other)' && !used.has(pref)) {
+				assigned.set(key, pref);
+				used.add(pref);
+			}
+		}
+	}
+
+	// Pass 2: assign remaining keys to unused categorical slots in canonical key order.
+	let slotIndex = 0;
+	for (const key of sorted) {
+		if (assigned.has(key)) continue;
+		let chosen = 'var(--data-other)';
+		while (slotIndex < 8) {
+			const candidate = color((slotIndex + 1) as Slot);
+			slotIndex += 1;
+			if (!used.has(candidate)) {
+				chosen = candidate;
+				used.add(candidate);
+				break;
+			}
+		}
+		assigned.set(key, chosen);
+	}
+	return assigned;
+}

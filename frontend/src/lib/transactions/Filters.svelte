@@ -96,7 +96,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	const option =
 		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink hover:bg-brand-soft sm:min-h-0 sm:py-1.5';
 	const field =
-		'h-11 w-full rounded-control border border-line bg-sunken px-2 text-small text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none sm:h-8';
+		'h-11 w-full rounded-control border border-line bg-sunken px-2 text-small text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 	const apply =
 		'h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover sm:h-8';
 </script>
@@ -127,11 +127,12 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	<label class="relative block">
 		<span class="sr-only">{t('transactions.searchSr')}</span>
 		<Search
-			class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-ink-muted"
+			class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-muted"
 			aria-hidden="true"
 		/>
 		<input
 			id="search"
+			name="search"
 			type="search"
 			bind:value={text}
 			oninput={typed}
@@ -144,7 +145,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			placeholder={t('transactions.searchPlaceholder')}
 			autocomplete="off"
 			spellcheck="false"
-			class="h-13 w-full rounded-lead border border-line bg-panel pr-4 pl-12 text-title text-ink placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none"
+			class="h-11 w-full rounded-control border border-line bg-panel pr-3.5 pl-10 text-body text-ink transition-colors placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-9"
 		/>
 	</label>
 
@@ -243,7 +244,10 @@ for each other field. Every change goes in the address, so a filter can be kept 
 									class="grid min-h-11 min-w-9 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-brand-soft hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
 								>
 									<ChevronDown
-										class={cn('size-3.5 transition-transform', !isExpanded && '-rotate-90')}
+										class={cn(
+											'size-3.5 transition-transform motion-reduce:transition-none',
+											!isExpanded && '-rotate-90'
+										)}
 										aria-hidden="true"
 									/>
 								</button>

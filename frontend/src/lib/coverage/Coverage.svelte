@@ -20,6 +20,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	} from '#lib/period.js';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { here, show } from '#lib/view.js';
@@ -185,41 +186,40 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	</span>
 {/snippet}
 
-<section class="mt-10" aria-labelledby={titleId}>
-	<header class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-		<h2 id={titleId} class="text-heading font-medium text-ink">
-			{title ??
-				(accounts.length === 1
-					? t('accounts.countOne')
-					: t('accounts.countMany', { count: accounts.length }))}
-		</h2>
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4">
-			<span class="flex items-center gap-3 text-caption text-ink-muted" aria-hidden="true">
-				<span class="flex items-center gap-1.5"
-					><span class="h-2 w-4 rounded-mark bg-data-7"></span>{t('accounts.legendCommitted')}</span
-				>
-				<span class="flex items-center gap-1.5"
-					><span class="staged h-2 w-4 rounded-mark"></span>{t('accounts.legendStaged')}</span
-				>
-			</span>
-			<Segmented
-				label={t('accounts.timelineAria')}
-				value={selectedRange}
-				options={ranges}
-				onchange={(chosen) => {
-					if (chosen) show(here(), { range: chosen }, { shallow: true });
-				}}
-			/>
-			{#if headerAction}
-				{@render headerAction()}
-			{/if}
-		</div>
-	</header>
+<Panel
+	id={titleId}
+	class="mt-6"
+	title={title ??
+		(accounts.length === 1
+			? t('accounts.countOne')
+			: t('accounts.countMany', { count: accounts.length }))}
+>
+	{#snippet actions()}
+		<span class="flex items-center gap-3 text-caption text-ink-muted" aria-hidden="true">
+			<span class="flex items-center gap-1.5"
+				><span class="h-2 w-4 rounded-mark bg-data-7"></span>{t('accounts.legendCommitted')}</span
+			>
+			<span class="flex items-center gap-1.5"
+				><span class="staged h-2 w-4 rounded-mark"></span>{t('accounts.legendStaged')}</span
+			>
+		</span>
+		<Segmented
+			label={t('accounts.timelineAria')}
+			value={selectedRange}
+			options={ranges}
+			onchange={(chosen) => {
+				if (chosen) show(here(), { range: chosen }, { shallow: true });
+			}}
+		/>
+		{#if headerAction}
+			{@render headerAction()}
+		{/if}
+	{/snippet}
 
-	<div class="overflow-hidden rounded-panel bg-panel">
+	<div class="-mx-4 sm:-mx-5">
 		<!-- Column headers: desktop only, aligned with the row and timeline axis grid. -->
 		<div
-			class="hidden items-center border-b border-line px-4 py-2 text-caption text-ink-muted md:flex"
+			class="hidden items-center border-y border-line px-4 py-2 text-caption text-ink-muted sm:px-5 md:flex"
 			aria-hidden="true"
 		>
 			{#if hasAnySubs}
@@ -235,7 +235,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 
 		{#each groups as group (group.owner)}
 			{#if group.owner}
-				<h3 class="border-b border-line px-4 pt-4 pb-2 text-small text-ink-secondary">
+				<h3 class="border-b border-line px-4 pt-4 pb-2 text-small text-ink-secondary sm:px-5">
 					{group.owner}
 				</h3>
 			{/if}
@@ -249,7 +249,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 					<li class="border-b border-line last:border-b-0">
 						<div
 							class={cn(
-								'flex items-center px-4',
+								'flex items-center px-4 sm:px-5',
 								active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 							)}
 						>
@@ -267,7 +267,10 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 											class="-ml-2 grid min-h-11 min-w-9 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
 										>
 											<ChevronDown
-												class={cn('size-4 transition-transform', !isExpanded && '-rotate-90')}
+												class={cn(
+													'size-4 transition-transform motion-reduce:transition-none',
+													!isExpanded && '-rotate-90'
+												)}
 												aria-hidden="true"
 											/>
 										</button>
@@ -326,7 +329,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 									<li class="border-t border-line/50 first:border-t-0">
 										<div
 											class={cn(
-												'flex items-center px-4',
+												'flex items-center px-4 sm:px-5',
 												subActive ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 											)}
 										>
@@ -402,7 +405,10 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 		{/each}
 
 		<!-- The months of the line, under the rows, sharing the exact same column grid. -->
-		<div class="hidden items-center border-t border-line px-4 md:flex" aria-hidden="true">
+		<div
+			class="hidden items-center border-t border-line px-4 pt-1 sm:px-5 md:flex"
+			aria-hidden="true"
+		>
 			{#if hasAnySubs}
 				<span class="w-7 shrink-0"></span>
 			{/if}
@@ -429,7 +435,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 			</div>
 		</div>
 	</div>
-</section>
+</Panel>
 
 <style>
 	/* Staged days: hatched, waiting to be committed. */

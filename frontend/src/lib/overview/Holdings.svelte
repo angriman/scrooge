@@ -91,6 +91,9 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 								<img
 									src={logos[holding.symbol]}
 									alt=""
+									width="28"
+									height="28"
+									loading="lazy"
 									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 								/>
 							{:else}

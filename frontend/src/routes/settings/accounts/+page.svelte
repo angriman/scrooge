@@ -258,15 +258,15 @@
 			<p class="mt-3 text-small text-loss" role="alert">{frozenProblem}</p>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if settings.editable}
-				{t('settings.frozenSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.frozenReadOnlyHint')}
-			{:else}
-				{t('settings.frozenNoConfigHint')}
-			{/if}
-		</p>
+		{#if !settings.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.frozenReadOnlyHint')}
+				{:else}
+					{t('settings.frozenNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 
 	<Panel title={t('settings.labelsTitle')} note={t('settings.labelsNote')}>
@@ -326,15 +326,15 @@
 			</SettingsList>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if settings.editable}
-				{t('settings.labelsSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.labelsReadOnlyHint')}
-			{:else}
-				{t('settings.labelsNoConfigHint')}
-			{/if}
-		</p>
+		{#if !settings.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.labelsReadOnlyHint')}
+				{:else}
+					{t('settings.labelsNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 </div>
 

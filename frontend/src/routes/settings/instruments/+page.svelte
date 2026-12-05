@@ -255,15 +255,15 @@
 			</SettingsList>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if settings.editable}
-				{t('settings.instrumentsSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.instrumentsReadOnlyHint')}
-			{:else}
-				{t('settings.instrumentsNoFileHint')}
-			{/if}
-		</p>
+		{#if !settings.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.instrumentsReadOnlyHint')}
+				{:else}
+					{t('settings.instrumentsNoFileHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 
 	{#if unconfigured.length}

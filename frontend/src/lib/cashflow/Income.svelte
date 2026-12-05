@@ -11,6 +11,7 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { against, barWidth, changeTone, INSIGHT_GRID } from './bars.js';
@@ -36,7 +37,6 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 		<p class="text-body text-ink-secondary">{t('cashflow.nothingCameIn')}</p>
 	{:else}
 		<div
-			aria-hidden="true"
 			class={cn(
 				'mb-2 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
 				INSIGHT_GRID
@@ -45,24 +45,21 @@ before, and a tidy stacked layout on mobile. Choosing a source opens its details
 			<span>{t('cashflow.colSource')}</span>
 			<span></span>
 			<span class="text-right">{t('cashflow.colTotal')}</span>
-			<span
-				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-				title={t('cashflow.colPerMonthTitle')}
-			>
-				{t('cashflow.colPerMonth')}
-			</span>
-			<span
-				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-				title={t('common.vsUsualTitle')}
-			>
-				{t('common.vsUsual')}
-			</span>
-			<span
-				class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-				title={t('common.yoyTitle')}
-			>
-				{t('common.yoy')}
-			</span>
+			<ColumnHint
+				label={t('cashflow.colPerMonth')}
+				hint={t('cashflow.colPerMonthTitle')}
+				class="justify-self-end text-right"
+			/>
+			<ColumnHint
+				label={t('common.vsUsual')}
+				hint={t('common.vsUsualTitle')}
+				class="justify-self-end text-right"
+			/>
+			<ColumnHint
+				label={t('common.yoy')}
+				hint={t('common.yoyTitle')}
+				class="justify-self-end text-right"
+			/>
 			<span></span>
 		</div>
 

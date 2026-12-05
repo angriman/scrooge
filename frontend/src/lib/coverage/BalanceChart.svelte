@@ -60,13 +60,34 @@ fallbacks for a single month-end.
 		const x = ((event.clientX - rect.left) / rect.width) * WIDTH;
 		hovered = nearestBalancePoint(plot.points, x);
 	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (!plot || plot.points.length === 0) return;
+		const last = plot.points.length - 1;
+		const current = hovered ?? last;
+		if (event.key === 'ArrowLeft') {
+			event.preventDefault();
+			hovered = Math.max(0, current - 1);
+		} else if (event.key === 'ArrowRight') {
+			event.preventDefault();
+			hovered = Math.min(last, current + 1);
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			hovered = 0;
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			hovered = last;
+		} else if (event.key === 'Escape') {
+			hovered = null;
+		}
+	}
 </script>
 
 {#if plot && active && extremes}
 	<section class="mb-6">
 		<div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 			<h3 class="text-small font-medium text-ink-secondary">{t('accounts.balanceOverTime')}</h3>
-			<p class="flex items-baseline gap-2 text-small tabular-nums">
+			<p class="flex items-baseline gap-2 text-small tabular-nums" aria-live="polite">
 				<span class="text-ink-muted">{day(active.day)}</span>
 				<Amount value={active.balance} {currency} places={0} class="font-medium text-ink" />
 			</p>
@@ -82,12 +103,19 @@ fallbacks for a single month-end.
 			<svg
 				bind:this={svgEl}
 				viewBox="0 0 {WIDTH} {HEIGHT}"
-				class="h-32 w-full touch-pan-y select-none"
-				role="img"
+				class="h-32 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+				role="slider"
+				tabindex="0"
 				aria-label={ariaLabel}
+				aria-valuemin={0}
+				aria-valuemax={Math.max(0, plot.points.length - 1)}
+				aria-valuenow={hovered ?? Math.max(0, plot.points.length - 1)}
+				aria-valuetext={`${day(active.day)}: ${money(active.balance, 0)} ${currencySymbol(currency)}`}
 				onpointermove={inspect}
 				onpointerdown={inspect}
 				onpointerleave={() => (hovered = null)}
+				onkeydown={handleKeydown}
+				onblur={() => (hovered = null)}
 			>
 				<line
 					x1={plot.pad.left}

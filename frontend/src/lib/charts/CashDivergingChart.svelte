@@ -103,7 +103,7 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 					aria-label={cashDivergingRowLabel(bar.part, currency)}
 					aria-pressed={active}
 					opacity={dimmed ? 0.35 : 1}
-					class="cursor-pointer transition-opacity duration-150 focus:outline-none"
+					class="cursor-pointer transition-opacity duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
 					onpointerenter={(event) => {
 						if (event.pointerType !== 'touch') onhover(bar.name);
 					}}

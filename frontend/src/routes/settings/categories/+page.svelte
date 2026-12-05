@@ -215,15 +215,15 @@
 		{#if unmatchedProblem}
 			<p class="mt-2 text-small text-loss" role="alert">{unmatchedProblem}</p>
 		{/if}
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if listed.unmatched_editable}
-				{t('settings.unmatchedSavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.unmatchedReadOnlyHint')}
-			{:else}
-				{t('settings.unmatchedNoConfigHint')}
-			{/if}
-		</p>
+		{#if !listed.unmatched_editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.unmatchedReadOnlyHint')}
+				{:else}
+					{t('settings.unmatchedNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 
 	<Panel title={t('settings.categoriesTitle')} note={t('settings.categoriesNote')}>

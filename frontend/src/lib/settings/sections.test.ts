@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SECTION, SETTINGS_SECTIONS, activeSection, sectionByKey } from './sections.js';
+import {
+	DEFAULT_SECTION,
+	SETTINGS_GROUPS,
+	SETTINGS_SECTIONS,
+	activeSection,
+	sectionByKey
+} from './sections.js';
 
 describe('settings sections', () => {
 	it('lists all nine subpages in order', () => {
@@ -49,5 +55,16 @@ describe('settings sections', () => {
 		expect(sectionByKey('instruments')?.path).toBe('/settings/instruments');
 		expect(sectionByKey('appearance')?.path).toBe('/settings/appearance');
 		expect(sectionByKey('missing')).toBeUndefined();
+	});
+
+	it('groups every section once across the three Settings groups', () => {
+		expect(SETTINGS_GROUPS.map((group) => group.key)).toEqual([
+			'general',
+			'classification',
+			'portfolio'
+		]);
+		const groupedKeys = SETTINGS_GROUPS.flatMap((group) => group.sections.map((s) => s.key));
+		expect([...groupedKeys].sort()).toEqual([...SETTINGS_SECTIONS.map((s) => s.key)].sort());
+		expect(new Set(groupedKeys).size).toBe(SETTINGS_SECTIONS.length);
 	});
 });

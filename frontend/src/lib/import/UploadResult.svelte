@@ -208,7 +208,7 @@ look bills up on TreasuryDirect) and import the same files again.
 									aria-label={t('import.resolveMaturityForAria', { bill })}
 									disabled={busy}
 									placeholder="YYYY-MM-DD"
-									class="h-11 w-full rounded-control border border-line bg-raised px-2.5 font-mono text-small text-ink focus:border-brand focus:outline-none disabled:opacity-60 sm:h-8 sm:w-44"
+									class="h-11 w-full rounded-control border border-line bg-raised px-2.5 font-mono text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8 sm:w-44"
 								/>
 							</li>
 						{/each}

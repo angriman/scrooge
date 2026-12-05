@@ -112,7 +112,7 @@ brand-new or unlisted accounts.
 	}
 
 	const field =
-		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none sm:h-8';
+		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 	const label = 'flex flex-col gap-1 text-caption text-ink-secondary';
 </script>
 

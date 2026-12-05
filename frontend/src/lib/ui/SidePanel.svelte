@@ -102,7 +102,7 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 			escapeKeydownBehavior="close"
 			onCloseAutoFocus={handleCloseAutoFocus}
 			class={cn(
-				'fixed inset-0 z-[45] flex flex-col bg-panel outline-none md:inset-y-0 md:right-0 md:left-auto md:w-[min(36rem,46vw)] md:border-l md:border-line md:shadow-float',
+				'fixed inset-0 z-50 flex flex-col bg-panel outline-none md:inset-y-0 md:right-0 md:left-auto md:w-[min(36rem,46vw)] md:border-l md:border-line md:shadow-float',
 				'data-[state=open]:animate-in data-[state=open]:duration-200 data-[state=open]:fade-in-0 md:data-[state=open]:slide-in-from-right',
 				'data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 md:data-[state=closed]:slide-out-to-right',
 				className
@@ -111,7 +111,7 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 			{#snippet child({ props })}
 				<div {...props} bind:this={contentRef} aria-modal={mobile ? 'true' : undefined}>
 					<header
-						class="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4"
+						class="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 md:pt-4"
 					>
 						<div class="flex min-w-0 items-center gap-3">
 							{@render leading?.()}

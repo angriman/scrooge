@@ -69,7 +69,7 @@
 	--liquidity-frozen: var(--slate-400);
 
 	/* The shadow of what floats over the page (menus, tooltips): nothing else casts one. */
-	--float-shadow: 0 8px 24px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.25);
+	--float-shadow: 0 12px 32px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.3);
 
 	/* The scaffolding of a chart: gridlines and the axis. */
 	--chart-grid: var(--navy-750);

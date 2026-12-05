@@ -19,18 +19,23 @@ so nothing below jumps when they arrive, and says what is being worked out.
 
 {#if kind === 'hero'}
 	<section class="rounded-lead border border-line bg-panel px-5 py-5" aria-busy="true">
-		<div class={`${bar} h-4 w-40`}></div>
-		<div class={`${bar} mt-3 h-8 w-56`}></div>
-		<div class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-4">
-			{#each [0, 1, 2, 3] as cell (cell)}
-				<div>
-					<div class={`${bar} h-3 w-16`}></div>
-					<div class={`${bar} mt-2 h-5 w-24`}></div>
-				</div>
-			{/each}
+		<div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+			<div>
+				<div class={`${bar} h-4 w-40`}></div>
+				<div class={`${bar} mt-3 h-9 w-56`}></div>
+				<div class={`${bar} mt-2 h-5 w-44`}></div>
+			</div>
+			<div class="grid grid-cols-3 gap-x-6 gap-y-2">
+				{#each [0, 1, 2] as cell (cell)}
+					<div>
+						<div class={`${bar} h-3 w-14`}></div>
+						<div class={`${bar} mt-1.5 h-5 w-20`}></div>
+					</div>
+				{/each}
+			</div>
 		</div>
 		<div
-			class="mt-4 flex h-[312px] flex-col items-center justify-center gap-2 rounded-panel border border-line bg-sunken/25 p-3 text-center"
+			class="mt-6 flex h-[296px] flex-col items-center justify-center gap-2 text-center"
 			role="status"
 		>
 			<LoaderCircle
@@ -41,16 +46,16 @@ so nothing below jumps when they arrive, and says what is being worked out.
 		</div>
 	</section>
 {:else}
-	<section class="mt-10" aria-busy="true">
-		<div class="mb-4 border-b border-line pb-3">
+	<section class="mt-6 rounded-panel border border-line bg-panel p-4 sm:p-5" aria-busy="true">
+		<div class="mb-4 flex items-center justify-between gap-3">
 			<div class={`${bar} h-5 w-32`}></div>
-			<p class="mt-1 text-small text-ink-muted" role="status">
+			<p class="text-small text-ink-muted" role="status">
 				{t('investments.accountsPerfLoading')}
 			</p>
 		</div>
 		<div class="grid gap-2">
 			{#each [0, 1] as row (row)}
-				<div class={`${bar} h-12 w-full rounded-panel`}></div>
+				<div class={`${bar} h-12 w-full rounded-control`}></div>
 			{/each}
 		</div>
 	</section>

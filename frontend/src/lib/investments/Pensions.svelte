@@ -49,17 +49,20 @@ cash included. Over a past year each is what it was worth at that year's end.
 	const worthHeading = $derived(until === report.day ? t('investments.now') : day(until));
 	const withFund = $derived(report.pensions.some((pension) => pension.pillar === 'Pillar 2'));
 
+	const pensionInfo = $derived(
+		withFund
+			? `${t('pensions.footnote3a')} ${t('pensions.footnoteFund', {
+					partlyNote: all.paidInPartly ? t('pensions.partlyNote') : ''
+				})}`
+			: t('pensions.footnote3a')
+	);
+
 	const tone = (value: Figure | null) =>
 		({ up: 'text-gain', down: 'text-loss', flat: 'text-ink-secondary' })[direction(value, 0)];
 	const COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem]';
 </script>
 
-<Panel
-	id="pensions"
-	class="mt-10 scroll-mt-20"
-	title={t('pensions.title')}
-	note={t('pensions.note', { date: day(report.day!) })}
->
+<Panel id="pensions" class="mt-6 scroll-mt-20" title={t('pensions.title')} info={pensionInfo}>
 	{#snippet actions()}
 		{#if picker}
 			<Segmented
@@ -68,6 +71,10 @@ cash included. Over a past year each is what it was worth at that year's end.
 				options={ranges}
 				onchange={onrange}
 			/>
+		{:else if report.day}
+			<span class="text-small text-ink-muted tabular-nums">
+				{t('investments.asOfDate', { date: day(report.day) })}
+			</span>
 		{/if}
 	{/snippet}
 	<div
@@ -151,16 +158,4 @@ cash included. Over a past year each is what it was worth at that year's end.
 			</li>
 		{/if}
 	</ul>
-	<div class="mt-3 grid gap-1 text-caption text-ink-muted">
-		<p>
-			{t('pensions.footnote3a')}
-		</p>
-		{#if withFund}
-			<p>
-				{t('pensions.footnoteFund', {
-					partlyNote: all.paidInPartly ? t('pensions.partlyNote') : ''
-				})}
-			</p>
-		{/if}
-	</div>
 </Panel>

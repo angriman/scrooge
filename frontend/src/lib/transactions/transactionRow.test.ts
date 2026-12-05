@@ -65,22 +65,19 @@ describe('TransactionRow statement download alignment', () => {
 		expect(linkTag).not.toMatch(/(?:^|[\s"':])-ml-/);
 		expect(linkTag).not.toContain('md:-mr-');
 
-		// Matches sibling edit icon sizing (36px mobile, 28px desktop) and smooth hover transition.
+		// Uses a real 44x44px mobile tap target (28px desktop) with smooth hover transition.
 		expect(linkTag).toContain('inline-flex');
-		expect(linkTag).toContain('size-9');
+		expect(linkTag).toContain('size-11');
 		expect(linkTag).toContain('md:size-7');
 		expect(linkTag).toContain('items-center');
 		expect(linkTag).toContain('justify-center');
 		expect(linkTag).toContain('transition-colors');
 
-		// Keeps mobile icon right-aligned beneath Amount while preserving a 44x44 mobile tap target.
+		// Keeps mobile icon right-aligned flush with Amount and desktop icon column-aligned.
 		expect(linkTag).toContain('relative');
-		expect(linkTag).toContain('-mr-2');
+		expect(linkTag).toContain('-mr-3.5');
 		expect(linkTag).toContain('md:mr-0');
-		expect(linkTag).toContain('after:absolute');
-		expect(linkTag).toContain('after:-inset-1');
-		expect(linkTag).toContain("after:content-['']");
-		expect(linkTag).toContain('md:after:hidden');
+		expect(extractAccountBlock()).toContain('md:justify-between');
 	});
 
 	it('preserves download link behavior, hover tokens, and localized accessible labels', () => {

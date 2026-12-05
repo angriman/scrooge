@@ -24,22 +24,102 @@ export type SettingsPath =
 	| '/settings/logos'
 	| '/settings/appearance';
 
+export type SettingsGroupKey = 'general' | 'classification' | 'portfolio';
+
 export interface SettingsSection {
 	readonly key: SettingsSectionKey;
 	readonly path: SettingsPath;
 	readonly labelKey: MessageKey;
+	readonly group: SettingsGroupKey;
+}
+
+export interface SettingsGroup {
+	readonly key: SettingsGroupKey;
+	readonly labelKey: MessageKey;
+	readonly sections: readonly SettingsSection[];
 }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-	{ key: 'categories', path: '/settings/categories', labelKey: 'settings.sectionCategories' },
-	{ key: 'rules', path: '/settings/rules', labelKey: 'settings.sectionRules' },
-	{ key: 'people', path: '/settings/people', labelKey: 'settings.sectionPeople' },
-	{ key: 'accounts', path: '/settings/accounts', labelKey: 'settings.sectionAccounts' },
-	{ key: 'currencies', path: '/settings/currencies', labelKey: 'settings.sectionCurrencies' },
-	{ key: 'benchmarks', path: '/settings/benchmarks', labelKey: 'settings.sectionBenchmarks' },
-	{ key: 'instruments', path: '/settings/instruments', labelKey: 'settings.sectionInstruments' },
-	{ key: 'logos', path: '/settings/logos', labelKey: 'settings.sectionLogos' },
-	{ key: 'appearance', path: '/settings/appearance', labelKey: 'settings.sectionAppearance' }
+	{
+		key: 'categories',
+		path: '/settings/categories',
+		labelKey: 'settings.sectionCategories',
+		group: 'classification'
+	},
+	{
+		key: 'rules',
+		path: '/settings/rules',
+		labelKey: 'settings.sectionRules',
+		group: 'classification'
+	},
+	{
+		key: 'people',
+		path: '/settings/people',
+		labelKey: 'settings.sectionPeople',
+		group: 'general'
+	},
+	{
+		key: 'accounts',
+		path: '/settings/accounts',
+		labelKey: 'settings.sectionAccounts',
+		group: 'general'
+	},
+	{
+		key: 'currencies',
+		path: '/settings/currencies',
+		labelKey: 'settings.sectionCurrencies',
+		group: 'general'
+	},
+	{
+		key: 'benchmarks',
+		path: '/settings/benchmarks',
+		labelKey: 'settings.sectionBenchmarks',
+		group: 'portfolio'
+	},
+	{
+		key: 'instruments',
+		path: '/settings/instruments',
+		labelKey: 'settings.sectionInstruments',
+		group: 'portfolio'
+	},
+	{
+		key: 'logos',
+		path: '/settings/logos',
+		labelKey: 'settings.sectionLogos',
+		group: 'portfolio'
+	},
+	{
+		key: 'appearance',
+		path: '/settings/appearance',
+		labelKey: 'settings.sectionAppearance',
+		group: 'general'
+	}
+];
+
+const byKey = new Map<SettingsSectionKey, SettingsSection>(
+	SETTINGS_SECTIONS.map((section) => [section.key, section])
+);
+
+const pickSections = (keys: readonly SettingsSectionKey[]): readonly SettingsSection[] =>
+	keys.map((key) => byKey.get(key)!);
+
+/** The three sidebar / picker groups, putting everyday preferences first. */
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
+	{
+		key: 'general',
+		labelKey: 'settings.groupGeneral',
+		sections: pickSections(['appearance', 'people', 'accounts', 'currencies'])
+	},
+	{
+		key: 'classification',
+		labelKey: 'settings.groupClassification',
+		sections: pickSections(['categories', 'rules'])
+	},
+	{
+		key: 'portfolio',
+		labelKey: 'settings.groupPortfolio',
+		sections: pickSections(['instruments', 'benchmarks', 'logos'])
+	}
 ];
 
 export const DEFAULT_SECTION: SettingsSectionKey = 'categories';

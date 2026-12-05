@@ -63,6 +63,28 @@ now. A month pointed at is said in full beneath.
 
 	let shown = $state<number | null>(null);
 	const pointed = $derived(shown === null ? null : context.months[shown]);
+
+	function handleChartKey(event: KeyboardEvent) {
+		const count = drawn.bars.length;
+		if (count <= 1) return;
+		const last = count - 1;
+		const current = shown ?? last;
+		if (event.key === 'ArrowLeft') {
+			event.preventDefault();
+			shown = Math.max(0, current - 1);
+		} else if (event.key === 'ArrowRight') {
+			event.preventDefault();
+			shown = Math.min(last, current + 1);
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			shown = 0;
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			shown = last;
+		} else if (event.key === 'Escape') {
+			shown = null;
+		}
+	}
 </script>
 
 {#snippet body()}
@@ -83,20 +105,31 @@ now. A month pointed at is said in full beneath.
 		>
 			<div class="min-w-0">
 				<div bind:clientWidth={width}>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<svg
 						viewBox="0 0 {width} {HEIGHT}"
-						class="block h-16 w-full overflow-visible"
-						role="img"
+						class="block h-16 w-full touch-pan-y overflow-visible rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+						role={drawn.bars.length > 1 ? 'slider' : 'img'}
+						tabindex={drawn.bars.length > 1 ? 0 : undefined}
 						aria-label={t('transactions.contextChartAria', {
 							verb,
 							first: month(`${first.month}-01`),
 							last: month(`${last.month}-01`),
 							against: context.usual === null ? '' : t('transactions.contextAgainstUsualAria')
 						})}
+						aria-valuemin={drawn.bars.length > 1 ? 0 : undefined}
+						aria-valuemax={drawn.bars.length > 1 ? drawn.bars.length - 1 : undefined}
+						aria-valuenow={drawn.bars.length > 1 ? (shown ?? drawn.bars.length - 1) : undefined}
+						aria-valuetext={told
+							? `${monthName(told.month)}: ${told.amount} ${context.currency}`
+							: undefined}
+						onkeydown={handleChartKey}
+						onblur={() => (shown = null)}
 					>
 						{#each drawn.bars as bar, index (bar.month)}
 							<g
 								role="presentation"
+								onpointerdown={() => (shown = index)}
 								onpointerenter={() => (shown = index)}
 								onpointerleave={() => (shown = null)}
 								opacity={shown === null || shown === index ? 1 : 0.45}
@@ -272,7 +305,7 @@ now. A month pointed at is said in full beneath.
 	</div>
 {:else}
 	<section
-		class="rounded-panel bg-panel p-4"
+		class="rounded-panel border border-line bg-panel p-4"
 		aria-label={t('transactions.contextSectionAria', { name: context.name })}
 	>
 		<header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

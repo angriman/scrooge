@@ -23,16 +23,16 @@ describe('who paid', () => {
 		]);
 	});
 
-	it('gives each person a tone of their own, by where the app lists them', () => {
-		const brand = (strength: number) =>
-			`color-mix(in srgb, var(--brand) ${strength}%, var(--surface-panel))`;
-		// Zoe has no statements: Lukas keeps the colour of the second.
+	it('gives each person their canonical colour by where the app lists them', () => {
+		// Zoe has no statements: Lukas keeps the colour of the second person everywhere in the app.
 		expect(personColors(['Anna', 'Lukas', 'Zoe'], ['Lukas', 'Anna'])).toEqual(
 			new Map([
-				['Lukas', brand(45)],
-				['Anna', brand(100)]
+				['Lukas', 'var(--data-2)'],
+				['Anna', 'var(--data-1)']
 			])
 		);
-		expect(personColors(['Anna'], ['Anna', 'Lukas', 'Mia', 'Zoe']).get('Zoe')).toBe(brand(25));
+		expect(personColors(['Anna'], ['Anna', 'Lukas', 'Mia', 'Zoe']).get('Zoe')).toBe(
+			'var(--data-4)'
+		);
 	});
 });

@@ -1,7 +1,7 @@
 <!--
 @component
-Unified list container for Settings sections: bordered `bg-page` card for top-level lists, or
-plain divided rows for nested sub-lists.
+Unified list container for Settings sections: subtle hairline-divided rows that sit cleanly inside
+a bordered `<Panel>` without inverting card elevation.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -21,7 +21,7 @@ plain divided rows for nested sub-lists.
 	this={as}
 	class={cn(
 		'divide-y divide-line',
-		variant === 'card' && 'rounded-panel border border-line bg-page px-3',
+		variant === 'card' && 'rounded-panel border border-line bg-sunken/35 px-3',
 		className
 	)}
 >

@@ -16,8 +16,11 @@
 	import Notices from '#lib/overview/Notices.svelte';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { detailOf, here, setDetail } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -81,28 +84,51 @@
 	let typingOpen = $state(false);
 	let typingBusy = $state(false);
 	let typeButtonRef = $state<HTMLButtonElement | null>(null);
+	let pendingStatement = $state<Statement | null>(null);
+	let statementBusy = $state(false);
+	let statementError = $state<string | null>(null);
 
 	// Taking a statement back stages it again; either way it then waits on the import page.
-	async function remove(statement: Statement): Promise<string | null> {
-		const asked = statement.committed
-			? t('accounts.confirmUncommit', { filename: statement.filename })
+	function requestRemove(statement: Statement): Promise<string | null> {
+		statementError = null;
+		pendingStatement = statement;
+		return Promise.resolve(null);
+	}
+
+	async function confirmRemoveStatement() {
+		const statement = pendingStatement;
+		if (!statement || statementBusy) return;
+		statementBusy = true;
+		statementError = null;
+		try {
+			const action = statement.committed ? 'uncommit' : 'discard';
+			const done = await send<{ owner: string }>(
+				`/api/statements/${statement.id}/${action}`,
+				{},
+				data.session.token
+			);
+			if (!done.ok) {
+				statementError = errorMessage(done);
+				return;
+			}
+			pendingStatement = null;
+			await goto(`${resolve('/import')}?owner=${encodeURIComponent(done.sent.owner)}`);
+		} finally {
+			statementBusy = false;
+		}
+	}
+
+	const pendingStatementMessage = $derived.by(() => {
+		if (!pendingStatement) return '';
+		return pendingStatement.committed
+			? t('accounts.confirmUncommit', { filename: pendingStatement.filename })
 			: t(
-					statement.transactions === 1
+					pendingStatement.transactions === 1
 						? 'accounts.confirmDiscardOne'
 						: 'accounts.confirmDiscardMany',
-					{ filename: statement.filename, count: statement.transactions }
+					{ filename: pendingStatement.filename, count: pendingStatement.transactions }
 				);
-		if (!confirm(asked)) return null;
-		const action = statement.committed ? 'uncommit' : 'discard';
-		const done = await send<{ owner: string }>(
-			`/api/statements/${statement.id}/${action}`,
-			{},
-			data.session.token
-		);
-		if (!done.ok) return errorMessage(done);
-		await goto(`${resolve('/import')}?owner=${encodeURIComponent(done.sent.owner)}`);
-		return null;
-	}
+	});
 	// A broker's currencies are closed and opened together: the API takes the name listed here.
 	async function change(account: StatementsAccount, action: string, extra: object) {
 		const done = await send(
@@ -150,6 +176,13 @@
 	<title>{t('accounts.pageTitle')}</title>
 </svelte:head>
 
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+	<h1 class="text-heading font-medium text-ink">{t('accounts.title')}</h1>
+	{#if canTypeAny}
+		{@render manualBalanceButton()}
+	{/if}
+</div>
+
 <Notices
 	attention={data.attention}
 	onePerson={single || owner !== null}
@@ -157,44 +190,35 @@
 />
 
 {#each listed.errors as error (error)}
-	<p
-		class="mb-4 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-4 py-3 text-body text-ink"
-		role="status"
-	>
-		<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
-		{error}
-	</p>
+	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
 {/each}
 
 {#snippet manualBalanceButton()}
-	<button
-		bind:this={typeButtonRef}
-		type="button"
+	<Button
+		bind:ref={typeButtonRef}
+		variant="secondary"
 		onclick={() => (typingOpen = true)}
 		title={t('typed.note')}
-		class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-panel px-3 text-small whitespace-nowrap text-ink hover:border-line-strong hover:bg-sunken sm:h-8 dark:hover:bg-raised"
 	>
 		<PenLine class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 		<span>{t('typed.button')}</span>
-	</button>
+	</Button>
 {/snippet}
 
 {#if !listed.accounts.length}
 	<EmptyState
+		level="h2"
 		heading={t('overview.emptyHeading')}
 		body={t('accounts.emptyBody')}
 		importCta={!data.session.read_only}
 	/>
 	{#if canTypeAny}
-		<div class="mt-4 flex flex-col items-center gap-2 text-center">
-			{@render manualBalanceButton()}
-			<p class="max-w-md text-caption text-ink-muted">{t('typed.note')}</p>
-		</div>
+		<p class="mt-3 text-center text-caption text-ink-muted">{t('typed.note')}</p>
 	{/if}
 {:else}
 	<!-- The lead: what the accounts hold now, then up to when every statement of them is in. -->
 	<section class="rounded-lead border border-line bg-panel px-5 py-5" aria-labelledby="accounts">
-		<h1 id="accounts" class="text-small text-ink-secondary">{title}</h1>
+		<h2 id="accounts" class="text-small text-ink-secondary">{title}</h2>
 		<p class="mt-1 text-figure font-medium tracking-tight text-ink sm:text-hero">
 			{#if held.total !== null}
 				<Amount value={held.total} currency={listed.currency} />
@@ -233,7 +257,6 @@
 			selected={chosenKey}
 			onchoose={chooseAccount}
 			{registerRow}
-			headerAction={canTypeAny ? manualBalanceButton : undefined}
 		/>
 	{/if}
 	{#if closed.length}
@@ -246,7 +269,6 @@
 			selected={chosenKey}
 			onchoose={chooseAccount}
 			{registerRow}
-			headerAction={canTypeAny && !opened.length ? manualBalanceButton : undefined}
 			title={closed.length === 1
 				? t('accounts.closedOne')
 				: t('accounts.closedMany', { count: closed.length })}
@@ -284,7 +306,7 @@
 					currencies={data.session.currencies}
 					token={data.session.read_only ? null : data.session.token}
 					canType={!data.session.read_only && data.session.typing.includes(panelAccount.owner)}
-					onremove={data.session.read_only ? undefined : remove}
+					onremove={data.session.read_only ? undefined : requestRemove}
 					onclose={data.session.read_only ? undefined : (when) => close(panelAccount, when)}
 					onreopen={data.session.read_only ? undefined : () => reopen(panelAccount)}
 					onquiet={data.session.read_only ? undefined : (on) => quiet(panelAccount, on)}
@@ -321,3 +343,17 @@
 		/>
 	</Dialog>
 {/if}
+
+<ConfirmDialog
+	open={pendingStatement !== null}
+	title={pendingStatement?.committed ? t('accounts.takeBack') : t('accounts.remove')}
+	message={pendingStatementMessage}
+	confirmLabel={pendingStatement?.committed ? t('accounts.takeBack') : t('accounts.remove')}
+	busy={statementBusy}
+	error={statementError}
+	onconfirm={confirmRemoveStatement}
+	oncancel={() => {
+		pendingStatement = null;
+		statementError = null;
+	}}
+/>

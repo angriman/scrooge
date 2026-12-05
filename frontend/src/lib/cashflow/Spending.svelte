@@ -12,6 +12,7 @@ spent. Choosing a category or payee opens its details in the side panel.
 	import type { CashFlowReport, RecurringPayment } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import CadenceChip from '#lib/ui/CadenceChip.svelte';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -80,7 +81,6 @@ spent. Choosing a category or payee opens its details in the side panel.
 			<p class="text-body text-ink-secondary">{t('cashflow.nothingSpent')}</p>
 		{:else}
 			<div
-				aria-hidden="true"
 				class={cn(
 					'mb-1 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
 					INSIGHT_GRID
@@ -89,24 +89,21 @@ spent. Choosing a category or payee opens its details in the side panel.
 				<span>{t('cashflow.colCategory')}</span>
 				<span></span>
 				<span class="text-right">{t('cashflow.colTotal')}</span>
-				<span
-					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-					title={t('cashflow.colPerMonthTitle')}
-				>
-					{t('cashflow.colPerMonth')}
-				</span>
-				<span
-					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-					title={t('common.vsUsualTitle')}
-				>
-					{t('common.vsUsual')}
-				</span>
-				<span
-					class="cursor-help justify-self-end text-right underline decoration-line-strong decoration-dotted underline-offset-4"
-					title={t('common.yoyTitle')}
-				>
-					{t('common.yoy')}
-				</span>
+				<ColumnHint
+					label={t('cashflow.colPerMonth')}
+					hint={t('cashflow.colPerMonthTitle')}
+					class="justify-self-end text-right"
+				/>
+				<ColumnHint
+					label={t('common.vsUsual')}
+					hint={t('common.vsUsualTitle')}
+					class="justify-self-end text-right"
+				/>
+				<ColumnHint
+					label={t('common.yoy')}
+					hint={t('common.yoyTitle')}
+					class="justify-self-end text-right"
+				/>
 				<span></span>
 			</div>
 
@@ -136,7 +133,7 @@ spent. Choosing a category or payee opens its details in the side panel.
 								class="flex min-w-0 items-center gap-2 text-body md:grid md:grid-cols-[auto_minmax(0,1fr)_auto]"
 							>
 								<span
-									class="size-2 shrink-0 rounded-[2px]"
+									class="size-2 shrink-0 rounded-mark"
 									style:background={color}
 									aria-hidden="true"
 								></span>

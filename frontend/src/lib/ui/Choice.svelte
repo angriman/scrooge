@@ -36,7 +36,7 @@ One choice of many in a menu: a currency. Typing a letter jumps to it.
 	<Select.Portal>
 		<Select.Content
 			sideOffset={4}
-			class="z-50 min-w-(--bits-select-anchor-width) rounded-control border border-line bg-raised p-1 shadow-float data-[state=open]:animate-in data-[state=open]:fade-in-0"
+			class="z-50 min-w-(--bits-select-anchor-width) overflow-y-auto overscroll-contain rounded-control border border-line bg-raised p-1 shadow-float data-[state=open]:animate-in data-[state=open]:fade-in-0"
 		>
 			<Select.Viewport>
 				{#each items as item (item.value)}

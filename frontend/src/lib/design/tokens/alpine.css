@@ -64,8 +64,8 @@
 	--liquidity-liquid: var(--orange-600);
 	--liquidity-frozen: var(--slate-650);
 
-	/* The shadow of what floats over the page (menus, popovers, tooltips). */
-	--float-shadow: 0 8px 24px rgb(20 27 45 / 0.12), 0 2px 6px rgb(20 27 45 / 0.08);
+	/* The shadow of what floats over the page (menus, tooltips, popovers). */
+	--float-shadow: 0 10px 28px rgb(13 16 23 / 0.1), 0 2px 6px rgb(13 16 23 / 0.06);
 
 	/* The scaffolding of a chart: gridlines and the axis. */
 	--chart-grid: var(--mist-200);

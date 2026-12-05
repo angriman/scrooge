@@ -14,7 +14,7 @@
 	import { page } from '$app/state';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import {
-		SETTINGS_SECTIONS,
+		SETTINGS_GROUPS,
 		activeSection,
 		sectionByKey,
 		type SettingsSectionKey
@@ -71,31 +71,45 @@
 				onchange={pickSection}
 				class={controlClass({ className: 'w-full bg-panel text-body' })}
 			>
-				{#each SETTINGS_SECTIONS as section (section.key)}
-					<option value={section.key}>{t(section.labelKey)}</option>
+				{#each SETTINGS_GROUPS as group (group.key)}
+					<optgroup label={t(group.labelKey)}>
+						{#each group.sections as section (section.key)}
+							<option value={section.key}>{t(section.labelKey)}</option>
+						{/each}
+					</optgroup>
 				{/each}
 			</select>
 		</label>
 	</div>
 
-	<div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-		<nav aria-label={t('settings.sectionsAria')} class="hidden md:flex md:flex-col md:gap-1">
-			{#each SETTINGS_SECTIONS as section (section.key)}
-				{@const Icon = icons[section.key]}
-				{@const isCurrent = section.key === current}
-				<a
-					href={resolve(section.path) + along}
-					aria-current={isCurrent ? 'page' : undefined}
-					class={cn(
-						'flex items-center gap-2 rounded-control px-3 py-2 text-body transition-colors',
-						isCurrent
-							? 'bg-brand-soft font-medium text-brand'
-							: 'text-ink-secondary hover:bg-sunken hover:text-ink'
-					)}
-				>
-					<Icon class="size-4 shrink-0" aria-hidden="true" />
-					<span class="truncate">{t(section.labelKey)}</span>
-				</a>
+	<div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[13.5rem_minmax(0,1fr)]">
+		<nav aria-label={t('settings.sectionsAria')} class="hidden md:flex md:flex-col md:gap-5">
+			{#each SETTINGS_GROUPS as group (group.key)}
+				<div class="flex flex-col gap-0.5">
+					<p
+						class="mb-1 px-3 text-[11px] font-medium tracking-wider text-ink-muted uppercase"
+						aria-hidden="true"
+					>
+						{t(group.labelKey)}
+					</p>
+					{#each group.sections as section (section.key)}
+						{@const Icon = icons[section.key]}
+						{@const isCurrent = section.key === current}
+						<a
+							href={resolve(section.path) + along}
+							aria-current={isCurrent ? 'page' : undefined}
+							class={cn(
+								'flex items-center gap-2 rounded-control px-3 py-2 text-body transition-colors',
+								isCurrent
+									? 'bg-brand-soft font-medium text-brand'
+									: 'text-ink-secondary hover:bg-sunken hover:text-ink'
+							)}
+						>
+							<Icon class="size-4 shrink-0" aria-hidden="true" />
+							<span class="truncate">{t(section.labelKey)}</span>
+						</a>
+					{/each}
+				</div>
 			{/each}
 		</nav>
 

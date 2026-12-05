@@ -280,9 +280,20 @@ describe('portfolioPerformance helpers', () => {
 		const colors = sliceColors(cut);
 		expect(colors.get('others')).toBe('var(--data-other)');
 		expect(colors.get('a')).toBe('var(--data-1)');
+		// Reordering slices keeps each instrument's colour stable across range changes.
+		expect(sliceColors([...cut].reverse()).get('a')).toBe(colors.get('a'));
+		// Semantic asset colour is preserved for single-asset holdings and cash slices.
+		const etfAndCash = [
+			makeSlice({ key: 'h:widg', kind: 'holding', symbol: 'WIDG', asset: 'ETFs' }),
+			makeSlice({ key: 'cash', kind: 'cash', name: 'Cash' })
+		];
+		const assetAssigned = sliceColors(etfAndCash);
+		expect(assetAssigned.get('h:widg')).toBe('var(--asset-etfs)');
+		expect(assetAssigned.get('cash')).toBe('var(--asset-cash)');
 		const allColors = sliceColors(items);
-		expect(allColors.get('interest')).toBe('var(--data-4)');
-		expect(allColors.get('fees')).toBe('var(--data-5)');
+		expect(allColors.get('interest')).toMatch(/^var\(--data-\d+\)$/);
+		expect(allColors.get('fees')).toMatch(/^var\(--data-\d+\)$/);
+		expect(allColors.get('interest')).not.toBe(allColors.get('fees'));
 	});
 
 	it('writes a slice contribution in percentage points on days the portfolio has a return', () => {

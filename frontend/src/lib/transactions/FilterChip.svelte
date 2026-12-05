@@ -53,7 +53,7 @@ cross that clears it. Choosing it opens what it can be set to.
 			<Popover.Content
 				sideOffset={6}
 				align="start"
-				class="z-50 max-h-[min(28rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto rounded-panel border border-line bg-raised p-2 shadow-float"
+				class="z-50 max-h-[min(28rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-2 shadow-float"
 			>
 				{@render children(close)}
 			</Popover.Content>

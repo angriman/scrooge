@@ -297,15 +297,15 @@
 			<p class="mt-3 text-small text-loss" role="alert">{currencyProblem}</p>
 		{/if}
 
-		<p class="mt-4 text-caption text-ink-muted">
-			{#if settings.editable}
-				{t('settings.currencySavedHint')}
-			{:else if data.session.read_only}
-				{t('settings.currencyReadOnlyHint')}
-			{:else}
-				{t('settings.currencyNoConfigHint')}
-			{/if}
-		</p>
+		{#if !settings.editable}
+			<p class="mt-4 text-caption text-ink-muted">
+				{#if data.session.read_only}
+					{t('settings.currencyReadOnlyHint')}
+				{:else}
+					{t('settings.currencyNoConfigHint')}
+				{/if}
+			</p>
+		{/if}
 	</Panel>
 </div>
 

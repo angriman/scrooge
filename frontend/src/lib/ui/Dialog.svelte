@@ -45,6 +45,16 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 
 	function handleOpenAutoFocus(event: Event) {
 		if (!contentRef) return;
+		// Avoid popping the virtual keyboard immediately on touch bottom sheets.
+		if (
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(pointer: coarse)').matches
+		) {
+			event.preventDefault();
+			contentRef.focus({ preventScroll: true });
+			return;
+		}
 		const target =
 			contentRef.querySelector<HTMLElement>('[autofocus]:not([disabled])') ??
 			contentRef.querySelector<HTMLElement>(
@@ -76,7 +86,7 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 >
 	<BitsDialog.Portal>
 		<BitsDialog.Overlay
-			class="fixed inset-0 z-50 bg-sunken/70 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-150 data-[state=open]:fade-in-0"
+			class="fixed inset-0 z-50 bg-sunken/75 data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-150 data-[state=open]:fade-in-0"
 		/>
 		<BitsDialog.Content
 			bind:ref={contentRef}

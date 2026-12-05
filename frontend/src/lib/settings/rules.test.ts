@@ -51,11 +51,11 @@ describe('byFile', () => {
 
 describe('names', () => {
 	it('says whose a file is without showing internal YAML filenames', () => {
-		expect(fileTitle(own)).toBe("Lukas's own rules");
+		expect(fileTitle(own)).toBe('Lukas’s own rules');
 		expect(fileTitle(shared)).toBe('Shared rules');
-		expect(fileNote(own)).toBe("For rows of Lukas's accounts, tried before the shared rules.");
+		expect(fileNote(own)).toBe('For rows of Lukas’s accounts, tried before the shared rules.');
 		expect(fileNote(own)).not.toContain('rules.lukas.yaml');
-		expect(fileNote(shared)).toBe("For everybody's rows.");
+		expect(fileNote(shared)).toBe('For everybody’s rows.');
 		expect(fileNote(shared)).not.toContain('rules.yaml');
 	});
 

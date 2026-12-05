@@ -212,6 +212,7 @@ dialog.
 <section class="rounded-lead border border-line bg-panel" aria-labelledby="net-worth">
 	<HeroHeader
 		id="net-worth"
+		headingTag="h2"
 		title={shownTitle}
 		value={headline}
 		{currency}
@@ -257,11 +258,8 @@ dialog.
 	</div>
 
 	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
-		<div class="mt-4 px-5">
-			<div
-				class="h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2"
-				data-chart-box
-			>
+		<div class="mt-4 px-3 sm:px-5">
+			<div class="h-[clamp(220px,38vh,360px)]" data-chart-box>
 				{#if error}
 					<div class="flex h-full items-center justify-center px-4">
 						<p
@@ -290,18 +288,21 @@ dialog.
 				{/if}
 			</div>
 		</div>
-		<!-- Reserve a fixed 2-row legend slot with clear spacing below the graph frame so switching breakdowns or toggling pills never shifts card height. -->
-		<div class="mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4" data-legend-box>
-			<SeriesLegend
-				items={legendItems}
-				{hidden}
-				highlighted={activeSlice}
-				pinned={pinnedSlice !== null}
-				onhover={(key) => (legendHovered = key)}
-				onchange={(next) => (hidden = next)}
-				label={t('overview.partsShownAria')}
-			/>
-		</div>
+		{#if legendItems.length > 0}
+			<div class="mt-3 border-t border-line px-5 py-3" data-legend-box>
+				<SeriesLegend
+					items={legendItems}
+					{hidden}
+					highlighted={activeSlice}
+					pinned={pinnedSlice !== null}
+					onhover={(key) => (legendHovered = key)}
+					onchange={(next) => (hidden = next)}
+					label={t('overview.partsShownAria')}
+				/>
+			</div>
+		{:else}
+			<div class="pb-4" data-legend-box></div>
+		{/if}
 	</div>
 </section>
 

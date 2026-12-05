@@ -53,10 +53,13 @@ place.
 {/snippet}
 
 <Panel
-	class="mt-10"
+	class="mt-6"
 	title={t('costs.title')}
 	note={costs
 		? t(showInterest ? 'costs.noteWithInterest' : 'costs.note', { currency: costs.currency })
+		: undefined}
+	info={costs && costsAnything(costs)
+		? t(showInterest ? 'costs.footnoteWithInterest' : 'costs.footnote')
 		: undefined}
 >
 	{#if !costs}
@@ -162,9 +165,5 @@ place.
 				{/each}
 			</ul>
 		{/if}
-
-		<p class="mt-4 max-w-prose text-caption text-ink-muted">
-			{t(showInterest ? 'costs.footnoteWithInterest' : 'costs.footnote')}
-		</p>
 	{/if}
 </Panel>

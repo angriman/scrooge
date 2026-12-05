@@ -77,7 +77,7 @@
 			<Popover.Content
 				sideOffset={6}
 				align="end"
-				class="z-50 max-h-[min(28rem,var(--bits-popover-content-available-height))] w-80 overflow-y-auto rounded-panel border border-line bg-raised p-2 shadow-float"
+				class="z-50 max-h-[min(28rem,var(--bits-popover-content-available-height))] w-80 overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-2 shadow-float"
 			>
 				{#each groups as group, idx (group.kind)}
 					<div class={cn(idx > 0 && 'mt-2 border-t border-line pt-2')}>

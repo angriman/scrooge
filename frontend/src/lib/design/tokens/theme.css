@@ -134,12 +134,36 @@
 		/* Figures of one width: columns of amounts line up, and a number that changes does not
 		 * shake what is next to it. */
 		font-variant-numeric: tabular-nums;
+		/* Keep keyboard-focused elements and hash targets clear of the sticky top navigation bar. */
+		scroll-padding-top: 4.5rem;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
 		-webkit-font-smoothing: antialiased;
+	}
+
+	@media (pointer: fine) {
+		html {
+			overscroll-behavior: none;
+		}
 	}
 
 	body {
 		font-size: var(--text-body);
 		line-height: var(--text-body--line-height);
+	}
+
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+
+	p {
+		text-wrap: pretty;
+	}
+
+	[id] {
+		scroll-margin-top: 4.5rem;
 	}
 
 	*,
@@ -155,5 +179,16 @@
 
 	::selection {
 		background-color: var(--brand-soft);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		::before,
+		::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
 	}
 }

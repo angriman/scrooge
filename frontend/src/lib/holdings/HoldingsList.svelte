@@ -40,13 +40,23 @@ year. Choosing a row opens its details in the side panel.
 		currency: string;
 		/** Key of the holding currently shown in the side panel, if any. */
 		selected?: string | null;
+		/** When embedded inside the Securities card, omit outer card chrome and section heading. */
+		embedded?: boolean;
 		/** Called when a holding row is chosen. */
 		onchoose: (holding: HeldInstrument) => void;
 		/** Called when the user clicks "Set cost basis" on a missing-cost holding; null in read-only mode. */
 		oneditcost?: ((holding: HeldInstrument, position: Position) => void) | null;
 	}
 
-	let { holdings, logos, currency, selected = null, onchoose, oneditcost = null }: Props = $props();
+	let {
+		holdings,
+		logos,
+		currency,
+		selected = null,
+		embedded = false,
+		onchoose,
+		oneditcost = null
+	}: Props = $props();
 
 	let sort = $state<Sort>('value');
 
@@ -55,24 +65,46 @@ year. Choosing a row opens its details in the side panel.
 	const sorts = $derived(sortOptions());
 </script>
 
-<section class="mt-10" aria-labelledby="holdings-title">
-	<header class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-		<h2 id="holdings-title" class="text-heading font-medium text-ink">
-			{holdings.length === 1
-				? t('holdings.countOne')
-				: t('holdings.countMany', { count: holdings.length })}
-		</h2>
-		<Segmented
-			label={t('holdings.sortByAria')}
-			value={sort}
-			options={sorts}
-			onchange={(chosen) => (sort = chosen)}
-		/>
-	</header>
+<section
+	class={embedded ? 'mt-5 border-t border-line pt-4' : 'mt-10'}
+	aria-labelledby="holdings-title"
+>
+	{#if embedded}
+		<header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+			<h3 id="holdings-title" class="text-small font-medium text-ink-secondary">
+				{holdings.length === 1
+					? t('holdings.countOne')
+					: t('holdings.countMany', { count: holdings.length })}
+			</h3>
+			<Segmented
+				label={t('holdings.sortByAria')}
+				value={sort}
+				options={sorts}
+				onchange={(chosen) => (sort = chosen)}
+			/>
+		</header>
+	{:else}
+		<header
+			class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"
+		>
+			<h2 id="holdings-title" class="text-heading font-medium text-ink">
+				{holdings.length === 1
+					? t('holdings.countOne')
+					: t('holdings.countMany', { count: holdings.length })}
+			</h2>
+			<Segmented
+				label={t('holdings.sortByAria')}
+				value={sort}
+				options={sorts}
+				onchange={(chosen) => (sort = chosen)}
+			/>
+		</header>
+	{/if}
 
 	<div
 		class={cn(
-			'hidden items-center gap-x-4 px-4 pb-2 text-caption text-ink-muted sm:grid',
+			'hidden items-center gap-x-4 pb-2 text-caption text-ink-muted sm:grid',
+			embedded ? 'px-2' : 'px-4',
 			HOLDINGS_GRID
 		)}
 		aria-hidden="true"
@@ -84,7 +116,11 @@ year. Choosing a row opens its details in the side panel.
 		<span class="size-4"></span>
 	</div>
 
-	<ul class="overflow-hidden rounded-panel bg-panel">
+	<ul
+		class={embedded
+			? 'border-t border-line'
+			: 'overflow-hidden rounded-panel border border-line bg-panel'}
+	>
 		{#each sorted as holding (holdingKey(holding))}
 			{@const key = holdingKey(holding)}
 			{@const active = selected === key}
@@ -101,7 +137,8 @@ year. Choosing a row opens its details in the side panel.
 					aria-expanded={active}
 					onclick={() => onchoose(holding)}
 					class={cn(
-						'grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 px-4 py-3 text-left',
+						'grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 py-3 text-left transition-colors',
+						embedded ? 'rounded-control px-2' : 'px-4',
 						HOLDINGS_GRID,
 						active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 					)}
@@ -112,6 +149,9 @@ year. Choosing a row opens its details in the side panel.
 								<img
 									src={logos[holding.symbol]}
 									alt=""
+									width="28"
+									height="28"
+									loading="lazy"
 									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 								/>
 							{:else}

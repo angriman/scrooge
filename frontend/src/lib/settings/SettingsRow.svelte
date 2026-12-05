@@ -27,7 +27,7 @@ buttons, and an optional footer slot.
 	}: Props = $props();
 </script>
 
-<li class={cn('py-2.5', className)}>
+<li class={cn('group py-2.5', className)}>
 	<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:flex-nowrap">
 		<div
 			class={cn(

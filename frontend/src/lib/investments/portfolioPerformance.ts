@@ -1,4 +1,4 @@
-import { color, type Slot } from '#lib/design/data.js';
+import { assetColor, stableColorMap } from '#lib/design/data.js';
 import { signed, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
@@ -242,24 +242,51 @@ export function sliceLabel(
 		}
 		case 'holding': {
 			const base = baseHoldingLabel(slice);
-			const duplicateBase =
-				allSlices.filter((other) => other.kind === 'holding' && baseHoldingLabel(other) === base)
-					.length > 1;
-			return duplicateBase && slice.currency ? `${base} (${slice.currency})` : base;
+			const sameBase = allSlices.filter(
+				(other) => other.kind === 'holding' && baseHoldingLabel(other) === base
+			);
+			if (sameBase.length > 1) {
+				const sameCurrency = sameBase.filter((other) => other.currency === slice.currency);
+				if (sameCurrency.length === 1 && slice.currency) return `${base} (${slice.currency})`;
+				if (slice.symbol && ISIN.test(slice.symbol)) {
+					return `${base} (…${slice.symbol.slice(-4)})`;
+				}
+				return slice.currency ? `${base} (${slice.currency})` : base;
+			}
+			// Two long fund names sharing the same 20+ character prefix truncate identically in
+			// compact legends; shorten to the distinguishing suffix when an ISIN is present.
+			if (base.length > 26 && slice.symbol && ISIN.test(slice.symbol)) {
+				const prefix = base.slice(0, 22);
+				const colliding = allSlices.some(
+					(other) =>
+						other.kind === 'holding' &&
+						other.key !== slice.key &&
+						baseHoldingLabel(other).startsWith(prefix)
+				);
+				if (colliding) {
+					return `${base} (…${slice.symbol.slice(-4)})`;
+				}
+			}
+			return base;
 		}
 	}
 }
 
 export function sliceColors(slices: readonly PortfolioSlice[]): Map<string, string> {
-	const assigned = new Map<string, string>();
-	let slotIndex = 0;
+	const preferred = new Map<string, string>();
+	const namedKeys: string[] = [];
 	for (const slice of slices) {
-		if (slice.kind === 'others') {
-			assigned.set(slice.key, 'var(--data-other)');
-		} else {
-			assigned.set(slice.key, color(slotIndex < 8 ? ((slotIndex + 1) as Slot) : null));
-			slotIndex += 1;
+		if (slice.kind === 'others') continue;
+		namedKeys.push(slice.key);
+		if (slice.kind === 'cash') {
+			preferred.set(slice.key, assetColor('Cash'));
+		} else if (slice.asset) {
+			preferred.set(slice.key, assetColor(slice.asset));
 		}
+	}
+	const assigned = stableColorMap(namedKeys, preferred);
+	for (const slice of slices) {
+		if (slice.kind === 'others') assigned.set(slice.key, 'var(--data-other)');
 	}
 	return assigned;
 }

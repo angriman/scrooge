@@ -52,12 +52,11 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).not.toContain('[grid-area:arrived]');
 	});
 
-	it('wraps NetWorthChart in a fixed-height bordered graph box with clear spacing above a fixed-height legend', () => {
+	it('renders NetWorthChart directly on the panel canvas (no nested box) with a clean divider legend', () => {
 		expect(source).toContain('data-chart-box');
-		expect(source).toContain(
-			'h-[clamp(220px,38vh,380px)] rounded-panel border border-line bg-sunken/25 p-2'
-		);
-		expect(source).toContain('mt-3 h-20 overflow-y-auto px-5 pt-1 pb-4');
+		expect(source).toContain('h-[clamp(220px,38vh,360px)]');
+		expect(source).not.toContain('bg-sunken/25');
+		expect(source).toContain('mt-3 border-t border-line px-5 py-3');
 		expect(source).not.toContain('min-h-17');
 		expect(source).not.toContain('min-h-10');
 		expect(source).toContain('<SeriesLegend');
@@ -94,13 +93,15 @@ describe('NetWorthCard layout stability', () => {
 		expect(heroHeaderSource).toContain('title={asideTitle ?? asideText}');
 	});
 
-	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and tooltip', () => {
-		expect(monthSectionSource).toContain("<Panel title={t('monthSection.spendingTitle')}>");
+	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and clickable hint', () => {
+		expect(monthSectionSource).toContain(
+			'<Panel title={t(\'monthSection.spendingTitle\')} class="flex flex-col">'
+		);
 		expect(monthSectionSource).not.toContain('spendingNote');
 		expect(monthSectionSource).toContain("t('common.vsUsual')");
 		expect(monthSectionSource).toContain("t('common.vsUsualTitle')");
 		expect(monthSectionSource).toContain("t('monthSection.vsUsualYtdTitle'");
-		expect(monthSectionSource).toContain('title={vsUsualTitle}');
+		expect(monthSectionSource).toContain('hint={vsUsualTitle}');
 		expect(monthSectionSource).toContain('grid-cols-[minmax(0,auto)_1fr_auto_minmax(4.5rem,auto)]');
 		expect(monthSectionSource).toContain('whitespace-nowrap');
 	});

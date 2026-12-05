@@ -594,8 +594,10 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain('data-hero-toolbar');
 		expect(heroSource).toContain('data-chart-box');
 		expect(heroSource).toContain('data-legend-box');
-		expect(heroSource).toContain('h-[312px] rounded-panel border border-line bg-sunken/25 p-3');
-		expect(heroSource).toContain('mt-4 h-20 overflow-y-auto');
+		expect(heroSource).toContain('{#if hasToolbarContent}');
+		expect(heroSource).not.toContain('sm:h-16');
+		expect(heroSource).not.toContain('bg-sunken/25');
+		expect(heroSource).toContain('mt-3 border-t border-line pt-3');
 		// TWR explanation prose lives in the (i) popover, not in the TWR footer.
 		const legendBox = heroSource.slice(heroSource.indexOf('data-legend-box'));
 		expect(legendBox).not.toContain('twrChartNote');

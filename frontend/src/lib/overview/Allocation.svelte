@@ -80,14 +80,6 @@ allocation of securities alone.
 		{ value: 'cash' as const, label: t('overview.allocationModeCash') }
 	]);
 
-	const note = $derived(
-		mode === 'liquidity'
-			? t('overview.allocationNoteLiquidity')
-			: mode === 'cash'
-				? t('overview.allocationNoteCash')
-				: t('overview.allocationNote')
-	);
-
 	const visibleCash = $derived(sortAllocationSlices(visibleCashParts(cash)));
 	const visibleCashHeld = $derived(sortAllocationSlices(visibleCashParts(cashHeld)));
 	const isDivergingCash = $derived(mode === 'cash' && hasNegativeCash(visibleCash));
@@ -176,7 +168,7 @@ allocation of securities alone.
 	{/if}
 {/snippet}
 
-<Panel title={t('overview.allocationTitle')} {note} class="flex flex-col lg:max-h-160">
+<Panel title={t('overview.allocationTitle')} class="flex flex-col lg:max-h-160">
 	{#snippet actions()}
 		<Segmented
 			value={mode}
@@ -227,7 +219,7 @@ allocation of securities alone.
 								outerRadius={active ? -1 : -6}
 								innerRadius={active ? 0.68 : 0.72}
 								opacity={dimmed ? 0.35 : 1}
-								class="cursor-pointer transition-opacity duration-150"
+								class="cursor-pointer transition-opacity duration-150 motion-reduce:transition-none"
 								onpointerenter={(event) => {
 									if (event.pointerType !== 'touch') hovered = slice.name;
 								}}
@@ -280,9 +272,11 @@ allocation of securities alone.
 							<span class="text-caption text-ink-secondary"
 								>{mode === 'cash' ? t('overview.cashHeld') : t('overview.owned')}</span
 							>
-							<span class="text-title font-medium text-ink tabular-nums">{money(heldTotal, 0)}</span
+							<span class="whitespace-nowrap text-title font-medium text-ink tabular-nums"
+								>{money(heldTotal, 0)}<span class="ml-1 text-caption font-normal text-ink-muted"
+									>{currencySymbol(currency)}</span
+								></span
 							>
-							<span class="text-caption text-ink-muted">{currencySymbol(currency)}</span>
 						{/if}
 					</div>
 				</div>

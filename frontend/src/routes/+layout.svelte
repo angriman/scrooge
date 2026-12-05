@@ -10,9 +10,7 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import { navigating, page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { coveredUpTo } from '#lib/coverage/covered.js';
 	import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
-	import { day, dayOfYear } from '#lib/format/date.js';
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -68,12 +66,22 @@
 	const owner = $derived(page.url.searchParams.get('owner') ?? EVERYONE);
 	const currency = $derived(page.url.searchParams.get('currency') ?? data.session.currency);
 	const buildLabel = $derived(formatBuildLabel(data.session.build, __BUILD_DATE__));
-	// Up to when the statements of whose figures are shown are all in.
-	const covered = $derived(coveredUpTo(data.session.people, owner));
+	const onSettings = $derived(page.url.pathname.startsWith(resolve('/settings')));
+	const showOwnerPicker = $derived(data.session.people.length > 1 && !onSettings);
 	const people = $derived([
 		{ value: EVERYONE, label: t('nav.household') },
 		...data.session.people.map((person) => ({ value: person.name, label: person.name }))
 	]);
+	const ownerLabel = $derived(
+		people.find((person) => person.value === owner)?.label ?? t('nav.household')
+	);
+	const peopleLabels = $derived(people.map((person) => person.label));
+
+	function chooseOwnerByLabel(chosenLabel: string) {
+		const match = people.find((person) => person.label === chosenLabel);
+		if (!match) return;
+		void show(here(), { owner: match.value || null });
+	}
 
 	const navIcons: Record<NavPageKey, typeof House> = {
 		overview: House,
@@ -95,6 +103,7 @@
 		NAV_PAGES.map((item) => ({
 			key: item.key,
 			label: t(item.labelKey),
+			mobileLabel: t(item.mobileLabelKey),
 			icon: navIcons[item.key],
 			...ours(item.path)
 		}))
@@ -130,67 +139,66 @@
 	</a>
 	<header
 		data-sveltekit-preload-data="hover"
-		class="sticky top-0 z-40 border-b border-line bg-page"
+		class="sticky top-0 z-40 border-b border-line bg-page pt-[env(safe-area-inset-top)]"
 	>
 		{#if showProgress}
 			<div
 				aria-hidden="true"
-				class="pointer-events-none absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand"
+				class="pointer-events-none absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand motion-reduce:animate-none"
 			></div>
 		{/if}
 		<div
-			class="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 sm:px-6"
+			class="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-13 md:gap-6"
 		>
-			<span class="flex items-center gap-2 text-title font-medium text-ink">
-				<span class="size-3 rounded-[3px] bg-brand" aria-hidden="true"></span>
-				scrooge
-			</span>
+			<div class="flex min-w-0 items-center gap-6">
+				<a
+					href={ours('/').href}
+					translate="no"
+					class="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-title font-semibold tracking-tight text-ink transition-colors hover:text-ink/90 md:min-h-0"
+				>
+					<span class="size-2.5 rounded-[3px] bg-brand" aria-hidden="true"></span>
+					scrooge
+				</a>
 
-			<nav
-				aria-label={t('nav.pages')}
-				class="order-last -mx-1 flex w-full [scrollbar-width:none] overflow-x-auto md:order-none md:w-auto"
-			>
-				{#each pages as item (item.key)}
-					<a
-						href={item.href}
-						aria-current={item.current ? 'page' : undefined}
-						class={cn(
-							'relative flex min-h-11 items-center gap-1.5 px-2.5 py-2.5 text-body whitespace-nowrap text-ink-secondary hover:text-ink md:min-h-0 md:py-2',
-							item.current &&
-								'text-ink after:absolute after:inset-x-2.5 after:-bottom-2 after:h-0.5 after:rounded-full after:bg-brand'
-						)}
-					>
-						<item.icon class="size-4" aria-hidden="true" />
-						{item.label}
-					</a>
-				{/each}
-			</nav>
+				<nav aria-label={t('nav.pages')} class="hidden items-center gap-0.5 md:flex">
+					{#each pages as item (item.key)}
+						<a
+							href={item.href}
+							aria-current={item.current ? 'page' : undefined}
+							class={cn(
+								'relative flex h-13 items-center gap-1.5 px-2.5 text-body whitespace-nowrap transition-colors',
+								item.current
+									? 'font-medium text-ink after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-brand'
+									: 'text-ink-secondary hover:text-ink'
+							)}
+						>
+							<item.icon class="size-4 shrink-0" aria-hidden="true" />
+							{item.label}
+						</a>
+					{/each}
+				</nav>
+			</div>
 
-			<!-- Right before the switches, or on a phone at the end of the first line, by the name. -->
-			{#if covered}
-				<div class="flex-1 text-right">
-					<a
-						href={ours('/accounts').href}
-						aria-label={t('nav.statementsCompleteLabel', { date: day(covered) })}
-						title={t('nav.statementsCompleteTitle')}
-						class="-my-2 inline-flex min-h-11 items-center text-caption whitespace-nowrap text-ink-muted hover:text-ink-secondary sm:my-0 sm:min-h-0"
-					>
-						<span class="hidden md:inline">{t('nav.statementsUpTo', { date: day(covered) })}</span>
-						<span class="md:hidden">{t('nav.upTo', { date: dayOfYear(covered) })}</span>
-					</a>
-				</div>
-			{/if}
-
-			<!-- On a phone the switches wrap to a line of their own rather than widen the page. -->
-			<div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-				{#if data.session.people.length > 1}
-					<Segmented
-						label={t('nav.whoseFigures')}
-						value={owner}
-						options={people}
-						onhover={preloadOwner}
-						onchange={(chosen) => show(here(), { owner: chosen || null })}
-					/>
+			<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+				{#if showOwnerPicker}
+					<div class="hidden md:block">
+						<Segmented
+							label={t('nav.whoseFigures')}
+							value={owner}
+							options={people}
+							onhover={preloadOwner}
+							onchange={(chosen) => show(here(), { owner: chosen || null })}
+						/>
+					</div>
+					<div class="md:hidden">
+						<Choice
+							label={t('nav.whoseFigures')}
+							value={ownerLabel}
+							options={peopleLabels}
+							onchange={chooseOwnerByLabel}
+							class="h-11 px-2.5 text-small"
+						/>
+					</div>
 				{/if}
 				{#if data.session.ui.top_bar_selectors}
 					<Choice
@@ -211,8 +219,13 @@
 					href={resolve('/settings') + along}
 					aria-label={t('nav.settingsLabel')}
 					title={t('nav.settingsTitle')}
-					aria-current={page.url.pathname.startsWith(resolve('/settings')) ? 'page' : undefined}
-					class="inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink aria-[current=page]:text-brand sm:size-8"
+					aria-current={onSettings ? 'page' : undefined}
+					class={cn(
+						'inline-flex size-11 items-center justify-center rounded-control transition-colors sm:size-8',
+						onSettings
+							? 'bg-brand-soft text-brand'
+							: 'text-ink-secondary hover:bg-sunken hover:text-ink'
+					)}
 				>
 					<Settings class="size-4" aria-hidden="true" />
 				</a>
@@ -220,7 +233,7 @@
 					<a
 						href={ours('/import').href}
 						aria-label={t('nav.importLabel')}
-						class="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover sm:h-8 sm:min-w-0"
+						class="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-small font-medium text-on-brand transition-colors hover:bg-brand-hover sm:h-8 sm:min-w-0"
 					>
 						<Upload class="size-4" aria-hidden="true" />
 						<span class="hidden sm:inline">{t('nav.import')}</span>
@@ -233,7 +246,7 @@
 							type="submit"
 							aria-label={t('nav.signOut')}
 							title={t('nav.signOut')}
-							class="inline-flex size-11 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:size-8"
+							class="inline-flex size-11 items-center justify-center rounded-control text-ink-secondary transition-colors hover:bg-sunken hover:text-ink sm:size-8"
 						>
 							<LogOut class="size-4" aria-hidden="true" />
 						</button>
@@ -246,7 +259,7 @@
 	<main
 		id="content"
 		tabindex="-1"
-		class="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 focus:outline-none sm:px-6"
+		class="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-22 focus:outline-none sm:px-6 md:py-6"
 	>
 		{@render children()}
 	</main>
@@ -254,9 +267,31 @@
 	{#if buildLabel}
 		<footer
 			aria-label={t('footer.buildLabel')}
-			class="mx-auto w-full max-w-[1440px] px-4 py-3 text-right text-caption text-ink-muted tabular-nums sm:px-6"
+			class="mx-auto hidden w-full max-w-[1440px] px-4 py-3 text-right text-caption text-ink-muted tabular-nums sm:px-6 md:block"
 		>
 			{buildLabel}
 		</footer>
 	{/if}
+
+	<nav
+		aria-label={t('nav.pages')}
+		data-sveltekit-preload-data="hover"
+		class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden"
+	>
+		{#each pages as item (item.key)}
+			<a
+				href={item.href}
+				aria-current={item.current ? 'page' : undefined}
+				class={cn(
+					'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] leading-tight transition-colors',
+					item.current
+						? 'font-medium text-brand before:absolute before:top-0 before:inset-x-3 before:h-0.5 before:rounded-full before:bg-brand'
+						: 'text-ink-muted hover:text-ink'
+				)}
+			>
+				<item.icon class="size-4 shrink-0" aria-hidden="true" />
+				<span class="max-w-full truncate">{item.mobileLabel}</span>
+			</a>
+		{/each}
+	</nav>
 </div>

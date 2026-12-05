@@ -89,9 +89,9 @@ opening its transactions.
 <section class="rounded-lead border border-line bg-panel px-5 py-5" aria-labelledby="paid">
 	<div class="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
 		<div>
-			<h1 id="paid" class="text-small text-ink-secondary">
+			<h2 id="paid" class="text-small text-ink-secondary">
 				{t('investments.paidLead', { range })}
-			</h1>
+			</h2>
 			<div class="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 				<p class="text-hero font-medium tracking-tight text-ink">
 					<Amount value={total} {currency} places={0} />
@@ -267,7 +267,7 @@ opening its transactions.
 			<span class="text-right">{t('investments.taxWithheld')}</span>
 			<span class="text-right">{t('investments.colLastPaid')}</span>
 		</div>
-		<ul class="rounded-panel bg-panel">
+		<ul class="overflow-hidden rounded-panel border border-line bg-panel">
 			{#each income.holdings as holding (`${holding.key}/${holding.account ?? ''}/${holding.owner ?? ''}`)}
 				{@const logo = holding.symbol ? logos[holding.symbol] : undefined}
 				{@const title = payingName(holding)}
@@ -282,6 +282,9 @@ opening its transactions.
 									<img
 										src={logo}
 										alt=""
+										width="28"
+										height="28"
+										loading="lazy"
 										class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 									/>
 								{:else}

@@ -43,10 +43,8 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 	let busyId = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
 
-	const listClass = $derived(cn('grid grid-cols-1', !compact && 'lg:grid-cols-2 lg:gap-x-8'));
-	const itemClass = $derived(
-		cn('border-t border-line first:border-t-0', !compact && 'lg:[&:nth-child(2)]:border-t-0')
-	);
+	const FULL_GRID = 'md:grid-cols-[minmax(0,1fr)_7.5rem_6rem_minmax(7rem,11rem)_8.5rem]';
+	const hasActions = $derived(!readOnly && Boolean(ondismiss));
 
 	$effect.pre(() => {
 		void recurring;
@@ -82,10 +80,32 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 	}
 </script>
 
+{#snippet tableHeader()}
+	{#if !compact}
+		<div class="mb-1 hidden items-center gap-1 border-b border-line pb-1.5 md:flex">
+			<div
+				class={cn(
+					'grid min-w-0 flex-1 items-center gap-x-4 px-1.5 text-caption font-medium text-ink-muted',
+					FULL_GRID
+				)}
+			>
+				<span>{t('cashflow.colPayee')}</span>
+				<span>{t('cashflow.colNextDue')}</span>
+				<span>{t('cashflow.colCadence')}</span>
+				<span>{t('cashflow.colCategory')}</span>
+				<span class="text-right">{t('transactions.chipAmount')}</span>
+			</div>
+			{#if hasActions}
+				<span class="w-7 shrink-0" aria-hidden="true"></span>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet line(payment: RecurringPayment, stopped: boolean)}
 	{@const change = priceChange(payment)}
 	{@const converted = convertedAmount(payment, recurring.currency)}
-	<li class={cn('flex items-center gap-1', itemClass)}>
+	<li class="flex items-center gap-1 border-t border-line first:border-t-0">
 		<!-- A name other payees of the account share would list their rows too: no link then. -->
 		<svelte:element
 			this={payment.alone ? 'a' : 'div'}
@@ -94,56 +114,113 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 				: undefined}
 			class={cn(
 				'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-control px-1.5 py-2.5 transition-colors',
+				!compact && FULL_GRID,
 				payment.alone && 'hover:bg-sunken dark:hover:bg-raised'
 			)}
 		>
-			<span class="flex min-w-0 items-center gap-2 text-body text-ink">
-				<span class="truncate">{payment.name}</span>
-				{#if !stopped && isNew(payment, recurring.through)}
-					<span class="shrink-0 rounded-control bg-brand-soft px-1.5 text-caption text-brand"
-						>{t('cashflow.recurringNew')}</span
-					>
-				{/if}
-			</span>
-			<span class="text-right text-body text-ink">
-				<Amount value={payment.amount} currency={payment.currency} />
-			</span>
-			<span
-				class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-ink-muted"
-			>
-				<span class="whitespace-nowrap">
+			{#if compact}
+				<span class="flex min-w-0 items-center gap-2 text-body text-ink">
+					<span class="truncate">{payment.name}</span>
+					{#if !stopped && isNew(payment, recurring.through)}
+						<span class="shrink-0 rounded-control bg-brand-soft px-1.5 text-caption text-brand"
+							>{t('cashflow.recurringNew')}</span
+						>
+					{/if}
+				</span>
+				<span class="text-right text-body text-ink tabular-nums">
+					<Amount value={payment.amount} currency={payment.currency} />
+				</span>
+				<span
+					class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-muted"
+				>
+					<span class="inline-block min-w-22 whitespace-nowrap tabular-nums">
+						{stopped
+							? t('cashflow.lastPaid', { date: day(payment.last) })
+							: t('cashflow.nextDue', { date: dayOfYear(payment.next) })}
+					</span>
+					<span class="inline-flex min-w-18">
+						<CadenceChip every={payment.every} />
+					</span>
+					{#if payment.category}
+						<span
+							class="inline-flex max-w-full items-center truncate rounded-full border border-line bg-sunken/70 px-2 py-px text-caption text-ink-secondary"
+						>
+							<span class="truncate">{payment.category}</span>
+						</span>
+					{/if}
+				</span>
+				<span
+					class="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-caption whitespace-nowrap text-ink-muted"
+				>
+					{#if converted !== null}
+						<span>
+							≈ <Amount value={converted} currency={recurring.currency} />
+						</span>
+					{/if}
+					{#if change && payment.previous !== null}
+						<span class={change === 'up' ? 'text-caution' : 'text-gain'}>
+							{change === 'up' ? '▲' : '▼'}
+							{t('cashflow.fromPrevious')}
+							<Amount value={payment.previous} />
+						</span>
+					{/if}
+					{#if converted === null && !(change && payment.previous !== null)}
+						{everyName(payment.every)}
+					{/if}
+				</span>
+			{:else}
+				<span class="flex min-w-0 items-center gap-2 text-body text-ink">
+					<span class="truncate">{payment.name}</span>
+					{#if !stopped && isNew(payment, recurring.through)}
+						<span class="shrink-0 rounded-control bg-brand-soft px-1.5 text-caption text-brand"
+							>{t('cashflow.recurringNew')}</span
+						>
+					{/if}
+				</span>
+				<span
+					class="order-3 text-caption whitespace-nowrap text-ink-muted tabular-nums md:order-none"
+				>
 					{stopped
 						? t('cashflow.lastPaid', { date: day(payment.last) })
 						: t('cashflow.nextDue', { date: dayOfYear(payment.next) })}
 				</span>
-				<CadenceChip every={payment.every} />
-				{#if payment.category}
+				<span class="order-4 inline-flex items-center md:order-none">
+					<CadenceChip every={payment.every} />
+				</span>
+				<span class="order-5 min-w-0 md:order-none">
+					{#if payment.category}
+						<span
+							class="inline-flex max-w-full items-center truncate rounded-full border border-line bg-sunken/70 px-2 py-px text-caption text-ink-secondary"
+						>
+							<span class="truncate">{payment.category}</span>
+						</span>
+					{/if}
+				</span>
+				<span class="order-2 text-right md:order-none">
+					<span class="block text-body text-ink tabular-nums">
+						<Amount value={payment.amount} currency={payment.currency} />
+					</span>
 					<span
-						class="inline-flex max-w-full items-center truncate rounded-full border border-line bg-sunken/70 px-2 py-px text-caption text-ink-secondary"
+						class="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-caption whitespace-nowrap text-ink-muted"
 					>
-						<span class="truncate">{payment.category}</span>
+						{#if converted !== null}
+							<span>
+								≈ <Amount value={converted} currency={recurring.currency} />
+							</span>
+						{/if}
+						{#if change && payment.previous !== null}
+							<span class={change === 'up' ? 'text-caution' : 'text-gain'}>
+								{change === 'up' ? '▲' : '▼'}
+								{t('cashflow.fromPrevious')}
+								<Amount value={payment.previous} />
+							</span>
+						{/if}
+						{#if converted === null && !(change && payment.previous !== null)}
+							{everyName(payment.every)}
+						{/if}
 					</span>
-				{/if}
-			</span>
-			<span
-				class="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-caption whitespace-nowrap text-ink-muted"
-			>
-				{#if converted !== null}
-					<span>
-						≈ <Amount value={converted} currency={recurring.currency} />
-					</span>
-				{/if}
-				{#if change && payment.previous !== null}
-					<span class={change === 'up' ? 'text-caution' : 'text-gain'}>
-						{change === 'up' ? '▲' : '▼'}
-						{t('cashflow.fromPrevious')}
-						<Amount value={payment.previous} />
-					</span>
-				{/if}
-				{#if converted === null && !(change && payment.previous !== null)}
-					{everyName(payment.every)}
-				{/if}
-			</span>
+				</span>
+			{/if}
 		</svelte:element>
 		{#if !readOnly && ondismiss}
 			<DropdownMenu.Root>
@@ -176,6 +253,24 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 {/snippet}
 
 <Panel title={t('cashflow.recurringTitle')}>
+	{#snippet actions()}
+		{#if recurring.active.length}
+			<p class="text-right text-small text-ink-secondary tabular-nums">
+				{#if recurring.monthly !== null}
+					<Amount
+						value={recurring.monthly}
+						places={0}
+						currency={recurring.currency}
+						class="text-title font-medium text-ink"
+					/>
+					<span class="ml-0.5 text-small text-ink-muted">{t('cashflow.recurringPerMonth')}</span>
+				{:else}
+					{t('cashflow.recurringMissingRate')}
+				{/if}
+			</p>
+		{/if}
+	{/snippet}
+
 	{#each recurring.errors as error (error)}
 		<p class="mb-2 text-small text-caution" role="status">{error}</p>
 	{/each}
@@ -183,20 +278,8 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 		<p class="mb-2 text-small text-caution" role="status">{actionError}</p>
 	{/if}
 	{#if recurring.active.length}
-		<p class="mb-3 text-body text-ink-secondary">
-			{#if recurring.monthly !== null}
-				<Amount
-					value={recurring.monthly}
-					places={0}
-					currency={recurring.currency}
-					class="text-title font-medium text-ink"
-				/>
-				{t('cashflow.recurringPerMonth')}
-			{:else}
-				{t('cashflow.recurringMissingRate')}
-			{/if}
-		</p>
-		<ul class={listClass}>
+		{@render tableHeader()}
+		<ul>
 			{#each recurring.active as payment (payment.id)}
 				{@render line(payment, false)}
 			{/each}
@@ -217,7 +300,7 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 				})}
 			</button>
 			{#if ended}
-				<ul class={cn('mt-2', listClass)}>
+				<ul class="mt-2">
 					{#each recurring.ended as payment (payment.id)}
 						{@render line(payment, true)}
 					{/each}
@@ -238,9 +321,11 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 				})}
 			</button>
 			{#if dismissedOpen}
-				<ul class={cn('mt-2', listClass)}>
+				<ul class="mt-2">
 					{#each recurring.dismissed as item (item.id)}
-						<li class={cn('flex items-center justify-between gap-3 px-1.5 py-2.5', itemClass)}>
+						<li
+							class="flex items-center justify-between gap-3 border-t border-line px-1.5 py-2.5 first:border-t-0"
+						>
 							<div class="min-w-0">
 								<p class="truncate text-body text-ink-secondary">{item.name}</p>
 								<p
