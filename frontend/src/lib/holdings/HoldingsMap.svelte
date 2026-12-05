@@ -65,6 +65,7 @@ much one of them weighs. A tile chosen opens that holding in the list.
 		})}
 		<button
 			type="button"
+			aria-haspopup="dialog"
 			onclick={() => onchoose(holding)}
 			aria-label={tileLabel}
 			title={tileLabel}

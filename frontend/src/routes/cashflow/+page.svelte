@@ -138,17 +138,18 @@
 	<title>{t('cashflow.pageTitle')}</title>
 </svelte:head>
 
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-heading font-medium text-ink">{t('cashflow.title')}</h1>
-	{#if flow.ranges.length}
+<h1 class="sr-only">{t('cashflow.title')}</h1>
+
+{#if flow.ranges.length}
+	<div class="mb-4 flex justify-end">
 		<Segmented
 			label={t('overview.rangeAria')}
 			value={chosen}
 			options={flow.ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
 			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
 		/>
-	{/if}
-</div>
+	</div>
+{/if}
 
 {#each flow.errors as error (error)}
 	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>

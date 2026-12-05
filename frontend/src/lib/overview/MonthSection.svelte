@@ -214,13 +214,11 @@ read as complete.
 		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
 	>
 		<Panel title={t('monthSection.movedTitle')} class="flex flex-col">
-			{#snippet actions()}
-				{#if recap.moved !== null}
-					<span class={cn('text-title font-medium tabular-nums', movedTone)}>
-						<Amount value={recap.moved} currency={recap.currency} places={0} sign />
-					</span>
-				{/if}
-			{/snippet}
+			{#if recap.moved !== null}
+				<p class={cn('-mt-2 mb-4 text-figure font-medium tracking-tight tabular-nums', movedTone)}>
+					<Amount value={recap.moved} currency={recap.currency} places={0} sign />
+				</p>
+			{/if}
 			<div class="flex-1">
 				{#if recap.before !== null && recap.other !== null}
 					<MonthBridge
@@ -279,11 +277,9 @@ read as complete.
 		</Panel>
 
 		<Panel title={t('monthSection.spendingTitle')} class="flex flex-col">
-			{#snippet actions()}
-				<span class="text-title font-medium text-ink tabular-nums"
-					><Amount value={recap.spent} currency={recap.currency} places={0} /></span
-				>
-			{/snippet}
+			<p class="-mt-2 mb-4 text-figure font-medium tracking-tight text-ink tabular-nums">
+				<Amount value={recap.spent} currency={recap.currency} places={0} />
+			</p>
 			<div class="flex-1">
 				{#if listed.length}
 					<div

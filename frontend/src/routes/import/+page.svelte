@@ -357,7 +357,7 @@
 	<title>{t('import.pageTitle')}</title>
 </svelte:head>
 
-<h1 class="mb-5 text-heading font-medium text-ink">{t('import.heading')}</h1>
+<h1 class="sr-only">{t('import.heading')}</h1>
 
 {#if whose === null}
 	<section

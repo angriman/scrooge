@@ -55,12 +55,10 @@
 </script>
 
 <div class="flex flex-col gap-6">
-	<header class="flex flex-col gap-3">
-		<h1 class="text-heading font-medium text-ink">{t('settings.title')}</h1>
-		{#if data.session.read_only}
-			<Notice tone="caution" icon={Lock}>{t('settings.readOnlyBanner')}</Notice>
-		{/if}
-	</header>
+	<h1 class="sr-only">{t('settings.title')}</h1>
+	{#if data.session.read_only}
+		<Notice tone="caution" icon={Lock}>{t('settings.readOnlyBanner')}</Notice>
+	{/if}
 
 	<div class="md:hidden">
 		<label class="flex flex-col gap-1 text-caption font-medium text-ink-secondary">

@@ -41,7 +41,6 @@ with a segmented toggle between:
 		missingBenchmarksNote,
 		mwrPer,
 		nearest,
-		netFlowsToDate,
 		over,
 		resolvePointIndex,
 		twrPlot,
@@ -328,22 +327,15 @@ with a segmented toggle between:
 				? cumulativeGain(active)
 				: (totals?.gain ?? null)
 	);
-	const activeNetFlows = $derived(
-		hovering && active && totals
-			? netFlowsToDate(active, totals.start)
-			: attrDayPoint && totals
-				? netFlowsToDate(attrDayPoint, totals.start)
-				: (totals?.net_flows ?? null)
-	);
-	const activeInvestedOrStart = $derived(
-		hovering && active
-			? active.invested
-			: attrDayPoint
-				? attrDayPoint.invested
-				: (totals?.start ?? null)
-	);
 	const hoveredDay = $derived(
 		hovering && active ? active.day : attrHovering && attrHovered ? attrHovered.day : null
+	);
+	const whenText = $derived(
+		hoveredDay
+			? t('overview.onDay', { date: day(hoveredDay) })
+			: report.last
+				? t('overview.asOf', { date: day(report.last) })
+				: undefined
 	);
 	const isPartialAttribution = $derived(
 		mode === 'attribution' && attrHidden.size > 0 && activeTwr === null
@@ -358,13 +350,7 @@ with a segmented toggle between:
 	const deltaPercent = $derived(totals === null || isNotInvested ? null : activeTwr);
 	const deltaEmptyText = $derived(totals === null ? '–' : t('investments.notInvested'));
 	const deltaSuffix = $derived(
-		hoveredDay
-			? t('investments.asOfDate', { date: day(hoveredDay) })
-			: totals && span
-				? activeTwr !== null
-					? t('overview.twrSpan', { span })
-					: span
-				: undefined
+		totals && span ? (activeTwr !== null ? t('overview.twrSpan', { span }) : span) : undefined
 	);
 	const showTwrInfo = $derived(Boolean(totals) && !isPartialAttribution);
 
@@ -480,106 +466,84 @@ with a segmented toggle between:
 	aria-labelledby="portfolio-performance"
 	data-chart-mode={mode}
 >
-	<!-- Hero balance + quiet inline secondary stats (Start, Net flows, MWR — no duplicate Gain row) -->
-	<div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-		<HeroHeader
-			id="portfolio-performance"
-			headingTag="h2"
-			title={shownTitle}
-			value={activeValue}
-			{currency}
-			places={0}
-			live
-			busy={loading}
-			amount={deltaAmount}
-			percent={deltaPercent}
-			suffix={deltaSuffix}
-			emptyText={deltaEmptyText}
-		>
-			{#snippet deltaExtra()}
-				{#if showTwrInfo}
-					<Popover.Root bind:open={twrInfoOpen}>
-						<Popover.Trigger
-							aria-label={t('investments.twrInfoAria')}
-							title={t('investments.twrInfoAria')}
-							class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:size-6"
+	<!-- Hero balance + top-right date aligned 1:1 with Overview's NetWorthCard -->
+	<HeroHeader
+		id="portfolio-performance"
+		headingTag="h2"
+		title={shownTitle}
+		value={activeValue}
+		{currency}
+		places={0}
+		live
+		busy={loading}
+		amount={deltaAmount}
+		percent={deltaPercent}
+		suffix={deltaSuffix}
+		emptyText={deltaEmptyText}
+		asideText={whenText}
+		fixedHeight
+	>
+		{#snippet deltaExtra()}
+			{#if showTwrInfo}
+				<Popover.Root bind:open={twrInfoOpen}>
+					<Popover.Trigger
+						aria-label={t('investments.twrInfoAria')}
+						title={t('investments.twrInfoAria')}
+						class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:size-6"
+					>
+						<Info class="size-3.5" aria-hidden="true" />
+					</Popover.Trigger>
+					<Popover.Portal>
+						<Popover.Content
+							sideOffset={6}
+							align="start"
+							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
 						>
-							<Info class="size-3.5" aria-hidden="true" />
-						</Popover.Trigger>
-						<Popover.Portal>
-							<Popover.Content
-								sideOffset={6}
-								align="start"
-								class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
-							>
-								<div class="grid gap-1.5 text-caption text-ink-secondary">
-									<p>
-										{t('investments.twrChartNote', {
-											weekly: weekly ? t('investments.weeklyNote') : ''
-										})}
-									</p>
-									{#if baselines.length > 0}
-										<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
-									{/if}
-									{#if sinceNote}
-										<p>{sinceNote}</p>
-									{/if}
-								</div>
-							</Popover.Content>
-						</Popover.Portal>
-					</Popover.Root>
-				{/if}
-			{/snippet}
-		</HeroHeader>
-
-		<dl
-			aria-busy={loading}
-			class={cn(
-				'grid grid-cols-3 gap-x-5 gap-y-1.5 border-t border-line pt-3 transition-opacity md:flex md:flex-wrap md:items-end md:gap-x-6 md:border-t-0 md:pt-0 md:text-right',
-				loading && 'opacity-60'
-			)}
-		>
-			<div class="min-w-0">
-				<dt class="truncate text-caption text-ink-muted">
-					{hovering || attrDayPoint ? t('investments.investedLabel') : t('investments.atTheStart')}
-				</dt>
-				<dd class="mt-0.5 text-body font-medium text-ink tabular-nums">
-					{#if activeInvestedOrStart !== null}
-						<Amount value={activeInvestedOrStart} {currency} places={0} />
-					{:else}
-						<span class="text-ink-muted">–</span>
-					{/if}
-				</dd>
-			</div>
-			<div class="min-w-0">
-				<dt class="truncate text-caption text-ink-muted">{t('investments.netFlows')}</dt>
-				<dd class="mt-0.5 text-body font-medium text-ink tabular-nums">
-					{#if activeNetFlows !== null}
-						<Amount value={activeNetFlows} {currency} places={0} sign />
-					{:else}
-						<span class="text-ink-muted">–</span>
-					{/if}
-				</dd>
-			</div>
-			<div class="min-w-0">
-				<dt
-					class="truncate text-caption text-ink-muted"
-					title={totals?.mwr != null ? `${t('investments.colMwr')} (${mwrPer(totals)})` : undefined}
-				>
-					{t('investments.colMwr')}
-				</dt>
-				<dd
-					class={cn(
-						'mt-0.5 text-body font-medium tabular-nums',
-						totals?.mwr == null ? 'text-ink-muted' : tone(totals.mwr, 1)
-					)}
-					title={totals?.mwr != null ? mwrPer(totals) : undefined}
-				>
-					{totals?.mwr == null ? '–' : signedPercent(totals.mwr)}
-				</dd>
-			</div>
-		</dl>
-	</div>
+							<div class="grid gap-1.5 text-caption text-ink-secondary">
+								<p>
+									{t('investments.twrChartNote', {
+										weekly: weekly ? t('investments.weeklyNote') : ''
+									})}
+								</p>
+								{#if baselines.length > 0}
+									<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
+								{/if}
+								{#if sinceNote}
+									<p>{sinceNote}</p>
+								{/if}
+								{#if totals}
+									<dl class="mt-1 grid gap-1 border-t border-line pt-2 tabular-nums">
+										<div class="flex items-baseline justify-between gap-4">
+											<dt class="text-ink-muted">{t('investments.atTheStart')}</dt>
+											<dd class="font-medium text-ink">
+												<Amount value={totals.start} {currency} places={0} />
+											</dd>
+										</div>
+										<div class="flex items-baseline justify-between gap-4">
+											<dt class="text-ink-muted">{t('investments.netFlows')}</dt>
+											<dd class="font-medium text-ink">
+												<Amount value={totals.net_flows} {currency} places={0} sign />
+											</dd>
+										</div>
+										{#if totals.mwr != null}
+											<div class="flex items-baseline justify-between gap-4">
+												<dt class="text-ink-muted" title={mwrPer(totals)}>
+													{t('investments.colMwr')}
+												</dt>
+												<dd class={cn('font-medium', tone(totals.mwr, 1))} title={mwrPer(totals)}>
+													{signedPercent(totals.mwr)}
+												</dd>
+											</div>
+										{/if}
+									</dl>
+								{/if}
+							</div>
+						</Popover.Content>
+					</Popover.Portal>
+				</Popover.Root>
+			{/if}
+		{/snippet}
+	</HeroHeader>
 
 	<!-- Primary chart controls row: cleanly separated below hero balance on both desktop and mobile -->
 	<div class="mt-5 flex flex-wrap items-center justify-between gap-2">

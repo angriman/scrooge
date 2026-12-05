@@ -10,7 +10,15 @@ import {
 	YTD_KEY,
 	type LazyBreakdown
 } from '#lib/overview/lazy.js';
-import type { Attention, Month, NetWorth, NetWorthMonths, Overview } from '#lib/types.js';
+import type {
+	Attention,
+	Holdings,
+	InvestmentPensions,
+	Month,
+	NetWorth,
+	NetWorthMonths,
+	Overview
+} from '#lib/types.js';
 import { oneOf, pick } from '#lib/view.js';
 import type { PageLoad } from './$types';
 
@@ -74,6 +82,13 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	// reloads the page), and kept until the page loads again.
 	let ends: Promise<NetWorthMonths> | undefined;
 	const monthEnds = () => (ends ??= get<NetWorthMonths>(fetch, '/api/networth/months', whose));
+	// Full holdings & pensions details are loaded lazily on first click of a holding row on Overview
+	// so the side panel opens in place without navigating to Investments.
+	let heldCache: Promise<Holdings> | undefined;
+	const loadHoldings = () => (heldCache ??= get<Holdings>(fetch, '/api/holdings', whose));
+	let pensionsCache: Promise<InvestmentPensions> | undefined;
+	const loadPensions = () =>
+		(pensionsCache ??= get<InvestmentPensions>(fetch, '/api/pensions', whose));
 	return {
 		shown,
 		assets,
@@ -85,6 +100,8 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 		worthLoader,
 		monthLoader,
 		attention,
-		monthEnds
+		monthEnds,
+		loadHoldings,
+		loadPensions
 	};
 };
