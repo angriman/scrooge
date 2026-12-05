@@ -22,6 +22,35 @@ from scrooge.errors import ConfigError
 CurrencyDisplay = Literal["symbol", "code"]
 CURRENCY_DISPLAYS: tuple[CurrencyDisplay, ...] = ("symbol", "code")
 
+AssetPalette = Literal[
+    "classic",
+    "botanical",
+    "nordic",
+    "mineral",
+    "colorblind",
+    "quiet",
+]
+ASSET_PALETTES: tuple[AssetPalette, ...] = (
+    "classic",
+    "botanical",
+    "nordic",
+    "mineral",
+    "colorblind",
+    "quiet",
+)
+DEFAULT_ASSET_PALETTE: AssetPalette = "classic"
+DEFAULT_ASSET_COLOR_SLOTS: dict[str, int] = {
+    "Cash": 1,
+    "Bills": 2,
+    "Pillar 3a": 3,
+    "Pillar 2": 4,
+    "ETFs": 5,
+    "Funds": 6,
+    "Stocks": 7,
+    "Options": 8,
+}
+_ASSET_PALETTE_MAP: dict[str, AssetPalette] = {name: name for name in ASSET_PALETTES}
+
 _UI_KEYS = frozenset(
     {
         "currency_display",
@@ -29,6 +58,8 @@ _UI_KEYS = frozenset(
         "cashflow_salary_metrics",
         "securities_show_options",
         "investments_compare",
+        "asset_palette",
+        "asset_colors",
     }
 )
 
@@ -49,6 +80,8 @@ class UIPreferences:
     cashflow_salary_metrics: bool = True
     securities_show_options: bool = True
     investments_compare: tuple[str, ...] = ()
+    asset_palette: AssetPalette = DEFAULT_ASSET_PALETTE
+    asset_colors: tuple[tuple[str, int], ...] = ()
 
     def to_yaml(self) -> dict[str, object]:
         """Serialize preferences into a plain mapping suitable for `yaml.safe_dump`."""
@@ -60,7 +93,47 @@ class UIPreferences:
         }
         if self.investments_compare:
             data["investments_compare"] = list(self.investments_compare)
+        if self.asset_palette != DEFAULT_ASSET_PALETTE:
+            data["asset_palette"] = self.asset_palette
+        if self.asset_colors:
+            data["asset_colors"] = dict(self.asset_colors)
         return data
+
+
+def normalize_asset_palette(raw: object, *, where: str) -> AssetPalette:
+    """Validate an asset colour palette preset name."""
+    if isinstance(raw, str) and raw in _ASSET_PALETTE_MAP:
+        return _ASSET_PALETTE_MAP[raw]
+    allowed = ", ".join(ASSET_PALETTES)
+    msg = f"{where}: expected one of {allowed}, not {raw!r}"
+    raise ConfigError(msg)
+
+
+def normalize_asset_colors(
+    raw: object,
+    *,
+    where: str,
+) -> tuple[tuple[str, int], ...]:
+    """Validate per-asset swatch slot overrides (`1`-`8` of the active palette).
+
+    Entries matching an asset's default slot are dropped so `scrooge.yaml` only stores
+    overrides; the result is ordered canonically by `DEFAULT_ASSET_COLOR_SLOTS`.
+    """
+    if not isinstance(raw, Mapping):
+        msg = f"{where}: expected a mapping of asset type to swatch number (1-8)"
+        raise ConfigError(msg)
+    cleaned: dict[str, int] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or key not in DEFAULT_ASSET_COLOR_SLOTS:
+            allowed = ", ".join(DEFAULT_ASSET_COLOR_SLOTS)
+            msg = f"{where}: unknown asset type {key!r} (allowed: {allowed})"
+            raise ConfigError(msg)
+        if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= 8):
+            msg = f"{where}: {key}: expected swatch number 1-8, not {value!r}"
+            raise ConfigError(msg)
+        if value != DEFAULT_ASSET_COLOR_SLOTS[key]:
+            cleaned[key] = value
+    return tuple((name, cleaned[name]) for name in DEFAULT_ASSET_COLOR_SLOTS if name in cleaned)
 
 
 def normalize_compare_tickers(
@@ -116,12 +189,22 @@ def parse_ui(config: Mapping[str, object], path: Path) -> UIPreferences:
         raw.get("investments_compare", []),
         where=f"{path}: ui: investments_compare",
     )
+    palette = normalize_asset_palette(
+        raw.get("asset_palette", DEFAULT_ASSET_PALETTE),
+        where=f"{path}: ui: asset_palette",
+    )
+    colors = normalize_asset_colors(
+        raw.get("asset_colors", {}),
+        where=f"{path}: ui: asset_colors",
+    )
     return UIPreferences(
         currency_display=display,
         top_bar_selectors=top_bar,
         cashflow_salary_metrics=salary,
         securities_show_options=options,
         investments_compare=compare,
+        asset_palette=palette,
+        asset_colors=colors,
     )
 
 
@@ -333,6 +416,8 @@ class UIUpdate:
     cashflow_salary_metrics: bool | UnsetType = UNSET
     securities_show_options: bool | UnsetType = UNSET
     investments_compare: Sequence[str] | UnsetType = UNSET
+    asset_palette: AssetPalette | UnsetType = UNSET
+    asset_colors: Mapping[str, int] | UnsetType = UNSET
 
 
 def update_ui(path: Path, changes: UIUpdate) -> UIPreferences:
@@ -365,6 +450,16 @@ def update_ui(path: Path, changes: UIUpdate) -> UIPreferences:
                 list(current.investments_compare)
                 if isinstance(changes.investments_compare, UnsetType)
                 else list(changes.investments_compare)
+            ),
+            "asset_palette": (
+                current.asset_palette
+                if isinstance(changes.asset_palette, UnsetType)
+                else changes.asset_palette
+            ),
+            "asset_colors": (
+                dict(current.asset_colors)
+                if isinstance(changes.asset_colors, UnsetType)
+                else dict(changes.asset_colors)
             ),
         }
         updated = parse_ui({"ui": merged}, path)

@@ -1,3 +1,4 @@
+import type { AssetPalette } from '#lib/design/palettes.js';
 import type { CurrencyDisplay } from '#lib/format/currency.svelte.js';
 import type { Language } from '#lib/i18n/index.svelte.js';
 import type { Range } from '#lib/period.js';
@@ -31,6 +32,8 @@ export interface UIPreferences {
 	cashflow_salary_metrics: boolean;
 	securities_show_options: boolean;
 	investments_compare: string[];
+	asset_palette: AssetPalette;
+	asset_colors: Record<string, number>;
 	editable: boolean;
 }
 

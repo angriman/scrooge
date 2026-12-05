@@ -74,6 +74,8 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
         "cashflow_salary_metrics": True,
         "securities_show_options": True,
         "investments_compare": [],
+        "asset_palette": "classic",
+        "asset_colors": {},
         "editable": False,
     }
 
@@ -91,6 +93,8 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         cashflow_salary_metrics=False,
         securities_show_options=False,
         investments_compare=("sp500", "VTI"),
+        asset_palette="nordic",
+        asset_colors=(("ETFs", 3),),
     )
     app_client = TestClient(
         webapp.create_app(database, currency="CHF", config_path=cfg, ui=initial),
@@ -103,6 +107,8 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "cashflow_salary_metrics": False,
         "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
+        "asset_palette": "nordic",
+        "asset_colors": {"ETFs": 3},
         "editable": True,
     }
 
@@ -119,6 +125,8 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "cashflow_salary_metrics": True,
         "securities_show_options": True,
         "investments_compare": [],
+        "asset_palette": "classic",
+        "asset_colors": {},
         "editable": True,
     }
 

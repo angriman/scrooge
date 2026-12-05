@@ -672,6 +672,8 @@ _PREFERENCE_KEYS = frozenset(
         "cashflow_salary_metrics",
         "securities_show_options",
         "investments_compare",
+        "asset_palette",
+        "asset_colors",
     }
 )
 
@@ -686,46 +688,18 @@ def _preferences(request: Request) -> Response:
     )
 
 
-def _parse_preference_updates(sent: dict[str, object]) -> configfile.UIUpdate:
-    if not sent:
-        msg = "Send at least one preference to update."
-        raise _UnreadableError(msg)
-    unknown = sorted(key for key in sent if key not in _PREFERENCE_KEYS)
-    if unknown:
-        msg = f"Unknown preference(s): {', '.join(unknown)}."
-        raise _UnreadableError(msg)
-
-    display: configfile.CurrencyDisplay | configfile.UnsetType = configfile.UNSET
-    if "currency_display" in sent:
-        raw_display = sent["currency_display"]
-        if raw_display == "symbol":
-            display = "symbol"
-        elif raw_display == "code":
-            display = "code"
-        else:
-            msg = "Send 'currency_display' as 'symbol' or 'code'."
-            raise _UnreadableError(msg)
-
-    top_bar = _optional_bool(sent, "top_bar_selectors")
-    salary = _optional_bool(sent, "cashflow_salary_metrics")
-    options = _optional_bool(sent, "securities_show_options")
-
-    compare: tuple[str, ...] | configfile.UnsetType = configfile.UNSET
-    if "investments_compare" in sent:
-        try:
-            compare = configfile.normalize_compare_tickers(
-                sent["investments_compare"],
-                where="investments_compare",
-            )
-        except ConfigError as exc:
-            raise _UnreadableError(wire.sentence(exc)) from None
-    return configfile.UIUpdate(
-        currency_display=display,
-        top_bar_selectors=top_bar,
-        cashflow_salary_metrics=salary,
-        securities_show_options=options,
-        investments_compare=compare,
-    )
+def _optional_currency_display(
+    sent: dict[str, object],
+) -> configfile.CurrencyDisplay | configfile.UnsetType:
+    if "currency_display" not in sent:
+        return configfile.UNSET
+    raw = sent["currency_display"]
+    if raw == "symbol":
+        return "symbol"
+    if raw == "code":
+        return "code"
+    msg = "Send 'currency_display' as 'symbol' or 'code'."
+    raise _UnreadableError(msg)
 
 
 def _optional_bool(sent: dict[str, object], name: str) -> bool | configfile.UnsetType:
@@ -736,6 +710,49 @@ def _optional_bool(sent: dict[str, object], name: str) -> bool | configfile.Unse
         msg = f"Send '{name}' as true or false."
         raise _UnreadableError(msg)
     return value
+
+
+def _parse_preference_updates(sent: dict[str, object]) -> configfile.UIUpdate:
+    if not sent:
+        msg = "Send at least one preference to update."
+        raise _UnreadableError(msg)
+    unknown = sorted(key for key in sent if key not in _PREFERENCE_KEYS)
+    if unknown:
+        msg = f"Unknown preference(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+
+    compare: tuple[str, ...] | configfile.UnsetType = configfile.UNSET
+    palette: configfile.AssetPalette | configfile.UnsetType = configfile.UNSET
+    colors: dict[str, int] | configfile.UnsetType = configfile.UNSET
+    try:
+        if "investments_compare" in sent:
+            compare = configfile.normalize_compare_tickers(
+                sent["investments_compare"],
+                where="investments_compare",
+            )
+        if "asset_palette" in sent:
+            palette = configfile.normalize_asset_palette(
+                sent["asset_palette"],
+                where="asset_palette",
+            )
+        if "asset_colors" in sent:
+            colors = dict(
+                configfile.normalize_asset_colors(
+                    sent["asset_colors"],
+                    where="asset_colors",
+                )
+            )
+    except ConfigError as exc:
+        raise _UnreadableError(wire.sentence(exc)) from None
+    return configfile.UIUpdate(
+        currency_display=_optional_currency_display(sent),
+        top_bar_selectors=_optional_bool(sent, "top_bar_selectors"),
+        cashflow_salary_metrics=_optional_bool(sent, "cashflow_salary_metrics"),
+        securities_show_options=_optional_bool(sent, "securities_show_options"),
+        investments_compare=compare,
+        asset_palette=palette,
+        asset_colors=colors,
+    )
 
 
 async def _update_preferences(request: Request) -> Response:

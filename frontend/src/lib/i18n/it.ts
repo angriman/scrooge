@@ -1194,6 +1194,28 @@ export const it: Messages = {
 	'settings.themeLight': 'Chiaro',
 	'settings.themeHint':
 		'Salvato in questo browser. Sistema segue l’aspetto chiaro o scuro del dispositivo.',
+	'settings.paletteTitle': 'Colori degli asset',
+	'settings.paletteNote':
+		'Scegli una tavolozza di colori per patrimonio e investimenti e assegna un colore a ogni tipo di asset. Salvato in scrooge.yaml.',
+	'settings.palettePresetsLabel': 'Tavolozza colori',
+	'settings.paletteClassic': 'Classica',
+	'settings.paletteClassicNote': 'Cielo, ambra e viola',
+	'settings.paletteBotanical': 'Swiss Ledger',
+	'settings.paletteBotanicalNote': 'Ardesia, ottone e oliva',
+	'settings.paletteNordic': 'Nordic Ocean',
+	'settings.paletteNordicNote': 'Ghiaccio, sabbia e lilla',
+	'settings.paletteMineral': 'Warm Mineral',
+	'settings.paletteMineralNote': 'Ceruleo, oro e terracotta',
+	'settings.paletteColorblind': 'Alto contrasto',
+	'settings.paletteColorblindNote': 'Okabe–Ito accessibile',
+	'settings.paletteQuiet': 'Quiet Focus',
+	'settings.paletteQuietNote': 'Ardesia e pietra tenui',
+	'settings.assetColorsLabel': 'Colori per tipo di asset',
+	'settings.assetColorsHint':
+		'Scegli quale colore della tavolozza attiva assegnare a ciascun tipo di asset.',
+	'settings.assetColorsReset': 'Ripristina predefiniti',
+	'settings.assetColorGroupAria': 'Colore per {asset}',
+	'settings.assetColorOptionAria': 'Assegna il colore {slot} a {asset}',
 	'settings.preferencesTitle': 'Preferenze di visualizzazione',
 	'settings.preferencesNote':
 		'Condivise tra browser e dispositivi tramite scrooge.yaml. Le modifiche si applicano subito.',

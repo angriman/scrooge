@@ -51,17 +51,29 @@
 	--data-8: var(--coral-400);
 	--data-other: var(--navy-600);
 
-	/* Asset classes, grouped into three visual families (Card debt wears --loss):
-	 * cool blues for cash & short-term reserves, warm earth/gold for retirement pensions,
-	 * and stepped violet-to-plum for equities. */
-	--asset-cash: var(--sky-400);
-	--asset-bills: var(--cobalt-300);
-	--asset-pillar-3a: var(--amber-400);
-	--asset-pillar-2: var(--copper-400);
-	--asset-etfs: var(--violet-300);
-	--asset-funds: var(--orchid-400);
-	--asset-stocks: var(--plum-400);
-	--asset-options: var(--coral-400);
+	/* Asset palette slots (Classic default): cool blues for cash & short-term reserves,
+	 * warm earth/gold for retirement pensions, stepped violet-to-plum for equities, and coral
+	 * for options. Alternate palettes override `--palette-1`..`--palette-8` in `palettes.css`. */
+	--palette-1: var(--sky-400);
+	--palette-2: var(--cobalt-300);
+	--palette-3: var(--amber-400);
+	--palette-4: var(--copper-400);
+	--palette-5: var(--violet-300);
+	--palette-6: var(--orchid-400);
+	--palette-7: var(--plum-400);
+	--palette-8: var(--coral-400);
+
+	/* Asset classes (Card debt wears --loss): default slot mapping into the active palette.
+	 * User overrides in `scrooge.yaml` (`ui.asset_colors`) rebind individual `--asset-*` tokens
+	 * on `<html>` to another `var(--palette-N)`. */
+	--asset-cash: var(--palette-1);
+	--asset-bills: var(--palette-2);
+	--asset-pillar-3a: var(--palette-3);
+	--asset-pillar-2: var(--palette-4);
+	--asset-etfs: var(--palette-5);
+	--asset-funds: var(--palette-6);
+	--asset-stocks: var(--palette-7);
+	--asset-options: var(--palette-8);
 
 	/* Liquidity buckets: warm orange for Liquid (active/available funds) and neutral slate for
 	 * Frozen (locked/inaccessible funds), both distinct from every asset class. */

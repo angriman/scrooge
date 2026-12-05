@@ -34,6 +34,8 @@ class TestParseUI:
                     "cashflow_salary_metrics": False,
                     "securities_show_options": False,
                     "investments_compare": ["SP500", " vti ", "sp500", "60_40", "aapl", "VTI"],
+                    "asset_palette": "botanical",
+                    "asset_colors": {"ETFs": 3, "Cash": 1, "Stocks": 5},
                 }
             },
             path,
@@ -44,7 +46,12 @@ class TestParseUI:
             cashflow_salary_metrics=False,
             securities_show_options=False,
             investments_compare=("sp500", "VTI", "60_40", "AAPL"),
+            asset_palette="botanical",
+            # Cash: 1 matches its default slot so it is normalized out; order is canonical.
+            asset_colors=(("ETFs", 3), ("Stocks", 5)),
         )
+        assert parsed.to_yaml()["asset_palette"] == "botanical"
+        assert parsed.to_yaml()["asset_colors"] == {"ETFs": 3, "Stocks": 5}
 
     @pytest.mark.parametrize(
         ("ui_value", "match"),
@@ -67,6 +74,16 @@ class TestParseUI:
             ({"investments_compare": [""]}, "investments_compare"),
             ({"investments_compare": ["  "]}, "investments_compare"),
             ({"investments_compare": [123]}, "investments_compare"),
+            ({"asset_palette": "neon"}, "asset_palette"),
+            ({"asset_palette": 1}, "asset_palette"),
+            ({"asset_colors": ["ETFs"]}, "asset_colors"),
+            ({"asset_colors": None}, "asset_colors"),
+            ({"asset_colors": {"Card": 1}}, "unknown asset type"),
+            ({"asset_colors": {"Crypto": 2}}, "unknown asset type"),
+            ({"asset_colors": {"ETFs": 0}}, "swatch number 1-8"),
+            ({"asset_colors": {"ETFs": 9}}, "swatch number 1-8"),
+            ({"asset_colors": {"ETFs": True}}, "swatch number 1-8"),
+            ({"asset_colors": {"ETFs": "3"}}, "swatch number 1-8"),
         ],
     )
     def test_rejects_invalid_ui_configs(self, ui_value: object, match: str) -> None:

@@ -589,6 +589,8 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "cashflow_salary_metrics": True,
             "securities_show_options": True,
             "investments_compare": [],
+            "asset_palette": "classic",
+            "asset_colors": {},
             "editable": True,
         },
         "errors": [],
@@ -608,6 +610,8 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "cashflow_salary_metrics": True,
             "securities_show_options": True,
             "investments_compare": [],
+            "asset_palette": "classic",
+            "asset_colors": {},
             "editable": True,
         },
         "errors": [],
@@ -619,6 +623,8 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "cashflow_salary_metrics": False,
             "securities_show_options": False,
             "investments_compare": ["SP500", "vti", "sp500"],
+            "asset_palette": "mineral",
+            "asset_colors": {"ETFs": 3, "Cash": 1},
         },
         headers={"x-token": token},
     )
@@ -629,6 +635,8 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "cashflow_salary_metrics": False,
         "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
+        "asset_palette": "mineral",
+        "asset_colors": {"ETFs": 3},
         "editable": True,
     }
     assert second.json() == {"ui": expected_ui, "errors": []}
@@ -642,7 +650,20 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "cashflow_salary_metrics": False,
         "securities_show_options": False,
         "investments_compare": ["sp500", "VTI"],
+        "asset_palette": "mineral",
+        "asset_colors": {"ETFs": 3},
     }
+
+    # Resetting asset_colors to {} clears overrides while keeping the chosen palette.
+    cleared = client.post(
+        "/api/settings/preferences",
+        json={"asset_colors": {}},
+        headers={"x-token": token},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["ui"]["asset_palette"] == "mineral"
+    assert cleared.json()["ui"]["asset_colors"] == {}
+    assert "asset_colors" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))["ui"]
 
     # CSRF origin and X-Token checks return 403.
     assert (
@@ -674,6 +695,12 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         {"securities_show_options": "false"},
         {"investments_compare": "sp500"},
         {"investments_compare": [""]},
+        {"asset_palette": "neon"},
+        {"asset_palette": 1},
+        {"asset_colors": "ETFs"},
+        {"asset_colors": {"Card": 1}},
+        {"asset_colors": {"ETFs": 9}},
+        {"asset_colors": {"ETFs": True}},
     ):
         refused = client.post(
             "/api/settings/preferences",
