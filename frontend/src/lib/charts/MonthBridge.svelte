@@ -41,7 +41,7 @@ next to a net worth of hundreds of thousands; their figures are written over the
 		gain: 'var(--gain)',
 		loss: 'var(--loss)',
 		arrived: 'var(--ink-muted)',
-		other: 'var(--data-7)'
+		other: 'var(--ink-muted)'
 	} as const;
 </script>
 

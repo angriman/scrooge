@@ -252,6 +252,7 @@ export const en = {
 		'The history starts within this year, so how net worth moved since the start of the year is not known.',
 	'monthSection.saved': 'Saved',
 	'monthSection.savingsRate': 'Savings rate',
+	'monthSection.savingsRateDetailsAria': 'Savings rate: {rate}',
 	'monthSection.ofSalary': '{rate} of salary',
 	'monthSection.twelveMonthRate': '12-month rate',
 	'monthSection.twelveMonthRateTitle':

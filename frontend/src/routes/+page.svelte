@@ -531,6 +531,7 @@
 				onmode={onrecapMode}
 				{onmonth}
 				{cashFlowHref}
+				salaryMetrics={data.session.ui.cashflow_salary_metrics}
 				loading={monthLoading}
 				error={monthError}
 			/>

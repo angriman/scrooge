@@ -257,6 +257,7 @@ export const it: Messages = {
 		'Lo storico inizia in questo anno, quindi la variazione dall’inizio dell’anno non è nota.',
 	'monthSection.saved': 'Risparmiato',
 	'monthSection.savingsRate': 'Tasso di risparmio',
+	'monthSection.savingsRateDetailsAria': 'Tasso di risparmio: {rate}',
 	'monthSection.ofSalary': '{rate} dello stipendio',
 	'monthSection.twelveMonthRate': 'Tasso a 12 mesi',
 	'monthSection.twelveMonthRateTitle':

@@ -11,19 +11,14 @@ read as complete.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleDashed from '@lucide/svelte/icons/circle-dashed';
+	import { Popover } from 'bits-ui';
 	import { resolve } from '$app/paths';
 	import MonthBridge from '#lib/charts/MonthBridge.svelte';
 	import { addDays, dayOfYear, monthName } from '#lib/format/date.js';
-	import {
-		approximate,
-		difference,
-		percent,
-		percentOf,
-		signedPercent,
-		sum
-	} from '#lib/format/number.js';
+	import { approximate, difference, percentOf, signedPercent, sum } from '#lib/format/number.js';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { RecapMode } from '#lib/overview/lazy.js';
+	import { hasArrivedAccounts, savingsRateDetails } from '#lib/overview/monthRecap.js';
 	import type { MonthCategory, MonthRecap } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import ColumnHint from '#lib/ui/ColumnHint.svelte';
@@ -42,6 +37,8 @@ read as complete.
 		onmonth?: (month: string) => void;
 		/** Link target for the Spending card footer CTA (preserves owner/currency when supplied). */
 		cashFlowHref?: string;
+		/** Whether `% of salary` metrics are enabled (from `scrooge.yaml`). */
+		salaryMetrics?: boolean;
 		/** Whether an uncached month or YTD recap is currently being fetched. */
 		loading?: boolean;
 		/** Inline error message when a lazy recap fetch failed. */
@@ -54,6 +51,7 @@ read as complete.
 		onmode,
 		onmonth,
 		cashFlowHref = resolve('/cashflow'),
+		salaryMetrics = true,
 		loading = false,
 		error = null
 	}: Props = $props();
@@ -81,7 +79,8 @@ read as complete.
 			? t('monthSection.ytdTitle', { year: recap.first.slice(0, 4) })
 			: monthName(recap.month)
 	);
-	const showTwelveMonthRate = $derived(!(recap.ytd && recap.months >= 12 && recap.over));
+	const rateDetails = $derived(savingsRateDetails(recap, salaryMetrics));
+	const hasArrived = $derived(hasArrivedAccounts(recap));
 	const vsUsualTitle = $derived(
 		recap.ytd && recap.months > 1
 			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
@@ -219,7 +218,7 @@ read as complete.
 					<Amount value={recap.moved} currency={recap.currency} places={0} sign />
 				</p>
 			{/if}
-			<div class="flex-1">
+			<div class="flex flex-1 flex-col justify-center">
 				{#if recap.before !== null && recap.other !== null}
 					<MonthBridge
 						before={recap.before}
@@ -237,43 +236,107 @@ read as complete.
 					</p>
 				{/if}
 			</div>
-			<dl
-				class={cn(
-					'mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3',
-					showTwelveMonthRate ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
-				)}
+			<div
+				class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 text-small"
 			>
-				<div>
-					<dt class="text-caption text-ink-muted">{t('monthSection.saved')}</dt>
-					<dd class="text-title">
-						<Amount value={recap.saved} currency={recap.currency} places={0} />
-					</dd>
-				</div>
-				<div>
-					<dt class="text-caption text-ink-muted">{t('monthSection.savingsRate')}</dt>
-					<dd class="text-title">{recap.rate === null ? '–' : percent(recap.rate, 0)}</dd>
-					{#if recap.rate_salary !== null}
-						<dd class="text-caption text-ink-secondary">
-							{t('monthSection.ofSalary', { rate: percent(recap.rate_salary, 0) })}
-						</dd>
+				<span class="inline-flex flex-wrap items-center gap-x-1 text-ink-secondary">
+					<span>
+						{t('monthSection.saved')}:
+						<Amount
+							value={recap.saved}
+							currency={recap.currency}
+							places={0}
+							sign
+							class="ml-1 text-ink"
+						/>
+					</span>
+					{#if rateDetails}
+						<Popover.Root>
+							<Popover.Trigger
+								type="button"
+								aria-label={t('monthSection.savingsRateDetailsAria', { rate: rateDetails.rate })}
+								class="-mx-1.5 -my-2 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-mark px-1.5 text-ink-secondary tabular-nums underline decoration-line-strong decoration-dotted underline-offset-4 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:mx-0 sm:my-0 sm:min-h-0 sm:min-w-0 sm:px-0.5"
+							>
+								({rateDetails.rate})
+							</Popover.Trigger>
+							<Popover.Portal>
+								<Popover.Content
+									sideOffset={6}
+									collisionPadding={12}
+									align="start"
+									class="z-50 min-w-56 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+								>
+									<dl class="grid gap-2 text-caption tabular-nums">
+										<div class="flex items-baseline justify-between gap-4">
+											<dt class="text-ink-muted">{t('monthSection.savingsRate')}</dt>
+											<dd class="text-right">
+												<span class="font-medium text-ink">{rateDetails.rate}</span>
+												{#if rateDetails.salaryRate !== null}
+													<span class="block text-ink-secondary">
+														{t('monthSection.ofSalary', { rate: rateDetails.salaryRate })}
+													</span>
+												{/if}
+											</dd>
+										</div>
+										{#if rateDetails.twelveMonthRate !== null}
+											<div
+												class="flex items-baseline justify-between gap-4 border-t border-line pt-2"
+											>
+												<dt class="text-ink-muted">{t('monthSection.twelveMonthRate')}</dt>
+												<dd class="text-right">
+													<span class="font-medium text-ink">{rateDetails.twelveMonthRate}</span>
+													{#if rateDetails.twelveMonthSalaryRate !== null}
+														<span class="block text-ink-secondary">
+															{t('monthSection.ofSalaryYear', {
+																rate: rateDetails.twelveMonthSalaryRate
+															})}
+														</span>
+													{/if}
+												</dd>
+											</div>
+										{/if}
+									</dl>
+									{#if rateDetails.twelveMonthRate !== null}
+										<p
+											class="mt-2 border-t border-line pt-2 text-caption leading-relaxed text-ink-muted"
+										>
+											{t('monthSection.twelveMonthRateTitle')}
+										</p>
+									{/if}
+								</Popover.Content>
+							</Popover.Portal>
+						</Popover.Root>
 					{/if}
-				</div>
-				{#if showTwelveMonthRate}
-					<div>
-						<dt class="text-caption text-ink-muted" title={t('monthSection.twelveMonthRateTitle')}>
-							{t('monthSection.twelveMonthRate')}
-						</dt>
-						<dd class="text-title">
-							{recap.rate_year === null ? '–' : percent(recap.rate_year, 0)}
-						</dd>
-						{#if recap.rate_salary_year !== null}
-							<dd class="text-caption text-ink-secondary">
-								{t('monthSection.ofSalaryYear', { rate: percent(recap.rate_salary_year, 0) })}
-							</dd>
+				</span>
+				{#if hasArrived || recap.other !== null}
+					<span class="inline-flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-secondary">
+						{#if hasArrived}
+							<span>
+								{t('bridge.newAccounts')}:
+								<Amount
+									value={recap.arrived}
+									currency={recap.currency}
+									places={0}
+									sign
+									class="ml-1 text-ink"
+								/>
+							</span>
 						{/if}
-					</div>
+						{#if recap.other !== null}
+							<span>
+								{t('bridge.marketsAndOther')}:
+								<Amount
+									value={recap.other}
+									currency={recap.currency}
+									places={0}
+									sign
+									class="ml-1 text-ink"
+								/>
+							</span>
+						{/if}
+					</span>
 				{/if}
-			</dl>
+			</div>
 		</Panel>
 
 		<Panel title={t('monthSection.spendingTitle')} class="flex flex-col">
