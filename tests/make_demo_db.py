@@ -4,16 +4,19 @@
 
 `make dev-db` holds the fixtures: one month, enough to develop against. This one is for
 showing the app (the README's screenshots): the same invented people, Lukas and Anna Meier,
-with the 24 months before the current one written out as their statements would be, in each
-source's own format, and imported and committed through the services `scrooge import` and
-`scrooge commit` use, so that every balance reconciles as a real one must.
+with 24 months of history written out as their statements would be, in each source's own
+format, and imported and committed through the services `scrooge import` and `scrooge commit`
+use, so that every balance reconciles as a real one must. Two additional unimported months of
+synthetic statements are written under `to_import/<owner>/`, chained onto the committed balances
+and open positions, for testing the import flow.
 
 Lukas has a Migros EUR account his salary is paid into, Revolut for his card and an IBKR
-account that buys a world ETF in euros every month plus European and US stocks and equity,
-index, and futures options now and then; Anna has her own Migros EUR and Revolut accounts
-and a finpension 3a she pays into every month. Each half of the rent goes from each person's
-bank account. Every name, amount and price is invented: the closes and rates are random walks,
-the same on every run (`SEED`), and nothing connects (D9).
+account that buys a world ETF in euros every month plus European and US stocks and a mix of
+invented option strategies (naked puts, put and call credit spreads, 1x2 ratio spreads, covered
+calls, and multi-month LEAPS); Anna has her own Migros EUR and Revolut accounts and a
+finpension 3a she pays into every month. Each half of the rent goes from each person's bank
+account. Every name, amount and price is invented: the closes and rates are random walks, the
+same on every run (`SEED`), and nothing connects (D9).
 
 Like `make dev-db`, only a folder this script made is ever emptied, and never the real
 database's.
@@ -60,6 +63,8 @@ DATABASE = "scrooge.db"
 MARK = ".made-by-make-demo"
 CURRENCY = "EUR"
 MONTHS = 24
+IMPORT_MONTHS = 2
+TO_IMPORT = "to_import"
 SEED = 20261123
 CENT = Decimal("0.01")
 ITALIAN = [
@@ -147,7 +152,7 @@ def build(
     now = now or datetime.now(UTC)
     built = _files(folder)
     setup = importing.Setup([built.rules], built.instruments, _people(), {})
-    first = _month(now.date(), -MONTHS)
+    first = _month(now.date(), -(MONTHS + IMPORT_MONTHS))
     market = Market.walk(first - timedelta(days=7), now.date() - timedelta(days=1))
     scans = can_read_scans()
     if not scans:
@@ -155,7 +160,8 @@ def build(
     conn = db.connect(built.database)
     try:
         db.migrate(conn, now)
-        for owner, files in _statements(folder, first, market, scans=scans).items():
+        committed, pending = _statements(folder, first, market, scans=scans)
+        for owner, files in committed.items():
             _load(conn, built.database, owner, [files], setup=setup, now=now)
         refreshed = marketdata.refresh(
             conn,
@@ -168,10 +174,13 @@ def build(
         shown = overview.run(conn, currency=CURRENCY)
     finally:
         conn.close()
+    pending_count = sum(len(files) for files in pending.values())
     out.write(
         f"{_shown(built.database)}: {MONTHS} months for {' and '.join(OWNERS)}, "
         f"{refreshed.closes} closes and {refreshed.rates} rates; "
         f"net worth {shown.total:,.2f} {CURRENCY} on {shown.day}\n"
+        f"{_shown(folder / TO_IMPORT)}: {pending_count} unimported synthetic statements "
+        f"({IMPORT_MONTHS} next months) ready to test imports\n"
     )
     return Built(built.database, built.config, built.rules, built.instruments, scans)
 
@@ -209,9 +218,9 @@ def _month(day: date, shift: int) -> date:
     return date(index // 12, index % 12 + 1, 1)
 
 
-def _months(first: date) -> Iterator[tuple[date, date]]:
-    """The first and last day of each of the `MONTHS` months from `first`."""
-    for n in range(MONTHS):
+def _months(first: date, count: int = MONTHS) -> Iterator[tuple[date, date]]:
+    """The first and last day of each of `count` months from `first`."""
+    for n in range(count):
         start = _month(first, n)
         yield start, _month(first, n + 1) - timedelta(days=1)
 
@@ -274,38 +283,103 @@ def _walk(
 # ----------------------------------------------------------------------------- statements
 
 
-def _statements(folder: Path, first: date, market: Market, *, scans: bool) -> dict[str, list[Path]]:
-    """Each owner's statement files, written under `statements/<owner>/`."""
+def _statements(
+    folder: Path, first: date, market: Market, *, scans: bool
+) -> tuple[dict[str, list[Path]], dict[str, list[Path]]]:
+    """Each owner's committed statements under `statements/<owner>/` and unimported synthetic
+    statements for the next months under `to_import/<owner>/`."""
     draw = random.Random(SEED)  # noqa: S311  # invented figures, the same on every run
     lukas = Household("Lukas", draw, salary=Decimal(2450), opening=Decimal("2850.35"))
     anna = Household("Anna", draw, salary=Decimal(2050), opening=Decimal("2180.80"))
     ibkr = Broker(market)
     pension = Pension(market)
-    files: dict[str, list[Path]] = {owner: [] for owner in OWNERS}
+    committed: dict[str, list[Path]] = {owner: [] for owner in OWNERS}
+    pending: dict[str, list[Path]] = {owner: [] for owner in OWNERS}
     for owner in OWNERS:
         (folder / "statements" / owner).mkdir(parents=True)
+        (folder / TO_IMPORT / owner).mkdir(parents=True)
 
-    def write(owner: str, name: str, text: str) -> None:
-        path = folder / "statements" / owner / name
+    def write(bucket: dict[str, list[Path]], root: str, owner: str, name: str, text: str) -> None:
+        path = folder / root / owner / name
         path.write_text(text, encoding="utf-8")
-        files[owner].append(path)
+        bucket[owner].append(path)
 
-    for idx, (start, end) in enumerate(_months(first)):
+    all_months = list(_months(first, MONTHS + IMPORT_MONTHS))
+    for idx, (start, end) in enumerate(all_months[:MONTHS]):
         lukas.month(start, end, invest=Decimal(900))
         anna.month(start, end, pension=Decimal(220))
         pension.month(start, end, Decimal(205))
-        write("Lukas", f"Migros {start:%Y-%m}.csv", lukas.bank.statement(start, end))
-        write("Anna", f"Migros {start:%Y-%m}.csv", anna.bank.statement(start, end))
-        write("Lukas", f"IBKR {start:%Y-%m}.csv", ibkr.statement(idx, start, end, Decimal(900)))
-    write("Lukas", "Revolut.tsv", lukas.card.statement())
-    write("Anna", "Revolut.tsv", anna.card.statement())
-    write("Anna", "finpension.tsv", pension.statement())
+        write(
+            committed,
+            "statements",
+            "Lukas",
+            f"Migros {start:%Y-%m}.csv",
+            lukas.bank.statement(start, end),
+        )
+        write(
+            committed,
+            "statements",
+            "Anna",
+            f"Migros {start:%Y-%m}.csv",
+            anna.bank.statement(start, end),
+        )
+        write(
+            committed,
+            "statements",
+            "Lukas",
+            f"IBKR {start:%Y-%m}.csv",
+            ibkr.statement(idx, start, end, Decimal(900)),
+        )
+    write(committed, "statements", "Lukas", "Revolut.tsv", lukas.card.statement())
+    write(committed, "statements", "Anna", "Revolut.tsv", anna.card.statement())
+    write(committed, "statements", "Anna", "finpension.tsv", pension.statement())
     if scans:
         for name, source in SCANS["Anna"].items():
             path = folder / "statements" / "Anna" / name
             shutil.copy(FIXTURES / source / "certificate.pdf", path)
-            files["Anna"].append(path)
-    return files
+            committed["Anna"].append(path)
+
+    lukas_card_at = len(lukas.card.rows)
+    anna_card_at = len(anna.card.rows)
+    for idx, (start, end) in enumerate(all_months[MONTHS:], start=MONTHS):
+        lukas.month(start, end, invest=Decimal(900))
+        anna.month(start, end, pension=Decimal(220))
+        pension.month(start, end, Decimal(205))
+        write(
+            pending,
+            TO_IMPORT,
+            "Lukas",
+            f"Migros {start:%Y-%m}.csv",
+            lukas.bank.statement(start, end),
+        )
+        write(
+            pending, TO_IMPORT, "Anna", f"Migros {start:%Y-%m}.csv", anna.bank.statement(start, end)
+        )
+        write(
+            pending,
+            TO_IMPORT,
+            "Lukas",
+            f"IBKR {start:%Y-%m}.csv",
+            ibkr.statement(idx, start, end, Decimal(900)),
+        )
+        write(
+            pending,
+            TO_IMPORT,
+            "Lukas",
+            f"Revolut {start:%Y-%m}.tsv",
+            lukas.card.statement(lukas_card_at),
+        )
+        write(
+            pending,
+            TO_IMPORT,
+            "Anna",
+            f"Revolut {start:%Y-%m}.tsv",
+            anna.card.statement(anna_card_at),
+        )
+        lukas_card_at = len(lukas.card.rows)
+        anna_card_at = len(anna.card.rows)
+    write(pending, TO_IMPORT, "Anna", "finpension.tsv", pension.statement())
+    return committed, pending
 
 
 def _eur(value: float) -> Decimal:
@@ -393,9 +467,9 @@ class Card:
             f"{kind}\tCurrent\t{at}\t{at}\t{text}\t{amount}\t0\tEUR\tCOMPLETED\t{self.balance}"
         )
 
-    def statement(self) -> str:
+    def statement(self, since: int = 0) -> str:
         header = "Type\tProduct\tStarted Date\tCompleted Date\tDescription\tAmount\tFee\t"
-        return "\n".join([header + "Currency\tState\tBalance", *self.rows, ""])
+        return "\n".join([header + "Currency\tState\tBalance", *self.rows[since:], ""])
 
 
 # Where each person spends by card: the shop, how often in a month, and a typical amount.
@@ -552,41 +626,88 @@ class OptionLeg:
     right: Literal["C", "P"]
     multiplier: Decimal
     quantity: Decimal
+    open_day: date
     open_price: Decimal
     mark_price: Decimal
     close_price: Decimal | None
+    close_idx: int | None
     commission: Decimal
     conid: int
+    extrinsic: Decimal = Decimal(0)
 
 
-_DAX_SPREADS: Mapping[
+def _leaps_price(leg: OptionLeg, market: Market, day: date) -> Decimal:
+    spot = market.close(leg.underlying, day)
+    intrinsic = (
+        max(Decimal(0), spot - leg.strike)
+        if leg.right == "C"
+        else max(Decimal(0), leg.strike - spot)
+    )
+    total_days = max(1, (leg.expiry - leg.open_day).days)
+    rem_days = max(0, (leg.expiry - day).days)
+    decay = (Decimal(rem_days) / Decimal(total_days)).sqrt()
+    return max(Decimal("0.05"), (intrinsic + leg.extrinsic * decay).quantize(CENT))
+
+
+def _mark_on(leg: OptionLeg, market: Market, day: date) -> Decimal:
+    return _leaps_price(leg, market, day) if leg.extrinsic > 0 else leg.mark_price
+
+
+def _close_on(leg: OptionLeg, market: Market, day: date) -> Decimal | None:
+    return _leaps_price(leg, market, day) if leg.extrinsic > 0 else leg.close_price
+
+
+_DAX_PUT_CREDIT: Mapping[
     int, tuple[tuple[str, str, str | None], tuple[str, str, str | None], bool]
 ] = {
     1: (("42.00", "30.00", None), ("22.00", "14.00", None), False),
-    4: (("44.00", "26.00", "16.00"), ("24.00", "11.00", "6.00"), False),
     7: (("40.00", "54.00", "66.00"), ("21.00", "28.00", "34.00"), False),
-    10: (("46.00", "28.00", None), ("25.00", "12.00", None), False),
     13: (("43.00", "24.00", "14.00"), ("23.00", "10.00", "5.00"), False),
-    16: (("41.00", "52.00", "62.00"), ("22.00", "27.00", "32.00"), False),
     19: (("45.00", "27.00", None), ("24.00", "11.00", None), False),
-    22: (("44.00", "25.00", "13.00"), ("23.00", "10.00", "4.50"), False),
-    MONTHS - 1: (("41.20", "34.00", None), ("25.60", "20.00", None), True),
+    MONTHS + IMPORT_MONTHS - 1: (("41.20", "34.00", None), ("25.60", "20.00", None), True),
 }
-_ACME_OPTIONS: Mapping[int, tuple[Literal["C", "P"], int, int, str, str, str | None, bool]] = {
-    2: ("P", -1, -5, "2.60", "1.45", None, False),
-    5: ("C", 1, 5, "3.40", "4.25", "4.90", False),
-    9: ("C", -1, 5, "2.35", "3.10", "3.45", False),
-    12: ("C", 1, 5, "3.80", "2.90", "2.45", False),
-    15: ("P", -1, -5, "2.85", "1.50", None, False),
-    18: ("C", 1, 5, "3.60", "4.70", "5.40", False),
-    20: ("C", -1, 5, "2.50", "1.20", None, False),
-    MONTHS - 1: ("C", 1, 5, "4.20", "5.10", None, True),
+_DAX_CALL_CREDIT: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, str | None]]] = {
+    4: (("38.00", "22.00", "12.00"), ("18.00", "9.00", "4.00")),
+    10: (("41.00", "25.00", None), ("20.00", "10.00", None)),
+    16: (("37.00", "51.00", "62.00"), ("18.00", "26.00", "33.00")),
+    22: (("40.00", "23.00", "11.00"), ("19.00", "9.50", "4.00")),
 }
-_MES_OPTIONS: Mapping[int, tuple[str, str, str | None]] = {
+_DAX_PUT_RATIO: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, str | None]]] = {
+    6: (("44.00", "28.00", None), ("25.00", "13.00", None)),
+    15: (("46.00", "31.00", "19.00"), ("27.00", "16.00", "8.00")),
+    MONTHS - 1: (("45.00", "32.00", "21.00"), ("26.50", "17.50", "9.50")),
+}
+_EQUITY_SINGLES: Mapping[
+    int, tuple[str, str, str, Literal["C", "P"], int, int, str, str, str | None]
+] = {
+    2: ("ACME", "USD", "CBOE", "P", -1, -5, "2.60", "1.45", None),
+    5: ("ACME", "USD", "CBOE", "C", -1, 10, "2.15", "1.10", None),
+    8: ("VELO", "EUR", "DTB", "C", -1, 5, "1.85", "0.95", None),
+    12: ("ACME", "USD", "CBOE", "P", -1, -5, "2.70", "3.45", "3.85"),
+    17: ("VELO", "EUR", "DTB", "C", -1, 5, "2.05", "1.10", "0.70"),
+    18: ("ACME", "USD", "CBOE", "C", -1, 10, "2.40", "1.30", "0.75"),
+    20: ("ACME", "USD", "CBOE", "P", -1, -5, "2.80", "1.40", None),
+    MONTHS - 1: ("ACME", "USD", "CBOE", "C", -1, 10, "2.25", "1.35", None),
+    MONTHS: ("VELO", "EUR", "DTB", "C", -1, 5, "1.95", "1.05", None),
+}
+_GOOG_CALL_CREDIT: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, str | None]]] = {
+    9: (("3.20", "1.80", None), ("1.40", "0.65", None)),
+    17: (("3.50", "2.10", "1.10"), ("1.55", "0.80", "0.35")),
+    MONTHS: (("3.40", "1.95", "0.90"), ("1.50", "0.75", "0.30")),
+}
+_MES_NAKED_PUTS: Mapping[int, tuple[str, str, str | None]] = {
     3: ("38.00", "24.00", None),
     8: ("42.00", "29.00", "19.00"),
     14: ("36.00", "48.00", "56.00"),
     21: ("44.00", "26.00", None),
+}
+_MES_CALL_RATIO: Mapping[int, tuple[tuple[str, str, str | None], tuple[str, str, str | None]]] = {
+    11: (("48.00", "64.00", "72.00"), ("28.00", "44.00", "52.00")),
+    MONTHS: (("46.00", "29.00", None), ("26.00", "13.00", None)),
+}
+_LEAPS: Mapping[int, tuple[str, str, str, int, int, int | None, str]] = {
+    4: ("VELO", "EUR", "DTB", 5, 14, 14, "5.40"),
+    16: ("ACME", "USD", "CBOE", 0, 15, None, "6.80"),
 }
 
 
@@ -611,7 +732,11 @@ class Broker:
             )
         ]
         self.cash["EUR"] += deposit
-        to_close = [leg for leg in self.options.values() if start <= leg.expiry <= end]
+        to_close = [
+            leg
+            for leg in self.options.values()
+            if (leg.close_idx == idx) or (leg.close_idx is None and start <= leg.expiry <= end)
+        ]
         to_open = self._planned_options(idx, start)
         usd_pick = "ACME" if start.month % 4 == 1 else "GOOG" if start.month % 4 == 3 else ""
         forex = self._fx(start, usd_pick, to_close, to_open)
@@ -649,7 +774,7 @@ class Broker:
                     "Unrealized P/L %,Code"
                 ),
                 *self._positions(end),
-                *self._option_positions(),
+                *self._option_positions(end),
                 (
                     "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,"
                     "Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,"
@@ -697,66 +822,153 @@ class Broker:
         self.next_conid += 1
         return conid
 
+    def _make_leg(
+        self,
+        *,
+        category: str,
+        currency: str,
+        underlying: str,
+        exchange: str,
+        expiry: date,
+        strike: Decimal,
+        right: Literal["C", "P"],
+        multiplier: Decimal,
+        quantity: Decimal,
+        open_day: date,
+        prices_spec: tuple[str, str, str | None],
+        commission: Decimal,
+        close_idx: int | None = None,
+        extrinsic: Decimal = Decimal(0),
+    ) -> OptionLeg:
+        opened, mark, closed = prices_spec
+        return OptionLeg(
+            symbol=_option_symbol(underlying, expiry, strike, right),
+            category=category,
+            currency=currency,
+            underlying=underlying,
+            exchange=exchange,
+            expiry=expiry,
+            strike=strike,
+            right=right,
+            multiplier=multiplier,
+            quantity=quantity,
+            open_day=open_day,
+            open_price=Decimal(opened),
+            mark_price=Decimal(mark),
+            close_price=Decimal(closed) if closed is not None else None,
+            close_idx=close_idx,
+            commission=commission,
+            conid=self._new_conid(),
+            extrinsic=extrinsic,
+        )
+
     def _planned_options(self, idx: int, start: date) -> list[OptionLeg]:
+        open_day = start.replace(day=14)
+        return [
+            *self._dax_legs(idx, start, open_day),
+            *self._equity_legs(idx, start, open_day),
+            *self._mes_legs(idx, start, open_day),
+            *self._leaps_legs(idx, start, open_day),
+        ]
+
+    def _dax_legs(self, idx: int, start: date, open_day: date) -> list[OptionLeg]:
+        base = Decimal(21000 + (idx // 3) * 200)
+        specs: list[
+            tuple[date, Literal["C", "P"], Decimal, Decimal, tuple[str, str, str | None]]
+        ] = []
+        if idx in _DAX_PUT_CREDIT:
+            short_px, long_px, two_months = _DAX_PUT_CREDIT[idx]
+            expiry = _third_friday(_month(start, 2 if two_months else 1))
+            specs += [
+                (expiry, "P", Decimal(-1), base, short_px),
+                (expiry, "P", Decimal(1), base - Decimal(500), long_px),
+            ]
+        if idx in _DAX_CALL_CREDIT:
+            short_px, long_px = _DAX_CALL_CREDIT[idx]
+            expiry = _third_friday(_month(start, 1))
+            specs += [
+                (expiry, "C", Decimal(-1), base + Decimal(600), short_px),
+                (expiry, "C", Decimal(1), base + Decimal(1100), long_px),
+            ]
+        if idx in _DAX_PUT_RATIO:
+            long_px, short_px = _DAX_PUT_RATIO[idx]
+            expiry = _third_friday(_month(start, 1))
+            specs += [
+                (expiry, "P", Decimal(1), base, long_px),
+                (expiry, "P", Decimal(-2), base - Decimal(500), short_px),
+            ]
+        return [
+            self._make_leg(
+                category=_EQUITY_OPTIONS,
+                currency="EUR",
+                underlying="DAX",
+                exchange="DTB",
+                expiry=expiry,
+                strike=strike,
+                right=right,
+                multiplier=Decimal(5),
+                quantity=qty,
+                open_day=open_day,
+                prices_spec=px,
+                commission=Decimal("-2.00") * abs(qty),
+            )
+            for expiry, right, qty, strike, px in specs
+        ]
+
+    def _equity_legs(self, idx: int, start: date, open_day: date) -> list[OptionLeg]:
         legs: list[OptionLeg] = []
-        if idx in _DAX_SPREADS:
-            short_px, long_px, two_months = _DAX_SPREADS[idx]
-            expiry = _third_friday(_month(start, 2 if two_months else 1))
-            base = Decimal(21000 + (idx // 3) * 200)
-            for qty, strike, (opened, mark, closed) in (
-                (Decimal(-1), base, short_px),
-                (Decimal(1), base - Decimal(500), long_px),
-            ):
-                legs.append(
-                    OptionLeg(
-                        symbol=_option_symbol("DAX", expiry, strike, "P"),
-                        category=_EQUITY_OPTIONS,
-                        currency="EUR",
-                        underlying="DAX",
-                        exchange="DTB",
-                        expiry=expiry,
-                        strike=strike,
-                        right="P",
-                        multiplier=Decimal(5),
-                        quantity=qty,
-                        open_price=Decimal(opened),
-                        mark_price=Decimal(mark),
-                        close_price=Decimal(closed) if closed is not None else None,
-                        commission=Decimal("-2.00"),
-                        conid=self._new_conid(),
-                    )
-                )
-        if idx in _ACME_OPTIONS:
-            right, qty_int, offset, opened, mark, closed, two_months = _ACME_OPTIONS[idx]
-            expiry = _third_friday(_month(start, 2 if two_months else 1))
-            spot = self.market.close("ACME", start.replace(day=14))
-            strike = _nearest_five(spot) + Decimal(offset)
+        expiry = _third_friday(_month(start, 1))
+        if idx in _EQUITY_SINGLES:
+            sym, ccy, exch, right, qty_int, offset, opened, mark, closed = _EQUITY_SINGLES[idx]
+            strike = _nearest_five(self.market.close(sym, open_day)) + Decimal(offset)
             legs.append(
-                OptionLeg(
-                    symbol=_option_symbol("ACME", expiry, strike, right),
+                self._make_leg(
                     category=_EQUITY_OPTIONS,
-                    currency="USD",
-                    underlying="ACME",
-                    exchange="CBOE",
+                    currency=ccy,
+                    underlying=sym,
+                    exchange=exch,
                     expiry=expiry,
                     strike=strike,
                     right=right,
                     multiplier=Decimal(100),
                     quantity=Decimal(qty_int),
-                    open_price=Decimal(opened),
-                    mark_price=Decimal(mark),
-                    close_price=Decimal(closed) if closed is not None else None,
+                    open_day=open_day,
+                    prices_spec=(opened, mark, closed),
                     commission=Decimal("-1.05"),
-                    conid=self._new_conid(),
                 )
             )
-        if idx in _MES_OPTIONS:
-            opened, mark, closed = _MES_OPTIONS[idx]
-            expiry = _third_friday(_month(start, 1))
-            strike = Decimal(5700 + (idx // 4) * 100)
+        if idx in _GOOG_CALL_CREDIT:
+            short_px, long_px = _GOOG_CALL_CREDIT[idx]
+            base = _nearest_five(self.market.close("GOOG", open_day)) + Decimal(10)
+            for qty, strike, px in (
+                (Decimal(-1), base, short_px),
+                (Decimal(1), base + Decimal(10), long_px),
+            ):
+                legs.append(
+                    self._make_leg(
+                        category=_EQUITY_OPTIONS,
+                        currency="USD",
+                        underlying="GOOG",
+                        exchange="CBOE",
+                        expiry=expiry,
+                        strike=strike,
+                        right="C",
+                        multiplier=Decimal(100),
+                        quantity=qty,
+                        open_day=open_day,
+                        prices_spec=px,
+                        commission=Decimal("-1.05"),
+                    )
+                )
+        return legs
+
+    def _mes_legs(self, idx: int, start: date, open_day: date) -> list[OptionLeg]:
+        legs: list[OptionLeg] = []
+        expiry = _third_friday(_month(start, 1))
+        strike = Decimal(5700 + (idx // 4) * 100)
+        if idx in _MES_NAKED_PUTS:
             legs.append(
-                OptionLeg(
-                    symbol=_option_symbol("MES", expiry, strike, "P"),
+                self._make_leg(
                     category=_FUTURES_OPTIONS,
                     currency="USD",
                     underlying="MES",
@@ -766,24 +978,79 @@ class Broker:
                     right="P",
                     multiplier=Decimal(5),
                     quantity=Decimal(-1),
-                    open_price=Decimal(opened),
-                    mark_price=Decimal(mark),
-                    close_price=Decimal(closed) if closed is not None else None,
+                    open_day=open_day,
+                    prices_spec=_MES_NAKED_PUTS[idx],
                     commission=Decimal("-1.62"),
-                    conid=self._new_conid(),
                 )
             )
+        if idx in _MES_CALL_RATIO:
+            long_px, short_px = _MES_CALL_RATIO[idx]
+            for qty, leg_strike, px in (
+                (Decimal(1), strike + Decimal(200), long_px),
+                (Decimal(-2), strike + Decimal(350), short_px),
+            ):
+                legs.append(
+                    self._make_leg(
+                        category=_FUTURES_OPTIONS,
+                        currency="USD",
+                        underlying="MES",
+                        exchange="CME",
+                        expiry=expiry,
+                        strike=leg_strike,
+                        right="C",
+                        multiplier=Decimal(5),
+                        quantity=qty,
+                        open_day=open_day,
+                        prices_spec=px,
+                        commission=Decimal("-1.62") * abs(qty),
+                    )
+                )
         return legs
 
-    def _usd_option_outflow(
-        self, to_close: Sequence[OptionLeg], to_open: Sequence[OptionLeg]
+    def _leaps_legs(self, idx: int, start: date, open_day: date) -> list[OptionLeg]:
+        if idx not in _LEAPS:
+            return []
+        sym, ccy, exch, offset, months_out, close_idx, extrinsic_text = _LEAPS[idx]
+        expiry = _third_friday(_month(start, months_out))
+        spot = self.market.close(sym, open_day)
+        strike = _nearest_five(spot) + Decimal(offset)
+        extrinsic = Decimal(extrinsic_text)
+        intrinsic = max(Decimal(0), spot - strike)
+        opened = str((intrinsic + extrinsic).quantize(CENT))
+        return [
+            self._make_leg(
+                category=_EQUITY_OPTIONS,
+                currency=ccy,
+                underlying=sym,
+                exchange=exch,
+                expiry=expiry,
+                strike=strike,
+                right="C",
+                multiplier=Decimal(100),
+                quantity=Decimal(1),
+                open_day=open_day,
+                prices_spec=(opened, opened, opened),
+                commission=Decimal("-1.05"),
+                close_idx=close_idx,
+                extrinsic=extrinsic,
+            )
+        ]
+
+    def _option_outflow(
+        self,
+        currency: str,
+        start: date,
+        to_close: Sequence[OptionLeg],
+        to_open: Sequence[OptionLeg],
     ) -> Decimal:
+        close_day = start.replace(day=14)
         net = Decimal(0)
         for leg in to_close:
-            if leg.currency == "USD" and leg.close_price is not None:
-                net += leg.quantity * leg.multiplier * leg.close_price + leg.commission
+            price = _close_on(leg, self.market, close_day)
+            if leg.currency == currency and price is not None:
+                net += leg.quantity * leg.multiplier * price + leg.commission
         for leg in to_open:
-            if leg.currency == "USD":
+            if leg.currency == currency:
                 net += -(leg.quantity * leg.multiplier * leg.open_price) + leg.commission
         return max(Decimal(0), -net)
 
@@ -794,7 +1061,8 @@ class Broker:
         to_close: Sequence[OptionLeg],
         to_open: Sequence[OptionLeg],
     ) -> list[str]:
-        needed_usd = self._usd_option_outflow(to_close, to_open)
+        needed_usd = self._option_outflow("USD", start, to_close, to_open)
+        needed_eur = self._option_outflow("EUR", start, to_close, to_open)
         shortfall = max(Decimal(0), needed_usd + Decimal(40) - self.cash["USD"])
         if not usd_pick and shortfall <= 0:
             return []
@@ -812,7 +1080,8 @@ class Broker:
             if shortfall > 0
             else Decimal(0)
         )
-        max_affordable = ((self.cash["EUR"] - Decimal(250)) / eur_per_usd).quantize(
+        eur_reserve = needed_eur + Decimal(80)
+        max_affordable = ((self.cash["EUR"] - eur_reserve) / eur_per_usd).quantize(
             Decimal(1), ROUND_DOWN
         )
         dollars = min(max(regular, top_up), max_affordable)
@@ -830,21 +1099,22 @@ class Broker:
 
     def _close_options(self, start: date, to_close: Sequence[OptionLeg]) -> list[str]:
         rows: list[str] = []
+        close_day = start.replace(day=14)
         for leg in to_close:
             del self.options[leg.symbol]
             close_qty = -leg.quantity
-            if leg.close_price is None:
+            price = _close_on(leg, self.market, close_day)
+            if price is None:
                 rows.append(
                     f"Trades,Data,Order,{leg.category},{leg.currency},{leg.symbol},"
                     f'"{leg.expiry}, 16:00:00",{close_qty},0,0,0,0,0,0,0,0,C;Ep'
                 )
             else:
-                close_day = start.replace(day=14)
-                proceeds = -(close_qty * leg.multiplier * leg.close_price)
+                proceeds = -(close_qty * leg.multiplier * price)
                 self.cash[leg.currency] += proceeds + leg.commission
                 rows.append(
                     f"Trades,Data,Order,{leg.category},{leg.currency},{leg.symbol},"
-                    f'"{close_day}, 14:20:00",{close_qty},{leg.close_price},{leg.close_price},'
+                    f'"{close_day}, 14:20:00",{close_qty},{price},{price},'
                     f"{proceeds},{leg.commission},{-proceeds - leg.commission},0,0,0,C"
                 )
         return rows
@@ -919,15 +1189,16 @@ class Broker:
                 f"{(gain / cost * 100).quantize(CENT)},"
             )
 
-    def _option_positions(self) -> Iterator[str]:
+    def _option_positions(self, end: date) -> Iterator[str]:
         for leg in sorted(self.options.values(), key=lambda item: item.symbol):
+            mark = _mark_on(leg, self.market, end)
             cost = (leg.quantity * leg.multiplier * leg.open_price).quantize(CENT)
-            value = (leg.quantity * leg.multiplier * leg.mark_price).quantize(CENT)
+            value = (leg.quantity * leg.multiplier * mark).quantize(CENT)
             gain = value - cost
             pct = (gain / abs(cost) * 100).quantize(CENT)
             yield (
                 f"Open Positions,Data,Summary,{leg.category},{leg.currency},{leg.symbol},"
-                f"{leg.quantity},{leg.multiplier},{leg.open_price},{cost},{leg.mark_price},"
+                f"{leg.quantity},{leg.multiplier},{leg.open_price},{cost},{mark},"
                 f"{value},{gain},{pct},"
             )
 
