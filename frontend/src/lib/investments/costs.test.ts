@@ -1,7 +1,9 @@
 import { error } from '@sveltejs/kit';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
-import type { CostYear } from '#lib/types.js';
+import type { CostsReport, CostYear } from '#lib/types.js';
+import Costs from './Costs.svelte';
 import {
 	costsAnything,
 	costsOf,
@@ -157,5 +159,50 @@ describe('what investing costs', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('includes currency symbols in account parts when a currency is provided', () => {
+		setLanguage('en');
+		expect(parts({ commissions: '3.40', tax: '13.50', interest: '0.14' }, 'EUR')).toBe(
+			'commissions 3 €, tax withheld 14 €, interest charged 0.14 €'
+		);
+	});
+
+	it('renders the All years scope badge, Panel info trigger, currency symbol note, debit interest column, and mobile tax share', () => {
+		setLanguage('en');
+		const report: CostsReport = {
+			currency: 'EUR',
+			through: '2026-08-31',
+			years: [YEAR, { ...SO_FAR, interest: '9.00', total: '36.05' }],
+			totals: {
+				commissions: '13.40',
+				tax: '15.25',
+				interest: '9.00',
+				total: '37.65',
+				paid: '160.00',
+				tax_share: '9.5'
+			},
+			accounts: [
+				{
+					owner: 'Anna',
+					account: 'IBKR EUR',
+					name: 'IBKR EUR',
+					commissions: '13.40',
+					tax: '15.25',
+					interest: '9.00',
+					total: '37.65',
+					broker: true
+				}
+			]
+		};
+		const { body } = render(Costs, { props: { costs: report, owner: null } });
+		expect(body).toContain('in €: commissions, tax withheld, and debit interest');
+		expect(body).toContain('All years');
+		expect(body).toContain('aria-label="About investment costs"');
+		expect(body).toContain('Interest');
+		expect(body).toContain('9.5% of gross');
+		expect(body).toContain('title="Exact: 37.65 €"');
+		expect(body).toContain('commissions 13 €, tax withheld 15 €, interest charged 9 €');
+		expect(body).toContain('decoration-line-strong');
 	});
 });

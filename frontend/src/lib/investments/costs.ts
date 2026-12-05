@@ -2,7 +2,7 @@
 // first, what an account's cost is made of, and the transactions behind a figure.
 
 import { isHttpError } from '@sveltejs/kit';
-import { approximate, money, negate } from '#lib/format/number.js';
+import { approximate, currencySymbol, money, negate } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { Cost, CostsReport, CostYear } from '#lib/types.js';
 
@@ -23,9 +23,14 @@ export function hasInterest(costs: Pick<CostsReport, 'years'>): boolean {
 	return costs.years.some((year) => approximate(year.interest) !== 0);
 }
 
-/** What an account's cost is made of, in whole units: `commissions 3, tax withheld 14`, of
- * those it has anything of. More refunded than charged is said so: `commissions refunded 2`. */
-export function parts(cost: Pick<Cost, 'commissions' | 'tax'> & { interest?: string }): string {
+/** What an account's cost is made of, in whole units (or with currency symbol when `currency` is
+ * given): `commissions 3, tax withheld 14`, of those it has anything of. More refunded than
+ * charged is said so: `commissions refunded 2`. */
+export function parts(
+	cost: Pick<Cost, 'commissions' | 'tax'> & { interest?: string },
+	currency?: string
+): string {
+	const unit = currency ? ` ${currencySymbol(currency)}` : '';
 	return (
 		[
 			['costs.commissionsLower', cost.commissions],
@@ -38,8 +43,8 @@ export function parts(cost: Pick<Cost, 'commissions' | 'tax'> & { interest?: str
 			const name = t(key);
 			const places = Math.abs(approximate(amount)) < 1 ? 2 : 0;
 			return approximate(amount) < 0
-				? t('costs.partRefunded', { name, amount: money(negate(amount), places) })
-				: t('costs.partCharged', { name, amount: money(amount, places) });
+				? t('costs.partRefunded', { name, amount: `${money(negate(amount), places)}${unit}` })
+				: t('costs.partCharged', { name, amount: `${money(amount, places)}${unit}` });
 		})
 		.join(', ');
 }
