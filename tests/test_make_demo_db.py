@@ -105,7 +105,7 @@ def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
         ).fetchone()[0]
         held = portfolio.run(conn, currency="EUR")
         perf = portfolio_performance.run(conn, currency="EUR", range_="all")
-    assert {row[2] for row in instruments} == {"ACME", "DAX", "GOOG", "MES", "VELO"}
+    assert {row[2] for row in instruments} == {"AAPL", "DAX", "GOOG", "MES", "SAP"}
     assert {row[1] for row in instruments} == {"EUR", "USD"}
     assert {row[4] for row in instruments} == {"call", "put"}
     assert effects == {"open", "close"}
@@ -117,19 +117,19 @@ def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
     assert negative_cash == 0
     open_options = [p for p in held.positions if p.option is not None]
     assert len(open_options) == 4
-    assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
+    assert {p.option.underlying for p in open_options if p.option is not None} == {"AAPL", "DAX"}
     assert any(p.quantity == Decimal(-2) for p in open_options)
     assert any(p.quantity == Decimal(1) for p in open_options)
     holding_names = {s.name for s in perf.by_holding}
     assert {
-        "ACME",
-        "ACME options",
+        "AAPL",
+        "AAPL options",
         "DAX options",
         "GOOG",
         "GOOG options",
         "MES options",
-        "VELO",
-        "VELO options",
+        "SAP",
+        "SAP options",
     } <= holding_names
 
 
@@ -180,7 +180,7 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
     assert negative_cash == 0
     open_options = [p for p in held.positions if p.option is not None]
     assert len(open_options) == 3
-    assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
+    assert {p.option.underlying for p in open_options if p.option is not None} == {"AAPL", "DAX"}
 
 
 def test_the_same_on_every_run(tmp_path: Path) -> None:
