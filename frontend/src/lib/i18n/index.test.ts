@@ -216,6 +216,22 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Margin & Debt and Costs interest copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('debt.title')).toBe('Margin & Debt');
+		expect(t('debt.trailing12mBadge')).toBe('12m avg');
+		expect(t('costs.colInterest')).toBe('Interest');
+		expect(t('costs.interestChargedLower')).toBe('interest charged');
+
+		setLanguage('it');
+		expect(t('debt.title')).toBe('Margine e debito');
+		expect(t('debt.trailing12mBadge')).toBe('media 12m');
+		expect(t('costs.colInterest')).toBe('Interessi');
+		expect(t('costs.interestChargedLower')).toBe('interessi passivi');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

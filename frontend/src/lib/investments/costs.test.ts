@@ -2,12 +2,21 @@ import { error } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
 import type { CostYear } from '#lib/types.js';
-import { costsAnything, costsOf, newestFirst, parts, whyNot } from './costs.js';
+import {
+	costsAnything,
+	costsOf,
+	hasInterest,
+	INTEREST_CHARGED,
+	newestFirst,
+	parts,
+	whyNot
+} from './costs.js';
 
 const YEAR: CostYear = {
 	year: 2025,
 	commissions: '1.60',
 	tax: '0.00',
+	interest: '0.00',
 	total: '1.60',
 	paid: '80.00',
 	tax_share: '0.000',
@@ -19,6 +28,7 @@ const SO_FAR: CostYear = {
 	year: 2026,
 	commissions: '11.80',
 	tax: '15.25',
+	interest: '0.00',
 	total: '27.05',
 	last: '2026-08-31',
 	whole: false
@@ -34,6 +44,17 @@ describe('what investing costs', () => {
 	it('says what an account cost is made of', () => {
 		expect(parts({ commissions: '3.40', tax: '13.50' })).toBe('commissions 3, tax withheld 14');
 		expect(parts({ commissions: '0.00', tax: '1.75' })).toBe('tax withheld 2');
+		expect(parts({ commissions: '3.40', tax: '13.50', interest: '9.00' })).toBe(
+			'commissions 3, tax withheld 14, interest charged 9'
+		);
+		expect(parts({ commissions: '8.93', tax: '0.00', interest: '0.14' })).toBe(
+			'commissions 9, interest charged 0.14'
+		);
+	});
+
+	it('detects whether any year has non-zero debit interest', () => {
+		expect(hasInterest({ years: [YEAR, SO_FAR] })).toBe(false);
+		expect(hasInterest({ years: [YEAR, { ...SO_FAR, interest: '9.00' }] })).toBe(true);
 	});
 
 	it('says an account was refunded more commissions than it was charged', () => {
@@ -75,6 +96,33 @@ describe('what investing costs', () => {
 		expect(costsOf({ account: 'IBKR USD', owner: 'Anna', broker: true }, null).toString()).toBe(
 			'owner=Anna&account=IBKR+USD&kind=commission%2Ctax'
 		);
+		expect(
+			costsOf(
+				{ account: 'IBKR USD', owner: 'Anna', broker: true, hasInterest: true },
+				null
+			).toString()
+		).toBe('owner=Anna&account=IBKR+USD&kind=commission%2Ctax%2Cinterest');
+		expect(
+			costsOf(
+				{
+					account: 'IBKR CHF',
+					owner: 'Lukas',
+					broker: true,
+					hasInterest: true,
+					onlyInterest: true
+				},
+				null
+			).toString()
+		).toBe('owner=Lukas&account=IBKR+CHF&category=interest_charged');
+	});
+
+	it('opens broker debit interest for a year or every year', () => {
+		expect(costsOf({ category: INTEREST_CHARGED, year: 2026 }, 'Lukas').toString()).toBe(
+			'owner=Lukas&category=interest_charged&accounts=broker&from=2026&to=2026'
+		);
+		expect(costsOf({ category: INTEREST_CHARGED }, null).toString()).toBe(
+			'category=interest_charged&accounts=broker'
+		);
 	});
 
 	it('opens only the tax withheld of another account: its fees are no cost of investing', () => {
@@ -88,6 +136,9 @@ describe('what investing costs', () => {
 		setLanguage('it');
 		try {
 			expect(parts({ commissions: '3.40', tax: '13.50' })).toBe('commissioni 3, ritenute 14');
+			expect(parts({ commissions: '3.40', tax: '0.00', interest: '9.00' })).toBe(
+				'commissioni 3, interessi passivi 9'
+			);
 			expect(parts({ commissions: '-2.00', tax: '0.00' })).toBe('commissioni rimborsate 2');
 		} finally {
 			setLanguage('en');

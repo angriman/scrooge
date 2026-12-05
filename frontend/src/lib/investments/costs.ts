@@ -7,30 +7,39 @@ import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { Cost, CostsReport, CostYear } from '#lib/types.js';
 
 /** The categories the rows of a cost have, by their keys: commissions (`categories.FEES`),
- * and the tax withheld (`categories.WITHHOLDING_TAX`). */
+ * tax withheld (`categories.WITHHOLDING_TAX`), and debit interest (`categories.INTEREST_CHARGED`). */
 export const COMMISSIONS = 'fees';
 export const TAX = 'withholding_tax';
+export const INTEREST_CHARGED = 'interest_charged';
 
 /** The years of the table, newest first. */
 export function newestFirst(years: readonly CostYear[]): CostYear[] {
 	return [...years].reverse();
 }
 
+/** Whether any year has non-zero broker debit interest: hides the Interest column on unlevered
+ * portfolios so the table stays unchanged. */
+export function hasInterest(costs: Pick<CostsReport, 'years'>): boolean {
+	return costs.years.some((year) => approximate(year.interest) !== 0);
+}
+
 /** What an account's cost is made of, in whole units: `commissions 3, tax withheld 14`, of
  * those it has anything of. More refunded than charged is said so: `commissions refunded 2`. */
-export function parts(cost: Pick<Cost, 'commissions' | 'tax'>): string {
+export function parts(cost: Pick<Cost, 'commissions' | 'tax'> & { interest?: string }): string {
 	return (
 		[
 			['costs.commissionsLower', cost.commissions],
-			['costs.taxWithheldLower', cost.tax]
+			['costs.taxWithheldLower', cost.tax],
+			['costs.interestChargedLower', cost.interest ?? '0']
 		] as [MessageKey, string][]
 	)
 		.filter(([, amount]) => approximate(amount) !== 0)
 		.map(([key, amount]) => {
 			const name = t(key);
+			const places = Math.abs(approximate(amount)) < 1 ? 2 : 0;
 			return approximate(amount) < 0
-				? t('costs.partRefunded', { name, amount: money(negate(amount), 0) })
-				: t('costs.partCharged', { name, amount: money(amount, 0) });
+				? t('costs.partRefunded', { name, amount: money(negate(amount), places) })
+				: t('costs.partCharged', { name, amount: money(amount, places) });
 		})
 		.join(', ');
 }
@@ -46,28 +55,41 @@ export function whyNot(failed: unknown): string {
 	return failed instanceof Error ? `${failed.message}.` : '';
 }
 
-/** What a figure of the panel stands for: the commissions or the tax of a year, or of every
+/** What a figure of the panel stands for: commissions, tax, or debit interest of a year or every
  * year; or what one account cost, every year. */
 export type CostFigure =
-	| { category: typeof COMMISSIONS | typeof TAX; year?: number }
-	| { account: string; owner: string; broker: boolean };
+	| { category: typeof COMMISSIONS | typeof TAX | typeof INTEREST_CHARGED; year?: number }
+	| {
+			account: string;
+			owner: string;
+			broker: boolean;
+			hasInterest?: boolean;
+			onlyInterest?: boolean;
+	  };
 
-/** The filter of the rows behind a figure. Commissions are those of broker accounts, as the
- * panel counts them: a bank's fee is of the same category and kind. A broker's account opens
- * its commissions and its tax withheld; any other its tax withheld alone, which is all that
- * counts of it. An account opens the rows of its owner, a year those of the person shown. */
+/** The filter of the rows behind a figure. Commissions and debit interest are those of broker
+ * accounts, as the panel counts them. A broker's account opens its commissions and tax (plus
+ * interest when it has debit interest, or `category=interest_charged` alone when interest is its
+ * only cost); any other account opens its tax withheld alone. */
 export function costsOf(what: CostFigure, owner: string | null): URLSearchParams {
 	const query = new URLSearchParams();
 	const whose = 'account' in what ? what.owner : owner;
 	if (whose) query.set('owner', whose);
 	if ('account' in what) {
 		query.set('account', what.account);
-		if (what.broker) query.set('kind', 'commission,tax');
-		else query.set('category', TAX);
+		if (!what.broker) {
+			query.set('category', TAX);
+		} else if (what.onlyInterest) {
+			query.set('category', INTEREST_CHARGED);
+		} else {
+			query.set('kind', what.hasInterest ? 'commission,tax,interest' : 'commission,tax');
+		}
 		return query;
 	}
 	query.set('category', what.category);
-	if (what.category === COMMISSIONS) query.set('accounts', 'broker');
+	if (what.category === COMMISSIONS || what.category === INTEREST_CHARGED) {
+		query.set('accounts', 'broker');
+	}
 	if (what.year !== undefined) {
 		query.set('from', String(what.year));
 		query.set('to', String(what.year));

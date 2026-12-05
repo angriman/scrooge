@@ -222,6 +222,7 @@ def test_api_shares_market_and_valuation_across_tabs_and_owners(
         "/api/attention?currency=CHF&recurring=1",
         "/api/holdings?currency=CHF",
         "/api/pensions?currency=CHF",
+        "/api/debt?currency=CHF",
         "/api/performance?currency=CHF",
         "/api/portfolio-performance?currency=CHF",
         "/api/cashflow?currency=CHF",

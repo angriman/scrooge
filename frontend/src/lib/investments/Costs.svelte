@@ -1,9 +1,10 @@
 <!--
 @component
 What investing cost each calendar year, newest first: the brokers' commissions, the tax withheld
-from what investments paid, both together, and the tax as a part of what was paid; every year
-together; and each account, what cost the most first. Each figure opens its transactions. When
-the costs could not be loaded, the panel says why in their place.
+from what investments paid, broker debit interest (when non-zero), their total, and the tax as a
+part of what was paid; every year together; and each account, what cost the most first. Each
+figure opens its transactions. When the costs could not be loaded, the panel says why in their
+place.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
@@ -17,6 +18,8 @@ the costs could not be loaded, the panel says why in their place.
 		type CostFigure,
 		costsAnything,
 		costsOf,
+		hasInterest,
+		INTEREST_CHARGED,
 		newestFirst,
 		parts,
 		TAX
@@ -33,6 +36,7 @@ the costs could not be loaded, the panel says why in their place.
 	let { costs, unavailable = '', owner }: Props = $props();
 
 	const years = $derived(costs ? newestFirst(costs.years) : []);
+	const showInterest = $derived(costs ? hasInterest(costs) : false);
 	const href = (what: CostFigure) => `${resolve('/transactions')}?${costsOf(what, owner)}`;
 </script>
 
@@ -43,7 +47,7 @@ the costs could not be loaded, the panel says why in their place.
 		<a
 			href={href(what)}
 			class="-my-3 inline-flex min-h-11 min-w-10 items-center justify-end hover:underline sm:my-0 sm:inline sm:min-h-0 sm:min-w-0"
-			><Amount {value} places={0} /></a
+			><Amount {value} places={Math.abs(approximate(value)) < 1 ? 2 : 0} /></a
 		>
 	{/if}
 {/snippet}
@@ -51,7 +55,9 @@ the costs could not be loaded, the panel says why in their place.
 <Panel
 	class="mt-10"
 	title={t('costs.title')}
-	note={costs ? t('costs.note', { currency: costs.currency }) : undefined}
+	note={costs
+		? t(showInterest ? 'costs.noteWithInterest' : 'costs.note', { currency: costs.currency })
+		: undefined}
 >
 	{#if !costs}
 		<p class="text-body text-ink-secondary" role="status">
@@ -66,6 +72,9 @@ the costs could not be loaded, the panel says why in their place.
 					<th scope="col" class="pb-2 text-left font-normal">{t('costs.colYear')}</th>
 					<th scope="col" class="pb-2 text-right font-normal">{t('costs.colCommissions')}</th>
 					<th scope="col" class="pb-2 text-right font-normal">{t('costs.colTaxWithheld')}</th>
+					{#if showInterest}
+						<th scope="col" class="pb-2 text-right font-normal">{t('costs.colInterest')}</th>
+					{/if}
 					<th scope="col" class="pb-2 text-right font-normal">{t('overview.total')}</th>
 					<th scope="col" class="hidden pb-2 pl-3 text-right font-normal sm:table-cell"
 						>{t('costs.colTaxOfWhatPaid')}</th
@@ -85,6 +94,11 @@ the costs could not be loaded, the panel says why in their place.
 						<td class="py-3 text-right sm:py-2">
 							{@render figure(year.tax, { category: TAX, year: year.year })}
 						</td>
+						{#if showInterest}
+							<td class="py-3 text-right sm:py-2">
+								{@render figure(year.interest, { category: INTEREST_CHARGED, year: year.year })}
+							</td>
+						{/if}
 						<td class="py-3 text-right text-ink sm:py-2">
 							<Amount value={year.total} places={0} />
 						</td>
@@ -104,6 +118,11 @@ the costs could not be loaded, the panel says why in their place.
 						<td class="py-3 text-right sm:py-2"
 							>{@render figure(costs.totals.tax, { category: TAX })}</td
 						>
+						{#if showInterest}
+							<td class="py-3 text-right sm:py-2"
+								>{@render figure(costs.totals.interest, { category: INTEREST_CHARGED })}</td
+							>
+						{/if}
 						<td class="py-3 text-right text-ink sm:py-2">
 							<Amount value={costs.totals.total} places={0} />
 						</td>
@@ -119,9 +138,18 @@ the costs could not be loaded, the panel says why in their place.
 			<h3 class="mt-6 mb-1 text-small font-medium text-ink">{t('costs.byAccountEveryYear')}</h3>
 			<ul>
 				{#each costs.accounts as each (`${each.owner}/${each.account}`)}
+					{@const acctHasInterest = approximate(each.interest) !== 0}
+					{@const acctOnlyInterest =
+						acctHasInterest && approximate(each.commissions) === 0 && approximate(each.tax) === 0}
 					<li class="border-t border-line first:border-t-0">
 						<a
-							href={href({ account: each.account, owner: each.owner, broker: each.broker })}
+							href={href({
+								account: each.account,
+								owner: each.owner,
+								broker: each.broker,
+								hasInterest: acctHasInterest,
+								onlyInterest: acctOnlyInterest
+							})}
 							class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 py-2 text-small hover:bg-sunken dark:hover:bg-raised"
 						>
 							<span class="min-w-0">
@@ -136,7 +164,7 @@ the costs could not be loaded, the panel says why in their place.
 		{/if}
 
 		<p class="mt-4 max-w-prose text-caption text-ink-muted">
-			{t('costs.footnote')}
+			{t(showInterest ? 'costs.footnoteWithInterest' : 'costs.footnote')}
 		</p>
 	{/if}
 </Panel>
