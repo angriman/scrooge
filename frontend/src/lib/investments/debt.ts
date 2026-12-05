@@ -240,3 +240,16 @@ export function monthInterestForDay(
 	const key = dayIso.slice(0, 7);
 	return months.find((item) => item.month === key)?.interest ?? '0.00';
 }
+
+/** Quiet 2-line subtitle for a broker sub-account row: includes owner (in household view) and
+ * currency only when the account name does not already end with or contain that currency code. */
+export function debtAccountSubtitle(
+	row: Pick<DebtReport['accounts'][number], 'owner' | 'account' | 'currency'>,
+	people: boolean
+): string {
+	const parts: string[] = [];
+	if (people) parts.push(row.owner);
+	const hasCode = new RegExp(`\\b${row.currency}\\b`, 'i').test(row.account);
+	if (!hasCode) parts.push(row.currency);
+	return parts.join(' · ');
+}

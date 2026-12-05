@@ -216,15 +216,15 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
-	test('localizes Margin & Debt and Costs interest copy in EN and IT', () => {
+	test('localizes Margin debt and Costs interest copy in EN and IT', () => {
 		setLanguage('en');
-		expect(t('debt.title')).toBe('Margin & Debt');
+		expect(t('debt.title')).toBe('Margin debt');
 		expect(t('debt.trailing12mBadge')).toBe('12m avg');
 		expect(t('costs.colInterest')).toBe('Interest');
 		expect(t('costs.interestChargedLower')).toBe('interest charged');
 
 		setLanguage('it');
-		expect(t('debt.title')).toBe('Margine e debito');
+		expect(t('debt.title')).toBe('Debito a margine');
 		expect(t('debt.trailing12mBadge')).toBe('media 12m');
 		expect(t('costs.colInterest')).toBe('Interessi');
 		expect(t('costs.interestChargedLower')).toBe('interessi passivi');
