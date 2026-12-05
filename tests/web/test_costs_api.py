@@ -62,6 +62,7 @@ def test_each_year_and_account_is_sent_and_a_currency_without_a_rate_said(
             "year": 2025,
             "commissions": "1.60",
             "tax": "0.00",
+            "interest": "0.00",
             "total": "1.60",
             "paid": "80.00",
             "tax_share": "0",
@@ -72,9 +73,10 @@ def test_each_year_and_account_is_sent_and_a_currency_without_a_rate_said(
             "year": 2026,
             "commissions": "11.80",
             "tax": "15.25",
-            "total": "27.05",
-            "paid": "145.00",
-            "tax_share": wire.number(Decimal("15.25") / 145 * 100),
+            "interest": "9.00",
+            "total": "36.05",
+            "paid": "148.60",
+            "tax_share": wire.number(Decimal("15.25") / Decimal("148.60") * 100),
             "last": "2026-08-31",
             "whole": False,
         },
@@ -82,9 +84,10 @@ def test_each_year_and_account_is_sent_and_a_currency_without_a_rate_said(
     assert shown["totals"] == {
         "commissions": "13.40",
         "tax": "15.25",
-        "total": "28.65",
-        "paid": "225.00",
-        "tax_share": wire.number(Decimal("15.25") / 225 * 100),
+        "interest": "9.00",
+        "total": "37.65",
+        "paid": "228.60",
+        "tax_share": wire.number(Decimal("15.25") / Decimal("228.60") * 100),
     }
     assert shown["accounts"][0] == {
         "owner": OWNER,
@@ -93,7 +96,8 @@ def test_each_year_and_account_is_sent_and_a_currency_without_a_rate_said(
         "broker": True,
         "commissions": "3.40",
         "tax": "13.50",
-        "total": "16.90",
+        "interest": "9.00",
+        "total": "25.90",
     }
 
 
@@ -114,6 +118,14 @@ def test_transactions_can_be_cut_to_broker_accounts(client: TestClient) -> None:
     sent = client.get("/api/transactions", params=params).json()
     assert sent["errors"] == []
     assert {row["account"] for row in sent["rows"]} == {"IBKR USD", "IBKR GBP", "Finpension"}
+    interest_params = {
+        "owner": OWNER,
+        "category": categories.INTEREST_CHARGED,
+        "accounts": "broker",
+    }
+    charged = client.get("/api/transactions", params=interest_params).json()
+    assert charged["errors"] == []
+    assert [(row["account"], row["amount"]) for row in charged["rows"]] == [("IBKR USD", "-10")]
     refused = client.get("/api/transactions", params={"accounts": "savings"})
     assert refused.status_code == 400
     assert refused.json()["errors"] == ["'savings' is not broker, bank or card accounts."]
@@ -125,6 +137,7 @@ def test_the_panel_links_to_the_categories_by_their_keys() -> None:
     written = COSTS_TS.read_text()
     assert f"COMMISSIONS = '{categories.FEES}'" in written
     assert f"TAX = '{categories.WITHHOLDING_TAX}'" in written
+    assert f"INTEREST_CHARGED = '{categories.INTEREST_CHARGED}'" in written
 
 
 def test_a_field_that_cannot_be_read_is_refused(client: TestClient) -> None:

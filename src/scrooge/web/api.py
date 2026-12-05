@@ -42,6 +42,7 @@ from scrooge import (
     context,
     costbasis,
     costs,
+    debt,
     holding_detail,
     holding_returns,
     holds,
@@ -2262,6 +2263,42 @@ def _networth_months(request: Request) -> Response:
     )
 
 
+def _debt(request: Request) -> Response:
+    """Broker margin debt, leverage, gross debit interest, and effective APR over `range` in
+    `currency`. Sub-accounts in a currency without a stored FX rate are left out, each such
+    currency said in `errors`."""
+    asked = forms.performance_view(_asked(request))
+    if asked.errors:
+        return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
+
+    def compute(conn: sqlite3.Connection) -> debt.Debt:
+        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        counted = _counted_rows(request, conn, asked.owner, stamp)
+        return debt.from_valued(
+            conn,
+            prepared,
+            currency=asked.currency,
+            range_=asked.range,
+            counted_rows=counted,
+        )
+
+    with db.reading(request.app.state.database) as conn:
+        try:
+            shown = _cached(
+                request,
+                ("debt", asked.owner, asked.currency, asked.range),
+                lambda: compute(conn),
+                stamp,
+            )
+        except query.QueryError as exc:
+            return _refused((wire.sentence(exc),))
+    errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
+    if shown.left_out:
+        errors.append(f"Left out for want of a rate: {', '.join(shown.left_out)}.")
+    return JSONResponse({"debt": wire.debt_report(shown), "errors": errors})
+
+
 def _pensions(request: Request) -> Response:
     """The pension accounts of `owner`, or of everyone, in `currency`: what each is worth and
     how it changed. Accounts with a currency without a rate are left out, each such currency
@@ -2322,6 +2359,7 @@ routes = [
     Route("/portfolio-performance", _portfolio_performance, name="api_portfolio_performance"),
     Route("/prices", _fetch_prices, methods=["POST"], name="api_prices"),
     Route("/costs", _costs, name="api_costs"),
+    Route("/debt", _debt, name="api_debt"),
     Route("/recurring", _recurring, name="api_recurring"),
     Route("/recurring/dismiss", _dismiss_recurring, methods=["POST"], name="api_recurring_dismiss"),
     Route("/recurring/restore", _restore_recurring, methods=["POST"], name="api_recurring_restore"),

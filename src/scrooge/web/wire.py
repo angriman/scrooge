@@ -26,6 +26,7 @@ from scrooge import (
     classification,
     configfile,
     costs,
+    debt,
     holding_returns,
     holds,
     importing,
@@ -1400,7 +1401,49 @@ def _cost(cost: costs.Cost) -> JSON:
     return {
         "commissions": number(cost.commissions),
         "tax": number(cost.tax),
+        "interest": number(cost.interest),
         "total": number(cost.total),
+    }
+
+
+def debt_report(shown: debt.Debt) -> JSON:
+    """Broker margin debt, leverage, gross debit interest, and effective APR over a range."""
+    return {
+        "currency": shown.currency,
+        "range": shown.range,
+        "first": day(shown.first),
+        "last": day(shown.last),
+        "active": shown.active,
+        "current_debt": number(shown.current_debt),
+        "gross_securities": number(shown.gross_securities),
+        "net_broker_cash": number(shown.net_broker_cash),
+        "net_broker_equity": number(shown.net_broker_equity),
+        "ltv": _percent(shown.ltv),
+        "leverage": number(shown.leverage),
+        "interest_paid": number(shown.interest_paid),
+        "interest_trailing_12m": number(shown.interest_trailing_12m),
+        "apr": _percent(shown.apr),
+        "apr_trailing": shown.apr_trailing,
+        "daily": [
+            {"day": point.day.isoformat(), "debt": number(point.debt)} for point in shown.daily
+        ],
+        "months": [
+            {"month": item.month, "interest": number(item.interest)} for item in shown.months
+        ],
+        "accounts": [
+            {
+                "owner": row.owner,
+                "account": row.account,
+                "currency": row.currency,
+                "current_debt_native": number(row.current_debt_native),
+                "current_debt": number(row.current_debt),
+                "interest_native": number(row.interest_native),
+                "interest": number(row.interest),
+                "apr": _percent(row.apr),
+                "apr_trailing": row.apr_trailing,
+            }
+            for row in shown.accounts
+        ],
     }
 
 

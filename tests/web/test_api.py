@@ -11,12 +11,12 @@ import pytest
 from starlette.testclient import TestClient
 
 from scrooge import build, categories, configfile, networth, overview, settings, staging
-from scrooge.models import Holding, Kind, OptionContract
+from scrooge.models import CashBalance, Holding, Kind, OptionContract
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
 from scrooge.web import wire
-from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, txn
+from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, statement, txn
 from tests.test_income import SALARY, salaries
 from tests.test_networth import (
     NOW,
@@ -1792,3 +1792,90 @@ def test_manual_cost_basis_api_requires_login_when_password_protected(database: 
             headers={"x-token": app.state.token},
         )
         assert resp.status_code == 401
+
+
+def test_debt_api_returns_metrics_errors_and_refuses_invalid_params(tmp_path: Path) -> None:
+    path = tmp_path / "debt.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    stmts = [
+        statement(
+            "ibkr",
+            [
+                txn(
+                    "-30",
+                    date=date(2026, 2, 3),
+                    account="IBKR CHF",
+                    currency="CHF",
+                    kind=Kind.INTEREST,
+                    category=categories.INTEREST,
+                    source_file="ibkr_q1.csv",
+                    source_ref="d1",
+                ),
+                txn(
+                    "-5",
+                    date=date(2026, 2, 3),
+                    account="IBKR GBP",
+                    currency="GBP",
+                    kind=Kind.INTEREST,
+                    category=categories.INTEREST,
+                    source_file="ibkr_q1.csv",
+                    source_ref="d2",
+                ),
+            ],
+            [
+                CashBalance("IBKR CHF", "CHF", Decimal(-2000), Decimal(-2030)),
+                CashBalance("IBKR GBP", "GBP", Decimal(-100), Decimal(-105)),
+            ],
+            filename="ibkr_q1.csv",
+            month=date(2026, 1, 1),
+            end=date(2026, 3, 31),
+        )
+    ]
+    staging.stage(
+        conn,
+        batch(*stmts, owner=OWNER, month=date(2026, 1, 1), end=date(2026, 3, 31)),
+        NOW,
+    )
+    staging.commit(conn, owner=OWNER, now=NOW)
+    conn.close()
+
+    api_client = TestClient(
+        webapp.create_app(path, clock=lambda: NOW, currency="CHF"), base_url=SITE
+    )
+    res = api_client.get("/api/debt", params={"owner": OWNER, "currency": "CHF", "range": "ytd"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["errors"] == [
+        "No exchange rate is stored for GBP.",
+        f"Left out for want of a rate: IBKR GBP ({OWNER}).",
+    ]
+    shown = body["debt"]
+    assert shown["active"] is True
+    assert shown["currency"] == "CHF"
+    assert shown["range"] == "ytd"
+    assert (shown["first"], shown["last"]) == ("2026-01-01", "2026-03-31")
+    assert shown["current_debt"] == "2030.00"
+    assert shown["interest_paid"] == "30.00"
+    assert shown["apr_trailing"] is False
+    assert shown["apr"] is not None
+    assert len(shown["daily"]) == 90
+    assert shown["months"] == [
+        {"month": "2026-01", "interest": "0.00"},
+        {"month": "2026-02", "interest": "30.00"},
+        {"month": "2026-03", "interest": "0.00"},
+    ]
+    assert len(shown["accounts"]) == 1
+    assert shown["accounts"][0]["account"] == "IBKR CHF"
+    assert shown["accounts"][0]["currency"] == "CHF"
+
+    # Short range flips apr_trailing to True
+    short = api_client.get("/api/debt", params={"owner": OWNER, "currency": "CHF", "range": "1m"})
+    assert short.status_code == 200
+    assert short.json()["debt"]["apr_trailing"] is True
+
+    # Invalid parameters return 400
+    for bad in ({"owner": "Nobody"}, {"currency": "ZZZ"}, {"range": "9y"}):
+        refused = api_client.get("/api/debt", params=bad)
+        assert refused.status_code == 400
+        assert refused.json()["errors"]

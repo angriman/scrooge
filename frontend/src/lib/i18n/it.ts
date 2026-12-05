@@ -663,22 +663,55 @@ export const it: Messages = {
 
 	'costs.commissionsLower': 'commissioni',
 	'costs.taxWithheldLower': 'ritenute',
+	'costs.interestChargedLower': 'interessi passivi',
 	'costs.partRefunded': '{name} rimborsate {amount}',
 	'costs.partCharged': '{name} {amount}',
 	'costs.title': 'Costi',
 	'costs.note': 'Costi annuali d’investimento in {currency}: commissioni e ritenute',
+	'costs.noteWithInterest':
+		'Costi annuali d’investimento in {currency}: commissioni, ritenute e interessi passivi',
 	'costs.unavailablePrefix': 'Costi non disponibili: {why}',
 	'costs.unavailableDefault': 'impossibile caricare i dati.',
 	'costs.empty': 'Nessuna commissione o ritenuta.',
 	'costs.colYear': 'Anno',
 	'costs.colCommissions': 'Commissioni',
 	'costs.colTaxWithheld': 'Ritenute',
+	'costs.colInterest': 'Interessi',
 	'costs.colTaxOfWhatPaid': 'Ritenute sui proventi',
 	'costs.soFar': 'finora',
 	'costs.allYears': 'Tutti gli anni',
 	'costs.byAccountEveryYear': 'Per conto, tutti gli anni',
 	'costs.footnote':
 		'Le commissioni includono quelle di broker e conti previdenziali; le spese bancarie della stessa categoria sono escluse. È indicata anche l’aliquota delle ritenute sui proventi lordi dell’anno. I movimenti in valute prive di tasso di cambio sono comunque visibili nei dettagli.',
+	'costs.footnoteWithInterest':
+		'Commissioni e interessi passivi includono quelli addebitati sui conti broker (oltre alle spese previdenziali); spese bancarie e interessi di scoperto bancario sono esclusi. È indicata anche l’aliquota delle ritenute sui proventi lordi dell’anno. I movimenti in valute prive di tasso di cambio sono comunque visibili nei dettagli.',
+
+	'debt.title': 'Margine e debito',
+	'debt.note':
+		'Indebitamento a margine e interessi passivi sui conti broker in {currency}, al {date}',
+	'debt.currentDebt': 'Debito a margine',
+	'debt.ltv': 'LTV',
+	'debt.ltvTitle': 'Debito a margine attuale diviso per i titoli lordi sui conti broker',
+	'debt.leverage': 'Leva',
+	'debt.leverageTitle': 'Titoli lordi sui conti broker divisi per il patrimonio netto sui broker',
+	'debt.interestPaid': 'Interessi pagati',
+	'debt.effectiveApr': 'Tasso effettivo',
+	'debt.trailing12mBadge': 'media 12m',
+	'debt.trailing12mTitle':
+		'Tasso effettivo degli ultimi 12 mesi usato perché i periodi brevi risentono dell’addebito mensile posticipato',
+	'debt.chartAria': 'Saldo giornaliero del debito a margine e interessi mensili lordi pagati',
+	'debt.legendDebt': 'Debito giornaliero',
+	'debt.legendInterest': 'Interessi mensili',
+	'debt.readoutDebt': 'Debito',
+	'debt.readoutMonthInterest': 'Interessi {month}',
+	'debt.colAccount': 'Conto',
+	'debt.colDebt': 'Debito attuale',
+	'debt.colInterest': 'Interessi pagati',
+	'debt.colApr': 'Tasso effettivo',
+	'debt.footnote':
+		'Calcolato per singolo sottoconto valutario broker senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi.',
+	'debt.footnoteTrailing':
+		'Calcolato per singolo sottoconto valutario broker senza compensare liquidità positiva e debito in valute diverse; carte e scoperti bancari sono esclusi. Poiché i broker addebitano gli interessi passivi a fine mese, sui periodi inferiori a 60 giorni il tasso effettivo usa la media degli ultimi 12 mesi.',
 
 	'pensions.typedFor': 'inserito al {date}',
 	'pensions.certificateOf': 'certificato del {date}',
