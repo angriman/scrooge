@@ -7,7 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from scrooge import importing, networth, overview, portfolio, portfolio_performance, staging
+from scrooge import (
+    costs,
+    debt,
+    importing,
+    networth,
+    overview,
+    portfolio,
+    portfolio_performance,
+    staging,
+)
 from scrooge.storage import db
 from tests import make_demo_db, make_dev_db
 
@@ -100,9 +109,26 @@ def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
             "FROM positions p JOIN instruments i ON i.id = p.instrument_id "
             "WHERE i.type = 'option' GROUP BY i.id HAVING count(DISTINCT p.date) >= 8"
         ).fetchall()
-        negative_cash = conn.execute(
-            "SELECT count(*) FROM balances WHERE amount_nano < 0"
+        negative_non_margin = conn.execute(
+            "SELECT count(*) FROM balances b JOIN accounts a ON a.id = b.account_id "
+            "WHERE b.amount_nano < 0 AND a.name != 'IBKR USD'"
         ).fetchone()[0]
+        credit_currencies = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT currency FROM transactions "
+                "WHERE kind = 'interest' AND amount_nano > 0"
+            )
+        }
+        debit_currencies = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT currency FROM transactions "
+                "WHERE kind = 'interest' AND amount_nano < 0"
+            )
+        }
+        margin = debt.run(conn, currency="EUR", range_="1y")
+        cost_report = costs.run(conn, currency="EUR")
         held = portfolio.run(conn, currency="EUR")
         perf = portfolio_performance.run(conn, currency="EUR", range_="all")
     assert {row[2] for row in instruments} == {"ACME", "DAX", "GOOG", "MES", "VELO"}
@@ -114,7 +140,20 @@ def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
     assert ratio_legs > 0
     assert len(leaps_snapshots) == 2
     assert all(distinct_prices > 1 for _, _, distinct_prices in leaps_snapshots)
-    assert negative_cash == 0
+    assert negative_non_margin == 0
+    assert credit_currencies == {"EUR", "USD"}
+    assert debit_currencies == {"USD"}
+    assert margin.active
+    assert margin.current_debt > Decimal(0)
+    assert margin.interest_paid > Decimal(0)
+    assert margin.ltv is not None
+    assert Decimal(0) < margin.ltv < Decimal("0.5")
+    assert margin.leverage is not None
+    assert margin.leverage > Decimal(1)
+    assert margin.apr is not None
+    assert Decimal("0.03") < margin.apr < Decimal("0.10")
+    assert any(a.account == "IBKR USD" and a.currency == "USD" for a in margin.accounts)
+    assert cost_report.totals.interest > Decimal(0)
     open_options = [p for p in held.positions if p.option is not None]
     assert len(open_options) == 4
     assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
@@ -169,15 +208,19 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
             "SELECT min(period_start), max(period_end), count(*), count(committed_at) "
             "FROM statement_files"
         ).fetchone()
-        negative_cash = conn.execute(
-            "SELECT count(*) FROM balances WHERE amount_nano < 0"
+        negative_non_margin = conn.execute(
+            "SELECT count(*) FROM balances b JOIN accounts a ON a.id = b.account_id "
+            "WHERE b.amount_nano < 0 AND a.name != 'IBKR USD'"
         ).fetchone()[0]
+        margin = debt.run(conn, currency="EUR", range_="1y")
         held = portfolio.run(conn, currency="EUR")
     finally:
         conn.close()
     assert span[:2] == ("2024-08-01", "2026-09-30")
     assert span[2] == span[3]
-    assert negative_cash == 0
+    assert negative_non_margin == 0
+    assert margin.active
+    assert margin.current_debt > Decimal(0)
     open_options = [p for p in held.positions if p.option is not None]
     assert len(open_options) == 3
     assert {p.option.underlying for p in open_options if p.option is not None} == {"ACME", "DAX"}
