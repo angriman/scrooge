@@ -502,7 +502,7 @@ with a segmented toggle between:
 						<Popover.Trigger
 							aria-label={t('investments.twrInfoAria')}
 							title={t('investments.twrInfoAria')}
-							class="-my-2 inline-flex size-10 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink sm:my-0 sm:size-6"
+							class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:size-6"
 						>
 							<Info class="size-3.5" aria-hidden="true" />
 						</Popover.Trigger>
@@ -699,7 +699,7 @@ with a segmented toggle between:
 									<Popover.Trigger
 										aria-label={t('investments.perfNotesAria')}
 										title={t('investments.perfNotesAria')}
-										class="inline-flex size-11 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink sm:size-7"
+										class="inline-flex size-11 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:size-7"
 									>
 										<Info class="size-3.5" aria-hidden="true" />
 									</Popover.Trigger>

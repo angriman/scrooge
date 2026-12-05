@@ -70,4 +70,38 @@ describe('canonical person and stable entity colour maps', () => {
 		expect(first.get('VELO')).not.toBe('var(--asset-stocks)');
 		expect(first.get('VELO')).toMatch(/^var\(--data-\d+\)$/);
 	});
+
+	it('reserves colliding --data-* slots when semantic tokens are claimed in Pass 1', () => {
+		const extras = ['Alpha', 'Beta', 'Delta', 'Epsilon', 'Gamma', 'Zeta'];
+		const prefs = new Map([
+			['Pillar 3a', assetColor('Pillar 3a')],
+			['Cash', assetColor('Cash')],
+			['Options', assetColor('Options')]
+		]);
+		const colors = stableColorMap(['Pillar 3a', 'Cash', 'Options', ...extras], prefs);
+
+		expect(colors.get('Pillar 3a')).toBe('var(--asset-pillar-3a)');
+		expect(colors.get('Cash')).toBe('var(--asset-cash)');
+		expect(colors.get('Options')).toBe('var(--asset-options)');
+
+		const extraColors = extras.map((key) => colors.get(key));
+		expect(extraColors).not.toContain('var(--data-2)');
+		expect(extraColors).not.toContain('var(--data-3)');
+		expect(extraColors).not.toContain('var(--data-8)');
+		expect(extraColors).toEqual([
+			'var(--data-1)',
+			'var(--data-4)',
+			'var(--data-5)',
+			'var(--data-6)',
+			'var(--data-7)',
+			'var(--data-other)'
+		]);
+
+		const withFrozen = stableColorMap(
+			['Frozen', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'],
+			new Map([['Frozen', liquidityColor('Frozen')]])
+		);
+		expect(withFrozen.get('Frozen')).toBe('var(--liquidity-frozen)');
+		expect([...withFrozen.values()]).not.toContain('var(--data-7)');
+	});
 });
