@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setLanguage, t } from '#lib/i18n/index.svelte.js';
 import {
 	applyAssetPalette,
 	ASSET_CSS_VAR,
@@ -7,11 +8,15 @@ import {
 	DEFAULT_ASSET_PALETTE,
 	DEFAULT_ASSET_SLOTS,
 	effectiveAssetSlot,
+	getActiveAssetColors,
+	getActiveAssetPalette,
 	isPaletteSlot,
 	PALETTE_META,
 	PALETTE_SLOTS,
 	paletteSlotColor,
+	paletteSwatchNameKey,
 	parseAssetPalette,
+	sharedSlotPeers,
 	withAssetSlot
 } from './palettes.js';
 
@@ -94,5 +99,59 @@ describe('asset colour palettes and per-asset slot assignments', () => {
 		expect(applyAssetPalette('classic', {}, root)).toBe('classic');
 		expect(dataset.palette).toBe('classic');
 		expect(props.size).toBe(0);
+	});
+
+	it('isolates custom root applications from global active palette state', () => {
+		const { root } = fakeRoot();
+		applyAssetPalette('classic', {});
+		expect(getActiveAssetPalette()).toBe('classic');
+		expect(getActiveAssetColors()).toEqual({});
+
+		applyAssetPalette('mineral', { Cash: 4 }, root);
+		expect(getActiveAssetPalette()).toBe('classic');
+		expect(getActiveAssetColors()).toEqual({});
+
+		try {
+			applyAssetPalette('mineral', { Cash: 4, Bills: 2 });
+			expect(getActiveAssetPalette()).toBe('mineral');
+			expect(getActiveAssetColors()).toEqual({ Cash: 4 });
+		} finally {
+			applyAssetPalette('classic', {});
+		}
+	});
+
+	it('detects shared palette slots across two or more assets', () => {
+		const none = sharedSlotPeers({});
+		for (const asset of ASSET_ORDER) {
+			expect(none[asset]).toEqual([]);
+		}
+
+		const pair = sharedSlotPeers({ Cash: 2 });
+		expect(pair.Cash).toEqual(['Bills']);
+		expect(pair.Bills).toEqual(['Cash']);
+		expect(pair.ETFs).toEqual([]);
+
+		const triple = sharedSlotPeers({ Cash: 5, Stocks: 5 });
+		expect(triple.Cash).toEqual(['ETFs', 'Stocks']);
+		expect(triple.ETFs).toEqual(['Cash', 'Stocks']);
+		expect(triple.Stocks).toEqual(['Cash', 'ETFs']);
+		expect(triple.Bills).toEqual([]);
+	});
+
+	it('provides 8 distinct localized swatch names for every preset in EN and IT', () => {
+		try {
+			for (const lang of ['en', 'it'] as const) {
+				setLanguage(lang);
+				for (const palette of ASSET_PALETTES) {
+					const names = PALETTE_SLOTS.map((slot) => t(paletteSwatchNameKey(palette, slot)));
+					for (const name of names) {
+						expect(name.trim().length, `${lang} ${palette}`).toBeGreaterThan(0);
+					}
+					expect(new Set(names).size, `${lang} ${palette} unique swatch names`).toBe(8);
+				}
+			}
+		} finally {
+			setLanguage('en');
+		}
 	});
 });

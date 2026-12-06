@@ -11,6 +11,8 @@ buttons, and an optional footer slot.
 		leading?: Snippet;
 		/** Vertical alignment between `leading` and main content (default `'baseline'`). */
 		align?: 'baseline' | 'center';
+		/** Stack `actions` onto its own full-width row below `sm` (mobile), keeping desktop inline. */
+		stackActions?: boolean;
 		children: Snippet;
 		actions?: Snippet;
 		footer?: Snippet;
@@ -20,6 +22,7 @@ buttons, and an optional footer slot.
 	let {
 		leading,
 		align = 'baseline',
+		stackActions = false,
 		children,
 		actions,
 		footer,
@@ -41,7 +44,12 @@ buttons, and an optional footer slot.
 			<div class="min-w-0 flex-1">{@render children()}</div>
 		</div>
 		{#if actions}
-			<div class="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+			<div
+				class={cn(
+					'flex max-w-full min-w-0 flex-wrap items-center gap-1',
+					stackActions ? 'basis-full sm:ml-auto sm:basis-auto' : 'ml-auto'
+				)}
+			>
 				{@render actions()}
 			</div>
 		{/if}

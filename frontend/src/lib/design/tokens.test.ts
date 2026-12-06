@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ASSET_PALETTES, PALETTE_SLOTS } from './palettes.js';
+import {
+	ASSET_PALETTES,
+	LIQUIDITY_DATA_COLLISIONS,
+	PALETTE_SLOT_DATA_COLLISIONS,
+	PALETTE_SLOTS,
+	type LiquidityToken,
+	type PaletteSlot
+} from './palettes.js';
 
 const paletteCss = readFileSync(new URL('./tokens/palette.css', import.meta.url), 'utf8');
 const nightCss = readFileSync(new URL('./tokens/night.css', import.meta.url), 'utf8');
@@ -239,4 +246,47 @@ describe('selectable asset colour palettes in palettes.css', () => {
 			});
 		}
 	}
+
+	it('keeps PALETTE_SLOT_DATA_COLLISIONS and LIQUIDITY_DATA_COLLISIONS in exact sync with palettes.css', () => {
+		for (const paletteId of ASSET_PALETTES) {
+			const actualSlots: Partial<Record<PaletteSlot, PaletteSlot>> = {};
+			const actualLiquidity: Partial<Record<LiquidityToken, PaletteSlot>> = {};
+
+			for (const theme of THEMES) {
+				const block = parsePaletteBlock(palettesCss, paletteId, theme.name === 'Alpine');
+				const merged = new Map([...theme.vars, ...block]);
+				const hex = (token: string) => resolveHex(token, merged, paletteVars);
+				const dataByHex = new Map<string, PaletteSlot>(
+					DATA_SLOTS.map((token, index) => [hex(token), (index + 1) as PaletteSlot])
+				);
+
+				for (const slot of PALETTE_SLOTS) {
+					const match = dataByHex.get(hex(`--palette-${slot}`));
+					if (match) {
+						if (actualSlots[slot] !== undefined) {
+							expect(actualSlots[slot], `${paletteId} slot ${slot}`).toBe(match);
+						}
+						actualSlots[slot] = match;
+					}
+				}
+
+				for (const token of LIQUIDITY_TOKENS as readonly LiquidityToken[]) {
+					const match = dataByHex.get(hex(token));
+					if (match) {
+						if (actualLiquidity[token] !== undefined) {
+							expect(actualLiquidity[token], `${paletteId} ${token}`).toBe(match);
+						}
+						actualLiquidity[token] = match;
+					}
+				}
+			}
+
+			expect(PALETTE_SLOT_DATA_COLLISIONS[paletteId], `${paletteId} slot collisions`).toEqual(
+				actualSlots
+			);
+			expect(LIQUIDITY_DATA_COLLISIONS[paletteId], `${paletteId} liquidity collisions`).toEqual(
+				actualLiquidity
+			);
+		}
+	});
 });

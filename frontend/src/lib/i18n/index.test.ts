@@ -232,6 +232,46 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Appearance presets, Bonds, compact currency labels, and Italian cash flow wording', () => {
+		setLanguage('en');
+		expect(t('asset.Bonds')).toBe('Bonds');
+		expect(t('settings.currencyDisplaySymbol')).toBe('Symbols');
+		expect(t('settings.currencyDisplayCode')).toBe('ISO codes');
+		expect(t('settings.paletteNote')).not.toContain('scrooge.yaml');
+		expect(t('settings.assetColorOptionAria', { color: 'Sky', asset: 'Cash' })).toBe(
+			'Assign Sky to Cash'
+		);
+		expect(t('settings.assetColorSharedWith', { assets: 'Bills' })).toBe('Shared with Bills');
+
+		setLanguage('it');
+		expect(t('asset.Bonds')).toBe('Obbligazioni');
+		expect(t('settings.currencyDisplaySymbol')).toBe('Simboli');
+		expect(t('settings.currencyDisplayCode')).toBe('Codici ISO');
+		expect(t('settings.paletteClassic')).toBe('Classica');
+		expect(t('settings.paletteBotanical')).toBe('Registro svizzero');
+		expect(t('settings.paletteNordic')).toBe('Oceano nordico');
+		expect(t('settings.paletteMineral')).toBe('Minerale caldo');
+		expect(t('settings.paletteColorblind')).toBe('Alto contrasto');
+		expect(t('settings.paletteQuiet')).toBe('Focus discreto');
+		expect(t('settings.paletteTitle')).toBe('Colori delle attività');
+		expect(t('settings.paletteNote')).not.toContain('scrooge.yaml');
+		expect(t('settings.paletteNote')).not.toMatch(/\basset\b/i);
+		expect(t('settings.assetColorsLabel')).toBe('Colori per tipo di attività');
+		expect(t('settings.assetColorsHint')).not.toMatch(/\basset\b/i);
+		expect(t('settings.assetColorOptionAria', { color: 'Cielo', asset: 'Liquidità' })).toBe(
+			'Assegna Cielo a Liquidità'
+		);
+		expect(t('settings.assetColorSharedWith', { assets: 'Buoni del Tesoro' })).toBe(
+			'Condiviso con Buoni del Tesoro'
+		);
+		expect(t('settings.cashflowSalaryLabel')).toContain('Flussi di cassa');
+		expect(t('settings.cashflowSalaryLabel')).not.toContain('Flusso di cassa');
+		expect(t('settings.cashflowSalaryHint')).toContain('Flussi di cassa');
+		expect(t('settings.cashflowSalaryHint')).not.toContain('Flusso di cassa');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

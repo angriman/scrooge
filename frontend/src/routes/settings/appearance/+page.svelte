@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import { RadioGroup } from 'bits-ui';
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
@@ -8,9 +10,12 @@
 		applyAssetPalette,
 		ASSET_ORDER,
 		effectiveAssetSlot,
+		isPaletteSlot,
 		PALETTE_META,
 		PALETTE_SLOTS,
 		paletteSlotColor,
+		paletteSwatchNameKey,
+		sharedSlotPeers,
 		withAssetSlot,
 		type AssetPalette,
 		type AssignableAsset,
@@ -26,20 +31,37 @@
 		type ThemePreference
 	} from '#lib/theme.svelte.js';
 	import type { UIPreferences } from '#lib/types.js';
+	import Button from '#lib/ui/Button.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import type { PageProps } from './$types';
 
+	type EditableUI = Pick<
+		UIPreferences,
+		| 'currency_display'
+		| 'top_bar_selectors'
+		| 'cashflow_salary_metrics'
+		| 'securities_show_options'
+		| 'asset_palette'
+		| 'asset_colors'
+	>;
+	type UIPatch = Partial<EditableUI>;
+
 	let { data }: PageProps = $props();
 
-	const ui = $derived(data.session.ui);
-	const editable = $derived(ui.editable);
+	let pendingPatch = $state<UIPatch>({});
+	const ui = $derived<UIPreferences>({ ...data.session.ui, ...pendingPatch });
+	const editable = $derived(data.session.ui.editable);
 	let saving = $state(false);
 	let problem = $state<{ area: 'palette' | 'prefs'; message: string } | null>(null);
 
+	let queuedPatch: UIPatch | null = null;
+	let queuedArea: 'palette' | 'prefs' = 'prefs';
+
 	const hasCustomColors = $derived(Object.keys(ui.asset_colors).length > 0);
+	const sharedPeers = $derived(sharedSlotPeers(ui.asset_colors));
 
 	const themeOptions = $derived([
 		{ value: 'system' as const, label: t('settings.themeSystem') },
@@ -66,78 +88,104 @@
 		setThemePreference(chosen);
 	}
 
-	async function updatePreference(
-		area: 'palette' | 'prefs',
-		patch: Partial<
-			Pick<
-				UIPreferences,
-				| 'currency_display'
-				| 'top_bar_selectors'
-				| 'cashflow_salary_metrics'
-				| 'securities_show_options'
-				| 'asset_palette'
-				| 'asset_colors'
-			>
-		>
-	) {
-		if (!editable || saving) return;
+	function applyDom(target: UIPreferences) {
+		setCurrencyDisplay(target.currency_display);
+		applyAssetPalette(target.asset_palette, target.asset_colors);
+	}
+
+	async function flushPreferences() {
 		saving = true;
 		problem = null;
+		let syncedUi: UIPreferences = data.session.ui;
+		let dirtyServer = false;
 		try {
-			const done = await send<{ ui: UIPreferences }>(
-				'/api/settings/preferences',
-				patch,
-				data.session.token
-			);
-			if (!done.ok) {
-				const message = errorMessage(done);
-				if (message) problem = { area, message };
-				return;
+			while (queuedPatch) {
+				while (queuedPatch) {
+					const batch = queuedPatch;
+					const area = queuedArea;
+					queuedPatch = null;
+					const done = await send<{ ui: UIPreferences }>(
+						'/api/settings/preferences',
+						batch,
+						data.session.token
+					);
+					if (!done.ok) {
+						queuedPatch = null;
+						applyDom(syncedUi);
+						const message = errorMessage(done);
+						if (message) problem = { area, message };
+						if (dirtyServer) {
+							pendingPatch = { ...syncedUi };
+							await invalidateAll();
+						}
+						pendingPatch = {};
+						return;
+					}
+					syncedUi = done.sent.ui;
+					dirtyServer = true;
+				}
+				if (dirtyServer) {
+					applyDom(syncedUi);
+					await invalidateAll();
+					dirtyServer = false;
+					if (queuedPatch) {
+						applyDom(ui);
+					}
+				}
 			}
-			setCurrencyDisplay(done.sent.ui.currency_display);
-			applyAssetPalette(done.sent.ui.asset_palette, done.sent.ui.asset_colors);
-			await invalidateAll();
+			pendingPatch = {};
 		} finally {
 			saving = false;
 		}
 	}
 
+	function updatePreference(area: 'palette' | 'prefs', patch: UIPatch) {
+		if (!editable) return;
+		const nextPatch = { ...pendingPatch, ...patch };
+		pendingPatch = nextPatch;
+		applyDom({ ...data.session.ui, ...nextPatch });
+		queuedPatch = queuedPatch ? { ...queuedPatch, ...patch } : { ...patch };
+		queuedArea = area;
+		if (saving) return;
+		void flushPreferences();
+	}
+
 	function chooseCurrencyDisplay(chosen: CurrencyDisplay) {
 		if (chosen === ui.currency_display) return;
-		void updatePreference('prefs', { currency_display: chosen });
+		updatePreference('prefs', { currency_display: chosen });
 	}
 
 	function chooseTopBarSelectors(chosen: 'show' | 'hide') {
 		const next = chosen === 'show';
 		if (next === ui.top_bar_selectors) return;
-		void updatePreference('prefs', { top_bar_selectors: next });
+		updatePreference('prefs', { top_bar_selectors: next });
 	}
 
 	function chooseCashflowSalaryMetrics(chosen: 'on' | 'off') {
 		const next = chosen === 'on';
 		if (next === ui.cashflow_salary_metrics) return;
-		void updatePreference('prefs', { cashflow_salary_metrics: next });
+		updatePreference('prefs', { cashflow_salary_metrics: next });
 	}
 
 	function choosePalette(chosen: AssetPalette) {
 		if (chosen === ui.asset_palette) return;
-		void updatePreference('palette', { asset_palette: chosen });
+		updatePreference('palette', { asset_palette: chosen });
 	}
 
 	function chooseAssetColor(asset: AssignableAsset, slot: PaletteSlot) {
 		if (effectiveAssetSlot(asset, ui.asset_colors) === slot) return;
-		void updatePreference('palette', { asset_colors: withAssetSlot(ui.asset_colors, asset, slot) });
+		updatePreference('palette', { asset_colors: withAssetSlot(ui.asset_colors, asset, slot) });
 	}
 
 	function resetAssetColors() {
 		if (!hasCustomColors) return;
-		void updatePreference('palette', { asset_colors: {} });
+		updatePreference('palette', { asset_colors: {} });
 	}
 
 	function chooseSecuritiesShowOptions(chosen: 'show' | 'hide') {
 		const next = chosen === 'show';
 		if (next === ui.securities_show_options) return;
-		void updatePreference('prefs', { securities_show_options: next });
+		updatePreference('prefs', { securities_show_options: next });
 	}
 </script>
 
@@ -147,57 +195,39 @@
 
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.appearanceTitle')} note={t('settings.appearanceNote')}>
-		{#snippet actions()}
-			<span
-				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
-			>
-				{t('settings.scopeBrowser')}
-			</span>
-		{/snippet}
-
-		<SettingsList>
-			<SettingsRow>
-				<p class="text-body font-medium text-ink">{t('settings.themeLabel')}</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.themeRowHint')}</p>
-
-				{#snippet actions()}
-					<Segmented
-						label={t('settings.themeLabel')}
-						value={getThemePreference()}
-						options={themeOptions}
-						onchange={chooseTheme}
-					/>
-				{/snippet}
-			</SettingsRow>
-		</SettingsList>
+		<Segmented
+			label={t('settings.themeLabel')}
+			value={getThemePreference()}
+			options={themeOptions}
+			onchange={chooseTheme}
+		/>
 	</Panel>
 
 	<Panel title={t('settings.paletteTitle')} note={t('settings.paletteNote')}>
-		{#snippet actions()}
-			<span
-				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
-			>
-				{t('settings.scopeConfig')}
-			</span>
-		{/snippet}
-
 		<div>
-			<p class="mb-2.5 text-small font-medium text-ink">{t('settings.palettePresetsLabel')}</p>
-			<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+			<p id="palette-presets-label" class="mb-2.5 text-small font-medium text-ink">
+				{t('settings.palettePresetsLabel')}
+			</p>
+			<div
+				role="group"
+				aria-labelledby="palette-presets-label"
+				aria-busy={saving || undefined}
+				class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+			>
 				{#each PALETTE_META as preset (preset.id)}
 					{@const active = ui.asset_palette === preset.id}
 					<button
 						type="button"
 						data-palette={preset.id}
 						aria-pressed={active}
-						disabled={!editable || saving}
+						disabled={!editable}
 						onclick={() => choosePalette(preset.id)}
 						class={cn(
 							'flex flex-col gap-2 rounded-control border p-3 text-left transition-colors',
 							active
-								? 'border-brand bg-brand-soft/40'
+								? 'border-brand bg-brand-soft'
 								: 'border-line bg-page/40 hover:border-line-strong hover:bg-sunken/60',
-							(!editable || saving) && 'cursor-not-allowed opacity-65'
+							!editable && 'cursor-not-allowed opacity-65'
 						)}
 					>
 						<span class="flex items-center justify-between gap-2">
@@ -227,161 +257,183 @@
 					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.assetColorsHint')}</p>
 				</div>
 				{#if hasCustomColors && editable}
-					<button
-						type="button"
-						disabled={saving}
+					<Button
+						variant="secondary"
+						size="sm"
+						aria-busy={saving || undefined}
 						onclick={resetAssetColors}
-						class="inline-flex items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 py-1 text-caption font-medium text-ink-secondary transition-colors hover:border-line-strong hover:text-ink disabled:opacity-50"
 					>
 						<RotateCcw class="size-3.5" aria-hidden="true" />
 						{t('settings.assetColorsReset')}
-					</button>
+					</Button>
 				{/if}
 			</div>
 
-			<ul class="divide-y divide-line">
+			<SettingsList>
 				{#each ASSET_ORDER as asset (asset)}
 					{@const currentSlot = effectiveAssetSlot(asset, ui.asset_colors)}
 					{@const label = assetName(asset)}
-					<li class="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-						<span class="flex min-w-28 items-center gap-2 text-body text-ink">
+					{@const peers = sharedPeers[asset]}
+					{@const isShared = peers.length > 0}
+					<SettingsRow align="center" stackActions>
+						{#snippet leading()}
 							<Swatch color={assetColor(asset)} class="size-2.5 rounded-mark" />
-							<span>{label}</span>
-						</span>
-						<div
-							role="radiogroup"
-							aria-label={t('settings.assetColorGroupAria', { asset: label })}
-							class="flex flex-wrap items-center gap-1.5"
-						>
-							{#each PALETTE_SLOTS as slot (slot)}
-								{@const selected = currentSlot === slot}
-								<button
-									type="button"
-									role="radio"
-									aria-checked={selected}
-									aria-label={t('settings.assetColorOptionAria', {
-										slot: String(slot),
-										asset: label
-									})}
-									disabled={!editable || saving}
-									onclick={() => chooseAssetColor(asset, slot)}
-									class={cn(
-										'inline-flex size-7 items-center justify-center rounded-control transition-transform',
-										selected
-											? 'scale-105 ring-2 ring-ink ring-offset-2 ring-offset-panel'
-											: 'opacity-80 hover:scale-105 hover:opacity-100',
-										(!editable || saving) && 'cursor-not-allowed hover:scale-100'
-									)}
-									style:background-color={paletteSlotColor(slot)}
+						{/snippet}
+
+						<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<span class="text-body font-medium text-ink">{label}</span>
+							{#if isShared}
+								<span
+									class="inline-flex max-w-full items-center gap-1 rounded-control bg-caution-soft px-1.5 py-0.5 text-caption text-caution"
 								>
-									{#if selected}
-										<span class="size-1.5 rounded-full bg-panel" aria-hidden="true"></span>
-									{/if}
-								</button>
-							{/each}
+									<CircleAlert class="size-3 shrink-0" aria-hidden="true" />
+									<span class="break-words">
+										{t('settings.assetColorSharedWith', {
+											assets: peers.map((peer) => assetName(peer)).join(', ')
+										})}
+									</span>
+								</span>
+							{/if}
 						</div>
-					</li>
+
+						{#snippet actions()}
+							<RadioGroup.Root
+								orientation="horizontal"
+								disabled={!editable}
+								aria-label={t('settings.assetColorGroupAria', { asset: label })}
+								aria-busy={saving || undefined}
+								bind:value={
+									() => String(currentSlot),
+									(chosen) => {
+										const parsed = Number(chosen);
+										if (isPaletteSlot(parsed)) chooseAssetColor(asset, parsed);
+									}
+								}
+								class="grid grid-cols-4 gap-2 sm:flex sm:items-center sm:gap-1.5"
+							>
+								{#each PALETTE_SLOTS as slot (slot)}
+									{@const selected = currentSlot === slot}
+									{@const swatchName = t(paletteSwatchNameKey(ui.asset_palette, slot))}
+									<RadioGroup.Item
+										value={String(slot)}
+										aria-label={t('settings.assetColorOptionAria', {
+											color: swatchName,
+											asset: label
+										})}
+										title={swatchName}
+										class={cn(
+											'inline-flex size-11 items-center justify-center rounded-control transition-transform motion-reduce:transform-none motion-reduce:transition-none sm:size-7',
+											selected
+												? cn(
+														'ring-2 ring-offset-2 ring-offset-panel',
+														isShared ? 'ring-caution' : 'ring-ink'
+													)
+												: editable && 'hover:scale-105',
+											!editable && 'cursor-not-allowed'
+										)}
+										style="background-color: {paletteSlotColor(slot)}"
+									>
+										{#if selected}
+											<Check
+												class="size-4 text-panel sm:size-3.5"
+												strokeWidth={2.75}
+												aria-hidden="true"
+											/>
+										{/if}
+									</RadioGroup.Item>
+								{/each}
+							</RadioGroup.Root>
+						{/snippet}
+					</SettingsRow>
 				{/each}
-			</ul>
+			</SettingsList>
 		</div>
 
 		{#if problem?.area === 'palette'}
 			<p class="mt-3 text-small text-loss" role="alert">{problem.message}</p>
 		{/if}
 
-		{#if !editable}
+		{#if !editable && !data.session.read_only}
 			<p class="mt-4 text-caption text-ink-muted">
-				{#if data.session.read_only}
-					{t('settings.preferencesReadOnlyHint')}
-				{:else}
-					{t('settings.preferencesNoConfigHint')}
-				{/if}
+				{t('settings.paletteNoConfigHint')}
 			</p>
 		{/if}
 	</Panel>
 
-	<Panel title={t('settings.preferencesTitle')} note={t('settings.preferencesNote')}>
-		{#snippet actions()}
-			<span
-				class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
-			>
-				{t('settings.scopeConfig')}
-			</span>
-		{/snippet}
+	<Panel title={t('settings.preferencesTitle')}>
+		<div aria-busy={saving || undefined}>
+			<SettingsList>
+				<SettingsRow>
+					<p class="text-body font-medium text-ink">{t('settings.currencyDisplayLabel')}</p>
+					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDisplayHint')}</p>
 
-		<SettingsList>
-			<SettingsRow>
-				<p class="text-body font-medium text-ink">{t('settings.currencyDisplayLabel')}</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.currencyDisplayHint')}</p>
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.currencyDisplayLabel')}
+							value={ui.currency_display}
+							options={currencyDisplayOptions}
+							disabled={!editable}
+							onchange={chooseCurrencyDisplay}
+						/>
+					{/snippet}
+				</SettingsRow>
 
-				{#snippet actions()}
-					<Segmented
-						label={t('settings.currencyDisplayLabel')}
-						value={ui.currency_display}
-						options={currencyDisplayOptions}
-						disabled={!editable || saving}
-						onchange={chooseCurrencyDisplay}
-					/>
-				{/snippet}
-			</SettingsRow>
+				<SettingsRow>
+					<p class="text-body font-medium text-ink">{t('settings.topBarSelectorsLabel')}</p>
+					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.topBarSelectorsHint')}</p>
 
-			<SettingsRow>
-				<p class="text-body font-medium text-ink">{t('settings.topBarSelectorsLabel')}</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.topBarSelectorsHint')}</p>
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.topBarSelectorsLabel')}
+							value={ui.top_bar_selectors ? 'show' : 'hide'}
+							options={visibilityOptions}
+							disabled={!editable}
+							onchange={chooseTopBarSelectors}
+						/>
+					{/snippet}
+				</SettingsRow>
 
-				{#snippet actions()}
-					<Segmented
-						label={t('settings.topBarSelectorsLabel')}
-						value={ui.top_bar_selectors ? 'show' : 'hide'}
-						options={visibilityOptions}
-						disabled={!editable || saving}
-						onchange={chooseTopBarSelectors}
-					/>
-				{/snippet}
-			</SettingsRow>
+				<SettingsRow>
+					<p class="text-body font-medium text-ink">{t('settings.cashflowSalaryLabel')}</p>
+					<p class="mt-0.5 text-caption text-ink-muted">{t('settings.cashflowSalaryHint')}</p>
 
-			<SettingsRow>
-				<p class="text-body font-medium text-ink">{t('settings.cashflowSalaryLabel')}</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.cashflowSalaryHint')}</p>
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.cashflowSalaryLabel')}
+							value={ui.cashflow_salary_metrics ? 'on' : 'off'}
+							options={toggleOptions}
+							disabled={!editable}
+							onchange={chooseCashflowSalaryMetrics}
+						/>
+					{/snippet}
+				</SettingsRow>
 
-				{#snippet actions()}
-					<Segmented
-						label={t('settings.cashflowSalaryLabel')}
-						value={ui.cashflow_salary_metrics ? 'on' : 'off'}
-						options={toggleOptions}
-						disabled={!editable || saving}
-						onchange={chooseCashflowSalaryMetrics}
-					/>
-				{/snippet}
-			</SettingsRow>
+				<SettingsRow>
+					<p class="text-body font-medium text-ink">{t('settings.securitiesShowOptionsLabel')}</p>
+					<p class="mt-0.5 text-caption text-ink-muted">
+						{t('settings.securitiesShowOptionsHint')}
+					</p>
 
-			<SettingsRow>
-				<p class="text-body font-medium text-ink">{t('settings.securitiesShowOptionsLabel')}</p>
-				<p class="mt-0.5 text-caption text-ink-muted">{t('settings.securitiesShowOptionsHint')}</p>
-
-				{#snippet actions()}
-					<Segmented
-						label={t('settings.securitiesShowOptionsLabel')}
-						value={ui.securities_show_options ? 'show' : 'hide'}
-						options={visibilityOptions}
-						disabled={!editable || saving}
-						onchange={chooseSecuritiesShowOptions}
-					/>
-				{/snippet}
-			</SettingsRow>
-		</SettingsList>
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.securitiesShowOptionsLabel')}
+							value={ui.securities_show_options ? 'show' : 'hide'}
+							options={visibilityOptions}
+							disabled={!editable}
+							onchange={chooseSecuritiesShowOptions}
+						/>
+					{/snippet}
+				</SettingsRow>
+			</SettingsList>
+		</div>
 
 		{#if problem?.area === 'prefs'}
 			<p class="mt-3 text-small text-loss" role="alert">{problem.message}</p>
 		{/if}
 
-		{#if !editable}
+		{#if !editable && !data.session.read_only}
 			<p class="mt-4 text-caption text-ink-muted">
-				{#if data.session.read_only}
-					{t('settings.preferencesReadOnlyHint')}
-				{:else}
-					{t('settings.preferencesNoConfigHint')}
-				{/if}
+				{t('settings.preferencesNoConfigHint')}
 			</p>
 		{/if}
 	</Panel>
