@@ -7,7 +7,15 @@ import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Transaction, TransactionsContext } from '#lib/types.js';
 import Context from './Context.svelte';
-import { barIndexAt, contextValueText, draw, flow } from './context.js';
+import {
+	barIndexAt,
+	contextValueText,
+	draw,
+	flow,
+	formatContextSpan,
+	periodComparison,
+	shortPeriodLabel
+} from './context.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +55,69 @@ describe('the chart of one category, merchant or account', () => {
 		const drawn = draw(months('-30.00', '0.01', '1000.00'), '-5.00', false, 300, 100);
 		expect(drawn.bars.map((bar) => bar.height)).toEqual([0, 1, 100]);
 		expect(drawn.usual).toBe(100);
+	});
+
+	it('marks active-range bars inRange and dims out-of-range bars when range is supplied', () => {
+		const unscoped = draw(months('10.00', '20.00', '30.00'), null, false, 300, 60);
+		expect(unscoped.bars.map((bar) => bar.inRange)).toEqual([true, true, true]);
+
+		const scoped = draw(months('10.00', '20.00', '30.00', '40.00'), null, false, 400, 60, false, {
+			first: '2026-02-01',
+			last: '2026-03-31'
+		});
+		expect(scoped.bars.map((bar) => bar.inRange)).toEqual([false, true, true, false]);
+	});
+
+	it('computes periodComparison deltas, percents, zero-prior guards, and semantic tones', () => {
+		// Spending rose +20%: caution tone.
+		expect(periodComparison('1200.00', '1000.00', false, 'CHF', '2025')).toEqual({
+			priorLabel: '2025',
+			priorAmount: '1000.00',
+			delta: '200.00',
+			signed: true,
+			deltaText: '+200 Fr.',
+			percentText: '+20%',
+			tone: 'text-caution'
+		});
+		// Income rose +20%: gain tone.
+		expect(periodComparison('6000.00', '5000.00', true, 'CHF', '2025')).toEqual({
+			priorLabel: '2025',
+			priorAmount: '5000.00',
+			delta: '1000.00',
+			signed: true,
+			deltaText: '+1’000 Fr.',
+			percentText: '+20%',
+			tone: 'text-gain'
+		});
+		// Zero prior avoids division by zero and omits percentage.
+		expect(periodComparison('350.00', '0.00', false, 'CHF', '2025')).toEqual({
+			priorLabel: '2025',
+			priorAmount: '0.00',
+			delta: '350.00',
+			signed: true,
+			deltaText: '+350 Fr.',
+			percentText: null,
+			tone: 'text-caution'
+		});
+		expect(periodComparison('0.00', '0.00', false, 'CHF', '2025')).toEqual({
+			priorLabel: '2025',
+			priorAmount: '0.00',
+			delta: '0.00',
+			signed: false,
+			deltaText: '0 Fr.',
+			percentText: null,
+			tone: 'text-ink-secondary'
+		});
+		expect(periodComparison('1000.00', null, false, 'CHF', '2025')).toBeNull();
+	});
+
+	it('formats fallback context spans and shortens composite range labels', () => {
+		expect(formatContextSpan('2025-01-01', '2025-12-31')).toBe('2025');
+		expect(formatContextSpan('2026-01-01', '2026-08-20')).toBe('1 Jan – 20 Aug 2026');
+		expect(formatContextSpan('2026-05-15', '2026-05-15')).toBe('15 May 2026');
+		expect(shortPeriodLabel('Year to date · 1 Jan – 20 Aug 2026')).toBe('Year to date');
+		expect(shortPeriodLabel('2025')).toBe('2025');
+		expect(shortPeriodLabel(null)).toBeNull();
 	});
 
 	it('draws nothing at all without a month spent, and never divides by nothing', () => {
@@ -389,5 +460,155 @@ describe('contextValueText and Context component', () => {
 		const panelSource = readFileSync(resolve(here, 'ContextPanel.svelte'), 'utf8');
 		expect(panelSource).toContain('people = false');
 		expect(panelSource).toContain('transactionsHref={href}');
+	});
+
+	it('renders range-scoped KPI strip, active-range bars, subcategories, sort toggle, and category transactions', () => {
+		const plain = (html: string) =>
+			html
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.replace(/<[^>]+>/g, ' ')
+				.replace(/\s+/g, ' ');
+		const scopedCategory = makeContext({
+			kind: 'category',
+			key: 'home',
+			name: 'Home',
+			net: false,
+			earned: false,
+			balance: null,
+			range_first: '2026-01-01',
+			range_last: '2026-02-28',
+			months: [
+				{ month: '2025-12', amount: '1500.00' },
+				{ month: '2026-01', amount: '1600.00' },
+				{ month: '2026-02', amount: '1780.00' }
+			],
+			period: {
+				first: '2026-01-01',
+				last: '2026-02-28',
+				total: '3380.00',
+				count: 4,
+				monthly: '1690.00',
+				usual: '1500.00',
+				year_before: '3000.00'
+			},
+			leaves: [
+				{ key: 'rent', name: 'Rent', count: 2, amount: '3200.00' },
+				{ key: 'utilities', name: 'Utilities', count: 2, amount: '180.00' }
+			],
+			merchants: [
+				{ name: 'Landlord AG', amount: '3200.00', count: 2 },
+				{ name: 'EWZ', amount: '180.00', count: 2 }
+			],
+			transactions: [
+				makeTransaction({
+					id: 'tx-rent',
+					counterparty: 'Landlord AG',
+					category: 'Rent',
+					amount: '-1600.00',
+					date: '2026-02-01'
+				}),
+				makeTransaction({
+					id: 'tx-util',
+					counterparty: 'EWZ',
+					category: 'Utilities',
+					amount: '-180.00',
+					date: '2026-02-10',
+					original: null
+				})
+			],
+			total_transactions: 4
+		});
+
+		const rendered = render(Context, {
+			props: {
+				context: scopedCategory,
+				embedded: true,
+				people: true,
+				rangeLabel: 'Year to date · 1 Jan – 28 Feb 2026',
+				sort: 'largest',
+				onsort: () => {},
+				oncategory: () => {},
+				onmerchant: () => {},
+				transactionsHref: '/app/transactions?category=Home&from=2026-01-01'
+			}
+		}).body;
+		const text = plain(rendered);
+
+		// KPI strip: total, count, monthly average, vs usual, and concrete prior-year comparison.
+		expect(rendered).toContain('data-context-period-kpi');
+		expect(text).toContain('3’380 Fr.');
+		expect(text).toContain('4 transactions');
+		expect(text).toContain('1’690 Fr. a month');
+		expect(text).toContain('+13% usual');
+		expect(text).toContain('2025: 3’000 Fr.');
+		expect(text).toContain('+380 Fr. (+13%)');
+
+		// Chart marks out-of-range December 2025 as dimmed and Jan/Feb 2026 as in-range.
+		expect(rendered).toContain('opacity="0.3" data-in-range="false"');
+		expect(rendered).toContain('opacity="1" data-in-range="true"');
+
+		// Subcategories rendered with clickable drill buttons.
+		expect(rendered).toContain('data-context-leaves');
+		expect(text).toContain('Subcategories');
+		expect(text).toContain('Rent');
+		expect(text).toContain('Utilities');
+
+		// Category transactions rendered with period heading, Largest | Latest toggle, and footer link.
+		expect(rendered).toContain('data-context-transactions');
+		expect(text).toContain('Transactions · Year to date');
+		expect(text).toContain('Largest');
+		expect(text).toContain('Latest');
+		expect(text).toContain('Landlord AG');
+		expect(text).toContain('See all 4 in Transactions');
+
+		// Self-key leaf inside parent group (Gifts -> [Gifts, Donations]) renders only sibling as button.
+		const giftsHtml = render(Context, {
+			props: {
+				context: {
+					...scopedCategory,
+					key: 'gifts',
+					name: 'Gifts',
+					leaves: [
+						{ key: 'gifts', name: 'Gifts', count: 1, amount: '90.00' },
+						{ key: 'donations', name: 'Donations', count: 1, amount: '50.00' }
+					]
+				},
+				embedded: true,
+				oncategory: () => {}
+			}
+		}).body;
+		const leavesSection = giftsHtml.slice(
+			giftsHtml.indexOf('data-context-leaves'),
+			giftsHtml.indexOf('</section>', giftsHtml.indexOf('data-context-leaves'))
+		);
+		expect(leavesSection.match(/<button/g)?.length).toBe(1);
+		expect(leavesSection).toContain('Donations');
+
+		// Italian localization for subcategories, sort switcher, empty period copy, and zero usual pct.
+		setLanguage('it');
+		const italian = render(Context, {
+			props: {
+				context: {
+					...scopedCategory,
+					period: {
+						...scopedCategory.period!,
+						monthly: '1500.00',
+						usual: '1500.00'
+					},
+					transactions: [],
+					total_transactions: 0
+				},
+				embedded: true,
+				rangeLabel: '2025',
+				sort: 'largest',
+				onsort: () => {}
+			}
+		}).body;
+		const itText = plain(italian);
+		expect(itText).toContain('0% abituale');
+		expect(itText).not.toContain('+0% abituale');
+		expect(itText).toContain('Sottocategorie');
+		expect(itText).toContain('Movimenti · 2025');
+		expect(itText).toContain('Nessun movimento in questo periodo.');
 	});
 });

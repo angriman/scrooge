@@ -52,7 +52,7 @@
 	const rawDetail = $derived(detailOf(here(), 'detail'));
 	const detail = $derived(parseDetail(rawDetail));
 	let detailSide = $state<DetailSide | null>(null);
-	let lastDetailTrigger = $state<HTMLElement | null>(null);
+	let lastDetailTrigger = $state<HTMLElement | SVGElement | null>(null);
 	let resolvedDetailName = $state<string | null>(null);
 
 	$effect.pre(() => {
@@ -60,6 +60,11 @@
 	});
 
 	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
+	const selectedFlowCategory = $derived(
+		detail?.kind === 'category' && activeDetailName
+			? { category: activeDetailName, side: detailSide }
+			: null
+	);
 	const selectedIncome = $derived(
 		detail?.kind === 'category' && detailSide !== 'expenses' ? activeDetailName : null
 	);
@@ -71,7 +76,7 @@
 	function openDetail(
 		kind: DetailKind,
 		name: string,
-		trigger?: HTMLElement | null,
+		trigger?: HTMLElement | SVGElement | null,
 		side: DetailSide | null = null
 	) {
 		if (trigger) lastDetailTrigger = trigger;
@@ -188,7 +193,8 @@
 		{report}
 		{colors}
 		rangeSlug={flowRangeSlug(chosen || null, flow.first, flow.last)}
-		{transactions}
+		selected={selectedFlowCategory}
+		onselect={(category, side, trigger) => openDetail('category', category, trigger, side)}
 		class="mt-6"
 	/>
 
@@ -297,9 +303,19 @@
 		currency={detailCurrency}
 		language={data.session.language}
 		side={detailSide}
+		from={flow.first}
+		to={flow.last}
+		rangeLabel={leadRange}
 		bind:resolvedName={resolvedDetailName}
-		actionHref={(kind, name) =>
-			transactions(kind === 'category' ? { category: name } : { merchant: name })}
+		actionHref={(kind, name, ctx) => {
+			const changes: Record<string, string> =
+				kind === 'category' ? { category: name } : { merchant: name };
+			if (ctx) {
+				if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
+				else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
+			}
+			return transactions(changes);
+		}}
 		actionLabel={(kind) =>
 			t(
 				kind === 'category'

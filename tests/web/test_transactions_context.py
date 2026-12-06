@@ -89,10 +89,16 @@ def test_a_category_is_its_last_two_years_its_usual_month_and_its_merchants(
     assert months[-1] == {"month": "2026-08", "amount": "130.00"}
     assert sent == {
         "kind": "category",
+        "key": "food",
         "name": "Food",
         "currency": "CHF",
         "earned": False,
         "net": False,
+        "dual_side": False,
+        "range_first": None,
+        "range_last": None,
+        "period": None,
+        "leaves": None,
         "usual": "100.00",
         "this_month": "130.00",
         "through": "2026-08-31",
@@ -191,6 +197,14 @@ def test_a_missing_rate_leaves_the_figures_out_and_says_why(client: TestClient) 
         (
             {"category": categories.GROUP_FOOD, "side": "other"},
             "'other' is not expenses or income.",
+        ),
+        (
+            {"category": categories.GROUP_FOOD, "sort": "random"},
+            "'random' is not latest or largest.",
+        ),
+        (
+            {"category": categories.GROUP_FOOD, "from": "2026-08", "to": "2026-01"},
+            "'from' must not be after 'to'.",
         ),
     ],
 )
@@ -558,3 +572,114 @@ def test_merchant_context_links_kept_originals_and_works_in_read_only_mode(
     assert ro_sent["total_transactions"] == 1
     assert isinstance(ro_sent["transactions"], list)
     assert ro_sent["transactions"][0]["amount"] == "-42"
+
+
+def test_scoped_context_api_returns_localized_leaves_period_transactions_and_read_only_parity(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    rows = [
+        txn(
+            "-1500",
+            date=date(2025, 1, 5),
+            source_ref="r0",
+            category=categories.RENT,
+            counterparty="Landlord AG",
+        ),
+        txn(
+            "-1500",
+            date=date(2025, 11, 1),
+            source_ref="r1",
+            category=categories.RENT,
+            counterparty="Landlord AG",
+        ),
+        txn(
+            "-1600",
+            date=date(2026, 2, 1),
+            source_ref="r2",
+            category=categories.RENT,
+            counterparty="Landlord AG",
+        ),
+        txn(
+            "-180",
+            date=date(2026, 2, 10),
+            source_ref="u1",
+            category=categories.UTILITIES,
+            counterparty="EWZ",
+        ),
+    ]
+    close(conn, OWNER, (date(2025, 1, 1), date(2026, 2, 28)), ("migros", rows))
+    file_id, digest = conn.execute("SELECT id, sha256 FROM statement_files").fetchone()
+    conn.close()
+    folder = originals.folder_of(path)
+    folder.mkdir()
+    (folder / f"{digest}.csv").write_bytes(b"home statement")
+
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+    sent = asked(
+        app_client,
+        owner=OWNER,
+        category=categories.GROUP_HOME,
+        **{"from": "2026-01-01", "to": "2026-02-28", "sort": "largest"},
+    )
+    assert (sent["key"], sent["name"], sent["dual_side"]) == ("home", "Home", False)
+    assert (sent["range_first"], sent["range_last"]) == ("2026-01-01", "2026-02-28")
+    assert sent["period"] == {
+        "first": "2026-01-01",
+        "last": "2026-02-28",
+        "total": "1780.00",
+        "count": 2,
+        "monthly": "890.00",
+        "usual": "0.00",
+        "year_before": "1500.00",
+    }
+    assert sent["leaves"] == [
+        {"key": "rent", "name": "Rent", "count": 1, "amount": "1600.00"},
+        {"key": "utilities", "name": "Utilities", "count": 1, "amount": "180.00"},
+    ]
+    assert sent["total_transactions"] == 2
+    txns = sent["transactions"]
+    assert isinstance(txns, list)
+    assert [row["amount"] for row in txns] == ["-1600", "-180"]
+    assert isinstance(txns[0]["original"], str)
+    assert txns[0]["original"].endswith(f"/statements/{file_id}/original")
+
+    # Italian localization translates parent name and leaf names.
+    it_sent = asked(
+        app_client,
+        owner=OWNER,
+        category=categories.GROUP_HOME,
+        lang="it",
+        **{"from": "2026-01-01", "to": "2026-02-28", "sort": "latest"},
+    )
+    assert it_sent["name"] == "Casa"
+    assert it_sent["leaves"] == [
+        {"key": "rent", "name": "Affitto", "count": 1, "amount": "1600.00"},
+        {"key": "utilities", "name": "Utenze", "count": 1, "amount": "180.00"},
+    ]
+    assert isinstance(it_sent["transactions"], list)
+    assert [row["amount"] for row in it_sent["transactions"]] == ["-180", "-1600"]
+
+    # Merchant scoped to 2026 excludes 2025 row from total_transactions.
+    landlord = asked(
+        app_client,
+        owner=OWNER,
+        merchant="Landlord AG",
+        **{"from": "2026-01-01", "to": "2026-02-28"},
+    )
+    assert landlord["total_transactions"] == 1
+    assert isinstance(landlord["transactions"], list)
+    assert [row["date"] for row in landlord["transactions"]] == ["2026-02-01"]
+
+    # Read-only mode parity.
+    ro_client = TestClient(webapp.create_app(path, read_only=True), base_url=SITE)
+    ro_sent = asked(
+        ro_client,
+        owner=OWNER,
+        category=categories.GROUP_HOME,
+        **{"from": "2026-01-01", "to": "2026-02-28", "sort": "largest"},
+    )
+    assert ro_sent["period"] == sent["period"]
+    assert ro_sent["leaves"] == sent["leaves"]

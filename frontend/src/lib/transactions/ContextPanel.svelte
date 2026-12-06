@@ -1,8 +1,9 @@
 <!--
 @component
 Shared category/merchant detail SidePanel: fetches `/api/transactions/context` for the active
-URL `detail` target with out-of-order response protection, re-fetches on owner/currency/language/
-side/revision changes, and links straight to the matching filtered Transactions view.
+URL `detail` target (optionally range-scoped via `from`/`to`) with out-of-order response
+protection, multi-level breadcrumb drill (`Category -> Subcategory -> Merchant`), Largest | Latest
+sorting without focus loss, and a direct link to the matching filtered Transactions view.
 -->
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
@@ -12,13 +13,15 @@ side/revision changes, and links straight to the matching filtered Transactions 
 	import { untrack } from 'svelte';
 	import { get } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { TransactionsContext } from '#lib/types.js';
+	import type { ContextSort, TransactionsContext } from '#lib/types.js';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Context from './Context.svelte';
+	import { formatContextSpan } from './context.js';
 	import {
-		drillIntoMerchant,
+		drillDown,
 		EMPTY_DRILL,
 		parseDetail,
+		popDrill,
 		syncDrillState,
 		type DetailKind,
 		type DetailSide,
@@ -31,7 +34,7 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		raw: string | null;
 		/** Active owner filter, or null for the household. */
 		owner: string | null;
-		/** Whether multiple owners are shown together (append owner to merchant transaction metadata). */
+		/** Whether multiple owners are shown together (append owner to transaction metadata). */
 		people?: boolean;
 		/** Currency to display context amounts in. */
 		currency: string;
@@ -39,21 +42,27 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		language: string;
 		/** Optional side (`expenses` or `income`) for dual-side categories or merchants. */
 		side?: DetailSide | null;
+		/** Optional range start (`YYYY-MM-DD`, `YYYY-MM`, or `YYYY`) to scope period data. */
+		from?: string | null;
+		/** Optional range end (`YYYY-MM-DD`, `YYYY-MM`, or `YYYY`) to scope period data. */
+		to?: string | null;
+		/** Human-readable label for the active period when range-scoped. */
+		rangeLabel?: string | null;
 		/** Incrementing counter to force a re-fetch after a mutation (e.g. recategorizing a row). */
 		revision?: number;
 		/** Builds the filtered transactions URL for the currently shown category or merchant. */
-		actionHref: (kind: DetailKind, name: string) => string;
+		actionHref: (kind: DetailKind, name: string, context: TransactionsContext | null) => string;
 		/** Optional label for the action link; defaults to the Transactions filter copy. */
 		actionLabel?: (kind: DetailKind) => string;
 		/** Icon for the action button: `filter` on Transactions, `link` on Cash Flow. */
 		actionIcon?: 'filter' | 'link';
 		/** Element to return focus to when the panel closes. */
-		returnFocus?: () => HTMLElement | null | undefined;
+		returnFocus?: () => HTMLElement | SVGElement | null | undefined;
 		/** Called when the panel closes. */
 		onclose: () => void;
 		/** Called when clicking a top merchant inside category context to switch the panel to it. */
 		onmerchant: (name: string, side: DetailSide | null) => void;
-		/** Called when clicking the back link from a drilled-in merchant to return to its category. */
+		/** Called when clicking a subcategory or the back link to switch the panel to a category. */
 		oncategory?: (name: string, side: DetailSide | null) => void;
 		/** Bindable resolved canonical/localized name for keeping row highlights synced across
 		 * language switches. */
@@ -67,6 +76,9 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		currency,
 		language,
 		side = null,
+		from = null,
+		to = null,
+		rangeLabel = null,
 		revision = 0,
 		actionHref,
 		actionLabel,
@@ -79,6 +91,7 @@ side/revision changes, and links straight to the matching filtered Transactions 
 	}: Props = $props();
 
 	const detail = $derived(parseDetail(raw));
+	const isScoped = $derived(Boolean(from || to));
 	let drill = $state<DrillState>(EMPTY_DRILL);
 
 	$effect.pre(() => {
@@ -91,9 +104,24 @@ side/revision changes, and links straight to the matching filtered Transactions 
 	});
 
 	const effectiveSide = $derived(
-		detail ? (side ?? (raw === drill.merchantRaw ? drill.origin?.side : null) ?? null) : null
+		detail ? (side ?? (raw === drill.targetRaw ? drill.targetSide : null) ?? null) : null
 	);
-	const fetchKey = $derived(raw ? (effectiveSide ? `${raw}|${effectiveSide}` : raw) : null);
+	// Subject key intentionally excludes `sort` so toggling Largest | Latest never resets panel
+	// scroll or steals focus from the segmented control.
+	const fetchKey = $derived(
+		raw ? [raw, effectiveSide ?? '', from ?? '', to ?? ''].join('|') : null
+	);
+
+	let sort = $state<ContextSort>('latest');
+	let lastSortKey = $state<string | null>(null);
+	$effect.pre(() => {
+		const key = fetchKey;
+		const scoped = isScoped;
+		if (key !== untrack(() => lastSortKey)) {
+			lastSortKey = key;
+			sort = scoped ? 'largest' : 'latest';
+		}
+	});
 
 	let detailContext = $state<TransactionsContext | null>(null);
 	let loadedKey = $state<string | null>(null);
@@ -113,6 +141,9 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		const currentOwner = owner;
 		const currentCurrency = currency;
 		const currentSide = effectiveSide;
+		const currentFrom = from;
+		const currentTo = to;
+		const currentSort = sort;
 		// Re-fetch open panel context when language or data revision changes.
 		void language;
 		void revision;
@@ -125,6 +156,9 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		params.set('currency', currentCurrency);
 		params.set(target.kind, target.name);
 		if (currentSide) params.set('side', currentSide);
+		if (currentFrom) params.set('from', currentFrom);
+		if (currentTo) params.set('to', currentTo);
+		if (currentFrom || currentTo) params.set('sort', currentSort);
 		get<TransactionsContext>(fetch, '/api/transactions/context', params)
 			.then((sent) => {
 				if (seq !== detailSeq) return;
@@ -161,8 +195,16 @@ side/revision changes, and links straight to the matching filtered Transactions 
 				)
 			: ''
 	);
+	const panelPeriodMeta = $derived.by(() => {
+		if (!isScoped) return t('transactions.lastTwoYears');
+		if (rangeLabel) return rangeLabel;
+		if (panelContext?.range_first && panelContext?.range_last) {
+			return formatContextSpan(panelContext.range_first, panelContext.range_last);
+		}
+		return t('transactions.lastTwoYears');
+	});
 	const href = $derived(
-		panelDetail && panelTitle ? actionHref(panelDetail.kind, panelTitle) : null
+		panelDetail && panelTitle ? actionHref(panelDetail.kind, panelTitle, panelContext) : null
 	);
 	const label = $derived.by(() => {
 		if (!panelDetail) return '';
@@ -173,21 +215,47 @@ side/revision changes, and links straight to the matching filtered Transactions 
 				: 'transactions.filterByMerchant'
 		);
 	});
+	const backOrigin = $derived(drill.trail.at(-1) ?? null);
+
+	function activeSide(): DetailSide | null {
+		return effectiveSide ?? (panelContext ? (panelContext.earned ? 'income' : 'expenses') : null);
+	}
 
 	function handleMerchant(name: string) {
-		const nextSide: DetailSide | null =
-			effectiveSide ?? (panelContext ? (panelContext.earned ? 'income' : 'expenses') : null);
+		const nextSide = activeSide();
 		if (raw && panelDetail?.kind === 'category' && panelTitle) {
-			drill = drillIntoMerchant(raw, panelTitle, name, nextSide);
+			drill = drillDown(
+				drill,
+				{ raw, name: panelTitle, side: nextSide },
+				'merchant',
+				name,
+				nextSide
+			);
 		}
 		onmerchant(name, nextSide);
 	}
 
+	function handleCategory(name: string) {
+		if (!oncategory) return;
+		const nextSide = activeSide();
+		if (raw && panelDetail?.kind === 'category' && panelTitle) {
+			drill = drillDown(
+				drill,
+				{ raw, name: panelTitle, side: nextSide },
+				'category',
+				name,
+				nextSide
+			);
+		}
+		oncategory(name, nextSide);
+	}
+
 	function handleBack() {
-		if (!drill.origin || !oncategory) return;
-		const { name, side: targetSide } = drill.origin;
-		drill = EMPTY_DRILL;
-		oncategory(name, targetSide);
+		if (!oncategory) return;
+		const { origin, next } = popDrill(drill, raw);
+		if (!origin) return;
+		drill = next;
+		oncategory(origin.name, origin.side);
 	}
 
 	$effect(() => {
@@ -201,21 +269,21 @@ side/revision changes, and links straight to the matching filtered Transactions 
 			<span class="flex flex-wrap items-center gap-1.5">
 				<span class="text-ink-secondary">{panelKindLabel}</span>
 				<span aria-hidden="true">·</span>
-				<span>{t('transactions.lastTwoYears')}</span>
+				<span>{panelPeriodMeta}</span>
 			</span>
 		{/if}
 	{/snippet}
 
-	{#if drill.origin && panelDetail?.kind === 'merchant' && oncategory}
+	{#if backOrigin && oncategory}
 		<div class="mb-2">
 			<button
 				type="button"
 				onclick={handleBack}
-				class="-ml-1.5 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control px-1.5 text-small text-ink-secondary transition-colors hover:bg-sunken hover:text-ink motion-reduce:transition-none sm:min-h-0 sm:py-1 dark:hover:bg-raised"
+				class="-ml-1.5 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control px-1.5 text-small text-ink-secondary transition-colors hover:bg-sunken hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-0 sm:py-1 dark:hover:bg-raised"
 			>
 				<ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
 				<span class="truncate">
-					{t('transactions.backToCategory', { category: drill.origin.name })}
+					{t('transactions.backToCategory', { category: backOrigin.name })}
 				</span>
 			</button>
 		</div>
@@ -225,7 +293,7 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		<div class="mb-4">
 			<a
 				{href}
-				class="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control border border-line bg-sunken px-3 py-2 text-small text-ink transition-colors hover:border-line-strong hover:bg-raised motion-reduce:transition-none sm:h-8 sm:min-h-0 sm:py-0"
+				class="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control border border-line bg-sunken px-3 py-2 text-small text-ink transition-colors hover:border-line-strong hover:bg-raised focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:h-8 sm:min-h-0 sm:py-0"
 			>
 				{#if actionIcon === 'link'}
 					<ArrowUpRight class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
@@ -256,7 +324,11 @@ side/revision changes, and links straight to the matching filtered Transactions 
 				embedded
 				{people}
 				transactionsHref={href}
+				{rangeLabel}
+				{sort}
+				onsort={isScoped ? (next) => (sort = next) : undefined}
 				onmerchant={handleMerchant}
+				oncategory={oncategory ? handleCategory : undefined}
 			/>
 		</div>
 	{/if}

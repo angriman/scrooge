@@ -22,7 +22,7 @@
 		type DetailKind,
 		type DetailSide
 	} from '#lib/transactions/detail.js';
-	import { FIELDS, filtered } from '#lib/transactions/filter.js';
+	import { FIELDS, filtered, periodName } from '#lib/transactions/filter.js';
 	import {
 		EMPTY_SELECTION,
 		pruneSelection,
@@ -443,15 +443,22 @@
 		currency={headerCurrency}
 		language={session.language}
 		side={detailSide}
+		from={values.from || null}
+		to={values.to || null}
+		rangeLabel={periodName(values.from, values.to, today)}
 		revision={detailRevision}
 		bind:resolvedName={resolvedDetailName}
-		actionHref={(kind, name) =>
-			withQuery(
-				here(),
+		actionHref={(kind, name, ctx) => {
+			const changes: Record<string, string | null> =
 				kind === 'category'
 					? { category: name, merchant: null, account: null, view: null, detail: null }
-					: { merchant: name, category: null, account: null, view: null, detail: null }
-			)}
+					: { merchant: name, category: null, account: null, view: null, detail: null };
+			if (ctx) {
+				if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
+				else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
+			}
+			return withQuery(here(), changes);
+		}}
 		returnFocus={() => lastDetailTrigger}
 		onclose={closeDetail}
 		onmerchant={(name, side) => openDetail('merchant', name, null, side)}

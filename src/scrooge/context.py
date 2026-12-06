@@ -24,24 +24,28 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from statistics import median
 
-from scrooge import analysis, categories, income, networth, query, spending
+from scrooge import analysis, cashflow, categories, income, networth, query, spending
 from scrooge.analysis import CENT, Converted
 from scrooge.cashflow import _INVESTING, Counted
 from scrooge.extractors.common import month_end
 from scrooge.models import Kind
 from scrooge.networth import DEFAULT_CURRENCY
+from scrooge.storage import store
 from scrooge.storage.money import from_nano
 
 KINDS = ("category", "merchant", "account")  # what the transactions can be cut to
+SORTS = ("latest", "largest")  # how context transactions can be ordered
+DEFAULT_SORT = "latest"
 MONTHS = 24  # shown, the last one included
 MERCHANTS = 5  # listed for a category, the largest first
-TRANSACTIONS = 8  # latest committed rows listed for a merchant
+TRANSACTIONS = 8  # latest committed rows listed for an unscoped merchant
+PERIOD_TRANSACTIONS = 20  # committed rows listed when scoped to a date range
 _EARNED = "income"  # the side of the taxonomy whose categories are money earned
 # Rows of an account that are no money moved in or out: what its money earned or cost, and
 # securities bought and sold. Its net flow leaves them out.
@@ -71,17 +75,42 @@ class Merchant:
 
 
 @dataclass(frozen=True, slots=True)
+class Leaf:
+    name: str  # leaf category key
+    count: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodSummary:
+    """Totals and comparisons for a category or merchant over a selected `[first, last]` span."""
+
+    first: date
+    last: date
+    total: Decimal
+    count: int
+    monthly: Decimal
+    usual: Decimal | None  # median of the 12 months before `first`; None when not all known
+    year_before: Decimal | None  # same span a year earlier; None when not all known
+
+
+@dataclass(frozen=True, slots=True)
 class Context:
     kind: str  # one of KINDS
     name: str  # as asked; a category by its key, a merchant as last written
     currency: str
     earned: bool  # the amounts are money earned, not spent
-    months: tuple[Month, ...]  # MONTHS of them, oldest first; none when nothing is committed
+    months: tuple[Month, ...]  # oldest first; none when nothing is committed
     usual: Decimal | None  # the median of the twelve months before the last; None: not known
     through: date | None  # the last day committed for everyone shown; None: nothing is
-    merchants: tuple[Merchant, ...] | None  # for a category only: the largest over the months
-    transactions: tuple[query.Row, ...] | None = None  # for a merchant only: newest first
-    total_transactions: int | None = None  # for a merchant only: all matching committed rows
+    merchants: tuple[Merchant, ...] | None  # for a category only: the largest over the window/span
+    transactions: tuple[query.Row, ...] | None = None
+    total_transactions: int | None = None
+    dual_side: bool = False  # category key on both expenses and income (excluding investing)
+    range_first: date | None = None  # resolved active range start when scoped
+    range_last: date | None = None  # resolved active range end when scoped
+    period: PeriodSummary | None = None  # period summary when scoped (category or merchant)
+    leaves: tuple[Leaf, ...] | None = None  # period-scoped subcategories for a parent category
 
     @property
     def net(self) -> bool:
@@ -94,11 +123,187 @@ class Context:
 
     @property
     def partial(self) -> bool:
-        """Whether the last month is not over in the statements committed."""
-        return self.through is not None and self.through < month_end(self.through)
+        """Whether the last month shown is not over in the statements committed."""
+        return (
+            self.through is not None
+            and bool(self.months)
+            and self.months[-1].first == self.through.replace(day=1)
+            and self.through < month_end(self.through)
+        )
 
 
-def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optional side
+def _validate_args(
+    kind: str,
+    side: str | None,
+    first: date | None,
+    last: date | None,
+    sort: str,
+) -> None:
+    if kind not in KINDS:
+        msg = f"{kind!r} is not one of {', '.join(KINDS)}"
+        raise ValueError(msg)
+    if side is not None and side not in categories.SIDES:
+        msg = f"{side!r} is not one of {', '.join(categories.SIDES)}"
+        raise ValueError(msg)
+    if sort not in SORTS:
+        msg = f"{sort!r} is not one of {', '.join(SORTS)}"
+        raise ValueError(msg)
+    if first is not None and last is not None and first > last:
+        msg = "'from' must not be after 'to'"
+        raise ValueError(msg)
+
+
+def _is_dual_side(conn: sqlite3.Connection, kind: str, name: str) -> bool:
+    """Whether a category key exists on both `expenses` and `income` (excluding investing keys
+    like `trading` whose cash flow counts gains and losses together)."""
+    if kind != "category" or name in _INVESTING:
+        return False
+    rows = conn.execute(
+        "SELECT DISTINCT side FROM categories WHERE key = ? AND side IN ('expenses', 'income')",
+        (name,),
+    ).fetchall()
+    return len(rows) > 1
+
+
+def _resolve_range(
+    first: date | None,
+    last: date | None,
+    earliest: date,
+    through: date,
+) -> tuple[date, date]:
+    """Clamp optional `[first, last]` against committed history `[earliest, through]` without
+    inverting spans outside history."""
+    start = earliest if first is None else first
+    if first is not None and (last is None or last >= earliest):
+        start = max(start, earliest)
+    end = through if last is None else last
+    if last is not None and start <= through:
+        end = min(end, through)
+    if start > end:
+        if first is None:
+            start = end
+        else:
+            end = start
+    return start, end
+
+
+def _chart_months(
+    earliest_month: date,
+    through_month: date,
+    range_first: date | None,
+    range_last: date | None,
+) -> list[date]:
+    """Monthly chart buckets (oldest first): latest `MONTHS` when unscoped or when the active
+    range fits inside them; anchored `MONTHS` around an earlier span; or full span if > `MONTHS`."""
+    default_start = analysis.add_months(through_month, 1 - MONTHS)
+    if range_first is None or range_last is None:
+        return [analysis.add_months(through_month, n) for n in range(1 - MONTHS, 1)]
+    r_start = range_first.replace(day=1)
+    r_end = range_last.replace(day=1)
+    if r_end < earliest_month or r_start > through_month:
+        return [analysis.add_months(through_month, n) for n in range(1 - MONTHS, 1)]
+    if r_start >= default_start and r_end <= through_month:
+        return [analysis.add_months(through_month, n) for n in range(1 - MONTHS, 1)]
+    span = analysis.months(r_start, r_end)
+    if span > MONTHS:
+        return [analysis.add_months(r_start, n) for n in range(span)]
+    pad_before = (MONTHS - span) // 2
+    win_start = analysis.add_months(r_start, -pad_before)
+    win_end = analysis.add_months(win_start, MONTHS - 1)
+    if win_start < earliest_month:
+        win_start = earliest_month
+        win_end = min(through_month, analysis.add_months(win_start, MONTHS - 1))
+    total = analysis.months(win_start, win_end)
+    return [analysis.add_months(win_start, n) for n in range(total)]
+
+
+def _usual_before(
+    sums: Mapping[date, Decimal],
+    month: date,
+    known: date | None,
+    through: date,
+) -> Decimal | None:
+    """Median of the twelve complete months before `month`, or None when not all known."""
+    first = month.replace(day=1)
+    before = [analysis.add_months(first, n) for n in range(-12, 0)]
+    if known is None or before[0] < known or month_end(before[-1]) > through:
+        return None
+    return median(sums.get(start, Decimal(0)) for start in before).quantize(CENT)
+
+
+def _period_summary(
+    found: analysis.Rows,
+    sums: Mapping[date, Decimal],
+    span: tuple[date, date],
+    counts: Callable[[Counted], bool],
+    *,
+    earned: bool,
+) -> tuple[list[Converted], PeriodSummary]:
+    range_first, range_last = span
+    through = found.through or range_last
+    period_rows = [
+        each
+        for each in found.between(range_first, range_last)
+        if each.day <= through and counts(each.row)
+    ]
+
+    def signed(each: Converted) -> Decimal:
+        return each.amount if earned else -each.amount
+
+    raw_total = sum((signed(each) for each in period_rows), Decimal(0))
+    months_count = max(1, analysis.months(range_first, range_last))
+    period_usual = _usual_before(sums, range_first, found.known, through)
+    yb_start, yb_end = analysis.year_before(range_first), analysis.year_before(range_last)
+    period_year_before: Decimal | None = None
+    if found.known is not None and yb_start >= found.known and yb_end <= through:
+        yb_rows = [each for each in found.between(yb_start, yb_end) if counts(each.row)]
+        period_year_before = sum((signed(each) for each in yb_rows), Decimal(0)).quantize(CENT)
+    return period_rows, PeriodSummary(
+        first=range_first,
+        last=range_last,
+        total=raw_total.quantize(CENT),
+        count=len(period_rows),
+        monthly=(raw_total / months_count).quantize(CENT),
+        usual=period_usual,
+        year_before=period_year_before,
+    )
+
+
+def _leaves(
+    conn: sqlite3.Connection,
+    name: str,
+    rows: Sequence[Converted],
+    value: Callable[[Converted], Decimal],
+    *,
+    earned: bool,
+) -> tuple[Leaf, ...] | None:
+    """Period-scoped subcategory breakdown for a parent category, largest first; omitted when
+    empty or when only a single leaf shares `name`."""
+    by_leaf: dict[str, tuple[int, Decimal]] = {}
+    for each in rows:
+        count, total = by_leaf.get(each.row.leaf, (0, Decimal(0)))
+        by_leaf[each.row.leaf] = (count + 1, total + value(each))
+    if not by_leaf or (len(by_leaf) == 1 and name in by_leaf):
+        return None
+    ranks = store.category_ranks(conn)
+    side_name = cashflow.INCOME if earned else cashflow.EXPENSES
+    return tuple(
+        sorted(
+            (Leaf(leaf, count, total.quantize(CENT)) for leaf, (count, total) in by_leaf.items()),
+            key=lambda leaf: (-leaf.amount, ranks.leaf(leaf.name, side_name)),
+        )
+    )
+
+
+def _sum_by_month(flows: Sequence[tuple[date, Decimal]], through: date) -> dict[date, Decimal]:
+    sums: dict[date, Decimal] = defaultdict(Decimal)
+    for day, amount in flows:
+        if day <= through:
+            sums[day.replace(day=1)] += amount
+    return sums
+
+
+def run(  # noqa: PLR0913  # target, owner, currency, optional side, range, and sort
     conn: sqlite3.Connection,
     kind: str,
     name: str,
@@ -106,19 +311,19 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
     owner: str | None = None,
     currency: str = DEFAULT_CURRENCY,
     side: str | None = None,
+    first: date | None = None,
+    last: date | None = None,
+    sort: str = DEFAULT_SORT,
 ) -> Context:
     """`name`, a category, a merchant or an account (`kind`), of `owner` or of everyone, month
     by month in `currency`. When `side` (`expenses` or `income`) is given for a category or
     merchant, it decides whether the rows are read as spending or income (for keys on both sides,
-    such as `uncategorized`, or counterparties that are both paid and received from). Raises
-    `query.QueryError` for an owner, an account or a category the database does not have; a
-    merchant nothing was paid to or received from is only empty."""
-    if kind not in KINDS:
-        msg = f"{kind!r} is not one of {', '.join(KINDS)}"
-        raise ValueError(msg)
-    if side is not None and side not in categories.SIDES:
-        msg = f"{side!r} is not one of {', '.join(categories.SIDES)}"
-        raise ValueError(msg)
+    such as `uncategorized`, or counterparties that are both paid and received from). When
+    `first` and/or `last` are given for a category or merchant, period totals, subcategories,
+    top payees, and transactions are scoped to that span and the chart window is anchored so the
+    span stays visible. Raises `query.QueryError` for an owner, an account or a category the
+    database does not have; a merchant nothing was paid to or received from is only empty."""
+    _validate_args(kind, side, first, last, sort)
     query.check_names(
         conn,
         query.Filter(
@@ -129,6 +334,7 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
     )
     if kind == "category":  # named by its key or its label
         name = query.category_key(conn, name)
+    dual_side = _is_dual_side(conn, kind, name)
     # Every counted row, so that the months known are those of the history, not only those
     # of the rows that match.
     found = analysis.rows(conn, owner, currency, lambda _: True)
@@ -145,50 +351,83 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
             None,
             transactions=() if kind == "merchant" else None,
             total_transactions=0 if kind == "merchant" else None,
+            dual_side=dual_side,
         )
-    last = found.through.replace(day=1)
-    starts = [analysis.add_months(last, n) for n in range(1 - MONTHS, 1)]
+    through = found.through
+    earliest = analysis.since(conn, owner) or through
+    scoped = first is not None or last is not None
+    range_first, range_last = (
+        _resolve_range(first, last, earliest, through) if scoped else (None, None)
+    )
+    earliest_month = earliest.replace(day=1)
+    starts = _chart_months(earliest_month, through.replace(day=1), range_first, range_last)
+    window_end = min(through, month_end(starts[-1]))
+    if kind == "account":
+        flows = _flows(conn, name, owner, currency, (starts[0], window_end))
+        sums = _sum_by_month(flows, through)
+        return Context(
+            kind,
+            name,
+            currency,
+            earned,
+            tuple(Month(start, sums[start].quantize(CENT)) for start in starts),
+            _usual_before(sums, starts[-1], found.known, through),
+            through,
+            None,
+            dual_side=dual_side,
+            range_first=range_first,
+            range_last=range_last,
+        )
+
+    counts = _matches(kind, name, earned=earned)
+
+    def value(each: Converted) -> Decimal:
+        return each.amount if earned else -each.amount
+
+    matched = [each for each in found.rows if counts(each.row)]
+    inside = [each for each in found.between(starts[0], window_end) if counts(each.row)]
+    sums = _sum_by_month([(each.day, value(each)) for each in matched], through)
     written: str = name
     merchants: tuple[Merchant, ...] | None = None
     transactions: tuple[query.Row, ...] | None = None
     total_transactions: int | None = None
-    if kind == "account":
-        flows = _flows(conn, name, owner, currency, (starts[0], found.through))
-    else:
-        counts = _matches(kind, name, earned=earned)
+    period: PeriodSummary | None = None
+    leaves: tuple[Leaf, ...] | None = None
 
-        def value(each: Converted) -> Decimal:
-            return each.amount if earned else -each.amount
-
-        matched = [each for each in found.rows if counts(each.row)]
-        inside = [each for each in found.between(starts[0], found.through) if counts(each.row)]
-        flows = [(each.day, value(each)) for each in matched]
+    if range_first is not None and range_last is not None:
+        period_rows, period = _period_summary(
+            found, sums, (range_first, range_last), counts, earned=earned
+        )
+        total_transactions = len(period_rows)
+        transactions = _context_transactions(conn, period_rows, PERIOD_TRANSACTIONS, sort=sort)
         if kind == "merchant":
-            written = _written(inside, name)
-            total_transactions = len(matched)
-            transactions = _merchant_transactions(
-                conn, [each.row.id for each in matched], TRANSACTIONS
-            )
-        if kind == "category":
-            merchants = _merchants(inside, value)
-    sums: dict[date, Decimal] = defaultdict(Decimal)
-    for day, amount in flows:
-        if day <= found.through:
-            sums[day.replace(day=1)] += amount
-    # The twelve months before the last, when every person shown has rows from the first on.
-    before = [analysis.add_months(last, n) for n in range(-12, 0)]
-    known = found.known is not None and before[0] >= found.known
+            written = _written(period_rows or inside or matched, name)
+        else:
+            merchants = _merchants(period_rows, value)
+            leaves = _leaves(conn, name, period_rows, value, earned=earned)
+    elif kind == "merchant":
+        written = _written(inside, name)
+        total_transactions = len(matched)
+        transactions = _context_transactions(conn, matched, TRANSACTIONS, sort=sort)
+    else:
+        merchants = _merchants(inside, value)
+
     return Context(
         kind,
         written,
         currency,
         earned,
         tuple(Month(start, sums[start].quantize(CENT)) for start in starts),
-        median(sums[start] for start in before).quantize(CENT) if known else None,
-        found.through,
+        _usual_before(sums, starts[-1], found.known, through),
+        through,
         merchants,
         transactions,
         total_transactions,
+        dual_side=dual_side,
+        range_first=range_first,
+        range_last=range_last,
+        period=period,
+        leaves=leaves,
     )
 
 
@@ -328,23 +567,25 @@ def _merchants(
     return tuple(found[:MERCHANTS])
 
 
-def _merchant_transactions(
-    conn: sqlite3.Connection, ids: Sequence[str], limit: int
+def _fetch_transactions(
+    conn: sqlite3.Connection, ids: Sequence[str], *, limit: int | None
 ) -> tuple[query.Row, ...]:
-    """The newest `limit` committed transactions among `ids`."""
-    if not ids:
-        return ()
+    """Committed transactions among `ids`, newest first (optionally capped at `limit`)."""
+    limit_sql = " LIMIT ?" if limit is not None else ""
+    params: list[object] = [json.dumps(list(ids))]
+    if limit is not None:
+        params.append(limit)
     rows = conn.execute(
-        "SELECT ct.id, ct.owner, ct.account, ct.date, ct.booking_date, ct.amount_nano, "
+        "SELECT ct.id, ct.owner, ct.account, ct.date, ct.booking_date, ct.amount_nano, "  # noqa: S608  # only fixed LIMIT clause is interpolated
         "ct.currency, ct.description, ct.counterparty, ct.kind, ct.category, "
         "ct.category_parent, ct.category_side, ct.counterparty_owner, "
         "t.statement_file_id AS file "
         "FROM committed_transactions ct "
         "JOIN transactions t ON t.id = ct.id "
         "WHERE ct.id IN (SELECT value FROM json_each(?)) "
-        "ORDER BY ct.date DESC, ct.booking_date DESC, ct.id DESC "
-        "LIMIT ?",
-        (json.dumps(list(ids)), limit),
+        "ORDER BY ct.date DESC, ct.booking_date DESC, ct.id DESC"
+        f"{limit_sql}",
+        params,
     ).fetchall()
     return tuple(
         query.Row(
@@ -366,3 +607,30 @@ def _merchant_transactions(
         )
         for r in rows
     )
+
+
+def _context_transactions(
+    conn: sqlite3.Connection,
+    rows: Sequence[Converted],
+    limit: int,
+    *,
+    sort: str,
+) -> tuple[query.Row, ...]:
+    """Up to `limit` committed transactions among `rows`, ordered by `sort` (`latest` or
+    `largest` by absolute converted amount)."""
+    if not rows:
+        return ()
+    if sort == "latest":
+        return _fetch_transactions(conn, [each.row.id for each in rows], limit=limit)
+    ranked = sorted(rows, key=lambda each: (abs(each.amount), each.day), reverse=True)
+    if len(ranked) > limit:
+        cutoff = (abs(ranked[limit - 1].amount), ranked[limit - 1].day)
+        ranked = [each for each in ranked if (abs(each.amount), each.day) >= cutoff]
+    magnitudes = {each.row.id: abs(each.amount) for each in ranked}
+    fetched = _fetch_transactions(conn, [each.row.id for each in ranked], limit=None)
+    ordered = sorted(
+        fetched,
+        key=lambda row: (magnitudes[row.id], row.date, row.booking_date, row.id),
+        reverse=True,
+    )
+    return tuple(ordered[:limit])

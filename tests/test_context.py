@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from scrooge import categories, context, query, spending
-from scrooge.context import Merchant
+from scrooge.context import Leaf, Merchant, PeriodSummary
 from scrooge.models import Kind, Transaction
 from scrooge.networth import MissingRateError
 from scrooge.storage import db, store
@@ -628,4 +628,446 @@ def test_merchant_transactions_exclude_staged_and_break_same_day_ties() -> None:
         (date(2026, 7, 10), date(2026, 7, 12), Decimal(-20)),
         (date(2026, 7, 10), date(2026, 7, 11), Decimal(-10)),
     ]
+    connection.close()
+
+
+def test_scoped_category_returns_period_summary_leaves_payees_and_sorted_transactions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    span = (date(2024, 1, 1), date(2026, 8, 20))
+    rows: list[Transaction] = []
+    for yr in (2024, 2025, 2026):
+        last_m = 8 if yr == 2026 else 12
+        for m in range(1, last_m + 1):
+            rent = "-1600" if yr == 2026 else "-1500"
+            rows.append(
+                txn(
+                    rent,
+                    date=date(yr, m, 1),
+                    source_ref=f"rent_{yr}_{m}",
+                    category=categories.RENT,
+                    counterparty=LANDLORD,
+                )
+            )
+            rows.append(
+                txn(
+                    "-120",
+                    date=date(yr, m, 10),
+                    source_ref=f"util_{yr}_{m}",
+                    category=categories.UTILITIES,
+                    counterparty="EWZ Strom",
+                )
+            )
+    # One-off 2024 household expense outside 2026 YTD, plus a USD household purchase in 2026.
+    rows.append(
+        txn(
+            "-2000",
+            date=date(2024, 6, 15),
+            source_ref="old_sofa",
+            category=categories.HOUSEHOLD,
+            counterparty="Old Furniture",
+        )
+    )
+    rows.append(
+        txn(
+            "-500",
+            date=date(2026, 5, 12),
+            source_ref="usd_lamp",
+            category=categories.HOUSEHOLD,
+            counterparty="US Home Store",
+            account="Revolut USD",
+            currency="USD",
+            source_file="rev_usd.tsv",
+        )
+    )
+    rows.append(
+        txn(
+            "-450",
+            date=date(2026, 5, 14),
+            source_ref="chf_chair",
+            category=categories.HOUSEHOLD,
+            counterparty="Swiss Home Store",
+        )
+    )
+    # Self-leaf category (Eating out) and same-key group with sibling (Gifts -> Gifts + Donations).
+    rows.append(
+        txn(
+            "-80",
+            date=date(2026, 4, 3),
+            source_ref="dinner",
+            category=categories.EATING_OUT,
+            counterparty="Bistro Central",
+        )
+    )
+    rows.append(
+        txn(
+            "-90",
+            date=date(2026, 4, 4),
+            source_ref="gift1",
+            category=categories.GIFTS,
+            counterparty="Bookshop",
+        )
+    )
+    rows.append(
+        txn(
+            "-50",
+            date=date(2026, 4, 5),
+            source_ref="don1",
+            category=categories.DONATIONS,
+            counterparty="Red Cross",
+        )
+    )
+    migros = [r for r in rows if r.account == "Migros"]
+    rev = [r for r in rows if r.account == "Revolut USD"]
+    close(connection, OWNER, span, span[1], ("migros", migros), ("revolut", rev))
+    store.set_rate(connection, date(2024, 1, 1), "USD", Decimal("0.80"), source="fetched:yahoo")
+
+    ytd = context.run(
+        connection,
+        "category",
+        categories.GROUP_HOME,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+        sort="largest",
+    )
+    # 8 * 1600 (12800) + 8 * 120 (960) + 500*0.80 (400) + 450 = 14610 across 18 rows.
+    # Prior year 2025-01-01..2025-08-20: 8 * (1500 + 120) = 12960. Usual (2025 median): 1620.
+    assert ytd.range_first == date(2026, 1, 1)
+    assert ytd.range_last == date(2026, 8, 20)
+    assert ytd.period == PeriodSummary(
+        first=date(2026, 1, 1),
+        last=date(2026, 8, 20),
+        total=Decimal("14610.00"),
+        count=18,
+        monthly=Decimal("1826.25"),
+        usual=Decimal("1620.00"),
+        year_before=Decimal("12960.00"),
+    )
+    assert ytd.leaves == (
+        Leaf(categories.RENT, 8, Decimal("12800.00")),
+        Leaf(categories.UTILITIES, 8, Decimal("960.00")),
+        Leaf(categories.HOUSEHOLD, 2, Decimal("850.00")),
+    )
+    # Period merchants exclude 2024's "Old Furniture".
+    assert [m.name for m in ytd.merchants or ()] == [
+        "Hans Muster",
+        "EWZ Strom",
+        "Swiss Home Store",
+        "US Home Store",
+    ]
+    assert ytd.total_transactions == 18
+    assert ytd.transactions is not None
+    assert len(ytd.transactions) == 18
+    # Largest sort: 8 rents (1600 CHF, newest first), 450 CHF, -500 USD (= 400 CHF), then 120 CHF.
+    assert [(r.date, r.amount, r.currency) for r in ytd.transactions[:11]] == [
+        *((date(2026, m, 1), Decimal(-1600), "CHF") for m in range(8, 0, -1)),
+        (date(2026, 5, 14), Decimal(-450), "CHF"),
+        (date(2026, 5, 12), Decimal(-500), "USD"),
+        (date(2026, 8, 10), Decimal(-120), "CHF"),
+    ]
+
+    # Latest sort orders strictly by date DESC.
+    ytd_latest = context.run(
+        connection,
+        "category",
+        categories.GROUP_HOME,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+        sort="latest",
+    )
+    assert ytd_latest.transactions is not None
+    assert [(r.date, r.amount) for r in ytd_latest.transactions[:3]] == [
+        (date(2026, 8, 10), Decimal(-120)),
+        (date(2026, 8, 1), Decimal(-1600)),
+        (date(2026, 7, 10), Decimal(-120)),
+    ]
+
+    # Cap at PERIOD_TRANSACTIONS (with boundary tie handling).
+    monkeypatch.setattr(context, "PERIOD_TRANSACTIONS", 3)
+    capped = context.run(
+        connection,
+        "category",
+        categories.GROUP_HOME,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+        sort="largest",
+    )
+    assert capped.total_transactions == 18
+    assert capped.transactions is not None
+    assert [(r.date, r.amount) for r in capped.transactions] == [
+        (date(2026, 8, 1), Decimal(-1600)),
+        (date(2026, 7, 1), Decimal(-1600)),
+        (date(2026, 6, 1), Decimal(-1600)),
+    ]
+
+    # Single self-leaf category omits leaves; leaf Rent omits leaves; multi-leaf Gifts keeps both.
+    eating = context.run(
+        connection,
+        "category",
+        categories.EATING_OUT,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+    )
+    assert eating.leaves is None
+    rent_only = context.run(
+        connection,
+        "category",
+        categories.RENT,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+    )
+    assert rent_only.leaves is None
+    gifts = context.run(
+        connection,
+        "category",
+        categories.GROUP_GIFTS,
+        owner=OWNER,
+        currency="CHF",
+        first=date(2026, 1, 1),
+    )
+    assert gifts.leaves == (
+        Leaf(categories.GIFTS, 1, Decimal("90.00")),
+        Leaf(categories.DONATIONS, 1, Decimal("50.00")),
+    )
+    connection.close()
+
+
+def test_scoped_merchant_fixes_all_time_count_mismatch_and_anchors_older_years() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    # 56-month history: Jan 2022 through Aug 20, 2026 (partial final month).
+    span = (date(2022, 1, 1), date(2026, 8, 20))
+    rows: list[Transaction] = []
+    for yr in range(2022, 2027):
+        last_m = 8 if yr == 2026 else 12
+        for m in range(1, last_m + 1):
+            amount = f"-{100 + (yr - 2022) * 10}"
+            rows.append(
+                txn(
+                    amount,
+                    date=date(yr, m, 5),
+                    source_ref=f"shop_{yr}_{m}",
+                    counterparty=SHOP,
+                )
+            )
+    close(connection, OWNER, span, span[1], ("migros", rows))
+
+    # Scoped to 2023: only the 12 rows of 2023 (not all 56), chart anchored to 2022-07..2024-06.
+    y2023 = context.run(
+        connection,
+        "merchant",
+        "konsum zuerich",
+        owner=OWNER,
+        currency="CHF",
+        first=date(2023, 1, 1),
+        last=date(2023, 12, 31),
+        sort="largest",
+    )
+    assert y2023.name == "KONSUM ZUERICH"
+    assert y2023.total_transactions == 12
+    assert y2023.transactions is not None
+    assert len(y2023.transactions) == 12
+    assert all(r.date.year == 2023 for r in y2023.transactions)
+    assert y2023.period == PeriodSummary(
+        first=date(2023, 1, 1),
+        last=date(2023, 12, 31),
+        total=Decimal("1320.00"),
+        count=12,
+        monthly=Decimal("110.00"),
+        usual=Decimal("100.00"),
+        year_before=Decimal("1200.00"),
+    )
+    assert len(y2023.months) == 24
+    assert (y2023.months[0].first, y2023.months[-1].first) == (date(2022, 7, 1), date(2024, 6, 1))
+    assert y2023.partial is False  # completed past month, never dashed
+
+    # Earliest year (2022): chart clamps to earliest month 2022-01..2023-12 (no empty left pad).
+    y2022 = context.run(
+        connection,
+        "merchant",
+        "konsum zuerich",
+        owner=OWNER,
+        currency="CHF",
+        first=date(2022, 1, 1),
+        last=date(2022, 12, 31),
+    )
+    assert (y2022.months[0].first, y2022.months[-1].first) == (date(2022, 1, 1), date(2023, 12, 1))
+    assert y2022.period is not None
+    assert (y2022.period.usual, y2022.period.year_before) == (None, None)
+
+    # All (> 24 months): expands chart to full 56-month span and keeps partial=True on Aug 2026.
+    all_span = context.run(
+        connection,
+        "merchant",
+        "konsum zuerich",
+        owner=OWNER,
+        currency="CHF",
+        first=date(2022, 1, 1),
+    )
+    assert len(all_span.months) == 56
+    assert (all_span.months[0].first, all_span.months[-1].first) == (
+        date(2022, 1, 1),
+        date(2026, 8, 1),
+    )
+    assert all_span.partial is True
+    assert all_span.total_transactions == 56
+    assert all_span.transactions is not None
+    assert len(all_span.transactions) == context.PERIOD_TRANSACTIONS
+
+    # Spans outside history stay non-inverted with zero totals and preserve canonical name.
+    before = context.run(
+        connection,
+        "merchant",
+        "konsum zuerich",
+        owner=OWNER,
+        currency="CHF",
+        last=date(2020, 6, 30),
+    )
+    assert (before.name, before.range_first, before.range_last, before.total_transactions) == (
+        "KONSUM ZUERICH",
+        date(2020, 6, 30),
+        date(2020, 6, 30),
+        0,
+    )
+    assert before.period is not None
+    assert before.period.total == Decimal("0.00")
+
+    after = context.run(
+        connection,
+        "merchant",
+        "konsum zuerich",
+        owner=OWNER,
+        currency="CHF",
+        first=date(2028, 1, 1),
+    )
+    assert (after.range_first, after.range_last, after.total_transactions) == (
+        date(2028, 1, 1),
+        date(2028, 1, 1),
+        0,
+    )
+
+    # Scoped account anchors chart without failing or emitting category-only period fields.
+    acct = context.run(
+        connection,
+        "account",
+        "Migros",
+        owner=OWNER,
+        currency="CHF",
+        first=date(2023, 1, 1),
+        last=date(2023, 12, 31),
+    )
+    assert (acct.months[0].first, acct.months[-1].first, acct.period, acct.leaves) == (
+        date(2022, 7, 1),
+        date(2024, 6, 1),
+        None,
+        None,
+    )
+    connection.close()
+
+
+def test_dual_side_flag_excludes_investing_and_validates_sort_and_range() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    july = (date(2026, 7, 1), date(2026, 7, 31))
+    rows = [
+        txn(
+            "-40",
+            date=date(2026, 7, 3),
+            source_ref="u1",
+            kind=Kind.EXPENSE,
+            category=categories.UNSORTED,
+            counterparty="Unsorted Shop",
+        ),
+        txn(
+            "95",
+            date=date(2026, 7, 4),
+            source_ref="u2",
+            kind=Kind.INCOME,
+            category=categories.UNSORTED,
+            counterparty="Unsorted Payer",
+        ),
+        txn(
+            "-30",
+            date=date(2026, 7, 5),
+            source_ref="t1",
+            kind=Kind.TRADING,
+            category=categories.TRADING,
+            counterparty="IBKR",
+        ),
+        txn(
+            "110",
+            date=date(2026, 7, 6),
+            source_ref="t2",
+            kind=Kind.TRADING,
+            category=categories.TRADING,
+            counterparty="IBKR",
+        ),
+    ]
+    close(connection, OWNER, july, july[1], ("migros", rows))
+
+    unsorted_exp = context.run(
+        connection,
+        "category",
+        categories.UNSORTED,
+        owner=OWNER,
+        currency="CHF",
+        side="expenses",
+        first=july[0],
+        last=july[1],
+    )
+    assert unsorted_exp.dual_side is True
+    assert unsorted_exp.period is not None
+    assert unsorted_exp.period.total == Decimal("40.00")
+    assert unsorted_exp.transactions is not None
+    assert [r.amount for r in unsorted_exp.transactions] == [Decimal(-40)]
+
+    unsorted_inc = context.run(
+        connection,
+        "category",
+        categories.UNSORTED,
+        owner=OWNER,
+        currency="CHF",
+        side="income",
+        first=july[0],
+        last=july[1],
+    )
+    assert unsorted_inc.dual_side is True
+    assert unsorted_inc.period is not None
+    assert unsorted_inc.period.total == Decimal("95.00")
+    assert unsorted_inc.transactions is not None
+    assert [r.amount for r in unsorted_inc.transactions] == [Decimal(95)]
+
+    # Trading is investing: dual_side is False and income counts both gains and losses net (+80).
+    trading = context.run(
+        connection,
+        "category",
+        categories.TRADING,
+        owner=OWNER,
+        currency="CHF",
+        side="income",
+        first=july[0],
+        last=july[1],
+    )
+    assert trading.dual_side is False
+    assert trading.period is not None
+    assert trading.period.total == Decimal("80.00")
+    assert trading.total_transactions == 2
+
+    with pytest.raises(ValueError, match="'smallest' is not one of latest, largest"):
+        context.run(connection, "category", categories.UNSORTED, sort="smallest")
+    with pytest.raises(ValueError, match="'from' must not be after 'to'"):
+        context.run(
+            connection,
+            "category",
+            categories.UNSORTED,
+            first=date(2026, 8, 1),
+            last=date(2026, 7, 1),
+        )
     connection.close()

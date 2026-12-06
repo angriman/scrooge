@@ -188,6 +188,16 @@ def test_a_merchant_is_who_was_paid_as_the_cash_flow_names_them(
     # What the two paid each other is not spent for both together.
     assert amounts(query.run(conn, Filter(owner=OWNER, merchant=GIFT))) == ["-200"]
     assert amounts(query.run(conn, Filter(merchant=GIFT))) == []
+    # Explicit direction="in" lets income payers (such as salary from an employer or account)
+    # resolve in Transactions without changing unscoped spending-only merchant queries.
+    assert amounts(query.run(conn, Filter(owner=OWNER, merchant="migros", direction="in"))) == [
+        "6000",
+        "6100",
+    ]
+    assert amounts(query.run(conn, Filter(owner=OWNER, merchant="migros", direction="out"))) == [
+        "-45.2",
+        "-15",
+    ]
 
 
 def test_a_merchant_is_named_without_numbers_places_or_addresses() -> None:

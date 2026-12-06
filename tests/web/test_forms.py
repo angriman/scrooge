@@ -188,10 +188,36 @@ def test_a_context_is_of_exactly_one_category_merchant_or_account() -> None:
     asked = forms.context_view({"merchant": " Trattoria ", "owner": "Anna", "text": "x"})
     assert asked == forms.ContextView("Anna", "EUR", "merchant", "Trattoria", ())
     assert forms.context_view({"account": "Migros", "currency": "chf"}).currency == "CHF"
+    scoped = forms.context_view(
+        {"category": categories.GROUP_HOME, "from": "2025", "to": "2025-06", "sort": "LARGEST"}
+    )
+    assert scoped == forms.ContextView(
+        None,
+        "EUR",
+        "category",
+        categories.GROUP_HOME,
+        (),
+        first=date(2025, 1, 1),
+        last=date(2025, 6, 30),
+        sort="largest",
+    )
     for params in ({}, {"category": " "}, {"category": categories.GROUP_HOME, "account": "Migros"}):
         refused = forms.context_view(params)
         assert (refused.kind, refused.name) == ("", "")
         assert refused.errors == ("Ask for exactly one of category, merchant and account.",)
+    inverted = forms.context_view(
+        {"category": categories.GROUP_HOME, "from": "2026-02", "to": "2025-12"}
+    )
+    assert (inverted.first, inverted.last, inverted.errors) == (
+        None,
+        None,
+        ("'from' must not be after 'to'.",),
+    )
+    bad_sort = forms.context_view({"category": categories.GROUP_HOME, "sort": "oldest"})
+    assert (bad_sort.sort, bad_sort.errors) == (
+        "latest",
+        ("'oldest' is not latest or largest.",),
+    )
 
 
 def test_performance_is_over_the_year_to_date_unless_another_range_is_asked() -> None:

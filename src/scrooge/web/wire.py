@@ -51,7 +51,7 @@ from scrooge import (
 )
 from scrooge import build as build_
 from scrooge import holding_detail as holding_detail_
-from scrooge.context import Context
+from scrooge.context import Context, PeriodSummary
 from scrooge.merchants import Merchants
 from scrooge.models import Kind, OptionContract
 
@@ -1110,6 +1110,20 @@ def recurring_payments(shown: recurring.Recurring) -> JSON:
     }
 
 
+def _context_period(period: PeriodSummary | None) -> JSON | None:
+    if period is None:
+        return None
+    return {
+        "first": day(period.first),
+        "last": day(period.last),
+        "total": number(period.total),
+        "count": period.count,
+        "monthly": number(period.monthly),
+        "usual": number(period.usual),
+        "year_before": number(period.year_before),
+    }
+
+
 def transactions_context(
     shown: Context,
     balance: Decimal | None,
@@ -1120,10 +1134,26 @@ def transactions_context(
     originals = kept or {}
     return {
         "kind": shown.kind,
+        "key": shown.name if shown.kind == "category" else None,
         "name": label(shown.name) if shown.kind == "category" else shown.name,
         "currency": shown.currency,
         "earned": shown.earned,
         "net": shown.net,
+        "dual_side": shown.dual_side,
+        "range_first": day(shown.range_first),
+        "range_last": day(shown.range_last),
+        "period": _context_period(shown.period),
+        "leaves": None
+        if shown.leaves is None
+        else [
+            {
+                "key": leaf.name,
+                "name": label(leaf.name),
+                "count": leaf.count,
+                "amount": number(leaf.amount),
+            }
+            for leaf in shown.leaves
+        ],
         "months": [
             {"month": _month(month.first), "amount": number(month.amount)} for month in shown.months
         ],

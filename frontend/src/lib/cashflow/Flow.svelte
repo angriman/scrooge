@@ -6,18 +6,18 @@ its amount. When more went out than came in, the difference comes from savings; 
 back and refunds come in on the left, income groups that lost money go out on the right, so
 both sides of the middle always carry the same total. Hovering,
 tapping, or focusing a node or band highlights its path and shows its exact amount and share;
-clicking one that stands for a single category opens its transactions over the range (on a
-phone, the first tap shows the figures and a second opens them), while one that merges several
+clicking or activating one that stands for a single category opens its details in the side panel
+(on a phone, the first tap shows the figures and a second opens it), while one that merges several
 stays highlighted. The header button downloads the diagram as a 2× PNG matching the active
 theme.
 -->
 <script lang="ts">
 	import Download from '@lucide/svelte/icons/download';
-	import { goto } from '$app/navigation';
 	import { Chart, Svg } from 'layerchart';
 	import { Sankey } from 'layerchart/graph';
 	import { currencySymbol, money, percent, short } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import type { DetailSide } from '#lib/transactions/detail.js';
 	import type { CashFlowReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -30,10 +30,12 @@ theme.
 		flowLabelPlacement,
 		flowLinkFocusId,
 		flowNodeHitBoxes,
+		flowNodeTarget,
 		flowScrollCueState,
 		placeFlowTooltip,
 		resolveFlowHighlight,
 		type FlowNodeDetail,
+		type FlowNodeTarget,
 		type FlowScrollState
 	} from './flow.js';
 	import { downloadBlob, flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
@@ -44,8 +46,14 @@ theme.
 		colors: Map<string, string>;
 		/** Range identifier used for the downloaded PNG filename (e.g. `ytd`, `2025`). */
 		rangeSlug?: string;
-		/** The address of the range's transactions narrowed by `changes` (e.g. a category). */
-		transactions?: (changes: Record<string, string>) => string;
+		/** Category currently open in the side panel, if any, for `aria-expanded` state. */
+		selected?: { category: string; side: DetailSide | null } | null;
+		/** Called when a single-category node or band is activated to open the side panel. */
+		onselect?: (
+			category: string,
+			side: DetailSide,
+			trigger: HTMLElement | SVGElement | null
+		) => void;
 		class?: string;
 	}
 
@@ -63,12 +71,29 @@ theme.
 	const PADDING = { left: 140, right: 148, top: 22, bottom: 6 };
 	const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
 
-	let { report, colors, rangeSlug, transactions, class: className }: Props = $props();
+	let { report, colors, rangeSlug, selected = null, onselect, class: className }: Props = $props();
 
 	const graph = $derived(buildFlowGraph(report, colors));
 	const details = $derived(buildFlowDetails(report));
 	const fill = (id: string) =>
 		graph.nodes.find((node) => node.id === id)?.fill ?? 'var(--data-other)';
+
+	const nodeRefs = new Map<string, SVGGElement>();
+	function registerNode(el: SVGGElement, id: string) {
+		nodeRefs.set(id, el);
+		return {
+			update(nextId: string) {
+				if (nextId !== id) {
+					if (nodeRefs.get(id) === el) nodeRefs.delete(id);
+					id = nextId;
+					nodeRefs.set(id, el);
+				}
+			},
+			destroy() {
+				if (nodeRefs.get(id) === el) nodeRefs.delete(id);
+			}
+		};
+	}
 
 	let scrollRef = $state<HTMLDivElement | undefined>(undefined);
 	let scrollCue = $state<FlowScrollState>({ canScrollLeft: false, canScrollRight: false });
@@ -206,34 +231,47 @@ theme.
 		return detail ? nodeAnnouncement(detail) : id;
 	}
 
-	/** Where a node or band leads: the transactions of its one category, or nowhere. */
-	function hrefOf(id: string): string | null {
-		const category = details.get(id)?.category;
-		return category && transactions ? transactions({ category }) : null;
+	/** SidePanel target for a single-category node or band, or null when merged/non-category. */
+	function targetOf(id: string): FlowNodeTarget | null {
+		if (!onselect) return null;
+		return flowNodeTarget(details.get(id));
 	}
 
-	/** Whether a click on a node or band that leads somewhere goes there now: a touch first
+	/** Whether a click on a node or band that opens details goes there now: a touch first
 	 * shows its figures, as hovering does. */
 	function opensNow(id: string): boolean {
 		return pointer !== 'touch' || pinnedId === id;
 	}
 
+	function openTarget(id: string) {
+		const target = targetOf(id);
+		if (!target || !onselect) return;
+		hoveredId = null;
+		pinnedId = null;
+		onselect(target.category, target.side, nodeRefs.get(id) ?? null);
+	}
+
 	function activate(event: MouseEvent, id: string) {
-		if (hrefOf(id) !== null && opensNow(id)) return; // the link goes there
 		event.preventDefault();
 		event.stopPropagation();
-		togglePin(id);
+		if (targetOf(id) !== null && opensNow(id)) {
+			openTarget(id);
+		} else {
+			togglePin(id);
+		}
 	}
 
 	function activateBand(id: string) {
-		const href = hrefOf(id);
-		if (href !== null && opensNow(id)) void goto(href);
-		else togglePin(id);
+		if (targetOf(id) !== null && opensNow(id)) {
+			openTarget(id);
+		} else {
+			togglePin(id);
+		}
 	}
 
 	const activeLines = $derived(activeDetail ? detailLines(activeDetail) : []);
 	const activeHint = $derived(
-		activeDetail && hrefOf(activeDetail.id) !== null
+		activeDetail && targetOf(activeDetail.id) !== null
 			? t(pointer === 'touch' ? 'cashflow.flowTapToOpen' : 'cashflow.flowClickToOpen')
 			: null
 	);
@@ -260,10 +298,10 @@ theme.
 
 	function onNodeKeydown(event: KeyboardEvent, id: string) {
 		pointer = 'keyboard';
-		if (event.key === 'Enter' && hrefOf(id) !== null) return; // the link goes there
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
-			togglePin(id);
+			if (targetOf(id) !== null) openTarget(id);
+			else togglePin(id);
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			clearActive();
@@ -359,6 +397,7 @@ theme.
 											{@const middle = (from + to) / 2}
 											{@const d = `M${from},${link.y0} C${middle},${link.y0} ${middle},${link.y1} ${to},${link.y1}`}
 											{@const focusId = flowLinkFocusId(link.source.id, link.target.id)}
+											{@const bandTarget = targetOf(focusId)}
 											{@const isHighlighted =
 												highlight.activeId !== null && highlight.links.has(linkKey)}
 											{@const isDimmed = highlight.activeId !== null && !isHighlighted}
@@ -380,6 +419,7 @@ theme.
 												data-export-ignore="true"
 												data-flow-interactive="true"
 												data-flow-link={linkKey}
+												data-sidepanel-trigger={bandTarget ? 'true' : undefined}
 												class="cursor-pointer"
 												onpointerenter={(event) => enterTarget(event, focusId)}
 												onpointerleave={(event) => leaveTarget(event, focusId)}
@@ -426,7 +466,12 @@ theme.
 												y1,
 												side: isHub ? 'hub' : left ? 'left' : 'right'
 											})}
-											{@const href = hrefOf(node.id)}
+											{@const target = targetOf(node.id)}
+											{@const isExpanded = Boolean(
+												target &&
+												selected?.category === target.category &&
+												(selected.side === null || selected.side === target.side)
+											)}
 											<g
 												data-flow-node={node.id}
 												data-flow-interactive="true"
@@ -434,16 +479,20 @@ theme.
 												opacity={isDimmed ? 0.28 : 1}
 												class="cursor-pointer transition-opacity duration-150 motion-reduce:transition-none"
 											>
-												<!-- A node of one category is a link to its transactions; one of several, or of
-												none, is a button that keeps its path highlighted. -->
-												<svelte:element
-													this={href ? 'a' : 'g'}
-													{href}
-													role={href ? undefined : 'button'}
+												<!-- A node of one category opens the range-aware SidePanel; one of
+												several, or of none, toggles its path highlight. -->
+												<g
+													use:registerNode={node.id}
+													role="button"
 													tabindex="0"
 													aria-label={nodeAriaLabel(node.id)}
-													aria-pressed={href ? undefined : pinnedId === node.id}
-													data-flow-href={href ?? undefined}
+													aria-haspopup={target ? 'dialog' : undefined}
+													aria-expanded={target ? isExpanded : undefined}
+													aria-pressed={target ? undefined : pinnedId === node.id}
+													data-sidepanel-trigger={target ? 'true' : undefined}
+													data-flow-target={target
+														? `${target.side}:${target.category}`
+														: undefined}
 													class="outline-none"
 													onpointerenter={(event: PointerEvent) => enterTarget(event, node.id)}
 													onpointerleave={(event: PointerEvent) => leaveTarget(event, node.id)}
@@ -502,7 +551,7 @@ theme.
 														{displayLabel}
 														{#if amountText}<tspan class="fill-ink-muted">{amountText}</tspan>{/if}
 													</text>
-												</svelte:element>
+												</g>
 											</g>
 										{/each}
 									{/snippet}
