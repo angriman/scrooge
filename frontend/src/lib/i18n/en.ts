@@ -318,6 +318,8 @@ export const en = {
 	'accounts.typedNoteBoth':
 		'Record end-of-day balances or positions for this account when no statement covers them.',
 	'accounts.typedNoteBalance': 'Record end-of-day balances for this account between certificates.',
+	'accounts.typedNoteCard':
+		'Record an end-of-day balance when statements do not print one (negative if owed).',
 	'accounts.typedEmpty': 'No manual balances recorded yet.',
 	'accounts.removeTypedAria': 'Remove manual balance for {account} on {day}',
 	'accounts.partLabel': 'Account part',

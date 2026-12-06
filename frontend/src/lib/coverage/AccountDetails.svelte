@@ -297,7 +297,13 @@ closing/reopening.
 		</div>
 		{#if account.typable !== 'none'}
 			<p class="mb-3 text-caption text-ink-muted">
-				{t(account.typable === 'both' ? 'accounts.typedNoteBoth' : 'accounts.typedNoteBalance')}
+				{t(
+					account.typable === 'both'
+						? 'accounts.typedNoteBoth'
+						: account.source === 'swisscard'
+							? 'accounts.typedNoteCard'
+							: 'accounts.typedNoteBalance'
+				)}
 			</p>
 		{/if}
 

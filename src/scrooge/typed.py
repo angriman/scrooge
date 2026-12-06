@@ -23,6 +23,8 @@ TABS = ("Stocks", "ETFs")  # what an instrument not known yet may be typed as
 _CODE = 3  # letters in a currency code
 # Sources whose export states neither a balance nor what is held (`staging._TYPED_INTO`).
 _TYPED_INTO = frozenset({"schwab"})
+# Sources whose balance (not holdings) may be typed when their export prints none (Swisscard CSV).
+_TYPED_BALANCE = frozenset({"swisscard"})
 
 Typable = Literal["none", "balance", "both"]
 
@@ -50,11 +52,15 @@ class ManualAccount:
     closed: date | None
 
 
-def typable(source: str | None) -> Typable:
-    """What kind of figure may be typed into an account fed by `source` (None: typed-only)."""
+def typable(source: str | None, *, unreconciled: bool = False) -> Typable:
+    """What kind of figure may be typed into an account fed by `source` (None: typed-only).
+
+    Sources in `_TYPED_BALANCE` allow typing a balance when the account has unreconciled
+    statements (e.g. Swisscard CSV exports, which print no balances).
+    """
     if source is None or source in _TYPED_INTO:
         return "both"
-    if source in CERTIFICATE_SOURCES:
+    if source in CERTIFICATE_SOURCES or (source in _TYPED_BALANCE and unreconciled):
         return "balance"
     return "none"
 

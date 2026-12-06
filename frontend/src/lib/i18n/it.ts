@@ -326,6 +326,8 @@ export const it: Messages = {
 		'Registra saldi o posizioni di fine giornata per questo conto quando non sono coperti da un estratto.',
 	'accounts.typedNoteBalance':
 		'Registra saldi di fine giornata per questo conto tra un certificato e l’altro.',
+	'accounts.typedNoteCard':
+		'Registra un saldo di fine giornata quando gli estratti non ne riportano uno (negativo se dovuto).',
 	'accounts.typedEmpty': 'Nessun saldo manuale registrato.',
 	'accounts.removeTypedAria': 'Rimuovi il saldo manuale per {account} del {day}',
 	'accounts.partLabel': 'Sottoconto',
