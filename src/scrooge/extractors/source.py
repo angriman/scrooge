@@ -21,9 +21,10 @@ from typing import Literal
 
 from scrooge.models import Extraction, PensionCertificate
 
-# How the router turns the file into the text a source reads: a CSV/TSV export as UTF-8, or
-# the text layer of a PDF (pdfplumber). A scan has no text layer: see `CertificateSource`.
-Reads = Literal["text", "pdf"]
+# How the router turns the file into the text a source reads: a CSV/TSV export as UTF-8, the text
+# layer of a PDF (pdfplumber), or both when an institution exports either. A scan has no text
+# layer: see `CertificateSource`.
+Reads = Literal["text", "pdf", "both"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

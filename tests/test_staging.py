@@ -4630,3 +4630,128 @@ def test_finpension_portfolio_match_checks_committed_balances(
     )
     with pytest.raises(staging.StagingError, match="does not match any committed finpension"):
         staging.stage(conn, batch(mismatch_stmt, month=JULY, end=date(2026, 7, 10)), LATER)
+
+
+def test_swisscard_csv_stages_overlaps_and_allows_typing_balances(
+    conn: sqlite3.Connection,
+) -> None:
+    first_purchase = txn(
+        "-40",
+        account="Swisscard",
+        currency="CHF",
+        date=date(2026, 8, 10),
+        description="ALPENBAHN AG, BERN",
+        source_file="sc_aug.csv",
+    )
+    payment = txn(
+        "100",
+        account="Swisscard",
+        currency="CHF",
+        date=date(2026, 8, 15),
+        description="IL SUO PAGAMENTO",
+        kind=Kind.INTERNAL,
+        category="",
+        source_file="sc_aug.csv",
+    )
+    aug = statement(
+        "swisscard",
+        [first_purchase, payment],
+        filename="sc_aug.csv",
+        month=AUGUST,
+        end=date(2026, 8, 15),
+        content="aug",
+    )
+    aug = replace(
+        aug,
+        extraction=replace(aug.extraction, start=date(2026, 8, 10), unreconciled=("Swisscard",)),
+    )
+    staged = staging.stage(conn, batch(aug, month=AUGUST, end=date(2026, 8, 15)), NOW)
+    assert staged.transactions == 2
+    assert not staged.differences
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Cumulative CSV re-export covering August + September stages only September with 0 diffs.
+    sep_purchase = txn(
+        "-25",
+        account="Swisscard",
+        currency="CHF",
+        date=date(2026, 9, 5),
+        description="FRISCHMARKT, ZÜRICH",
+        source_file="sc_sep.csv",
+    )
+    sep = statement(
+        "swisscard",
+        [
+            replace(first_purchase, source_file="sc_sep.csv"),
+            replace(payment, source_file="sc_sep.csv"),
+            sep_purchase,
+        ],
+        filename="sc_sep.csv",
+        month=AUGUST,
+        end=date(2026, 9, 5),
+        content="sep",
+    )
+    sep = replace(
+        sep,
+        extraction=replace(sep.extraction, start=date(2026, 8, 10), unreconciled=("Swisscard",)),
+    )
+    again = staging.stage(conn, batch(sep, month=AUGUST, end=date(2026, 9, 5)), NOW)
+    assert (again.transactions, again.already, again.differences) == (1, 2, ())
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    # Typing an anchor balance works and checks subsequent typed balances against flows.
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Swisscard",
+        day=date(2026, 8, 15),
+        amount=Decimal(-40),
+        currency="CHF",
+    )
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Swisscard",
+        day=date(2026, 9, 5),
+        amount=Decimal(-65),
+        currency="CHF",
+    )
+    with pytest.raises(store.AccountMismatchError, match="does not follow"):
+        staging.type_balance(
+            conn,
+            owner=OWNER,
+            account="Swisscard",
+            day=date(2026, 9, 5),
+            amount=Decimal(-50),
+            currency="CHF",
+        )
+
+
+def test_typing_a_balance_on_a_stated_swisscard_pdf_day_is_refused(
+    conn: sqlite3.Connection,
+) -> None:
+    row = txn(
+        "-30",
+        account="Swisscard",
+        currency="CHF",
+        date=date(2026, 9, 5),
+        source_file="swisscard.pdf",
+    )
+    pdf_stmt = statement(
+        "swisscard",
+        [row],
+        [CashBalance("Swisscard", "CHF", Decimal(0), Decimal(-30))],
+        filename="swisscard.pdf",
+        month=SEPTEMBER,
+    )
+    staging.stage(conn, batch(pdf_stmt, month=SEPTEMBER), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    with pytest.raises(staging.CommittedError, match="has a statement balance for 2026-09-30"):
+        staging.type_balance(
+            conn,
+            owner=OWNER,
+            account="Swisscard",
+            day=date(2026, 9, 30),
+            amount=Decimal(-30),
+            currency="CHF",
+        )

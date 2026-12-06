@@ -342,7 +342,7 @@ describe('what needs a look', () => {
 				{
 					owner: 'Lukas',
 					account: 'Swisscard',
-					label: 'Swisscard invoice',
+					label: 'Swisscard statement',
 					committed: '2026-09-30',
 					quiet: false,
 					monthly: true

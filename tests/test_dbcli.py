@@ -137,7 +137,7 @@ def test_import_says_what_became_of_each_file_and_what_is_next(run: Run) -> None
     )
     assert run.load() == dbcli.OK
     assert "  staged Migros.csv (Migros Bank account statement)\n" in run.output
-    assert "  staged swisscard.pdf (Swisscard invoice)\n" in run.output
+    assert "  staged swisscard.pdf (Swisscard statement)\n" in run.output
     assert "  skipped ibkr.pdf (not a statement)\n" in run.output
     assert "  note: Revolut EUR includes rows with no balance to check against\n" in run.output
     assert "114 transactions staged for Lukas.\n" in run.output
@@ -191,7 +191,7 @@ def test_statements_are_listed_staged_first_with_the_numbers_to_act_on(run: Run)
     card = run.id_of("swisscard.pdf")
     assert (
         lines[0]
-        == f"{card:>5}  staged     2026-08-05 to 2026-09-04  Swisscard invoice: swisscard.pdf"
+        == f"{card:>5}  staged     2026-08-05 to 2026-09-04  Swisscard statement: swisscard.pdf"
     )
     assert len(lines) == 7
     assert {line.split()[1] for line in lines} == {"staged"}

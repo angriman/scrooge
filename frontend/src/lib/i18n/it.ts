@@ -1804,7 +1804,7 @@ export const it: Messages = {
 	'sources.revolut': 'Estratto conto Revolut',
 	'sources.revolut_savings': 'Estratto Revolut Savings',
 	'sources.wise': 'Estratto conto Wise',
-	'sources.swisscard': 'Fattura Swisscard',
+	'sources.swisscard': 'Estratto Swisscard',
 	'sources.finpension': 'Movimenti finpension pilastro 3a',
 	'sources.tastytrade': 'Movimenti Tastytrade',
 	'sources.schwab': 'Movimenti Schwab Equity Awards',
