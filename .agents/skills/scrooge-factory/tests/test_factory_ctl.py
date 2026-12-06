@@ -588,5 +588,249 @@ class TestPrMedia(unittest.TestCase):
             self.assertIn("forbidden-path", rules)
 
 
+class TestAutoMerge(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = factory_ctl.load_config()
+
+    def test_parse_pr_number(self) -> None:
+        self.assertEqual(factory_ctl.parse_pr_number("https://github.com/angriman/scrooge/pull/426"), 426)
+        self.assertEqual(factory_ctl.parse_pr_number("https://github.com/angriman/scrooge/pull/426/files"), 426)
+        self.assertIsNone(factory_ctl.parse_pr_number("https://github.com/angriman/scrooge/issues/426"))
+
+    def test_evaluate_pr_checks(self) -> None:
+        self.assertEqual(factory_ctl.evaluate_pr_checks([]), ("none", []))
+        self.assertEqual(
+            factory_ctl.evaluate_pr_checks(
+                [
+                    {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                    {"name": "test", "status": "IN_PROGRESS", "conclusion": ""},
+                ]
+            ),
+            ("pending", ["test"]),
+        )
+        self.assertEqual(
+            factory_ctl.evaluate_pr_checks(
+                [
+                    {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                    {"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"},
+                ]
+            ),
+            ("failed", ["test"]),
+        )
+        self.assertEqual(
+            factory_ctl.evaluate_pr_checks(
+                [
+                    {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                    {"name": "container", "status": "COMPLETED", "conclusion": "SKIPPED"},
+                    {"context": "external/status", "state": "SUCCESS"},
+                ]
+            ),
+            ("passed", ["lint", "external/status"]),
+        )
+        self.assertEqual(
+            factory_ctl.evaluate_pr_checks(
+                [{"name": "container", "status": "COMPLETED", "conclusion": "SKIPPED"}]
+            ),
+            ("none", []),
+        )
+
+    def test_schedule_auto_merge_guards_and_native_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            cfg_path = factory_ctl.DEFAULT_CONFIG
+            disabled = factory_ctl.schedule_auto_merge(
+                repo="angriman/scrooge",
+                pr_num=426,
+                base_branch="main",
+                status="approved",
+                workspace=ws,
+                config_path=cfg_path,
+                config={**self.config, "auto_merge": False},
+            )
+            self.assertFalse(disabled["enabled"])
+
+            draft = factory_ctl.schedule_auto_merge(
+                repo="angriman/scrooge",
+                pr_num=426,
+                base_branch="main",
+                status="blocked",
+                workspace=ws,
+                config_path=cfg_path,
+                config=self.config,
+            )
+            self.assertFalse(draft["enabled"])
+            self.assertEqual(draft["state"], "skipped")
+
+            stacked = factory_ctl.schedule_auto_merge(
+                repo="angriman/scrooge",
+                pr_num=426,
+                base_branch="factory/issue-10-parent",
+                status="approved",
+                workspace=ws,
+                config_path=cfg_path,
+                config=self.config,
+            )
+            self.assertFalse(stacked["enabled"])
+            self.assertIn("stacked", stacked["reason"])
+
+            ok_proc = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout="", stderr="")
+            with (
+                mock.patch.object(factory_ctl, "resolve_state_dir", return_value=ws / "state"),
+                mock.patch.object(factory_ctl, "run_cmd", return_value=ok_proc) as run_mock,
+            ):
+                native = factory_ctl.schedule_auto_merge(
+                    repo="angriman/scrooge",
+                    pr_num=426,
+                    base_branch="main",
+                    status="approved",
+                    workspace=ws,
+                    config_path=cfg_path,
+                    config=self.config,
+                )
+            self.assertTrue(native["enabled"])
+            self.assertEqual(native["mode"], "github_auto")
+            self.assertIn("--auto", run_mock.call_args[0][0])
+
+    def test_schedule_auto_merge_falls_back_to_background_watcher(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            fail_proc = subprocess.CompletedProcess(
+                args=["gh"], returncode=1, stdout="", stderr="Auto merge is not allowed"
+            )
+            fake_popen = mock.MagicMock(pid=98765)
+            with (
+                mock.patch.object(factory_ctl, "resolve_state_dir", return_value=ws / "state"),
+                mock.patch.object(factory_ctl, "run_cmd", return_value=fail_proc),
+                mock.patch.object(factory_ctl.subprocess, "Popen", return_value=fake_popen) as popen_mock,
+            ):
+                res = factory_ctl.schedule_auto_merge(
+                    repo="angriman/scrooge",
+                    pr_num=429,
+                    base_branch="main",
+                    status="approved",
+                    workspace=ws,
+                    config_path=factory_ctl.DEFAULT_CONFIG,
+                    config=self.config,
+                    issue_num=42,
+                )
+            self.assertTrue(res["enabled"])
+            self.assertEqual(res["mode"], "background_watcher")
+            self.assertEqual(res["pid"], 98765)
+            self.assertTrue(Path(res["log"]).exists())
+            cmd = popen_mock.call_args[0][0]
+            self.assertIn("auto-merge", cmd)
+            self.assertIn("--wait", cmd)
+            self.assertIn("--issue", cmd)
+            self.assertTrue(popen_mock.call_args[1]["start_new_session"])
+
+    def test_watch_and_merge_pr_polls_and_merges_on_green_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp)
+            responses = [
+                {
+                    "state": "OPEN",
+                    "isDraft": False,
+                    "baseRefName": "main",
+                    "headRefOid": "abc",
+                    "mergeable": "MERGEABLE",
+                    "statusCheckRollup": [],
+                },
+                {
+                    "state": "OPEN",
+                    "isDraft": False,
+                    "baseRefName": "main",
+                    "headRefOid": "abc",
+                    "mergeable": "MERGEABLE",
+                    "statusCheckRollup": [{"name": "check", "status": "IN_PROGRESS", "conclusion": ""}],
+                },
+                {
+                    "state": "OPEN",
+                    "isDraft": False,
+                    "baseRefName": "main",
+                    "headRefOid": "abc",
+                    "mergeable": "MERGEABLE",
+                    "statusCheckRollup": [{"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+                },
+            ]
+            ok_merge = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout="", stderr="")
+            with (
+                mock.patch.object(factory_ctl, "gh_json", side_effect=responses),
+                mock.patch.object(factory_ctl, "run_cmd", return_value=ok_merge) as merge_mock,
+                mock.patch.object(factory_ctl, "_apply_label_transition") as label_mock,
+                mock.patch.object(factory_ctl.time, "sleep"),
+            ):
+                res = factory_ctl.watch_and_merge_pr(
+                    repo="angriman/scrooge",
+                    pr_num=429,
+                    state_dir=state_dir,
+                    config={**self.config, "auto_merge_poll_sec": 1},
+                    wait=True,
+                    issue_num=42,
+                )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["state"], "merged")
+            self.assertEqual(res["method"], "squash")
+            merge_mock.assert_called_once()
+            self.assertIn("--squash", merge_mock.call_args[0][0])
+            self.assertIn("--delete-branch", merge_mock.call_args[0][0])
+            label_mock.assert_called_once_with("angriman/scrooge", 42, [], ["factory:needs-review"])
+
+    def test_watch_and_merge_pr_refuses_failed_draft_and_unchecked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp)
+            failed_pr = {
+                "state": "OPEN",
+                "isDraft": False,
+                "baseRefName": "main",
+                "headRefOid": "abc",
+                "mergeable": "MERGEABLE",
+                "statusCheckRollup": [{"name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}],
+            }
+            with (
+                mock.patch.object(factory_ctl, "gh_json", return_value=failed_pr),
+                mock.patch.object(factory_ctl, "run_cmd") as merge_mock,
+            ):
+                res = factory_ctl.watch_and_merge_pr(
+                    repo="angriman/scrooge",
+                    pr_num=429,
+                    state_dir=state_dir,
+                    config=self.config,
+                    wait=True,
+                )
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["state"], "checks_failed")
+            merge_mock.assert_not_called()
+
+            draft_pr = {**failed_pr, "isDraft": True}
+            with mock.patch.object(factory_ctl, "gh_json", return_value=draft_pr):
+                res_draft = factory_ctl.watch_and_merge_pr(
+                    repo="angriman/scrooge", pr_num=429, state_dir=state_dir, config=self.config, wait=True
+                )
+            self.assertEqual(res_draft["state"], "draft")
+
+            unchecked_pr = {**failed_pr, "statusCheckRollup": []}
+            with (
+                mock.patch.object(factory_ctl, "gh_json", return_value=unchecked_pr),
+                mock.patch.object(factory_ctl.time, "monotonic", side_effect=[0.0, 200.0]),
+            ):
+                res_none = factory_ctl.watch_and_merge_pr(
+                    repo="angriman/scrooge",
+                    pr_num=429,
+                    state_dir=state_dir,
+                    config={**self.config, "auto_merge_grace_sec": 120},
+                    wait=True,
+                )
+            self.assertFalse(res_none["ok"])
+            self.assertEqual(res_none["state"], "no_checks_appeared")
+
+            merged_pr = {**failed_pr, "state": "MERGED"}
+            with mock.patch.object(factory_ctl, "gh_json", return_value=merged_pr):
+                res_done = factory_ctl.watch_and_merge_pr(
+                    repo="angriman/scrooge", pr_num=429, state_dir=state_dir, config=self.config, wait=True
+                )
+            self.assertTrue(res_done["ok"])
+            self.assertEqual(res_done["state"], "already_closed")
+
+
 if __name__ == "__main__":
     unittest.main()
