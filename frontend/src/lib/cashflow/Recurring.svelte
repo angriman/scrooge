@@ -148,7 +148,12 @@ Those that stopped are folded below. Each opens its transactions, when its name 
 		<svelte:element
 			this={payment.alone ? 'a' : 'div'}
 			href={payment.alone
-				? transactions({ merchant: payment.name, account: payment.account, owner: payment.owner })
+				? transactions({
+						merchant: payment.name,
+						account: payment.account,
+						owner: payment.owner,
+						...(payment.category ? { category: payment.category } : {})
+					})
 				: undefined}
 			class={cn(
 				'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 rounded-control px-1.5 py-2.5 transition-colors',

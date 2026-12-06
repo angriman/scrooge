@@ -568,3 +568,103 @@ def test_different_owners_paying_the_same_payee_on_different_accounts_stay_apart
         ("Anna", "Card A"),
         ("Marco", "Card B"),
     ]
+
+
+def test_irregular_bills_in_another_category_do_not_hide_a_recurring_payment() -> None:
+    # Monthly health insurance premiums to an insurer, interspersed with irregular mid-month
+    # doctor/deductible bills to the exact same payee (including one close in amount to the
+    # monthly premium). Grouping by category keeps the steady premiums recurring and excludes
+    # the deductible rows.
+    premiums = [
+        _row(
+            n,
+            date(2026, m, 1),
+            "-350",
+            "Alpine Care AG",
+            category=categories.HEALTH_INSURANCE,
+            parent=categories.GROUP_HEALTH,
+        )
+        for n, m in enumerate(range(1, 7), 1)
+    ]
+    deductibles = [
+        _row(
+            10 + i,
+            on,
+            amount,
+            "Alpine Care AG",
+            category=categories.DOCTOR,
+            parent=categories.GROUP_HEALTH,
+        )
+        for i, (on, amount) in enumerate(
+            [
+                (date(2026, 1, 12), "-340"),
+                (date(2026, 2, 7), "-95"),
+                (date(2026, 2, 18), "-210"),
+                (date(2026, 4, 14), "-65"),
+                (date(2026, 5, 22), "-480"),
+            ],
+            1,
+        )
+    ]
+    (found,) = query.recurrences([*premiums, *deductibles])
+    assert found.every == "monthly"
+    assert found.name == "Alpine Care AG"
+    assert found.latest.category == categories.HEALTH_INSURANCE
+    assert [row.id for row in found.rows] == [row.id for row in premiums]
+
+
+def test_same_payee_with_two_recurring_categories_and_cross_account_separation() -> None:
+    # One payee with two distinct recurring categories (monthly subscription + sporadic rides,
+    # plus a separate yearly membership on another account) keeps each category independent.
+    sub = [
+        _row(
+            n,
+            date(2026, m, 5),
+            "-15",
+            "CityRide",
+            category=categories.DIGITAL_SUBSCRIPTIONS,
+            parent=categories.GROUP_SUBSCRIPTIONS,
+            account="Card A",
+        )
+        for n, m in enumerate((1, 2, 3, 4), 1)
+    ]
+    rides = [
+        _row(
+            10 + i,
+            on,
+            amount,
+            "CityRide",
+            category=categories.LOCAL_TRANSPORT,
+            parent=categories.GROUP_TRANSPORT,
+            account="Card A",
+        )
+        for i, (on, amount) in enumerate(
+            [
+                (date(2026, 1, 8), "-18"),
+                (date(2026, 1, 19), "-27"),
+                (date(2026, 2, 3), "-14"),
+                (date(2026, 3, 12), "-32"),
+                (date(2026, 4, 21), "-22"),
+            ],
+            1,
+        )
+    ]
+    # Moving the same payee's recurring charge to another account under a different category
+    # must not fold the two categories together in `_joined`.
+    other_cat_other_acct = [
+        _row(
+            20 + n,
+            date(2026, m, 5),
+            "-15",
+            "CityRide",
+            category=categories.OTHER_SHOPPING,
+            parent=categories.GROUP_SHOPPING,
+            account="Card B",
+        )
+        for n, m in enumerate((5, 6, 7, 8), 1)
+    ]
+    found = query.recurrences([*sub, *rides, *other_cat_other_acct])
+    assert sorted((g.latest.category, g.account, len(g.rows)) for g in found) == [
+        (categories.DIGITAL_SUBSCRIPTIONS, "Card A", 4),
+        (categories.OTHER_SHOPPING, "Card B", 4),
+    ]
