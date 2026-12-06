@@ -3,6 +3,7 @@ import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
 	billName,
 	holdingDue,
+	holdingMetaTokens,
 	holdingName,
 	isBill,
 	isOption,
@@ -201,6 +202,62 @@ describe('holding names and bill maturity formatting', () => {
 			expect(optionDirection(shortPut)).toBe('Short');
 			expect(optionDirection(longCall)).toBe('Long');
 			expect(optionMultiplier(longCall)).toBe('×100');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('builds ordered HoldingSidePanel metadata tokens without empty entries', () => {
+		const multiStock = {
+			...stock,
+			positions: [{ quantity: '10' }, { quantity: '5' }]
+		};
+		expect(holdingMetaTokens(multiStock)).toEqual([
+			{ text: 'ACME', kind: 'muted' },
+			{ text: 'in 2 accounts', kind: 'muted' }
+		]);
+		expect(holdingMetaTokens({ ...stock, name: '' })).toEqual([]);
+		expect(holdingMetaTokens(bill)).toEqual([
+			{ text: 'due 24 Dec 2026', kind: 'secondary' },
+			{ text: '912797ZZ1', kind: 'muted' }
+		]);
+		expect(holdingMetaTokens(fund)).toEqual([{ text: 'CH0000000011', kind: 'muted' }]);
+
+		const longCall = {
+			symbol: 'ACME 20NOV26 120 C',
+			name: '',
+			type: 'option',
+			asset: 'Options',
+			maturity: null,
+			option: {
+				underlying: 'ACME',
+				expiry: '2026-11-20',
+				strike: '120',
+				put_call: 'call' as const,
+				multiplier: '100'
+			},
+			positions: [{ quantity: '2' }, { quantity: '1' }]
+		};
+		expect(holdingMetaTokens(longCall)).toEqual([
+			{ text: 'Long', kind: 'badge' },
+			{ text: 'exp 20 Nov 2026', kind: 'secondary' },
+			{ text: '×100', kind: 'tabular' },
+			{ text: 'ACME 20NOV26 120 C', kind: 'muted' },
+			{ text: 'in 2 accounts', kind: 'muted' }
+		]);
+		// Flat/unavailable option positions omit the direction badge cleanly without empty tokens.
+		expect(holdingMetaTokens({ ...longCall, positions: [] })).toEqual([
+			{ text: 'exp 20 Nov 2026', kind: 'secondary' },
+			{ text: '×100', kind: 'tabular' },
+			{ text: 'ACME 20NOV26 120 C', kind: 'muted' }
+		]);
+
+		setLanguage('it');
+		try {
+			expect(holdingMetaTokens(multiStock)).toEqual([
+				{ text: 'ACME', kind: 'muted' },
+				{ text: 'in 2 conti', kind: 'muted' }
+			]);
 		} finally {
 			setLanguage('en');
 		}

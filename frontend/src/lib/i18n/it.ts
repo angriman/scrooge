@@ -780,6 +780,10 @@ export const it: Messages = {
 	'holdings.tooSmallAccount':
 		'{account}: valore sempre inferiore a 100 CHF a inizio giornata, troppo basso per calcolare il rendimento.',
 	'holdings.unheldNote': '– Non detenuto per tutto il periodo.',
+	'holdings.unknownCostReturnNote':
+		'– Guadagno realizzato o non realizzato non noto (costo di carico mancante).',
+	'holdings.ofSecurities': 'dei titoli',
+	'holdings.positionsTitle': 'Posizioni, in {currency}',
 	'holdings.lastTradePrice': 'ultimo prezzo scambiato',
 	'holdings.lastTradePriceBadge': 'Ultimo prezzo scambiato',
 	'holdings.lastTradePriceTitle':

@@ -5,12 +5,14 @@ import { money } from '#lib/format/number.js';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, HoldingReturns, Portfolio, Position, Rung } from '#lib/types.js';
 import Bills from './Bills.svelte';
+import HoldingReturnsView from './HoldingReturns.svelte';
 import HoldingsList from './HoldingsList.svelte';
 import {
 	HOLDINGS_GRID,
 	columnsOf,
 	dashNotes,
 	findHolding,
+	hasUnknownCostReturn,
 	holdingKey,
 	holdingParam,
 	periodLines,
@@ -267,6 +269,57 @@ describe('dashNotes', () => {
 			setLanguage('en');
 		}
 	});
+
+	it('detects unknown-cost dashes in Realised/Unrealised and renders an accessible footnote in EN and IT', () => {
+		const known = returns('10.00');
+		const unsoldNullRealised = { ...known, sold: false, realised: null };
+		const soldUnknownRealised = { ...known, sold: true, realised: null };
+		const unknownUnrealised = { ...known, unrealised: null };
+
+		expect(hasUnknownCostReturn([{ label: 'Return', returns: known }])).toBe(false);
+		expect(hasUnknownCostReturn([{ label: 'Return', returns: null }])).toBe(false);
+		expect(hasUnknownCostReturn([{ label: 'Return', returns: unsoldNullRealised }])).toBe(false);
+		expect(hasUnknownCostReturn([{ label: 'Return', returns: soldUnknownRealised }])).toBe(true);
+		expect(hasUnknownCostReturn([{ label: 'Return', returns: unknownUnrealised }])).toBe(true);
+
+		const knownBody = render(HoldingReturnsView, {
+			props: {
+				holding: holding('ACME', { returns: unsoldNullRealised }),
+				currency: 'EUR',
+				people: false
+			}
+		}).body;
+		expect(knownBody).toContain('mt-5 border-t border-line pt-4');
+		expect(knownBody).toMatch(
+			/<h3 id="[^"]+" class="mb-2 text-small font-medium text-ink-secondary">/
+		);
+		expect(knownBody).not.toContain('missing cost basis');
+
+		const unknownBody = render(HoldingReturnsView, {
+			props: {
+				holding: holding('ACME', { returns: unknownUnrealised }),
+				currency: 'EUR',
+				people: false
+			}
+		}).body;
+		expect(unknownBody).toContain('– Realised or unrealised gain not known (missing cost basis).');
+
+		setLanguage('it');
+		try {
+			const itBody = render(HoldingReturnsView, {
+				props: {
+					holding: holding('ACME', { returns: soldUnknownRealised }),
+					currency: 'EUR',
+					people: false
+				}
+			}).body;
+			expect(itBody).toContain(
+				'– Guadagno realizzato o non realizzato non noto (costo di carico mancante).'
+			);
+		} finally {
+			setLanguage('en');
+		}
+	});
 });
 
 describe('HOLDINGS_GRID and returnHeaderKey', () => {
@@ -416,7 +469,7 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
 		expect(pageSource).toContain('pensions={hasPensions ? pensions : null}');
 		expect(pageSource).toContain('role="alert"');
-		expect(pageSource).toContain('<Logo');
+		expect(pageSource).toContain('<HoldingSidePanel');
 		expect(pageSource).toContain('returnFocus={returnCostFocus}');
 		expect(pageSource).toContain("heroShown ? 'mt-6 rounded-panel p-4 sm:p-5'");
 		// Every EmptyState on the route uses level="h2" so there is no duplicate <h1>.

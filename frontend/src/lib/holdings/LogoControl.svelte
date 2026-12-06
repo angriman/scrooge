@@ -123,7 +123,7 @@ sources by the backend, or removed.
 	}
 </script>
 
-<div class="mt-3 flex flex-wrap items-center gap-2 text-small">
+<div class="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-small">
 	<span class="text-ink-muted">{t('holdings.logoLabel')}</span>
 	<input
 		bind:this={input}

@@ -6,12 +6,17 @@ import { approximate, exact } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, OptionMetadata, PayingHolding, Position } from '#lib/types.js';
 
-type NamedHolding = Pick<HeldInstrument, 'symbol' | 'name' | 'asset'> & {
+export type NamedHolding = Pick<HeldInstrument, 'symbol' | 'name' | 'asset'> & {
 	type?: string;
 	maturity?: string | null;
 	option?: OptionMetadata | null;
 	positions?: readonly Pick<Position, 'quantity'>[];
 };
+
+export interface HoldingMetaToken {
+	text: string;
+	kind: 'badge' | 'secondary' | 'tabular' | 'muted';
+}
 
 const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
@@ -105,4 +110,28 @@ export function payingName(
 		return holding.maturity ? t('bills.nameDue', { date: day(holding.maturity) }) : t('bills.name');
 	}
 	return holding.name;
+}
+
+/** Optional metadata tokens shown after the asset class in the Holding SidePanel subtitle,
+ * separated by middots (`·`). */
+export function holdingMetaTokens(holding: NamedHolding): HoldingMetaToken[] {
+	const tokens: HoldingMetaToken[] = [];
+	const display = holdingName(holding);
+	const optDir = optionDirection(holding);
+	const optExp = optionExpiry(holding);
+	const optMult = optionMultiplier(holding);
+	const due = holdingDue(holding);
+
+	if (optDir) tokens.push({ text: optDir, kind: 'badge' });
+	if (optExp) tokens.push({ text: optExp, kind: 'secondary' });
+	if (optMult) tokens.push({ text: optMult, kind: 'tabular' });
+	if (due) tokens.push({ text: due, kind: 'secondary' });
+	if (display !== holding.symbol) tokens.push({ text: holding.symbol, kind: 'muted' });
+	if ((holding.positions?.length ?? 0) > 1) {
+		tokens.push({
+			text: t('holdings.inAccounts', { count: holding.positions!.length }),
+			kind: 'muted'
+		});
+	}
+	return tokens;
 }

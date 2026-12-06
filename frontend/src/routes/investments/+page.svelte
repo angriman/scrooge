@@ -6,22 +6,14 @@
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { leadRangeLabel, rangePillLabel } from '#lib/cashflow/names.js';
-	import { assetColor, assetName } from '#lib/design/data.js';
 	import Bills from '#lib/holdings/Bills.svelte';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
+	import HoldingSidePanel from '#lib/holdings/HoldingSidePanel.svelte';
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
 	import HoldingsMap from '#lib/holdings/HoldingsMap.svelte';
-	import Logo from '#lib/holdings/Logo.svelte';
 	import Spread from '#lib/holdings/Spread.svelte';
 	import { missingCostPositions, type CostBasisTarget } from '#lib/holdings/costBasis.js';
-	import {
-		holdingDue,
-		holdingName,
-		optionDirection,
-		optionExpiry,
-		optionMultiplier
-	} from '#lib/holdings/names.js';
 	import {
 		findHolding,
 		holdingKey,
@@ -62,8 +54,6 @@
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import SidePanel from '#lib/ui/SidePanel.svelte';
-	import Swatch from '#lib/ui/Swatch.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { detailOf, here, oneOf, setDetail, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -712,48 +702,14 @@
 			{/if}
 		</section>
 
-		<SidePanel
+		<HoldingSidePanel
 			open={Boolean(chosenHolding)}
-			title={panelHolding ? holdingName(panelHolding) : ''}
+			holding={panelHolding}
+			logos={data.held?.logos ?? {}}
 			subject={chosenKey}
 			onclose={closeHolding}
 			returnFocus={returnHoldingFocus}
 		>
-			{#snippet leading()}
-				{#if panelHolding}
-					<Logo
-						src={data.held?.logos?.[panelHolding.symbol]}
-						symbol={panelHolding.symbol}
-						name={holdingName(panelHolding)}
-						asset={panelHolding.asset}
-						size="md"
-					/>
-				{/if}
-			{/snippet}
-			{#snippet meta()}
-				{#if panelHolding}
-					{@const display = holdingName(panelHolding)}
-					{@const due = holdingDue(panelHolding)}
-					{@const optDir = optionDirection(panelHolding)}
-					{@const optExp = optionExpiry(panelHolding)}
-					{@const optMult = optionMultiplier(panelHolding)}
-					<span class="flex flex-wrap items-center gap-1.5">
-						<Swatch color={assetColor(panelHolding.asset)} class="size-2 rounded-full" />
-						<span class="text-ink-secondary">{assetName(panelHolding.asset)}</span>
-						{#if optDir}<span
-								class="rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
-								>{optDir}</span
-							>{/if}
-						{#if optExp}<span class="text-ink-secondary">{optExp}</span>{/if}
-						{#if optMult}<span class="tabular-nums">{optMult}</span>{/if}
-						{#if due}<span class="text-ink-secondary">{due}</span>{/if}
-						{#if display !== panelHolding.symbol}<span>{panelHolding.symbol}</span>{/if}
-						{#if panelHolding.positions.length > 1}
-							<span>{t('holdings.inAccounts', { count: panelHolding.positions.length })}</span>
-						{/if}
-					</span>
-				{/if}
-			{/snippet}
 			{#if panelHolding}
 				<HoldingDetails
 					holding={panelHolding}
@@ -767,7 +723,7 @@
 					oneditcost={editToken ? openCostBasis : null}
 				/>
 			{/if}
-		</SidePanel>
+		</HoldingSidePanel>
 
 		<CostBasisDialog
 			target={costTarget}
