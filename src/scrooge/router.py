@@ -14,6 +14,7 @@ from scrooge.extractors import (
     ibkr,
     migros,
     morganstanley,
+    mt940,
     ocr,
     revolut,
     revolut_savings,
@@ -38,6 +39,7 @@ SOURCES: tuple[Source, ...] = (
     finpension.SOURCE,
     swisscard.SOURCE,
     morganstanley.SOURCE,
+    mt940.SOURCE,
 )
 # Every issuer of the scanned pension certificates.
 CERTIFICATES: tuple[CertificateSource, ...] = (axa.SOURCE, servisa.SOURCE)
@@ -46,7 +48,10 @@ _ALL: tuple[Source | CertificateSource, ...] = (*SOURCES, *CERTIFICATES)
 LABELS = {source.name: source.label for source in _ALL}
 # A UTF-8 byte-order mark that was read as Latin-1 and saved again (seen on re-saved exports).
 _GARBLED_MARK = "\u00ef\u00bb\u00bf"
-_TEXT_SUFFIXES = {".csv", ".tsv"}
+# Text exports: always statements (CSV/TSV; MT940 as `.sta`, `.mt940`, `.940`), or statements
+# only when a source recognises them (MT940 saved as `.txt`, beside text files of any kind).
+_TEXT_SUFFIXES = {".csv", ".tsv", ".sta", ".mt940", ".940"}
+_MAYBE_TEXT_SUFFIXES = {".txt"}
 
 
 class Scanned(NamedTuple):
@@ -109,8 +114,12 @@ def load(path: Path, name: str = "") -> tuple[str, Extraction] | None:
     `name` is what the transactions call their source file: the file's own name unless given.
     A card invoice is a statement of the card's own account.
 
-    A .csv/.tsv is always taken for a statement: one that no extractor recognises raises, since
-    skipping it would drop a whole account from the month without a word.
+    A .csv/.tsv (or .sta/.mt940/.940) is always taken for a statement: one that no extractor
+    recognises raises, since skipping it would drop a whole account from the month without a
+    word. A .txt is a statement only when an extractor recognises it.
+
+    Text is read as UTF-8, or else in the `fallback_encoding` of a source that recognises it
+    so (an MT940 file in Windows-1252).
 
     A PDF is a statement when a source that reads PDFs recognises its text, or a card invoice
     when its name says so; any other PDF (the copy of the IBKR statement, a scan) is no
@@ -120,19 +129,38 @@ def load(path: Path, name: str = "") -> tuple[str, Extraction] | None:
     suffix = path.suffix.lower()
     if _named_pdf(path):
         return _pdf_statement(path, name)
-    if suffix not in _TEXT_SUFFIXES:
+    maybe = suffix in _MAYBE_TEXT_SUFFIXES
+    if suffix not in _TEXT_SUFFIXES and not maybe:
         return None
     try:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
+        found = _first_legacy(path, name)
+        if found is not None or maybe:
+            return found
         msg = "not UTF-8 text (an old export format?): export the statement again"
         raise ExtractionError(msg) from None
     text = text.removeprefix(_GARBLED_MARK)
     found = _first(text, name, "text")
-    if found is not None:
+    if found is not None or maybe:
         return found
     msg = "not a statement format this parser knows: export it again or move it out of the folder"
     raise ExtractionError(msg)
+
+
+def _first_legacy(path: Path, name: str) -> tuple[str, Extraction] | None:
+    """What the first source whose `fallback_encoding` reads the file into text it recognises
+    extracts from it."""
+    for source in SOURCES:
+        if source.reads == "pdf" or source.fallback_encoding is None:
+            continue
+        try:
+            text = path.read_text(encoding=source.fallback_encoding)
+        except UnicodeDecodeError:
+            continue
+        if source.recognises(text):
+            return _extract(source, text, name)
+    return None
 
 
 def _first(text: str, name: str, reads: Literal["text", "pdf"]) -> tuple[str, Extraction] | None:
