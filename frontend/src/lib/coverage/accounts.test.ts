@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { StatementsAccount } from '#lib/types.js';
 import {
 	accountKey,
 	accountParam,
+	allClosedSummary,
 	balancePlot,
 	findAccount,
 	findParentKey,
@@ -251,8 +253,47 @@ describe('balancePlot and nearestBalancePoint', () => {
 	});
 });
 
+describe('allClosedSummary', () => {
+	it('returns null when open accounts exist or no accounts are listed', () => {
+		expect(allClosedSummary(2, 0)).toBeNull();
+		expect(allClosedSummary(2, 3)).toBeNull();
+		expect(allClosedSummary(0, 0)).toBeNull();
+	});
+
+	it('returns singular and plural closed-account copy when every listed account is closed', () => {
+		setLanguage('en');
+		expect(allClosedSummary(0, 1)).toBe('1 closed account, none open.');
+		expect(allClosedSummary(0, 3)).toBe('3 closed accounts, none open.');
+
+		setLanguage('it');
+		try {
+			expect(allClosedSummary(0, 1)).toBe('1 conto chiuso, nessuno aperto.');
+			expect(allClosedSummary(0, 3)).toBe('3 conti chiusi, nessuno aperto.');
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
 describe('Coverage timeframe presets', () => {
 	const coverageSource = readFileSync(new URL('./Coverage.svelte', import.meta.url), 'utf8');
+	const balanceChartSource = readFileSync(
+		new URL('./BalanceChart.svelte', import.meta.url),
+		'utf8'
+	);
+	const checksSource = readFileSync(new URL('./Checks.svelte', import.meta.url), 'utf8');
+	const closeAccountSource = readFileSync(
+		new URL('./CloseAccount.svelte', import.meta.url),
+		'utf8'
+	);
+	const accountDetailsSource = readFileSync(
+		new URL('./AccountDetails.svelte', import.meta.url),
+		'utf8'
+	);
+	const accountsPageSource = readFileSync(
+		new URL('../../routes/accounts/+page.svelte', import.meta.url),
+		'utf8'
+	);
 
 	it('uses standardRangeOptions and resolveRange so year deep links work without year pills', () => {
 		expect(coverageSource).toContain('standardRangeOptions(earliest, today)');
@@ -261,5 +302,45 @@ describe('Coverage timeframe presets', () => {
 			"ranges.some((option) => option.value === range) ? range : ''"
 		);
 		expect(coverageSource).toContain('value={selectedRange}');
+	});
+
+	it('hides dead timeline legend and range controls below md and sizes mobile chevrons to 44x44px', () => {
+		expect(coverageSource).toContain(
+			'class="hidden items-center gap-3 text-caption text-ink-muted md:flex"'
+		);
+		expect(coverageSource).toContain('class="hidden md:flex"');
+		expect(coverageSource).toContain('min-h-11 min-w-11');
+		expect(coverageSource).toContain('w-9 shrink-0 items-center justify-start sm:w-7');
+		expect(coverageSource).toContain('<span class="w-9 shrink-0 sm:w-7" aria-hidden="true">');
+	});
+
+	it('draws BalanceChart open-canvas with the --surface-panel halo token', () => {
+		expect(balanceChartSource).toContain('stroke="var(--surface-panel)"');
+		expect(balanceChartSource).not.toContain('var(--panel)');
+		expect(balanceChartSource).not.toContain('bg-raised/40');
+	});
+
+	it('renders an h2 inside Checks summary with horizontal padding between columns', () => {
+		expect(checksSource).toContain('<h2 class="col-start-1 text-title font-medium text-ink">');
+		expect(checksSource).toContain('pr-3 pb-2 text-left');
+		expect(checksSource).toContain('pb-2 pl-3 text-right');
+		expect(checksSource).toContain('py-2 pr-3');
+		expect(checksSource).toContain('py-2 pl-3');
+	});
+
+	it('enforces 44px mobile touch targets in CloseAccount and AccountDetails', () => {
+		expect(closeAccountSource).toContain('min-h-11 cursor-pointer items-center');
+		expect(closeAccountSource).toContain('sm:min-h-0');
+		expect(accountDetailsSource).toContain(
+			'-my-1.5 inline-flex min-h-11 min-w-11 items-center text-brand hover:text-brand-hover sm:my-0 sm:min-h-0 sm:min-w-0'
+		);
+	});
+
+	it('normalizes Checks spacing, single-person parity, closed metadata, and all-closed lead copy', () => {
+		expect(accountsPageSource).toContain('<div class="mt-6">');
+		expect(accountsPageSource).not.toContain('<div class="mt-10">');
+		expect(accountsPageSource).toContain('single={single || owner !== null}');
+		expect(accountsPageSource).toContain("t('accounts.closedOnMeta'");
+		expect(accountsPageSource).toContain('allClosedSummary(opened.length, closed.length)');
 	});
 });

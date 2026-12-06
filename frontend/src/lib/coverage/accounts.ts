@@ -3,7 +3,7 @@
 
 import { addDays, dayOf, daysBetween, monthOf, shortMonthOf, toDate } from '#lib/format/date.js';
 import { approximate } from '#lib/format/number.js';
-import { getLanguage, type Language } from '#lib/i18n/index.svelte.js';
+import { getLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
 import type { Amount, Day, StatementsAccount } from '#lib/types.js';
 
 /** Unique key for one listed account across owner and source. */
@@ -64,6 +64,15 @@ export function findParentKey(
 		}
 	}
 	return null;
+}
+
+/** Lead summary sentence when listed accounts exist but every one is closed, or `null` when
+ * open accounts are present (or no accounts exist at all). */
+export function allClosedSummary(openedCount: number, closedCount: number): string | null {
+	if (openedCount > 0 || closedCount <= 0) return null;
+	return closedCount === 1
+		? t('accounts.allClosedOne')
+		: t('accounts.allClosedMany', { count: closedCount });
 }
 
 /** One tick on the statement-coverage timeline. Every month (or year on long ranges) draws a

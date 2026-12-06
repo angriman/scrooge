@@ -290,6 +290,8 @@ export const it: Messages = {
 	'accounts.unknownMany': '{count} conti sono esclusi: i loro saldi non sono noti.',
 	'accounts.closedOne': '1 conto chiuso',
 	'accounts.closedMany': '{count} conti chiusi',
+	'accounts.allClosedOne': '1 conto chiuso, nessuno aperto.',
+	'accounts.allClosedMany': '{count} conti chiusi, nessuno aperto.',
 	'accounts.confirmUncommit':
 		'Ripristinare {filename}? Tornerà in attesa e non sarà conteggiato finché non verrà riconfermato.',
 	'accounts.confirmDiscardOne': 'Rimuovere {filename}? Anche 1 movimento sarà eliminato.',
@@ -342,6 +344,7 @@ export const it: Messages = {
 	'accounts.takeBackAria': 'Ritira {filename}',
 	'accounts.removeAria': 'Rimuovi {filename}',
 	'accounts.closedOn': 'Chiuso il {date}.',
+	'accounts.closedOnMeta': 'Chiuso il {date}',
 	'accounts.reopen': 'Riapri',
 	'accounts.closedOnLabel': 'Chiuso il',
 	'accounts.closing': 'Chiusura…',
