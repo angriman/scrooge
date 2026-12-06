@@ -43,15 +43,30 @@ describe('i18n', () => {
 	});
 
 	test('uses Payouts in English and Proventi in Italian for investments payouts', () => {
+		expect('costs.note' in en).toBe(false);
+		expect('costs.note' in it).toBe(false);
+		expect('costs.noteWithInterest' in en).toBe(false);
+		expect('costs.noteWithInterest' in it).toBe(false);
+
 		setLanguage('en');
 		expect(t('overview.incomeLink')).toBe('Payouts');
 		expect(t('investments.viewIncome')).toBe('Payouts');
 		expect(t('investments.pageTitlePayouts')).toBe('Payouts · scrooge');
+		expect(t('investments.householdPayoutsTitle')).toBe('Household payouts');
+		expect(t('investments.unnamedPayments')).toBe('unattributed payments');
+		expect(t('investments.holdingsPaidSubtitle')).toBe(
+			'Grouped by security; unattributed payments appear under their account.'
+		);
 
 		setLanguage('it');
 		expect(t('overview.incomeLink')).toBe('Proventi');
 		expect(t('investments.viewIncome')).toBe('Proventi');
 		expect(t('investments.pageTitlePayouts')).toBe('Proventi · scrooge');
+		expect(t('investments.householdPayoutsTitle')).toBe('Proventi familiari');
+		expect(t('investments.unnamedPayments')).toBe('pagamenti non associati');
+		expect(t('investments.holdingsPaidSubtitle')).toBe(
+			'Raggruppati per titolo; i pagamenti non associati compaiono sotto il rispettivo conto.'
+		);
 
 		setLanguage('en');
 	});
@@ -228,6 +243,50 @@ describe('i18n', () => {
 		expect(t('debt.trailing12mBadge')).toBe('media 12m');
 		expect(t('costs.colInterest')).toBe('Interessi');
 		expect(t('costs.interestChargedLower')).toBe('interessi passivi');
+		expect(t('investments.noSecuritiesBody')).toContain('buoni e opzioni');
+		expect(t('notices.missingCostOne')).toContain('costo di carico');
+		expect(t('notices.missingCostMany', { count: 2 })).toContain('costo di carico');
+		expect(t('holdings.manualCostTitle')).toContain('Costo di carico');
+
+		setLanguage('en');
+	});
+
+	test('localizes Appearance presets, Bonds, compact currency labels, and Italian cash flow wording', () => {
+		setLanguage('en');
+		expect(t('asset.Bonds')).toBe('Bonds');
+		expect(t('settings.currencyDisplaySymbol')).toBe('Symbols');
+		expect(t('settings.currencyDisplayCode')).toBe('ISO codes');
+		expect(t('settings.paletteNote')).not.toContain('scrooge.yaml');
+		expect(t('settings.assetColorOptionAria', { color: 'Sky', asset: 'Cash' })).toBe(
+			'Assign Sky to Cash'
+		);
+		expect(t('settings.assetColorSharedWith', { assets: 'Bills' })).toBe('Shared with Bills');
+
+		setLanguage('it');
+		expect(t('asset.Bonds')).toBe('Obbligazioni');
+		expect(t('settings.currencyDisplaySymbol')).toBe('Simboli');
+		expect(t('settings.currencyDisplayCode')).toBe('Codici ISO');
+		expect(t('settings.paletteClassic')).toBe('Classica');
+		expect(t('settings.paletteBotanical')).toBe('Registro svizzero');
+		expect(t('settings.paletteNordic')).toBe('Oceano nordico');
+		expect(t('settings.paletteMineral')).toBe('Minerale caldo');
+		expect(t('settings.paletteColorblind')).toBe('Alto contrasto');
+		expect(t('settings.paletteQuiet')).toBe('Focus discreto');
+		expect(t('settings.paletteTitle')).toBe('Colori delle attività');
+		expect(t('settings.paletteNote')).not.toContain('scrooge.yaml');
+		expect(t('settings.paletteNote')).not.toMatch(/\basset\b/i);
+		expect(t('settings.assetColorsLabel')).toBe('Colori per tipo di attività');
+		expect(t('settings.assetColorsHint')).not.toMatch(/\basset\b/i);
+		expect(t('settings.assetColorOptionAria', { color: 'Cielo', asset: 'Liquidità' })).toBe(
+			'Assegna Cielo a Liquidità'
+		);
+		expect(t('settings.assetColorSharedWith', { assets: 'Buoni del Tesoro' })).toBe(
+			'Condiviso con Buoni del Tesoro'
+		);
+		expect(t('settings.cashflowSalaryLabel')).toContain('Flussi di cassa');
+		expect(t('settings.cashflowSalaryLabel')).not.toContain('Flusso di cassa');
+		expect(t('settings.cashflowSalaryHint')).toContain('Flussi di cassa');
+		expect(t('settings.cashflowSalaryHint')).not.toContain('Flusso di cassa');
 
 		setLanguage('en');
 	});

@@ -18,7 +18,11 @@ read as complete.
 	import { approximate, difference, percentOf, signedPercent, sum } from '#lib/format/number.js';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { RecapMode } from '#lib/overview/lazy.js';
-	import { hasArrivedAccounts, savingsRateDetails } from '#lib/overview/monthRecap.js';
+	import {
+		hasArrivedAccounts,
+		savingsRateDetails,
+		useYtdVsUsualHint
+	} from '#lib/overview/monthRecap.js';
 	import type { MonthCategory, MonthRecap } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import ColumnHint from '#lib/ui/ColumnHint.svelte';
@@ -82,7 +86,7 @@ read as complete.
 	const rateDetails = $derived(savingsRateDetails(recap, salaryMetrics));
 	const hasArrived = $derived(hasArrivedAccounts(recap));
 	const vsUsualTitle = $derived(
-		recap.ytd && recap.months > 1
+		useYtdVsUsualHint(recap)
 			? t('monthSection.vsUsualYtdTitle', { months: recap.months })
 			: t('common.vsUsualTitle')
 	);

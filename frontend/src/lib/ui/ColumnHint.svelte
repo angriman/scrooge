@@ -11,23 +11,28 @@ get immediate access to the explanation.
 	interface Props {
 		label: string;
 		hint: string;
+		/** Optional accessible name for the trigger button (defaults to `label`). */
+		infoLabel?: string;
 		align?: 'start' | 'center' | 'end';
 		class?: string;
 	}
 
-	let { label, hint, align = 'end', class: className }: Props = $props();
+	let { label, hint, infoLabel, align = 'end', class: className }: Props = $props();
 </script>
 
 <Popover.Root>
 	<Popover.Trigger
 		type="button"
-		aria-label={`${label}: ${hint}`}
+		aria-label={infoLabel ?? label}
 		class={cn(
-			'cursor-pointer rounded-mark underline decoration-line-strong decoration-dotted underline-offset-4 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+			'-my-3.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-mark py-3.5 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:min-h-0 sm:min-w-0 sm:py-0',
+			align === 'start' ? 'justify-start' : align === 'center' ? 'justify-center' : 'justify-end',
 			className
 		)}
 	>
-		{label}
+		<span class="underline decoration-line-strong decoration-dotted underline-offset-4">
+			{label}
+		</span>
 	</Popover.Trigger>
 	<Popover.Portal>
 		<Popover.Content

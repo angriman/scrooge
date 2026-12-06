@@ -170,7 +170,6 @@ debit interest transactions. Omitted completely when `report.active` is false.
 						'text-figure font-medium tracking-tight tabular-nums',
 						hasShownDebt ? 'text-loss' : 'text-ink'
 					)}
-					aria-live="polite"
 				>
 					<Amount
 						value={shownDebt}
@@ -308,7 +307,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 								text-anchor="start"
 								class="fill-chart-axis text-caption"
 							>
-								{formatAxisTick(chart.interestMax, chart.interestMax)}
+								{`${formatAxisTick(chart.interestMax, chart.interestMax)} ${unit}`}
 							</text>
 							<text
 								x={chart.plotRight + 6}
@@ -441,13 +440,18 @@ debit interest transactions. Omitted completely when `report.active` is false.
 				>
 					{#if chart.hasDebt}
 						<li class="flex items-center gap-1.5">
-							<span class="h-0.5 w-3 rounded-full" style:background={DEBT_COLOR}></span>
+							<span class="h-0.5 w-3 rounded-full" style:background={DEBT_COLOR} aria-hidden="true"
+							></span>
 							{t('debt.legendDebt')}
 						</li>
 					{/if}
 					{#if chart.hasInterest}
 						<li class="flex items-center gap-1.5">
-							<span class="size-2 rounded-[2px]" style:background={INTEREST_COLOR}></span>
+							<span
+								class="size-2 rounded-[2px]"
+								style:background={INTEREST_COLOR}
+								aria-hidden="true"
+							></span>
 							{t('debt.legendInterest')}
 						</li>
 					{/if}
@@ -498,6 +502,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 							</div>
 
 							<div class="text-right">
+								<span class="sr-only">{t('debt.colDebt')}:{' '}</span>
 								{#if rowHasDebt}
 									<Amount
 										value={row.current_debt}
@@ -520,6 +525,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 							</div>
 
 							<div class="hidden text-right sm:block">
+								<span class="sr-only">{t('debt.colInterest')}:{' '}</span>
 								{#if rowHasInterest}
 									<a
 										href={accountInterestHref(row)}
@@ -538,7 +544,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 							</div>
 
 							<div class="hidden text-right text-ink-secondary sm:block">
-								{formatApr(row.apr)}
+								<span class="sr-only">{t('debt.colApr')}:{' '}</span>{formatApr(row.apr)}
 							</div>
 						</li>
 					{/each}

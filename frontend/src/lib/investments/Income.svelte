@@ -86,6 +86,7 @@ what paid the most first, opening its transactions.
 				: 'bg-sunken text-ink-secondary dark:bg-raised';
 
 	let infoOpen = $state(false);
+	let yoyInfoOpen = $state(false);
 	let rootRef = $state<HTMLDivElement>();
 	let svgRef = $state<SVGSVGElement>();
 	let width = $state(640);
@@ -177,6 +178,12 @@ what paid the most first, opening its transactions.
 		});
 	}
 
+	const liveAnnouncement = $derived.by(() => {
+		if (!hoverView) return '';
+		const detail = hoverView.month;
+		return `${columnAria(detail)}, ${money(net(detail), 0)} ${unit} ${t('investments.netShort')}`;
+	});
+
 	function handleColumnClick(index: number) {
 		if (lastPointerType === 'touch') {
 			tappedMonth = tappedMonth === index ? null : index;
@@ -253,6 +260,12 @@ what paid the most first, opening its transactions.
 			: t('investments.incomeEmptyMonths')
 	);
 
+	const holdingsTitle = $derived(
+		income.holdings.length === 1
+			? t('investments.oneHoldingPaid')
+			: t('investments.manyHoldingsPaid', { count: income.holdings.length })
+	);
+
 	const HOLDINGS_COLS = 'sm:grid-cols-[minmax(0,1fr)_6.25rem_5.5rem_6rem_6.5rem_6.5rem_1rem]';
 	const href = (holding: PayoutsReport['holdings'][number]) =>
 		`${resolve('/transactions')}?${transactionsOf(holding, income, owner)}`;
@@ -260,10 +273,21 @@ what paid the most first, opening its transactions.
 
 <svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
+{#snippet holdingsActions()}
+	<span class="hidden text-caption text-ink-muted sm:inline">
+		{t('investments.amountsInCurrency', { currency: unit })}
+	</span>
+{/snippet}
+
 <section class="rounded-lead border border-line bg-panel px-5 py-5" aria-labelledby="paid">
-	<h2 id="paid" class="min-w-0 truncate text-small text-ink-secondary">
-		{heroTitle}
-	</h2>
+	<header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+		<h2 id="paid" class="min-w-0 truncate text-small text-ink-secondary">
+			{heroTitle}
+		</h2>
+		{#if range}
+			<p class="text-small text-ink-muted tabular-nums sm:text-right">{range}</p>
+		{/if}
+	</header>
 
 	<div class="mt-2">
 		<div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -271,45 +295,58 @@ what paid the most first, opening its transactions.
 				<Amount value={total} {currency} places={0} />
 			</p>
 			{#if moved !== null}
-				<span
-					class={cn(
-						'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
-						pillTone(moved.tone)
-					)}
-					title={t('common.yoyTitle')}
-				>
-					{t('common.yoyPct', { pct: moved.formatted })}
-				</span>
-			{/if}
-		</div>
-
-		<div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-secondary">
-			<span class="tabular-nums">{range}</span>
-			<span aria-hidden="true" class="text-ink-muted">·</span>
-			<span class="inline-flex items-center gap-1">
-				<span>{t('investments.afterTaxShort')}</span>
-				<Popover.Root bind:open={infoOpen}>
+				{@const yoyLabel = t('common.yoyPct', { pct: moved.formatted })}
+				<Popover.Root bind:open={yoyInfoOpen}>
 					<Popover.Trigger
-						aria-label={t('investments.payoutsInfoAria')}
-						title={t('investments.payoutsInfoAria')}
-						class="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink"
+						type="button"
+						aria-label={`${yoyLabel}: ${t('common.yoyTitle')}`}
+						class="-my-2.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0 sm:min-w-0"
 					>
-						<Info class="size-3.5" aria-hidden="true" />
+						<span
+							class={cn(
+								'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums transition-opacity hover:opacity-85 motion-reduce:transition-none',
+								pillTone(moved.tone)
+							)}
+						>
+							{yoyLabel}
+						</span>
 					</Popover.Trigger>
 					<Popover.Portal>
 						<Popover.Content
 							sideOffset={6}
 							align="start"
-							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+							class="z-50 max-w-72 rounded-panel border border-line bg-raised p-3 text-caption leading-relaxed text-ink-secondary shadow-float"
 						>
-							<div class="grid gap-1.5 text-caption text-ink-secondary">
-								<p>{t('investments.afterTaxNote')}</p>
-								<p>{t('investments.payoutsMarginNote')}</p>
-							</div>
+							{t('common.yoyTitle')}
 						</Popover.Content>
 					</Popover.Portal>
 				</Popover.Root>
-			</span>
+			{/if}
+		</div>
+
+		<div class="mt-1.5 flex items-center gap-1 text-small text-ink-secondary">
+			<span>{t('investments.afterTaxShort')}</span>
+			<Popover.Root bind:open={infoOpen}>
+				<Popover.Trigger
+					aria-label={t('investments.payoutsInfoAria')}
+					title={t('investments.payoutsInfoAria')}
+					class="-my-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:size-7"
+				>
+					<Info class="size-3.5" aria-hidden="true" />
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Content
+						sideOffset={6}
+						align="start"
+						class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+					>
+						<div class="grid gap-1.5 text-caption text-ink-secondary">
+							<p>{t('investments.afterTaxNote')}</p>
+							<p>{t('investments.payoutsMarginNote')}</p>
+						</div>
+					</Popover.Content>
+				</Popover.Portal>
+			</Popover.Root>
 		</div>
 
 		{#if trailing}
@@ -369,21 +406,13 @@ what paid the most first, opening its transactions.
 					role="img"
 					aria-label={t('investments.incomeChartAria')}
 				>
-					<line
-						x1={LEFT}
-						x2={width - RIGHT}
-						y1={TOP}
-						y2={TOP}
-						class="stroke-chart-grid"
-						stroke-dasharray="3 3"
-					/>
+					<line x1={LEFT} x2={width - RIGHT} y1={TOP} y2={TOP} class="stroke-chart-grid" />
 					<line
 						x1={LEFT}
 						x2={width - RIGHT}
 						y1={TOP + PLOT / 2}
 						y2={TOP + PLOT / 2}
 						class="stroke-chart-grid"
-						stroke-dasharray="3 3"
 					/>
 					<text x={LEFT - 8} y={TOP + 4} text-anchor="end" class="fill-ink-muted text-caption"
 						>{shortTick(String(top))}</text
@@ -501,8 +530,6 @@ what paid the most first, opening its transactions.
 						bind:offsetWidth={readoutWidth}
 						bind:offsetHeight={readoutHeight}
 						data-chart-readout
-						role="status"
-						aria-live="polite"
 						class="pointer-events-none absolute z-20 min-w-52 max-w-[min(18rem,calc(100%-8px))] rounded-panel border border-line bg-raised/95 px-3 py-2.5 text-caption text-ink shadow-float tabular-nums"
 						style:left="{hoverView.placement.left}px"
 						style:top="{hoverView.placement.top}px"
@@ -540,6 +567,8 @@ what paid the most first, opening its transactions.
 				{/if}
 			</div>
 
+			<p class="sr-only" role="status" aria-live="polite">{liveAnnouncement}</p>
+
 			<SeriesLegend
 				items={legendItems}
 				hidden={hiddenSeries}
@@ -553,31 +582,19 @@ what paid the most first, opening its transactions.
 	{/if}
 </Panel>
 
-<section class="mt-10" aria-labelledby="paying-title">
-	<header class="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-line pb-3">
-		<div>
-			<h2 id="paying-title" class="text-heading font-medium text-ink">
-				{income.holdings.length === 1
-					? t('investments.oneHoldingPaid')
-					: t('investments.manyHoldingsPaid', { count: income.holdings.length })}
-			</h2>
-			<p class="text-small text-ink-secondary">
-				{t('investments.holdingsPaidSubtitle')}
-			</p>
-		</div>
-		{#if income.holdings.length > 0}
-			<span class="hidden text-caption text-ink-muted sm:inline">
-				{t('investments.amountsInCurrency', { currency: unit })}
-			</span>
-		{/if}
-	</header>
-
+<Panel
+	id="paying-title"
+	class="mt-6"
+	title={holdingsTitle}
+	note={t('investments.holdingsPaidSubtitle')}
+	actions={income.holdings.length > 0 ? holdingsActions : undefined}
+>
 	{#if !income.holdings.length}
 		<p class="text-body text-ink-secondary">{emptyMonthsText}</p>
 	{:else}
 		<div
 			class={cn(
-				'hidden items-center gap-x-4 px-4 pb-2 text-caption text-ink-muted sm:grid',
+				'hidden items-center gap-x-4 pb-2 text-caption text-ink-muted sm:grid',
 				HOLDINGS_COLS
 			)}
 			aria-hidden="true"
@@ -590,17 +607,30 @@ what paid the most first, opening its transactions.
 			<span class="text-right">{t('investments.colLastPaid')}</span>
 			<span class="size-4"></span>
 		</div>
-		<ul class="overflow-hidden rounded-panel border border-line bg-panel">
+		<ul class="border-t border-line">
 			{#each income.holdings as holding (`${holding.key}/${holding.account ?? ''}/${holding.owner ?? ''}`)}
 				{@const logo = holding.symbol ? logos[holding.symbol] : undefined}
 				{@const title = payingName(holding)}
 				{@const asset = assetOfInstrumentType(holding.type, holding.account)}
+				{@const secondaryMeta = holding.account
+					? t('investments.unnamedPayments')
+					: title !== holding.key
+						? holding.key
+						: null}
 				{@const hasTax = approximate(holding.tax) !== 0}
-				<li class="border-t border-line first:border-t-0">
+				{@const hasDesktopMeta = Boolean(asset || secondaryMeta)}
+				{@const detailCells = [
+					{ label: t('investments.dividends'), value: holding.dividends, muted: false },
+					{ label: t('investments.interest'), value: holding.interest, muted: false },
+					{ label: t('investments.taxWithheld'), value: withheld(holding.tax), muted: true }
+				]}
+				<li
+					class="border-t border-line first:border-t-0 [contain-intrinsic-size:auto_4.5rem] [content-visibility:auto]"
+				>
 					<a
 						href={href(holding)}
 						class={cn(
-							'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-3 hover:bg-sunken sm:gap-x-4 dark:hover:bg-raised',
+							'-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-control px-2 py-3 transition-colors hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:gap-x-4 dark:hover:bg-raised',
 							HOLDINGS_COLS
 						)}
 					>
@@ -619,52 +649,69 @@ what paid the most first, opening its transactions.
 							{/if}
 							<span class="min-w-0">
 								<span class="block truncate font-medium text-ink">{title}</span>
-								<span
-									class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-ink-muted"
-								>
-									{#if asset}
-										<Swatch color={assetColor(asset)} class="size-2 rounded-full" />
-										<span class="text-ink-secondary">{assetName(asset)}</span>
-									{/if}
-									{#if holding.account}
-										<span class="truncate">{t('investments.unnamedPayments')}</span>
-									{:else if title !== holding.key}
-										<span class="truncate">{holding.key}</span>
-									{/if}
-									{#if hasTax}
-										<span class="shrink-0 sm:hidden"
-											>{t('investments.mobileGrossTax', {
-												gross: money(paid(holding), 0),
-												tax: money(withheld(holding.tax), 0)
-											})}</span
-										>
-									{/if}
-									<span class="shrink-0 sm:hidden"
-										>{t('investments.lastDateShort', { date: day(holding.last) })}</span
+								{#if hasDesktopMeta || hasTax}
+									<span
+										class={cn(
+											'flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-ink-muted',
+											!hasDesktopMeta && 'sm:hidden'
+										)}
 									>
-								</span>
+										{#if asset}
+											<span class="inline-flex items-center gap-1.5 text-ink-secondary">
+												<Swatch color={assetColor(asset)} class="size-2 rounded-full" />
+												{assetName(asset)}
+											</span>
+										{/if}
+										{#if secondaryMeta}
+											{#if asset}
+												<span aria-hidden="true">·</span>
+											{/if}
+											<span class="truncate">{secondaryMeta}</span>
+										{/if}
+										{#if hasTax}
+											{#if hasDesktopMeta}
+												<span aria-hidden="true" class="sm:hidden">·</span>
+											{/if}
+											<span class="shrink-0 sm:hidden"
+												>{t('investments.mobileGrossTax', {
+													gross: money(paid(holding), 0),
+													tax: money(withheld(holding.tax), 0)
+												})}</span
+											>
+										{/if}
+									</span>
+								{/if}
+								<span class="block text-caption text-ink-muted sm:hidden"
+									>{t('investments.lastDateShort', { date: day(holding.last) })}</span
+								>
 							</span>
 						</span>
 						<span class="text-right font-medium text-ink sm:hidden">
-							<Amount value={net(holding)} {currency} />
+							<span class="sr-only">{`${t('investments.netLabel')}: `}</span><Amount
+								value={net(holding)}
+								{currency}
+							/>
 						</span>
-						{#each [holding.dividends, holding.interest, withheld(holding.tax)] as value, column (column)}
-							<span class={cn('hidden text-right sm:block', column === 2 && 'text-ink-secondary')}>
-								{#if approximate(value) === 0}<span class="text-ink-muted">–</span>{:else}<Amount
-										{value}
-									/>{/if}
+						{#each detailCells as cell (cell.label)}
+							<span class={cn('hidden text-right sm:block', cell.muted && 'text-ink-secondary')}>
+								<span class="sr-only">{`${cell.label}: `}</span
+								>{#if approximate(cell.value) === 0}<span class="text-ink-muted">–</span
+									>{:else}<Amount value={cell.value} />{/if}
 							</span>
 						{/each}
 						<span class="hidden text-right font-medium text-ink sm:block">
-							<Amount value={net(holding)} {currency} />
+							<span class="sr-only">{`${t('investments.netLabel')}: `}</span><Amount
+								value={net(holding)}
+								{currency}
+							/>
 						</span>
-						<span class="hidden text-right text-small text-ink-secondary sm:block"
-							>{day(holding.last)}</span
-						>
+						<span class="hidden text-right text-small text-ink-secondary sm:block">
+							<span class="sr-only">{`${t('investments.colLastPaid')}: `}</span>{day(holding.last)}
+						</span>
 						<ChevronRight class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
 					</a>
 				</li>
 			{/each}
 		</ul>
 	{/if}
-</section>
+</Panel>

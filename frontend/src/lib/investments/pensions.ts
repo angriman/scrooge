@@ -4,7 +4,7 @@
 
 import { assetName } from '#lib/design/data.js';
 import { addDays, day } from '#lib/format/date.js';
-import { difference, money, sum } from '#lib/format/number.js';
+import { currencySymbol, difference, money, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { rangeOptions } from '#lib/overview/range.js';
 import type { Range, RangeOption } from '#lib/period.js';
@@ -46,7 +46,7 @@ export function rangeChoices(pensions: readonly Pension[]): RangeOption[] {
 /** What is said under an account's name: whose it is, when both people's are listed; its
  * pillar; and for Pillar 2 the day of the figure it is carried at, for Pillar 3a the cash it
  * holds besides its fund units. */
-export function described(pension: Pension, people: boolean): string {
+export function described(pension: Pension, people: boolean, currency?: string): string {
 	const parts = [people ? pension.owner : '', assetName(pension.pillar)];
 	if (pension.stated) {
 		parts.push(
@@ -55,7 +55,10 @@ export function described(pension: Pension, people: boolean): string {
 			})
 		);
 	} else if (pension.cash !== null) {
-		parts.push(t('pensions.ofItCash', { amount: money(pension.cash, 0) }));
+		const amount = currency
+			? `${money(pension.cash, 0)} ${currencySymbol(currency)}`
+			: money(pension.cash, 0);
+		parts.push(t('pensions.ofItCash', { amount }));
 	}
 	return parts.filter(Boolean).join(' · ');
 }

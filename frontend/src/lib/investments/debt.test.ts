@@ -83,6 +83,7 @@ describe('margin debt helpers', () => {
 		expect(geom.areaPath).toMatch(/Z$/);
 		expect(geom.bars).toHaveLength(2);
 		expect(geom.bars.map((b) => b.month)).toEqual(['2026-02', '2026-03']);
+		expect(640 - geom.plotRight).toBeGreaterThanOrEqual(64);
 		for (const bar of geom.bars) {
 			expect(bar.x).toBeGreaterThanOrEqual(geom.plotLeft);
 			expect(bar.x + bar.width).toBeLessThanOrEqual(geom.plotRight);
@@ -182,6 +183,14 @@ describe('margin debt helpers', () => {
 		expect(body).toContain('1.21× leverage');
 		expect(body).toContain('Interest transactions');
 		expect(body).toContain('role="slider"');
+		// Single aria-live="polite" region, aria-hidden swatches, sr-only cell labels, and currency unit on right Y-axis.
+		expect(body.match(/aria-live="polite"/g)).toHaveLength(1);
+		expect(body).toContain('aria-hidden="true" style="background: var(--loss);"');
+		expect(body).toContain('aria-hidden="true" style="background: var(--caution);"');
+		expect(body).toContain('<span class="sr-only">Debt: </span>');
+		expect(body).toContain('<span class="sr-only">Interest: </span>');
+		expect(body).toContain('<span class="sr-only">APR: </span>');
+		expect(body).toContain('>25 €</text>');
 		// Crosshair and floating hover readout stay hidden at rest.
 		expect(body).not.toContain('stroke-dasharray="2 2"');
 		expect(body).not.toContain('data-chart-readout');
