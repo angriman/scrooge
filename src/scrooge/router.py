@@ -10,6 +10,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from scrooge.errors import ExtractionError
 from scrooge.extractors import (
     axa,
+    camt053,
     finpension,
     ibkr,
     migros,
@@ -34,6 +35,7 @@ SOURCES: tuple[Source, ...] = (
     revolut.SOURCE,
     revolut_savings.SOURCE,
     wise.SOURCE,
+    camt053.SOURCE,
     migros.SOURCE,
     schwab.SOURCE,
     finpension.SOURCE,
@@ -48,9 +50,10 @@ _ALL: tuple[Source | CertificateSource, ...] = (*SOURCES, *CERTIFICATES)
 LABELS = {source.name: source.label for source in _ALL}
 # A UTF-8 byte-order mark that was read as Latin-1 and saved again (seen on re-saved exports).
 _GARBLED_MARK = "\u00ef\u00bb\u00bf"
-# Text exports: always statements (CSV/TSV; MT940 as `.sta`, `.mt940`, `.940`), or statements
-# only when a source recognises them (MT940 saved as `.txt`, beside text files of any kind).
-_TEXT_SUFFIXES = {".csv", ".tsv", ".sta", ".mt940", ".940"}
+# Text exports: always statements (CSV/TSV; camt.053 as `.xml`; MT940 as `.sta`, `.mt940`,
+# `.940`), or statements only when a source recognises them (MT940 saved as `.txt`, beside text
+# files of any kind).
+_TEXT_SUFFIXES = {".csv", ".tsv", ".xml", ".sta", ".mt940", ".940"}
 _MAYBE_TEXT_SUFFIXES = {".txt"}
 
 
@@ -114,9 +117,9 @@ def load(path: Path, name: str = "") -> tuple[str, Extraction] | None:
     `name` is what the transactions call their source file: the file's own name unless given.
     A card invoice is a statement of the card's own account.
 
-    A .csv/.tsv (or .sta/.mt940/.940) is always taken for a statement: one that no extractor
-    recognises raises, since skipping it would drop a whole account from the month without a
-    word. A .txt is a statement only when an extractor recognises it.
+    A .csv/.tsv/.xml (or .sta/.mt940/.940) is always taken for a statement: one that no
+    extractor recognises raises, since skipping it would drop a whole account from the month
+    without a word. A .txt is a statement only when an extractor recognises it.
 
     Text is read as UTF-8, or else in the `fallback_encoding` of a source that recognises it
     so (an MT940 file in Windows-1252).

@@ -1803,6 +1803,7 @@ export const it: Messages = {
 	'sources.revolut': 'Estratto conto Revolut',
 	'sources.revolut_savings': 'Estratto Revolut Savings',
 	'sources.wise': 'Estratto conto Wise',
+	'sources.camt053': 'Estratto conto bancario camt.053 (XML)',
 	'sources.mt940': 'Estratto conto MT940',
 	'sources.swisscard': 'Estratto Swisscard',
 	'sources.finpension': 'Movimenti finpension pilastro 3a',

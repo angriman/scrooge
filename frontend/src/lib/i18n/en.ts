@@ -1774,6 +1774,7 @@ export const en = {
 	'sources.revolut': 'Revolut account statement',
 	'sources.revolut_savings': 'Revolut Savings statement',
 	'sources.wise': 'Wise account statement',
+	'sources.camt053': 'camt.053 bank statement (XML)',
 	'sources.mt940': 'MT940 bank statement',
 	'sources.swisscard': 'Swisscard statement',
 	'sources.finpension': 'finpension pillar 3a transactions',
