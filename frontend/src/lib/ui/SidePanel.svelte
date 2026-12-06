@@ -105,9 +105,9 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 			escapeKeydownBehavior="close"
 			onCloseAutoFocus={handleCloseAutoFocus}
 			class={cn(
-				'fixed inset-0 z-50 flex flex-col bg-panel outline-none md:inset-y-0 md:right-0 md:left-auto md:w-[min(36rem,46vw)] md:border-l md:border-line md:shadow-float',
-				'data-[state=open]:animate-in data-[state=open]:duration-200 data-[state=open]:fade-in-0 md:data-[state=open]:slide-in-from-right',
-				'data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 md:data-[state=closed]:slide-out-to-right',
+				'fixed inset-0 z-50 flex flex-col bg-panel outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset md:inset-y-0 md:right-0 md:left-auto md:w-[min(36rem,46vw)] md:border-l md:border-line md:shadow-float',
+				'data-[state=open]:animate-in data-[state=open]:duration-200 data-[state=open]:fade-in-0 data-[state=open]:motion-reduce:animate-none md:data-[state=open]:slide-in-from-right',
+				'data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=closed]:fade-out-0 data-[state=closed]:motion-reduce:animate-none md:data-[state=closed]:slide-out-to-right',
 				className
 			)}
 		>
@@ -116,10 +116,13 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 					<header
 						class="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 md:pt-4"
 					>
-						<div class="flex min-w-0 items-center gap-3">
+						<div class="flex min-w-0 items-start gap-3">
 							{@render leading?.()}
-							<div class="min-w-0">
-								<BitsDialog.Title class="truncate text-heading font-medium text-ink">
+							<div class="min-w-0 flex-1">
+								<BitsDialog.Title
+									class="line-clamp-2 break-words text-heading font-medium text-ink"
+									title={title || undefined}
+								>
 									{title}
 								</BitsDialog.Title>
 								{#if description}
@@ -137,7 +140,7 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 						<BitsDialog.Close
 							aria-label={t('ui.close')}
 							title={t('ui.close')}
-							class="-my-1.5 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:m-0 sm:size-8 dark:hover:bg-raised"
+							class="-my-1.5 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none md:m-0 md:size-8 dark:hover:bg-raised"
 						>
 							<X class="size-4" aria-hidden="true" />
 						</BitsDialog.Close>
