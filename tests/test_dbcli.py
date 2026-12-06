@@ -345,6 +345,23 @@ def test_review_asks_nothing_when_every_row_has_a_category(run: Run) -> None:
     assert run.questions == []
 
 
+def test_review_single_person_writes_owner_named_rule_to_shared_rules(run: Run) -> None:
+    run.config.write_text(
+        f"database: {run.database}\n"
+        "owner: Lukas\n"
+        "owners:\n"
+        "  Lukas: {match: ['LUKAS MEIER', 'Muster']}\n"
+        "benchmarks: []\n",
+        encoding="utf-8",
+    )
+    run.rules.write_text("rules: []\n", encoding="utf-8")
+    assert run.load() == dbcli.NEEDS_REVIEW
+    run.answers = ["Rent", "q"]
+    assert run.load("--review") == dbcli.NEEDS_REVIEW
+    assert not run.rules.with_name("rules.lukas.yaml").exists()
+    assert f"saved to {run.rules}" in run.output
+
+
 PENSION = Path(__file__).parent / "fixtures" / "finpension" / "transactions.tsv"
 
 

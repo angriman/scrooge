@@ -414,6 +414,8 @@ describe('i18n', () => {
 
 		setLanguage('en');
 		expect(t('settings.peopleTypedAccount')).toBe('Manual balances');
+		expect(t('settings.consolidateRulesButton')).toBe('Move all into main rules');
+		expect(t('settings.consolidatingRules')).toBe('Moving…');
 		expect(t('settings.chooseGroup')).toBe('Choose a group…');
 		expect(t('settings.chooseRulePlace')).toBe('Choose where…');
 		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
@@ -426,6 +428,8 @@ describe('i18n', () => {
 
 		setLanguage('it');
 		expect(t('settings.peopleTypedAccount')).toBe('Saldi manuali');
+		expect(t('settings.consolidateRulesButton')).toBe('Sposta tutte nelle regole principali');
+		expect(t('settings.consolidatingRules')).toBe('Spostamento…');
 		expect(t('settings.frozenNote')).toContain('2º pilastro');
 		expect(t('settings.frozenQuickPickHint')).toContain('Clicca');
 		expect(t('settings.peopleSampleLabel')).toContain('(facoltativo)');

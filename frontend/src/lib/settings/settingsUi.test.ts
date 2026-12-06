@@ -124,6 +124,13 @@ describe('Settings UX architecture invariants', () => {
 		expect(rulesPage).not.toContain('rulesNoteOwner');
 		expect(rulesPage).not.toContain('moveRuleToAria');
 		expect(rulesPage).toContain('settings.rulesNoConfigHint');
+		expect(rulesPage).toContain('isFlatSingleRules');
+		expect(rulesPage).toContain('visibleRuleGroups');
+		expect(rulesPage).toContain('/api/settings/rules/consolidate');
+		expect(rulesPage).toContain('settings.consolidateRulesButton');
+		expect(rulesPage).toContain('settings.consolidatingRules');
+		expect(rulesPage).toContain('aria-busy={consolidating || undefined}');
+		expect(rulesPage).not.toMatch(/disabled=\{[^}]*consolidating/);
 	});
 
 	it('preserves keyboard focus during live saves and reorders across Settings subpages', () => {

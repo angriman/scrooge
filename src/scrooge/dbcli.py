@@ -1485,7 +1485,7 @@ def _import(session: _Session, args: argparse.Namespace, config: dict[str, objec
         found = importing.read(session.owner, files, setup, Path(unpacked))
         if args.review and found.month.uncategorized:
             everyone = [pattern for patterns in session.people.values() for pattern in patterns]
-            personal = (setup.own(session.owner), everyone)
+            personal = (setup.own(session.owner), everyone) if len(session.people) > 1 else None
             ask = session.console.ask
             review.ask_categories(found.month.uncategorized, shared[0], out, ask, personal)
             found = importing.again(found, setup)

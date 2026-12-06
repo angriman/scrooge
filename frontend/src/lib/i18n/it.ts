@@ -1548,6 +1548,8 @@ export const it: Messages = {
 	'settings.sharedRulesTitle': 'Regole condivise',
 	'settings.ownRulesNote': 'Per i conti di {owner}, valutate prima delle regole condivise.',
 	'settings.sharedRulesNote': 'Per i movimenti di tutti.',
+	'settings.consolidateRulesButton': 'Sposta tutte nelle regole principali',
+	'settings.consolidatingRules': 'Spostamento…',
 	'settings.dirIn': 'in entrata',
 	'settings.dirOut': 'in uscita',
 	'settings.dirBoth': 'entrambi',
