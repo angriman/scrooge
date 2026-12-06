@@ -41,7 +41,7 @@ source and SQL conventions, see [CONTRIBUTING.md](CONTRIBUTING.md). For Docker d
 - `src/scrooge/models.py`: `Transaction`, `SecurityTrade`, `Kind`, `BalanceCheck` — the contract
   between extractors and storage.
 - `src/scrooge/extractors/`: one pure module per institution (`migros`, `revolut`,
-  `revolut_savings`, `wise`, `mt940`, `ibkr`, `tastytrade`, `swisscard`, `finpension`,
+  `revolut_savings`, `wise`, `mt940`, `camt053`, `ibkr`, `tastytrade`, `swisscard`, `finpension`,
   `morganstanley`, `schwab`, plus scanned certificates `axa` and `servisa` via `ocr.py`). Every
   module ends with a `SOURCE` or `CertificateSource` declaration (`extractors/source.py`),
   registered in `router.py` and enforced by `tests/extractors/test_sources.py`.
