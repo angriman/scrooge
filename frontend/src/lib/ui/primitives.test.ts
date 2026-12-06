@@ -3,12 +3,50 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
+import Button from './Button.svelte';
 import Choice from './Choice.svelte';
 import ColumnHint from './ColumnHint.svelte';
 import EmptyState from './EmptyState.svelte';
 import Panel from './Panel.svelte';
 
 const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
+
+describe('Button.svelte rendering', () => {
+	const label = createRawSnippet(() => ({
+		render: () => 'Save'
+	}));
+
+	it('respects prefers-reduced-motion and preserves 44px mobile / 32px desktop touch targets', () => {
+		const defaultHtml = render(Button, {
+			props: { children: label }
+		}).body;
+		expect(defaultHtml).toContain('transition-colors');
+		expect(defaultHtml).toContain('motion-reduce:transition-none');
+		expect(defaultHtml).toContain('h-11');
+		expect(defaultHtml).toContain('sm:h-8');
+
+		const iconHtml = render(Button, {
+			props: { variant: 'ghost', size: 'icon', 'aria-label': 'Close', children: label }
+		}).body;
+		expect(iconHtml).toContain('size-11');
+		expect(iconHtml).toContain('sm:size-8');
+		expect(iconHtml).toContain('motion-reduce:transition-none');
+	});
+
+	it('applies primary and danger semantic variants', () => {
+		const primaryHtml = render(Button, {
+			props: { variant: 'primary', children: label }
+		}).body;
+		expect(primaryHtml).toContain('bg-brand');
+		expect(primaryHtml).toContain('text-on-brand');
+
+		const dangerHtml = render(Button, {
+			props: { variant: 'danger', children: label }
+		}).body;
+		expect(dangerHtml).toContain('bg-loss');
+		expect(dangerHtml).toContain('text-on-brand');
+	});
+});
 
 describe('Panel.svelte rendering', () => {
 	const children = createRawSnippet(() => ({

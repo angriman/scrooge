@@ -52,7 +52,7 @@ Shared button primitive styled purely with semantic design-system tokens and 44p
 	{type}
 	{...rest}
 	class={cn(
-		'inline-flex items-center justify-center rounded-control whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-45',
+		'inline-flex items-center justify-center rounded-control whitespace-nowrap transition-colors motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-45',
 		variantClasses[variant],
 		sizeClasses[size],
 		className
