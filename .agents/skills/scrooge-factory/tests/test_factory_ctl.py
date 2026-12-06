@@ -831,6 +831,28 @@ class TestAutoMerge(unittest.TestCase):
             self.assertTrue(res_done["ok"])
             self.assertEqual(res_done["state"], "already_closed")
 
+    def test_cmd_auto_merge_background_creates_state_dir_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            state_dir = ws / ".agents" / "state" / "scrooge-factory"
+            ns = factory_ctl.build_parser().parse_args(
+                ["--workspace", str(ws), "auto-merge", "--pr", "430", "--background"]
+            )
+            ok_proc = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout="", stderr="")
+
+            def check_cwd_exists(args: list[str], *, cwd: Path | None = None) -> dict[str, object]:
+                assert cwd is not None and cwd.is_dir()
+                return {"isDraft": False, "baseRefName": "main"}
+
+            with (
+                mock.patch.object(factory_ctl, "resolve_state_dir", return_value=state_dir),
+                mock.patch.object(factory_ctl, "gh_json", side_effect=check_cwd_exists),
+                mock.patch.object(factory_ctl, "run_cmd", return_value=ok_proc),
+            ):
+                res = factory_ctl.cmd_auto_merge(ns, self.config)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["mode"], "github_auto")
+
 
 if __name__ == "__main__":
     unittest.main()

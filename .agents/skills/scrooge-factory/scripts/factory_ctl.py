@@ -2234,13 +2234,15 @@ def watch_and_merge_pr(
 def cmd_auto_merge(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     workspace = Path(args.workspace).resolve()
     config_path = Path(args.config).resolve()
+    state_dir = resolve_state_dir(workspace)
+    state_dir.mkdir(parents=True, exist_ok=True)
     repo = config["repo"]
     pr_num = int(args.pr)
     issue_num = int(args.issue) if getattr(args, "issue", None) is not None else None
     if getattr(args, "background", False):
         pr = gh_json(
             ["pr", "view", str(pr_num), "--repo", repo, "--json", "isDraft,baseRefName"],
-            cwd=resolve_state_dir(workspace),
+            cwd=state_dir,
         )
         status = "blocked" if pr.get("isDraft") else "approved"
         outcome = schedule_auto_merge(
@@ -2257,7 +2259,7 @@ def cmd_auto_merge(args: argparse.Namespace, config: dict[str, Any]) -> dict[str
     return watch_and_merge_pr(
         repo=repo,
         pr_num=pr_num,
-        state_dir=resolve_state_dir(workspace),
+        state_dir=state_dir,
         config=config,
         wait=bool(getattr(args, "wait", False)),
         issue_num=issue_num,
