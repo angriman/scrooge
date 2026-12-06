@@ -146,6 +146,44 @@ def test_a_pattern_tried_lists_the_rows_it_matches_newest_first(
     assert (tried.count, [row.description for row in tried.rows]) == (1, ["ACME"])
 
 
+def test_a_pattern_tried_can_filter_by_exact_account(
+    conn: sqlite3.Connection,
+) -> None:
+    rev = [
+        txn(
+            "-18",
+            date=date(2026, 9, 5),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r1",
+            description="KONSUM",
+        ),
+        txn(
+            "18",
+            date=date(2026, 9, 6),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r2",
+            description="KONSUM REFUND",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+        ),
+    ]
+    helpers.close(
+        conn, OWNER, (date(2026, 9, 1), date(2026, 9, 30)), date(2026, 9, 30), ("revolut", rev)
+    )
+
+    scoped = settings.try_pattern(
+        conn, "konsum", direction="out", owner=OWNER, account="Revolut CHF"
+    )
+    assert (scoped.count, scoped.complete) == (1, True)
+    assert [(r.account, r.description) for r in scoped.rows] == [("Revolut CHF", "KONSUM")]
+
+    # Unknown or multi-currency stem account returns 0 rows cleanly rather than raising QueryError.
+    missing = settings.try_pattern(conn, "konsum", account="Revolut")
+    assert (missing.count, missing.rows, missing.complete) == (0, [], True)
+
+
 def test_a_pattern_cut_short_counts_the_newest_rows_it_decided(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:

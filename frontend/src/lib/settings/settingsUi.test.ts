@@ -198,6 +198,21 @@ describe('Settings UX architecture invariants', () => {
 
 		const patternTest = read('lib/settings/PatternTest.svelte');
 		expect(patternTest).toContain('overscroll-contain');
+		expect(patternTest).toContain('distinctDescription');
+		expect(patternTest).toContain('patternRowMeta');
+		expect(patternTest).toContain('createLatestRunner');
+		expect(patternTest).toContain('showOwner');
+		expect(patternTest).toContain('account');
+
+		const rulesPage = read('routes/settings/rules/+page.svelte');
+		expect(rulesPage).toContain('sm:max-w-xl');
+		expect(rulesPage).toContain('owner={fileOwner(rules.files, addDraft.file)}');
+		expect(rulesPage).toContain("owner={modal.rule.owner ?? ''}");
+		expect(rulesPage).toContain('account={modal.rule.account}');
+		expect(rulesPage).toContain('showOwner={!singlePerson}');
+		expect(rulesPage).toContain('settings.editRuleButton');
+		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');
+		expect(rulesPage).toContain('modal.rule && rules.editable && !modal.rule.fixed');
 
 		const personPatterns = read('lib/settings/PersonPatternsEditor.svelte');
 		expect(personPatterns).toContain('settings.peopleTryPatternAria');

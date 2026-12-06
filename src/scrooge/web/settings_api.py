@@ -94,8 +94,8 @@ def _rules(request: Request) -> Response:
 
 def _test(request: Request) -> Response:
     """The committed rows of `owner` (of everyone) that the pattern `match` matches in
-    `direction`, newest first, as a rule with it would: nothing is saved. Tried for a while
-    (`settings.BUDGET`); what time left untried is said in `errors`."""
+    `direction` (and `account`, when given), newest first, as a rule with it would: nothing is
+    saved. Tried for a while (`settings.BUDGET`); what time left untried is said in `errors`."""
     _origin_and_token(request, request.headers.get("x-token", ""))
     params = request.query_params
     owner = params.get("owner") or None
@@ -108,6 +108,7 @@ def _test(request: Request) -> Response:
                 params.get("match", ""),
                 direction=params.get("direction", ""),
                 owner=owner,
+                account=params.get("account", ""),
                 budget=settings.BUDGET,
             )
         except settings.SettingsError as exc:
