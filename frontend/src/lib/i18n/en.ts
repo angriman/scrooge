@@ -309,6 +309,9 @@ export const en = {
 	'accounts.balanceSingleMonth': 'One month-end recorded: {date}.',
 	'accounts.statementsHeading': 'Statements',
 	'accounts.typedHeading': 'Manual balances',
+	'accounts.typedNoteBoth':
+		'Record end-of-day balances or positions for this account when no statement covers them.',
+	'accounts.typedNoteBalance': 'Record end-of-day balances for this account between certificates.',
 	'accounts.typedEmpty': 'No manual balances recorded yet.',
 	'accounts.removeTypedAria': 'Remove manual balance for {account} on {day}',
 	'accounts.partLabel': 'Account part',
@@ -348,6 +351,8 @@ export const en = {
 	'accounts.closeAccount': 'Close account',
 	'accounts.cancel': 'Cancel',
 	'accounts.quiet': 'Used now and then, not every month',
+	'accounts.quietHelp':
+		'Counts as behind only after ~6 months (200 days) instead of a month, and won’t hold back your “Up to” date.',
 	'accounts.quietNote':
 		'Used now and then, so it counts as behind only after half a year without a statement.',
 

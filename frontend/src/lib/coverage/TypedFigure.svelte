@@ -8,6 +8,8 @@ brand-new or unlisted accounts.
 <script lang="ts">
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import { controlClass } from '#lib/ui/field.js';
 
 	interface Props {
 		/** Whose accounts figures can be typed for. */
@@ -111,12 +113,11 @@ brand-new or unlisted accounts.
 		void submit(false);
 	}
 
-	const field =
-		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
+	const field = controlClass({ className: 'w-full border-line-strong/50 bg-panel' });
 	const label = 'flex flex-col gap-1 text-caption text-ink-secondary';
 </script>
 
-<form onsubmit={typeIt} class="flex flex-wrap items-end gap-3">
+<form onsubmit={typeIt} class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 	{#if allowPosition}
 		<label class={label}>
 			{t('typed.whatLabel')}
@@ -150,14 +151,14 @@ brand-new or unlisted accounts.
 			</select>
 		</label>
 	{:else if !fixedAccounts?.length}
-		<label class={label}>
+		<label class="{label} col-span-full">
 			{t('investments.colAccount')}
 			<input
 				bind:value={typedAccount}
 				required
 				list="typed-accounts-{uid}"
 				maxlength="80"
-				class="{field} w-48"
+				class={field}
 			/>
 			<datalist id="typed-accounts-{uid}">
 				{#each accounts as name (name)}<option value={name}></option>{/each}
@@ -177,7 +178,10 @@ brand-new or unlisted accounts.
 				maxlength="20"
 				placeholder="NESN.SW"
 				spellcheck="false"
-				class="{field} w-28 font-mono uppercase"
+				class={controlClass({
+					mono: true,
+					className: 'w-full border-line-strong/50 bg-panel uppercase'
+				})}
 			/>
 		</label>
 	{/if}
@@ -187,7 +191,7 @@ brand-new or unlisted accounts.
 			bind:value={figure}
 			inputmode="decimal"
 			placeholder={what === 'balance' ? '1250.50' : '10'}
-			class="{field} w-32 tabular-nums"
+			class={controlClass({ className: 'w-full border-line-strong/50 bg-panel tabular-nums' })}
 		/>
 	</label>
 	<label class={label}>
@@ -198,7 +202,7 @@ brand-new or unlisted accounts.
 			list="typed-currencies-{uid}"
 			maxlength="3"
 			placeholder="CHF"
-			class="{field} w-20 uppercase"
+			class={controlClass({ className: 'w-full border-line-strong/50 bg-panel uppercase' })}
 		/>
 		<datalist id="typed-currencies-{uid}">
 			{#each currencies as code (code)}<option value={code}></option>{/each}
@@ -214,23 +218,18 @@ brand-new or unlisted accounts.
 			</select>
 		</label>
 	{/if}
-	<div class="flex gap-2">
-		<button
-			type="submit"
-			disabled={busy || !figure || !currency}
-			class="h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-8"
-		>
+	<div class="col-span-full flex flex-wrap gap-2 pt-0.5">
+		<Button type="submit" variant="primary" disabled={busy || !figure || !currency}>
 			{busy ? t('settings.saving') : t('typed.keep')}
-		</button>
+		</Button>
 		{#if showRemove}
-			<button
-				type="button"
+			<Button
+				variant="secondary"
 				disabled={busy || !account || !day || (what === 'position' && !symbol)}
 				onclick={() => submit(true)}
-				class="h-11 rounded-control border border-line px-3 text-small text-ink-secondary hover:text-ink disabled:opacity-60 sm:h-8"
 			>
 				{t('typed.remove')}
-			</button>
+			</Button>
 		{/if}
 	</div>
 </form>

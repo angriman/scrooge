@@ -296,7 +296,7 @@ export const it: Messages = {
 	'accounts.allClosedOne': '1 conto chiuso, nessuno aperto.',
 	'accounts.allClosedMany': '{count} conti chiusi, nessuno aperto.',
 	'accounts.confirmUncommit':
-		'Ripristinare {filename}? Tornerà in attesa e non sarà conteggiato finché non verrà riconfermato.',
+		'Ritirare {filename}? Tornerà in attesa e non sarà conteggiato finché non verrà riconfermato.',
 	'accounts.confirmDiscardOne': 'Rimuovere {filename}? Anche 1 movimento sarà eliminato.',
 	'accounts.confirmDiscardMany':
 		'Rimuovere {filename}? Anche i suoi {count} movimenti saranno eliminati.',
@@ -315,6 +315,10 @@ export const it: Messages = {
 	'accounts.balanceSingleMonth': 'Una sola fine mese registrata: {date}.',
 	'accounts.statementsHeading': 'Estratti',
 	'accounts.typedHeading': 'Saldi manuali',
+	'accounts.typedNoteBoth':
+		'Registra saldi o posizioni di fine giornata per questo conto quando non sono coperti da un estratto.',
+	'accounts.typedNoteBalance':
+		'Registra saldi di fine giornata per questo conto tra un certificato e l’altro.',
 	'accounts.typedEmpty': 'Nessun saldo manuale registrato.',
 	'accounts.removeTypedAria': 'Rimuovi il saldo manuale per {account} del {day}',
 	'accounts.partLabel': 'Sottoconto',
@@ -354,6 +358,8 @@ export const it: Messages = {
 	'accounts.closeAccount': 'Chiudi conto',
 	'accounts.cancel': 'Annulla',
 	'accounts.quiet': 'Usato di rado, non ogni mese',
+	'accounts.quietHelp':
+		'Risulta in ritardo solo dopo ~6 mesi (200 giorni) invece di un mese e non limita la data “Fino al”.',
 	'accounts.quietNote': 'Usato di rado: risulta in ritardo solo dopo sei mesi senza estratti.',
 
 	'checks.title': 'Saldi rispetto agli estratti',

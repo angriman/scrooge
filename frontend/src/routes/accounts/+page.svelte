@@ -90,11 +90,17 @@
 	let typingBusy = $state(false);
 	let typeButtonRef = $state<HTMLButtonElement | null>(null);
 	let pendingStatement = $state<Statement | null>(null);
+	let removeReturnFocus = $state<HTMLElement | null>(null);
 	let statementBusy = $state(false);
 	let statementError = $state<string | null>(null);
 
 	// Taking a statement back stages it again; either way it then waits on the import page.
-	function requestRemove(statement: Statement): Promise<string | null> {
+	function requestRemove(
+		statement: Statement,
+		trigger?: HTMLElement | null
+	): Promise<string | null> {
+		removeReturnFocus =
+			trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 		statementError = null;
 		pendingStatement = statement;
 		return Promise.resolve(null);
@@ -370,6 +376,7 @@
 	confirmLabel={pendingStatement?.committed ? t('accounts.takeBack') : t('accounts.remove')}
 	busy={statementBusy}
 	error={statementError}
+	returnFocus={() => removeReturnFocus}
 	onconfirm={confirmRemoveStatement}
 	oncancel={() => {
 		pendingStatement = null;

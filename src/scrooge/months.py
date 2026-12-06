@@ -328,6 +328,11 @@ def monthly(line: Coverage) -> bool:
     return not line.quiet and line.source not in NOT_MONTHLY and line.source not in _SLOWER
 
 
+def can_quiet(line: Coverage) -> bool:
+    """Whether marking `line` quiet extends the days it may end before its person's newest."""
+    return line.source not in NOT_MONTHLY and _SLOWER.get(line.source, BEHIND) < QUIET
+
+
 def _allowed(line: Coverage) -> int:
     """The days `line` may end before its person's newest before it is behind."""
     allowed = _SLOWER.get(line.source, BEHIND)

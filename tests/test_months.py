@@ -390,6 +390,29 @@ def test_a_quiet_account_is_behind_only_after_half_a_year_and_holds_nothing_back
     assert months.covered(lines[1:]) is None
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("migros", True),
+        ("revolut", True),
+        ("revolut_savings", True),
+        ("ibkr", True),
+        ("swisscard", True),
+        ("tastytrade", True),
+        ("schwab", True),
+        ("morganstanley", True),
+        ("finpension", False),
+        ("axa", False),
+        ("servisa", False),
+    ],
+)
+def test_can_quiet_is_true_only_when_quiet_extends_the_source_cadence(
+    source: str, expected: bool
+) -> None:
+    line = _line("Anna", "Test", date(2026, 10, 31), source=source)
+    assert months.can_quiet(line) is expected
+
+
 def test_draft_exposes_per_file_readiness_without_tainting_unrelated_clean_files(
     conn: sqlite3.Connection,
 ) -> None:
