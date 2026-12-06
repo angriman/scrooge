@@ -1448,3 +1448,127 @@ def test_rule_rows_and_apply_rule_category_filter_and_update_cleanly(
         row.counterparty_owner_id,
         row.counterparty_paired,
     ) == (None, None, None, None, False)
+
+
+def test_committed_row_changeable_rows_and_delete_override(conn: sqlite3.Connection) -> None:
+    store.seed_categories(conn)
+    leaves = store.leaf_categories(conn)
+    groceries = leaves["expenses", categories.GROCERIES]
+    lukas = store.ensure_owner(conn, OWNER)
+    anna = store.ensure_owner(conn, "Anna")
+    acct_l = store.ensure_account(
+        conn, lukas, name="Migros", kind="bank", currency="CHF", source="migros"
+    )
+    acct_a = store.ensure_account(
+        conn, anna, name="Migros", kind="bank", currency="CHF", source="migros"
+    )
+    committed_file = store.upsert_statement_file(
+        conn,
+        lukas,
+        source="migros",
+        filename="aug.csv",
+        sha256="c1",
+        period=(date(2026, 8, 1), date(2026, 8, 31)),
+        reconciled="yes",
+        imported_at=db.timestamp(NOW),
+    )
+    staged_file = store.upsert_statement_file(
+        conn,
+        lukas,
+        source="migros",
+        filename="sep.csv",
+        sha256="s1",
+        period=(date(2026, 9, 1), date(2026, 9, 30)),
+        reconciled="yes",
+        imported_at=db.timestamp(NOW),
+    )
+    store.commit_files(conn, [committed_file], db.timestamp(NOW))
+
+    store.insert_transaction(
+        conn,
+        "c-exp",
+        txn("-45", description="KONSUM"),
+        account=acct_l,
+        category=groceries,
+        counterparty_owner=None,
+        statement_file=committed_file,
+    )
+    store.insert_transaction(
+        conn,
+        "c-typed",
+        txn("12", kind=Kind.INCOME, description="KONSUM"),
+        account=acct_l,
+        category=groceries,
+        counterparty_owner=None,
+        statement_file=None,
+    )
+    store.insert_transaction(
+        conn,
+        "c-internal",
+        txn("-300", kind=Kind.INTERNAL, category="", description="CARD"),
+        account=acct_l,
+        category=None,
+        counterparty_owner=None,
+        statement_file=committed_file,
+    )
+    store.insert_transaction(
+        conn,
+        "c-uncat",
+        txn("-10", description="WAIT"),
+        account=acct_l,
+        category=None,
+        counterparty_owner=None,
+        statement_file=committed_file,
+    )
+    store.insert_transaction(
+        conn,
+        "c-split",
+        txn("-5", description="SPLIT"),
+        account=acct_l,
+        category=groceries,
+        counterparty_owner=None,
+        statement_file=committed_file,
+    )
+    conn.execute("UPDATE transactions SET split_of = 'c-exp' WHERE id = 'c-split'")
+    store.insert_transaction(
+        conn,
+        "s-exp",
+        txn("-15", description="KONSUM"),
+        account=acct_l,
+        category=groceries,
+        counterparty_owner=None,
+        statement_file=staged_file,
+    )
+    store.insert_transaction(
+        conn,
+        "a-exp",
+        txn("-20", description="KONSUM"),
+        account=acct_a,
+        category=groceries,
+        counterparty_owner=None,
+        statement_file=None,
+    )
+
+    # `committed_row` returns (RuleRow, changeable) for committed/typed rows, None otherwise.
+    found = store.committed_row(conn, OWNER, "c-exp")
+    assert found is not None
+    assert (found[0].id, found[0].committed, found[1]) == ("c-exp", True, True)
+
+    for non_changeable in ("c-internal", "c-uncat", "c-split"):
+        row_info = store.committed_row(conn, OWNER, non_changeable)
+        assert row_info is not None
+        assert row_info[1] is False
+
+    assert store.committed_row(conn, OWNER, "s-exp") is None
+    assert store.committed_row(conn, OWNER, "a-exp") is None
+    assert store.committed_row(conn, OWNER, "missing") is None
+
+    # `committed_changeable_rows` includes only committed/typed changeable rows of the owner.
+    assert [row.id for row in store.committed_changeable_rows(conn, OWNER)] == ["c-exp", "c-typed"]
+    assert [row.id for row in store.committed_changeable_rows(conn, "Anna")] == ["a-exp"]
+
+    # `delete_override` returns True when present and False when absent.
+    assert store.delete_override(conn, "c-exp") is False
+    store.set_override(conn, "c-exp", groceries, None, db.timestamp(NOW))
+    assert store.delete_override(conn, "c-exp") is True
+    assert store.delete_override(conn, "c-exp") is False

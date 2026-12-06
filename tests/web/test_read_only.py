@@ -318,4 +318,35 @@ def test_a_copy_refuses_bulk_category_updates_and_leaves_db_unchanged(
         ).status_code
         == 403
     )
+    assert (
+        client.post(
+            "/api/transactions/category",
+            json={
+                "owner": row["owner"],
+                "ids": [row["id"]],
+                "category": "Gifts",
+                "rule_action": "add",
+                "apply_matching": True,
+                "direction": "out",
+            },
+            headers=headers,
+        ).status_code
+        == 403
+    )
     assert database.read_bytes() == before
+
+
+def test_a_copy_allows_category_preview_without_writing_disk(locked: Path) -> None:
+    app = webapp.create_app(locked, read_only=True)
+    client = TestClient(app, base_url=SITE)
+    rows: list[dict[str, object]] = client.get("/api/transactions").json()["rows"]
+    row = next(r for r in rows if r["changeable"])
+    res = client.get(
+        "/api/transactions/category/preview",
+        params={"id": str(row["id"]), "owner": str(row["owner"])},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["can_remember"] is False
+    assert body["direction"] in {"in", "out"}
+    assert [file.name for file in locked.parent.iterdir()] == ["scrooge.db"]

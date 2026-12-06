@@ -527,6 +527,42 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions CategoryDialog matched rule, direction, and matching copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.matchedRuleLabel')).toBe('Matched rule');
+		expect(t('transactions.ruleActionNone')).toBe('Don’t change rules');
+		expect(t('transactions.ruleActionUpdate')).toBe('Update existing rule');
+		expect(t('transactions.ruleActionAddAbove')).toBe('Add a new rule above it');
+		expect(t('transactions.saveAsRule')).toBe('Save as a rule for future imports');
+		expect(t('transactions.directionLabel')).toBe('Direction');
+		expect(t('transactions.alsoUpdateOne')).toBe('Also update 1 other matching transaction');
+		expect(t('transactions.alsoUpdateMany', { count: 4 })).toBe(
+			'Also update 4 other matching transactions'
+		);
+		expect(t('transactions.ruleUpdatedNoticeMany', { count: 3 })).toBe(
+			'Rule updated and 3 transactions changed.'
+		);
+		expect(t('transactions.ruleAddedNoticeOne')).toBe('Rule added and 1 transaction changed.');
+
+		setLanguage('it');
+		expect(t('transactions.matchedRuleLabel')).toBe('Regola corrispondente');
+		expect(t('transactions.ruleActionNone')).toBe('Non modificare le regole');
+		expect(t('transactions.ruleActionUpdate')).toBe('Aggiorna la regola esistente');
+		expect(t('transactions.ruleActionAddAbove')).toBe('Aggiungi una nuova regola sopra');
+		expect(t('transactions.saveAsRule')).toBe('Salva come regola per i prossimi import');
+		expect(t('transactions.directionLabel')).toBe('Direzione');
+		expect(t('transactions.alsoUpdateOne')).toBe('Aggiorna anche 1 altro movimento corrispondente');
+		expect(t('transactions.alsoUpdateMany', { count: 4 })).toBe(
+			'Aggiorna anche altri 4 movimenti corrispondenti'
+		);
+		expect(t('transactions.ruleUpdatedNoticeMany', { count: 3 })).toBe(
+			'Regola aggiornata e 3 movimenti modificati.'
+		);
+		expect(t('transactions.ruleAddedNoticeOne')).toBe('Regola aggiunta e 1 movimento modificato.');
+
+		setLanguage('en');
+	});
+
 	test('localizes live rule preview, clickable match count, and preview Edit action in EN and IT', () => {
 		setLanguage('en');
 		expect(t('settings.editRuleButton')).toBe('Edit rule');
