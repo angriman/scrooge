@@ -83,16 +83,16 @@ Follow this workflow whenever adding a new page, card, chart, filter, dialog, or
 
 ### Step 1 — Design Against the Pattern Before Coding
 Check your design against `./references/checklist.md`:
-1. **Page shell**: Does the route lead with the standard `mb-5` `<h1>` bar matching its nav tab, with the primary range picker or page CTA on the right?
-2. **Card framing**: Is every primary section/list wrapped in `Panel` (`border border-line bg-panel`)? Are related visual + tabular views of the same subject unified inside one card (like `Securities` treemap + `HoldingsList`) instead of split into a card + naked `<h2>` list?
-3. **Header & footer rhythm**: Left = visible `h2` title + optional `(i)` popover (`info` prop on `Panel`). Right = controls, link, headline KPI, or `As of` date. No redundant prose sublabels. Paired side-by-side cards use `flex flex-col` with matching `border-t border-line pt-3` footers where appropriate.
+1. **Page shell**: Does each primary route keep a semantic `<h1 class="sr-only">` (since the active nav tab already names it) and render a compact top utility bar only when page-level controls exist (or a visible `<h1>` on standalone routes outside the 5-tab nav like `/import`)?
+2. **Card framing**: Is every primary section/list wrapped in `Panel` (`border border-line bg-panel`)? Are related visual + tabular views of the same subject unified inside one card (like `Securities` treemap + `HoldingsList`, or Brokers + Pensions inside one `Accounts` card) instead of split into a card + naked `<h2>` list?
+3. **Header & footer rhythm**: Left = visible `h2` title + optional `(i)` popover (`info` prop on `Panel`). Right (`actions`) = view controls only (never detached top-right headline numbers); place card KPIs left-aligned directly under the title (`text-figure`), and place drill-down `→` links and overflow counts in `border-t border-line pt-3` card footers. Hero cards place `As of <date>` / period range top-right. No redundant filler sublabels. Paired side-by-side cards use `flex flex-col` with matching `border-t border-line pt-3` footers where appropriate.
 4. **Open-canvas charts**: Draw charts directly on `bg-panel` with a hairline divider legend — never wrap charts in a nested `bg-sunken` border box.
-5. **Canonical colors**: Route all entity colors through `src/lib/design/data.ts` (`assetColor`, `personColorMap`, `stableColorMap`), never ad-hoc hex/Tailwind palette values or rank-only indices.
+5. **Canonical colors**: Route all entity colors through `src/lib/design/data.ts` & `palettes.ts` (`assetColor`, `personColorMap`, `stableColorMap`), never ad-hoc hex/Tailwind palette values or rank-only indices.
 6. **Controls & alignment**:
    - Use `ColumnHint` (`src/lib/ui/ColumnHint.svelte`) for column-header explanations — never `cursor-help` hover-only `title`.
    - Use `ConfirmDialog` (`src/lib/ui/ConfirmDialog.svelte`) — never `window.confirm()`.
    - Use `Notice`, `Button`, `Segmented`, `Dialog`, `SidePanel`, `Field` from `src/lib/ui/`.
-   - Pin desktop row action icons (`md:justify-between`); enforce `44×44px` mobile hit targets (`size-11` / `min-h-11`) flush-aligned with adjacent numbers.
+   - Keep desktop inline row action icons close to the value they act on (`md:justify-start gap-1`, dimmed at rest and revealed on hover/focus); enforce `44×44px` mobile hit targets (`size-11` / `min-h-11`) flush-aligned with adjacent numbers.
 7. **Localization**: Add every user-facing string to both `en.ts` and `it.ts` in lockstep (curly `’`, typographic `…`, concise mobile labels for `390px`).
 
 ### Step 2 — Implement in Focused Batches
