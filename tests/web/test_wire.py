@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import build, months, networth, portfolio, query
+from scrooge import build, categories, months, networth, portfolio, query
 from scrooge.web import wire
 
 
@@ -164,3 +164,52 @@ def test_account_wire_includes_quiet_and_monthly_cadence() -> None:
         "quiet": False,
         "monthly": False,
     }
+
+
+def test_choices_wire_includes_leaf_sides_and_localized_groups() -> None:
+    found_en = query.Choices(
+        accounts=("Migros",),
+        categories=(
+            (categories.GROUP_HOME, (categories.GROUP_HOME, categories.RENT)),
+            (query.HEADINGS["income"], (categories.SALARY,)),
+            (query.HEADINGS["transfer"], (categories.OWN_TRANSFER,)),
+        ),
+        leaves=(
+            (categories.GROUP_HOME, (categories.RENT, categories.UTILITIES)),
+            (query.HEADINGS["income"], (categories.SALARY,)),
+            (query.HEADINGS["transfer"], (categories.OWN_TRANSFER,)),
+        ),
+        groups=(categories.GROUP_HOME, categories.GROUP_FOOD),
+        label=categories.Labels(language="en"),
+        account_groups=(query.AccountGroup("Migros", ("Migros",)),),
+    )
+    wired_en = wire.choices(found_en)
+    assert wired_en["accounts"] == ["Migros"]
+    assert wired_en["account_groups"] == [{"name": "Migros", "parts": ["Migros"]}]
+    assert wired_en["categories"] == [
+        {"heading": "Home", "names": ["Home", "Rent"]},
+        {"heading": "Income", "names": ["Salary"]},
+        {"heading": "Transfer", "names": ["Own transfer"]},
+    ]
+    assert wired_en["leaves"] == [
+        {"heading": "Home", "side": "expenses", "names": ["Rent", "Utilities"]},
+        {"heading": "Income", "side": "income", "names": ["Salary"]},
+        {"heading": "Transfer", "side": "transfer", "names": ["Own transfer"]},
+    ]
+    assert wired_en["groups"] == ["Home", "Food"]
+
+    found_it = query.Choices(
+        accounts=found_en.accounts,
+        categories=found_en.categories,
+        leaves=found_en.leaves,
+        groups=found_en.groups,
+        label=categories.Labels(language="it"),
+        account_groups=found_en.account_groups,
+    )
+    wired_it = wire.choices(found_it)
+    assert wired_it["leaves"] == [
+        {"heading": "Casa", "side": "expenses", "names": ["Affitto", "Utenze"]},
+        {"heading": "Income", "side": "income", "names": ["Stipendio"]},
+        {"heading": "Transfer", "side": "transfer", "names": ["Giroconto"]},
+    ]
+    assert wired_it["groups"] == ["Casa", "Alimentari"]

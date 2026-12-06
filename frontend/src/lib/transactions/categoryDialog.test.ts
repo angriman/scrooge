@@ -215,9 +215,8 @@ describe('CategoryDialog component and Transactions page wiring', () => {
 
 		const dialogSource = readFileSync(new URL('./CategoryDialog.svelte', import.meta.url), 'utf8');
 		expect(dialogSource).toContain("'/api/transactions/category/preview'");
-		expect(dialogSource).toContain(
-			"import CategorySelect from '#lib/import/CategorySelect.svelte';"
-		);
+		expect(dialogSource).toContain("import CategoryPicker from './CategoryPicker.svelte';");
+		expect(dialogSource).toContain('class="sm:max-w-2xl"');
 		expect(dialogSource).toContain("import Segmented from '#lib/ui/Segmented.svelte';");
 		expect(dialogSource).toContain('{#if !matched.fixed}');
 		expect(dialogSource).toContain("t('transactions.ruleActionNone')");
@@ -234,5 +233,10 @@ describe('CategoryDialog component and Transactions page wiring', () => {
 		expect(pageSource).toContain('rule_action: request.rule_action');
 		expect(pageSource).toContain('apply_matching: request.apply_matching');
 		expect(pageSource).toContain('recategorizeNotice(');
+		expect(pageSource).toContain(
+			'const categoriesEditable = $derived(session.rules && !session.read_only);'
+		);
+		expect(pageSource).toContain('groups={listed.choices.groups}');
+		expect(pageSource).toContain("oncategoryadded={() => void invalidate('api:transactions')}");
 	});
 });

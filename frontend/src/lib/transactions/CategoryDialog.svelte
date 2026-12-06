@@ -7,7 +7,6 @@ and update an existing matching rule in place or add a new rule with explicit di
 	import { get } from '#lib/api.js';
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import type {
 		CategoryChangeRequest,
 		CategoryPreview,
@@ -20,6 +19,7 @@ and update an existing matching rule in place or add a new rule with explicit di
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import CategoryPicker from './CategoryPicker.svelte';
 	import {
 		amountDirection,
 		buildCategoryChangeRequest,
@@ -34,15 +34,33 @@ and update an existing matching rule in place or add a new rule with explicit di
 		row: Transaction | null;
 		/** The leaf categories a row can be given, under their headings. */
 		leaves: Headed[];
+		/** Top-level expense groups available when creating a new category inline. */
+		groups?: string[];
 		/** Whether rules are configured and editable. */
 		rules: boolean;
+		/** Whether new categories can be created inline (`session.rules && !session.read_only`). */
+		editable?: boolean;
+		/** CSRF session token for inline category creation. */
+		token?: string;
 		/** Element to return focus to when the dialog closes. */
 		returnFocus?: () => HTMLElement | null | undefined;
 		onclose: () => void;
 		onsave: (row: Transaction, request: CategoryChangeRequest) => Promise<void>;
+		oncategoryadded?: (name: string) => void | Promise<void>;
 	}
 
-	let { row, leaves, rules, returnFocus, onclose, onsave }: Props = $props();
+	let {
+		row,
+		leaves,
+		groups,
+		rules,
+		editable = false,
+		token = '',
+		returnFocus,
+		onclose,
+		onsave,
+		oncategoryadded
+	}: Props = $props();
 
 	let displayed = $state<Transaction | null>(null);
 	let category = $state('');
@@ -167,6 +185,7 @@ and update an existing matching rule in place or add a new rule with explicit di
 	dismissible={!saving}
 	{onclose}
 	{returnFocus}
+	class="sm:max-w-2xl"
 >
 	{#if shown}
 		<div class="mb-4 flex items-center justify-between gap-3 rounded-control bg-sunken px-3 py-2">
@@ -186,16 +205,26 @@ and update an existing matching rule in place or add a new rule with explicit di
 
 		<form onsubmit={submit} class="space-y-4">
 			<div class="space-y-1.5">
-				<label for="category-dialog-select" class="block text-small text-ink-secondary">
-					{t('transactions.chipCategory')}
-				</label>
-				<CategorySelect
-					id="category-dialog-select"
+				<div class="flex items-center justify-between gap-2">
+					<label for="category-dialog-search" class="block text-small text-ink-secondary">
+						{t('transactions.chipCategory')}
+					</label>
+					{#if category}
+						<span class="min-w-0 truncate text-caption font-medium text-brand">{category}</span>
+					{/if}
+				</div>
+				<CategoryPicker
+					id="category-dialog-search"
 					bind:value={category}
 					{leaves}
-					label={t('transactions.chipCategory')}
+					{groups}
+					currentParent={shown.category_parent}
+					defaultSide={txnDirection === 'in' ? 'income' : 'expenses'}
+					{editable}
+					{token}
 					disabled={saving}
-					class="w-full"
+					resetKey={row?.id ?? ''}
+					{oncategoryadded}
 				/>
 			</div>
 

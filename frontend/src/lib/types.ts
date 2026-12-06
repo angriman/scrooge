@@ -508,9 +508,13 @@ export interface Statements {
 	errors: string[];
 }
 
+export type CategorySide = 'expenses' | 'income' | 'transfer';
+
 /** A heading of the taxonomy and the categories under it. */
 export interface Headed {
 	heading: string;
+	/** Taxonomy side for leaf groups returned by `wire.choices`. */
+	side?: CategorySide;
 	names: string[];
 }
 
@@ -626,6 +630,8 @@ export interface Transactions {
 		categories: Headed[];
 		/** What a row can be given. */
 		leaves: Headed[];
+		/** Top-level expense groups a new expense category can go under. */
+		groups?: string[];
 	};
 	kinds: string[];
 	errors: string[];
@@ -1306,7 +1312,7 @@ export interface CounterpartyPatternTest extends PatternTest {
 
 export interface ListedCategory {
 	name: string;
-	side: 'expenses' | 'income' | 'transfer';
+	side: CategorySide;
 	/** The top-level category of an expense. */
 	parent: string | null;
 	built_in: boolean;

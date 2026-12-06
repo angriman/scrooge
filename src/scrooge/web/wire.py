@@ -702,6 +702,9 @@ def category_preview(preview: settings.CategoryPreview, label: categories.Labels
     }
 
 
+_SIDE_BY_HEADING: Mapping[str, str] = {heading: side for side, heading in query.HEADINGS.items()}
+
+
 def _headed(groups: Sequence[tuple[str, tuple[str, ...]]], label: categories.Labels) -> list[JSON]:
     return [
         {"heading": label(heading), "names": [label(name) for name in names]}
@@ -717,7 +720,15 @@ def choices(found: query.Choices) -> JSON:
             {"name": group.name, "parts": list(group.parts)} for group in found.account_groups
         ],
         "categories": _headed(found.categories, found.label),
-        "leaves": _headed(found.leaves, found.label),
+        "leaves": [
+            {
+                "heading": found.label(heading),
+                "side": _SIDE_BY_HEADING.get(heading, "expenses"),
+                "names": [found.label(name) for name in names],
+            }
+            for heading, names in found.leaves
+        ],
+        "groups": [found.label(group) for group in found.groups],
     }
 
 

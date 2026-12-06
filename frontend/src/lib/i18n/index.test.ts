@@ -593,6 +593,26 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions CategoryPicker search, navigation, and inline creation copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.pickerSearchPlaceholder')).toBe('Search categories…');
+		expect(t('transactions.pickerBackToGroups')).toBe('Groups');
+		expect(t('transactions.pickerNewInGroup', { group: 'Food' })).toBe('New category in Food');
+		expect(t('transactions.pickerNewGroup')).toBe('New group…');
+		expect(t('transactions.pickerCreateQuery', { name: 'Coffee' })).toBe('Create “Coffee”');
+
+		setLanguage('it');
+		expect(t('transactions.pickerSearchPlaceholder')).toBe('Cerca categorie…');
+		expect(t('transactions.pickerBackToGroups')).toBe('Gruppi');
+		expect(t('transactions.pickerNewInGroup', { group: 'Alimentari' })).toBe(
+			'Nuova categoria in Alimentari'
+		);
+		expect(t('transactions.pickerNewGroup')).toBe('Nuovo gruppo…');
+		expect(t('transactions.pickerCreateQuery', { name: 'Caffè' })).toBe('Crea “Caffè”');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
