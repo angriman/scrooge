@@ -125,6 +125,12 @@ export const en = {
 	'notices.behind': '{account} statements end on {date}, over a month before the others.',
 	'notices.behindOwner':
 		'{owner}’s {account} statements end on {date}, over a month before the others.',
+	'notices.behindQuiet': '{account} statements end on {date}, over half a year before the others.',
+	'notices.behindQuietOwner':
+		'{owner}’s {account} statements end on {date}, over half a year before the others.',
+	'notices.behindSlower': '{account} statements end on {date}, well before the others.',
+	'notices.behindSlowerOwner':
+		'{owner}’s {account} statements end on {date}, well before the others.',
 	'notices.import': 'Import',
 	'notices.differOne': '1 balance differs from what the statements say.',
 	'notices.differMany': '{count} balances differ from what the statements say.',
@@ -1719,7 +1725,19 @@ export const en = {
 	'investments.optionsHiddenOnly':
 		'Only option contracts are held. Show options in Settings → Appearance to list them here.',
 	'overview.loadingHoldingDetails': 'Loading holding details…',
-	'overview.seePensionsOnInvestments': 'View pensions on Investments'
+	'overview.seePensionsOnInvestments': 'View pensions on Investments',
+
+	'sources.ibkr': 'IBKR activity statement',
+	'sources.migros': 'Migros Bank account statement',
+	'sources.revolut': 'Revolut account statement',
+	'sources.revolut_savings': 'Revolut Savings statement',
+	'sources.swisscard': 'Swisscard invoice',
+	'sources.finpension': 'finpension pillar 3a transactions',
+	'sources.tastytrade': 'Tastytrade transactions',
+	'sources.schwab': 'Schwab Equity Awards transactions',
+	'sources.morganstanley': 'Morgan Stanley stock plan statement',
+	'sources.axa': 'AXA pension certificate',
+	'sources.servisa': 'Servisa pension certificate'
 } as const;
 
 export type MessageKey = keyof typeof en;

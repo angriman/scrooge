@@ -2,7 +2,7 @@ import { everyName } from '#lib/cashflow/recurring.js';
 import { day, dayOfYear } from '#lib/format/date.js';
 import { currencySymbol, money } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import type { Attention, RecurringChange } from '#lib/types.js';
+import type { Account, Attention, RecurringChange } from '#lib/types.js';
 
 /** What a line is about: its icon goes by it. */
 export type NoticeKind =
@@ -56,6 +56,18 @@ export function changeText(payment: RecurringChange, currency: string, onePerson
 		: t('notices.newPaid', { name, amount, every, since });
 }
 
+/** Cadence-aware sentence for a lagging account: quiet -> slower non-monthly -> monthly. */
+function behindText(account: Account, date: string, onePerson: boolean): string {
+	const vars = { owner: account.owner, account: account.account, date };
+	if (account.quiet) {
+		return t(onePerson ? 'notices.behindQuiet' : 'notices.behindQuietOwner', vars);
+	}
+	if (account.monthly === false) {
+		return t(onePerson ? 'notices.behindSlower' : 'notices.behindSlowerOwner', vars);
+	}
+	return t(onePerson ? 'notices.behind' : 'notices.behindOwner', vars);
+}
+
 /** Everything that waits, in the order it is best dealt with: statements to commit, accounts
  * behind, figures that differ, rows to categorise, then recurring payments that changed. */
 export function noticeLines(
@@ -86,9 +98,7 @@ export function noticeLines(
 	}
 	for (const account of attention.behind) {
 		const date = account.committed ? day(account.committed) : t('notices.noDayYet');
-		const text = onePerson
-			? t('notices.behind', { account: account.account, date })
-			: t('notices.behindOwner', { owner: account.owner, account: account.account, date });
+		const text = behindText(account, date, onePerson);
 		lines.push({
 			key: `behind|${account.owner}|${account.account}`,
 			kind: 'behind',

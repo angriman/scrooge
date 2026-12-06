@@ -161,12 +161,16 @@ export interface NetWorth {
 	errors: string[];
 }
 
-/** An account a source feeds, and the last day committed of it. */
+/** An account a source feeds, its cadence, and the last day committed of it. */
 export interface Account {
 	owner: string;
 	account: string;
 	label: string;
 	committed: Day | null;
+	/** Used now and then, not every month (`scrooge quiet`): behind only after half a year. */
+	quiet?: boolean;
+	/** Whether its statements run month by month to their end. */
+	monthly?: boolean;
 }
 
 export interface MonthCategory {
@@ -603,6 +607,7 @@ export interface StagedRow {
 /** One staged statement file with its server-computed commit readiness. */
 export interface StagedFile {
 	id: number;
+	source?: string | null;
 	label: string;
 	filename: string;
 	first: string;
@@ -656,6 +661,7 @@ export interface Staged {
 export interface Imported {
 	files: {
 		name: string;
+		source?: string | null;
 		label: string;
 		problem: string | null;
 		staged: boolean;

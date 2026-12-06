@@ -334,4 +334,69 @@ describe('what needs a look', () => {
 		expect(itReadOnly.find((line) => line.kind === 'behind')?.action).toBeUndefined();
 		expect(itReadOnly.find((line) => line.kind === 'staged')?.action).toBeUndefined();
 	});
+
+	it('adapts behind notice copy to monthly, quiet, and slower non-monthly cadence in EN and IT', () => {
+		const attention: Attention = {
+			...nothing,
+			behind: [
+				{
+					owner: 'Lukas',
+					account: 'Swisscard',
+					label: 'Swisscard invoice',
+					committed: '2026-09-30',
+					quiet: false,
+					monthly: true
+				},
+				{
+					owner: 'Lukas',
+					account: 'Revolut',
+					label: 'Revolut account statement',
+					committed: '2026-02-28',
+					quiet: true,
+					monthly: false
+				},
+				{
+					owner: 'Anna',
+					account: 'Finpension 3a',
+					label: 'finpension pillar 3a transactions',
+					committed: '2025-06-30',
+					quiet: false,
+					monthly: false
+				},
+				{
+					owner: 'Anna',
+					account: 'Legacy',
+					label: 'Migros Bank account statement',
+					committed: null
+				}
+			]
+		};
+
+		expect(noticeLines(attention, household, links).map((line) => line.text)).toEqual([
+			'Lukas’s Swisscard statements end on 30 Sep 2026, over a month before the others.',
+			'Lukas’s Revolut statements end on 28 Feb 2026, over half a year before the others.',
+			'Anna’s Finpension 3a statements end on 30 Jun 2025, well before the others.',
+			'Anna’s Legacy statements end on no day yet, over a month before the others.'
+		]);
+		expect(noticeLines(attention, onePerson, links).map((line) => line.text)).toEqual([
+			'Swisscard statements end on 30 Sep 2026, over a month before the others.',
+			'Revolut statements end on 28 Feb 2026, over half a year before the others.',
+			'Finpension 3a statements end on 30 Jun 2025, well before the others.',
+			'Legacy statements end on no day yet, over a month before the others.'
+		]);
+
+		setLanguage('it');
+		expect(noticeLines(attention, household, links).map((line) => line.text)).toEqual([
+			'Gli estratti di Swisscard di Lukas terminano il 30 Set 2026, oltre un mese prima degli altri.',
+			'Gli estratti di Revolut di Lukas terminano il 28 Feb 2026, oltre sei mesi prima degli altri.',
+			'Gli estratti di Finpension 3a di Anna terminano il 30 Giu 2025, molto prima degli altri.',
+			'Gli estratti di Legacy di Anna terminano il nessuna data, oltre un mese prima degli altri.'
+		]);
+		expect(noticeLines(attention, onePerson, links).map((line) => line.text)).toEqual([
+			'Gli estratti di Swisscard terminano il 30 Set 2026, oltre un mese prima degli altri.',
+			'Gli estratti di Revolut terminano il 28 Feb 2026, oltre sei mesi prima degli altri.',
+			'Gli estratti di Finpension 3a terminano il 30 Giu 2025, molto prima degli altri.',
+			'Gli estratti di Legacy terminano il nessuna data, oltre un mese prima degli altri.'
+		]);
+	});
 });

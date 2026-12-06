@@ -298,12 +298,14 @@ def _month(first: date | None) -> str | None:
 
 
 def account(line: months.Coverage) -> JSON:
-    """An account a source feeds, and the last day committed of it."""
+    """An account a source feeds, its cadence, and the last day committed of it."""
     return {
         "owner": line.owner,
         "account": line.account,
         "label": line.label,
         "committed": day(line.committed),
+        "quiet": line.quiet,
+        "monthly": months.monthly(line),
     }
 
 
@@ -539,9 +541,7 @@ def statements_account(
         "staged": day(line.staged),
         "behind": late,
         "closed": day(line.closed),
-        "quiet": line.quiet,
         "can_quiet": months.can_quiet(line),
-        "monthly": months.monthly(line),
         "balance": number(balance),
         "spans": [
             {"first": day(span.first), "last": day(span.last), "committed": span.committed}
