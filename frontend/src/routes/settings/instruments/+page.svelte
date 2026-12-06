@@ -15,6 +15,8 @@
 		emptyInstrumentDraft,
 		hasAnyMetadata,
 		hasUnpricedConflict,
+		instrumentKindName,
+		instrumentsCountLabel,
 		knownBySymbol,
 		toSavePayload,
 		unconfiguredKnownInstruments,
@@ -157,11 +159,6 @@
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.instrumentsTitle')} note={t('settings.instrumentsNote')}>
 		{#snippet actions()}
-			{#if settings.entries.length}
-				<span class="text-caption text-ink-muted tabular-nums">
-					{t('settings.instrumentsCount', { count: settings.entries.length })}
-				</span>
-			{/if}
 			{#if settings.editable}
 				<Button bind:ref={addButtonRef} variant="primary" disabled={busy} onclick={openAdd}>
 					<Plus class="size-3.5" aria-hidden="true" />
@@ -177,10 +174,13 @@
 		{#if !settings.entries.length}
 			<p class="text-body text-ink-secondary">{t('settings.instrumentsEmpty')}</p>
 		{:else}
+			<p class="mb-3 text-caption text-ink-secondary tabular-nums">
+				{instrumentsCountLabel(settings.entries.length)}
+			</p>
 			<SettingsList>
 				{#each settings.entries as entry (entry.symbol)}
 					{@const known = knownLookup.get(entry.symbol)}
-					<SettingsRow>
+					<SettingsRow class="[content-visibility:auto] [contain-intrinsic-size:auto_4rem]">
 						<div class="flex flex-wrap items-baseline gap-2">
 							<span class="font-mono text-body font-medium text-ink">{entry.symbol}</span>
 							{#if known?.name}
@@ -270,7 +270,7 @@
 		<Panel title={t('settings.instrumentsKnownTitle')} note={t('settings.instrumentsKnownNote')}>
 			<SettingsList>
 				{#each unconfigured as item (item.symbol)}
-					<SettingsRow>
+					<SettingsRow class="[content-visibility:auto] [contain-intrinsic-size:auto_4rem]">
 						<div class="flex flex-wrap items-baseline gap-2">
 							<span class="font-mono text-small font-medium text-ink">{item.symbol}</span>
 							{#if item.name}
@@ -278,7 +278,7 @@
 							{/if}
 						</div>
 						<p class="mt-0.5 text-caption text-ink-muted">
-							{item.kind.toUpperCase()}
+							{instrumentKindName(item.kind)}
 							{#if item.currencies.length}
 								· {item.currencies.join(', ')}
 							{/if}
@@ -296,6 +296,7 @@
 									variant="secondary"
 									size="sm"
 									disabled={busy}
+									aria-label={t('settings.instrumentsConfigureAria', { symbol: item.symbol })}
 									onclick={(event) => openConfigure(item, event.currentTarget)}
 								>
 									{t('settings.instrumentsKnownConfigure')}
@@ -320,7 +321,7 @@
 	{#if isFormModal}
 		<form onsubmit={submitForm} class="flex flex-col gap-4">
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				<Field label={t('settings.instrumentsSymbolLabel')}>
+				<Field label={t('settings.instrumentsSymbolLabel')} class="sm:col-span-2">
 					<input
 						bind:value={draft.symbol}
 						list={modal?.kind === 'add' ? 'known-instruments-list' : undefined}

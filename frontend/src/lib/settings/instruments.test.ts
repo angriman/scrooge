@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
 	draftFromEntry,
 	draftFromKnown,
 	emptyInstrumentDraft,
 	hasAnyMetadata,
 	hasUnpricedConflict,
+	instrumentKindName,
+	instrumentsCountLabel,
 	knownBySymbol,
 	toSavePayload,
 	unconfiguredKnownInstruments
@@ -149,5 +152,46 @@ describe('settings instruments helpers', () => {
 			price_symbol: '',
 			unpriced: false
 		});
+	});
+
+	it('localizes instrument kinds and configured entry counts in EN and IT', () => {
+		setLanguage('en');
+		expect([
+			instrumentKindName('etf'),
+			instrumentKindName('stock'),
+			instrumentKindName('fund'),
+			instrumentKindName('bill'),
+			instrumentKindName('bond'),
+			instrumentKindName('option'),
+			instrumentKindName('STOCK'),
+			instrumentKindName('warrant')
+		]).toEqual(['ETF', 'Stock', 'Fund', 'Bill', 'Bond', 'Option', 'Stock', 'WARRANT']);
+		expect(instrumentsCountLabel(1)).toBe('1 configured');
+		expect(instrumentsCountLabel(4)).toBe('4 configured');
+
+		setLanguage('it');
+		try {
+			expect([
+				instrumentKindName('etf'),
+				instrumentKindName('stock'),
+				instrumentKindName('fund'),
+				instrumentKindName('bill'),
+				instrumentKindName('bond'),
+				instrumentKindName('option'),
+				instrumentKindName('warrant')
+			]).toEqual([
+				'ETF',
+				'Azione',
+				'Fondo',
+				'Buono del Tesoro',
+				'Obbligazione',
+				'Opzione',
+				'WARRANT'
+			]);
+			expect(instrumentsCountLabel(1)).toBe('1 configurato');
+			expect(instrumentsCountLabel(4)).toBe('4 configurati');
+		} finally {
+			setLanguage('en');
+		}
 	});
 });

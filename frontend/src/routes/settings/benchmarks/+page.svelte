@@ -4,6 +4,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -11,6 +12,8 @@
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
 		addBenchmark,
+		benchmarksClearConfirmMessage,
+		benchmarksStatusLabel,
 		matchesDefaults,
 		missingDefaults,
 		moveBenchmark,
@@ -45,6 +48,7 @@
 	let addButtonRef = $state<HTMLButtonElement | null>(null);
 	let clearButtonRef = $state<HTMLButtonElement | null>(null);
 	let resetButtonRef = $state<HTMLButtonElement | null>(null);
+	let tickerInputRef = $state<HTMLInputElement | null>(null);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let newTicker = $state('');
@@ -56,13 +60,9 @@
 	);
 	const missing = $derived(missingDefaults(settings.defaults, settings.benchmarks));
 
-	const statusText = $derived.by(() => {
-		if (!settings.benchmarks.length) return t('settings.benchmarksStatusEmpty');
-		if (!settings.configured) {
-			return t('settings.benchmarksStatusDefault', { count: settings.benchmarks.length });
-		}
-		return t('settings.benchmarksStatusCustom', { count: settings.benchmarks.length });
-	});
+	const statusText = $derived(
+		benchmarksStatusLabel(settings.benchmarks.length, settings.configured)
+	);
 
 	const confirmSpec = $derived.by(() => {
 		if (modal?.kind === 'confirm-remove') {
@@ -75,7 +75,7 @@
 		if (modal?.kind === 'confirm-clear') {
 			return {
 				title: t('settings.benchmarksConfirmClearTitle'),
-				message: t('settings.benchmarksConfirmClear', { count: settings.benchmarks.length }),
+				message: benchmarksClearConfirmMessage(settings.benchmarks.length),
 				confirmLabel: t('settings.benchmarksClearButton')
 			};
 		}
@@ -90,6 +90,7 @@
 	});
 
 	function openAdd() {
+		if (saving || busy) return;
 		triggerRef = addButtonRef;
 		newTicker = '';
 		problem = null;
@@ -97,20 +98,21 @@
 	}
 
 	function openRemove(symbol: string, trigger: HTMLElement | null) {
+		if (saving || busy) return;
 		triggerRef = trigger;
 		problem = null;
 		modal = { kind: 'confirm-remove', symbol };
 	}
 
 	function openClear() {
-		if (!settings.benchmarks.length) return;
+		if (!settings.benchmarks.length || saving || busy) return;
 		triggerRef = clearButtonRef;
 		problem = null;
 		modal = { kind: 'confirm-clear' };
 	}
 
 	function openReset() {
-		if (!canReset) return;
+		if (!canReset || saving || busy) return;
 		triggerRef = resetButtonRef;
 		problem = null;
 		modal = { kind: 'confirm-reset' };
@@ -170,14 +172,44 @@
 		}
 	}
 
-	function quickAdd(symbol: string) {
+	async function quickAdd(symbol: string, trigger: HTMLButtonElement | null) {
+		if (!settings.editable || saving || busy) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
+		const prevIndex = missing.indexOf(symbol);
 		const next = addBenchmark(settings.benchmarks, symbol);
-		void persist({ benchmarks: next }, true);
+		const ok = await persist({ benchmarks: next }, true);
+		if (ok && wasFocused) {
+			await tick();
+			const remainingChips = document.querySelectorAll<HTMLButtonElement>(
+				'button[data-benchmark-quick]'
+			);
+			const nextTarget =
+				remainingChips[Math.min(prevIndex, remainingChips.length - 1)] ?? tickerInputRef;
+			nextTarget?.focus();
+		}
 	}
 
-	function moveRow(index: number, delta: -1 | 1) {
+	async function moveRow(index: number, delta: -1 | 1, trigger: HTMLButtonElement | null) {
+		if (!settings.editable || saving || busy) return;
+		const symbol = settings.benchmarks[index];
+		if (!symbol) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
 		const next = moveBenchmark(settings.benchmarks, index, delta);
-		void persist({ benchmarks: next }, false);
+		const ok = await persist({ benchmarks: next }, false);
+		if (ok && wasFocused) {
+			await tick();
+			const preferred = delta === -1 ? 'up' : 'down';
+			const fallback = delta === -1 ? 'down' : 'up';
+			const escaped = CSS.escape(symbol);
+			const nextBtn =
+				document.querySelector<HTMLButtonElement>(
+					`button[data-benchmark="${escaped}"][data-move="${preferred}"]:not(:disabled)`
+				) ??
+				document.querySelector<HTMLButtonElement>(
+					`button[data-benchmark="${escaped}"][data-move="${fallback}"]:not(:disabled)`
+				);
+			nextBtn?.focus();
+		}
 	}
 
 	async function runConfirm() {
@@ -207,7 +239,7 @@
 				<Button
 					bind:ref={clearButtonRef}
 					variant="secondary"
-					disabled={saving || busy}
+					aria-busy={saving || undefined}
 					onclick={openClear}
 				>
 					{t('settings.benchmarksClearButton')}
@@ -217,14 +249,19 @@
 				<Button
 					bind:ref={resetButtonRef}
 					variant="secondary"
-					disabled={saving || busy}
+					aria-busy={saving || undefined}
 					onclick={openReset}
 				>
 					<RotateCcw class="size-3.5" aria-hidden="true" />
 					{t('settings.benchmarksResetButton')}
 				</Button>
 			{/if}
-			<Button bind:ref={addButtonRef} variant="primary" disabled={saving || busy} onclick={openAdd}>
+			<Button
+				bind:ref={addButtonRef}
+				variant="primary"
+				aria-busy={saving || undefined}
+				onclick={openAdd}
+			>
 				<Plus class="size-3.5" aria-hidden="true" />
 				{t('settings.benchmarksAddDialogButton')}
 			</Button>
@@ -256,20 +293,26 @@
 							<Button
 								variant="ghost"
 								size="icon"
+								data-benchmark={symbol}
+								data-move="up"
 								aria-label={t('settings.benchmarksMoveUpAria', { symbol })}
 								title={t('settings.benchmarksMoveUpAria', { symbol })}
-								disabled={saving || busy || index === 0}
-								onclick={() => moveRow(index, -1)}
+								disabled={index === 0}
+								aria-busy={saving || undefined}
+								onclick={(event) => void moveRow(index, -1, event.currentTarget)}
 							>
 								<ArrowUp class="size-4" aria-hidden="true" />
 							</Button>
 							<Button
 								variant="ghost"
 								size="icon"
+								data-benchmark={symbol}
+								data-move="down"
 								aria-label={t('settings.benchmarksMoveDownAria', { symbol })}
 								title={t('settings.benchmarksMoveDownAria', { symbol })}
-								disabled={saving || busy || index === settings.benchmarks.length - 1}
-								onclick={() => moveRow(index, 1)}
+								disabled={index === settings.benchmarks.length - 1}
+								aria-busy={saving || undefined}
+								onclick={(event) => void moveRow(index, 1, event.currentTarget)}
 							>
 								<ArrowDown class="size-4" aria-hidden="true" />
 							</Button>
@@ -278,7 +321,7 @@
 								size="icon"
 								aria-label={t('settings.benchmarksRemoveAria', { symbol })}
 								title={t('accounts.remove')}
-								disabled={saving || busy}
+								aria-busy={saving || undefined}
 								onclick={(event) => openRemove(symbol, event.currentTarget)}
 							>
 								<Trash class="size-4" aria-hidden="true" />
@@ -325,9 +368,10 @@
 							<Button
 								variant="secondary"
 								size="sm"
-								disabled={busy}
+								data-benchmark-quick={symbol}
+								aria-busy={busy || undefined}
 								aria-label={t('settings.benchmarksQuickAddAria', { symbol })}
-								onclick={() => quickAdd(symbol)}
+								onclick={(event) => void quickAdd(symbol, event.currentTarget)}
 								class="font-mono"
 							>
 								<Plus class="size-3" aria-hidden="true" />
@@ -350,6 +394,7 @@
 
 				<Field label={t('settings.benchmarksInputLabel')}>
 					<input
+						bind:this={tickerInputRef}
 						bind:value={newTicker}
 						required
 						disabled={busy}

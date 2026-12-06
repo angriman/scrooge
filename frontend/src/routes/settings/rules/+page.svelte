@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
+	import { tick } from 'svelte';
 	import { invalidate } from '$app/navigation';
-	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import CategorySelect from '#lib/import/CategorySelect.svelte';
@@ -40,8 +40,6 @@
 
 	const token = $derived(data.session.token);
 	const rules = $derived(data.rules);
-	const askedOwner = $derived(page.url.searchParams.get('owner') ?? '');
-	const owner = $derived(rules.people.includes(askedOwner) ? askedOwner : '');
 	const files = $derived(byFile(rules.files, rules.rules));
 	const addTargets = $derived(addRuleTargets(rules.files));
 
@@ -86,7 +84,7 @@
 	function openAdd() {
 		triggerRef = addButtonRef;
 		addDraft = {
-			file: defaultRuleFile(rules.files, owner),
+			file: defaultRuleFile(rules.files, ''),
 			match: '',
 			category: '',
 			direction: '',
@@ -105,6 +103,7 @@
 	}
 
 	function openEdit(rule: Rule, trigger: HTMLElement | null) {
+		if (movingKey !== null) return;
 		triggerRef = trigger;
 		editDraft = draftOf(rule);
 		problem = null;
@@ -112,6 +111,7 @@
 	}
 
 	function openMoveFile(rule: Rule, trigger: HTMLElement | null) {
+		if (movingKey !== null) return;
 		triggerRef = trigger;
 		const targets = moveTargets(rule, rules.files);
 		moveDestination = targets.length === 1 ? targets[0].key : '';
@@ -120,6 +120,7 @@
 	}
 
 	function openRemove(rule: Rule, trigger: HTMLElement | null) {
+		if (movingKey !== null) return;
 		triggerRef = trigger;
 		problem = null;
 		modal = { kind: 'confirm-remove', rule };
@@ -175,9 +176,16 @@
 		await runModalChange('rules/remove', seen(modal.rule));
 	}
 
-	async function moveInFile(rule: Rule, by: -1 | 1, beside: Rule | undefined) {
+	async function moveInFile(
+		rule: Rule,
+		by: -1 | 1,
+		beside: Rule | undefined,
+		trigger: HTMLButtonElement | null
+	) {
 		const key = ruleKey(rule);
 		if (movingKey !== null) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
+		const targetKey = `${rule.file}#${rule.position + by}`;
 		movingKey = key;
 		moveError = null;
 		try {
@@ -187,6 +195,20 @@
 				return;
 			}
 			await invalidate('api:settings:rules');
+			if (wasFocused) {
+				await tick();
+				const preferred = by === -1 ? 'up' : 'down';
+				const fallback = by === -1 ? 'down' : 'up';
+				const escaped = CSS.escape(targetKey);
+				const nextBtn =
+					document.querySelector<HTMLButtonElement>(
+						`button[data-rule-key="${escaped}"][data-move="${preferred}"]:not(:disabled)`
+					) ??
+					document.querySelector<HTMLButtonElement>(
+						`button[data-rule-key="${escaped}"][data-move="${fallback}"]:not(:disabled)`
+					);
+				nextBtn?.focus();
+			}
 		} finally {
 			movingKey = null;
 		}
@@ -197,10 +219,7 @@
 	<title>{t('settings.subpageTitle', { section: t('settings.sectionRules') })}</title>
 </svelte:head>
 
-<Panel
-	title={t('settings.rulesTitle')}
-	note={owner ? t('settings.rulesNoteOwner', { owner }) : t('settings.rulesNoteAll')}
->
+<Panel title={t('settings.rulesTitle')} note={t('settings.rulesNoteAll')}>
 	{#snippet actions()}
 		{#if rules.files.length}
 			<Button bind:ref={testButtonRef} variant="secondary" onclick={() => openTest()}>
@@ -244,7 +263,7 @@
 								ontry={(el) => openTest(rule.match, rule.direction, el)}
 								onedit={(el) => openEdit(rule, el)}
 								onmoveto={(el) => openMoveFile(rule, el)}
-								onmove={(by) => void moveInFile(rule, by, group.rules[index + by])}
+								onmove={(by, el) => void moveInFile(rule, by, group.rules[index + by], el)}
 								onremove={(el) => openRemove(rule, el)}
 							/>
 						{/each}
@@ -255,6 +274,10 @@
 			</section>
 		{/each}
 	</div>
+
+	{#if !rules.editable && !data.session.read_only}
+		<p class="mt-4 text-caption text-ink-muted">{t('settings.rulesNoConfigHint')}</p>
+	{/if}
 </Panel>
 
 <Dialog
@@ -332,7 +355,6 @@
 			<PatternTest
 				mode="rule"
 				embedded
-				{owner}
 				{token}
 				bind:match={addDraft.match}
 				bind:direction={addDraft.direction}
@@ -406,7 +428,6 @@
 			<PatternTest
 				mode="rule"
 				embedded
-				{owner}
 				{token}
 				bind:match={editDraft.match}
 				bind:direction={editDraft.direction}
@@ -444,7 +465,6 @@
 				<select
 					bind:value={moveDestination}
 					disabled={busy}
-					aria-label={t('settings.moveRuleToAria', { match: modal.rule.match })}
 					class={controlClass({ className: 'w-full' })}
 				>
 					{#if moveFileChoices.length > 1}
@@ -480,7 +500,6 @@
 	{#if modal?.kind === 'test'}
 		<PatternTest
 			mode="rule"
-			{owner}
 			{token}
 			bind:match={testMatch}
 			bind:direction={testDirection}

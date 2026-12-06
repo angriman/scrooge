@@ -36,6 +36,15 @@ export function rowsName(rows: number): string {
 	return rows === 1 ? t('settings.rowsOne') : t('settings.rowsMany', { count: rows });
 }
 
+/** Confirmation message when merging `name` (with `rows` committed rows) into `target`. */
+export function mergeConfirmMessage(name: string, rows: number, target: string): string {
+	const gone = t('settings.mergeCustomGone');
+	if (rows === 0) {
+		return t('settings.confirmMergeNoRows', { name, target, gone });
+	}
+	return t('settings.confirmMerge', { name, rows: rowsName(rows), target, gone });
+}
+
 /** The sides each name is on: a few are on both (Trading). */
 function sidesOf(listed: readonly ListedCategory[]): Map<string, Set<string>> {
 	const sides = new Map<string, Set<string>>();

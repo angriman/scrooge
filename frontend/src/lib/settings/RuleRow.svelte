@@ -14,8 +14,9 @@ page-level dialogs.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Rule } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import SettingsRow from './SettingsRow.svelte';
-	import { directionName, matchesName } from './rules.js';
+	import { directionName, matchesName, ruleKey } from './rules.js';
 
 	interface Props {
 		rule: Rule;
@@ -28,7 +29,7 @@ page-level dialogs.
 		ontry: (trigger: HTMLElement | null) => void;
 		onedit: (trigger: HTMLElement | null) => void;
 		onmoveto: (trigger: HTMLElement | null) => void;
-		onmove: (by: -1 | 1) => void;
+		onmove: (by: -1 | 1, trigger: HTMLButtonElement | null) => void;
 		onremove: (trigger: HTMLElement | null) => void;
 	}
 
@@ -50,10 +51,18 @@ page-level dialogs.
 	let tryBtn = $state<HTMLButtonElement | null>(null);
 	let editBtn = $state<HTMLButtonElement | null>(null);
 	let moveFileBtn = $state<HTMLButtonElement | null>(null);
+	let moveUpBtn = $state<HTMLButtonElement | null>(null);
+	let moveDownBtn = $state<HTMLButtonElement | null>(null);
 	let removeBtn = $state<HTMLButtonElement | null>(null);
+
+	const key = $derived(ruleKey(rule));
+	const canEdit = $derived(editable && !rule.fixed);
 </script>
 
-<SettingsRow>
+<SettingsRow
+	stackActions={canEdit}
+	class="[content-visibility:auto] [contain-intrinsic-size:auto_4rem]"
+>
 	{#snippet leading()}
 		<span class="inline-block w-6 text-right text-caption text-ink-muted tabular-nums">
 			{rule.position}
@@ -83,7 +92,11 @@ page-level dialogs.
 
 	{#snippet actions()}
 		<div
-			class="flex items-center gap-0.5 transition-opacity motion-reduce:transition-none md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+			class={cn(
+				'flex items-center gap-0.5',
+				canEdit &&
+					'transition-opacity motion-reduce:transition-none md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100'
+			)}
 		>
 			<Button
 				bind:ref={tryBtn}
@@ -95,7 +108,7 @@ page-level dialogs.
 			>
 				<Search class="size-4" aria-hidden="true" />
 			</Button>
-			{#if editable && !rule.fixed}
+			{#if canEdit}
 				{#if canMoveFile}
 					<Button
 						bind:ref={moveFileBtn}
@@ -103,42 +116,51 @@ page-level dialogs.
 						size="icon"
 						aria-label={t('settings.moveRuleAria', { match: rule.match })}
 						title={t('settings.moveRuleTitle')}
-						disabled={moving}
+						aria-busy={moving || undefined}
 						onclick={() => onmoveto(moveFileBtn)}
 					>
 						<ArrowLeftRight class="size-4" aria-hidden="true" />
 					</Button>
 				{/if}
 				<Button
+					bind:ref={moveUpBtn}
 					variant="ghost"
 					size="icon"
+					data-rule-key={key}
+					data-move="up"
 					aria-label={t('settings.moveUpAria', { match: rule.match })}
 					title={t('settings.triedEarlierTitle')}
-					disabled={first || moving}
-					onclick={() => onmove(-1)}
+					disabled={first}
+					aria-busy={moving || undefined}
+					onclick={() => onmove(-1, moveUpBtn)}
 				>
 					<ArrowUp class="size-4" aria-hidden="true" />
 				</Button>
 				<Button
+					bind:ref={moveDownBtn}
 					variant="ghost"
 					size="icon"
+					data-rule-key={key}
+					data-move="down"
 					aria-label={t('settings.moveDownAria', { match: rule.match })}
 					title={t('settings.triedLaterTitle')}
-					disabled={last || moving}
-					onclick={() => onmove(1)}
+					disabled={last}
+					aria-busy={moving || undefined}
+					onclick={() => onmove(1, moveDownBtn)}
 				>
 					<ArrowDown class="size-4" aria-hidden="true" />
 				</Button>
 			{/if}
 		</div>
-		{#if editable && !rule.fixed}
+		{#if canEdit}
 			<Button
 				bind:ref={editBtn}
 				variant="ghost"
 				size="icon"
 				aria-label={t('settings.editRuleAria', { match: rule.match })}
 				title={t('settings.edit')}
-				class="md:opacity-65 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+				aria-busy={moving || undefined}
+				class="enabled:md:opacity-65 enabled:md:group-focus-within:opacity-100 enabled:md:group-hover:opacity-100"
 				onclick={() => onedit(editBtn)}
 			>
 				<Pencil class="size-4" aria-hidden="true" />
@@ -149,8 +171,8 @@ page-level dialogs.
 				size="icon"
 				aria-label={t('settings.removeRuleAria', { match: rule.match })}
 				title={t('accounts.remove')}
-				disabled={moving}
-				class="md:opacity-65 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+				aria-busy={moving || undefined}
+				class="enabled:md:opacity-65 enabled:md:group-focus-within:opacity-100 enabled:md:group-hover:opacity-100"
 				onclick={() => onremove(removeBtn)}
 			>
 				<Trash class="size-4" aria-hidden="true" />

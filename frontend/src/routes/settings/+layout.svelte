@@ -40,7 +40,7 @@
 	};
 
 	const along = $derived.by(() => {
-		const query = pick(here(), ['owner', 'currency', 'range']).toString();
+		const query = pick(here(), ['currency', 'range']).toString();
 		return query ? `?${query}` : '';
 	});
 
@@ -54,39 +54,43 @@
 	}
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-4 md:gap-6">
 	<h1 class="sr-only">{t('settings.title')}</h1>
 	{#if data.session.read_only}
 		<Notice tone="caution" icon={Lock}>{t('settings.readOnlyBanner')}</Notice>
 	{/if}
 
-	<div class="md:hidden">
-		<label class="flex flex-col gap-1 text-caption font-medium text-ink-secondary">
+	<div class="flex flex-col gap-1 md:hidden">
+		<label for="settings-section" class="text-caption font-medium text-ink-secondary">
 			{t('settings.sectionLabel')}
-			<select
-				aria-label={t('settings.sectionsAria')}
-				value={current}
-				onchange={pickSection}
-				class={controlClass({ className: 'w-full bg-panel text-body' })}
-			>
-				{#each SETTINGS_GROUPS as group (group.key)}
-					<optgroup label={t(group.labelKey)}>
-						{#each group.sections as section (section.key)}
-							<option value={section.key}>{t(section.labelKey)}</option>
-						{/each}
-					</optgroup>
-				{/each}
-			</select>
 		</label>
+		<select
+			id="settings-section"
+			value={current}
+			onchange={pickSection}
+			class={controlClass({ className: 'h-11 w-full bg-panel py-0 text-body font-normal sm:h-11' })}
+		>
+			{#each SETTINGS_GROUPS as group (group.key)}
+				<optgroup label={t(group.labelKey)}>
+					{#each group.sections as section (section.key)}
+						<option value={section.key}>{t(section.labelKey)}</option>
+					{/each}
+				</optgroup>
+			{/each}
+		</select>
 	</div>
 
 	<div class="grid grid-cols-1 items-start gap-6 md:grid-cols-[13.5rem_minmax(0,1fr)]">
 		<nav aria-label={t('settings.sectionsAria')} class="hidden md:flex md:flex-col md:gap-5">
 			{#each SETTINGS_GROUPS as group (group.key)}
-				<div class="flex flex-col gap-0.5">
+				<div
+					role="group"
+					aria-labelledby="settings-group-{group.key}"
+					class="flex flex-col gap-0.5"
+				>
 					<p
-						class="mb-1 px-3 text-[11px] font-medium tracking-wider text-ink-muted uppercase"
-						aria-hidden="true"
+						id="settings-group-{group.key}"
+						class="mb-1 px-3 text-caption font-medium tracking-wider text-ink-muted uppercase"
 					>
 						{t(group.labelKey)}
 					</p>

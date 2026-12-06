@@ -4,6 +4,7 @@ import type { ListedCategory } from '#lib/types.js';
 import {
 	categoryKey,
 	mergeable,
+	mergeConfirmMessage,
 	mergeInto,
 	movable,
 	removable,
@@ -109,5 +110,33 @@ describe('what can be done', () => {
 			{ heading: 'Income', names: ['Salary'] },
 			{ heading: 'Between accounts', names: ['Own transfer', 'Revolut top-up'] }
 		]);
+	});
+
+	it('avoids awkward 0-row merge copy in EN and IT', () => {
+		setLanguage('en');
+		expect(mergeConfirmMessage('Prestiti', 0, 'Groceries')).toBe(
+			'Move Prestiti’s rules to Groceries? It is then taken out.'
+		);
+		expect(mergeConfirmMessage('Prestiti', 1, 'Groceries')).toBe(
+			'Give Prestiti’s 1 row and its rules Groceries? It is then taken out.'
+		);
+		expect(mergeConfirmMessage('Prestiti', 5, 'Groceries')).toBe(
+			'Give Prestiti’s 5 rows and its rules Groceries? It is then taken out.'
+		);
+
+		setLanguage('it');
+		try {
+			expect(mergeConfirmMessage('Prestiti', 0, 'Groceries')).toBe(
+				'Spostare le regole di Prestiti su Groceries? La categoria verrà poi eliminata.'
+			);
+			expect(mergeConfirmMessage('Prestiti', 1, 'Groceries')).toBe(
+				'Spostare 1 movimento e le regole di Prestiti su Groceries? La categoria verrà poi eliminata.'
+			);
+			expect(mergeConfirmMessage('Prestiti', 5, 'Groceries')).toBe(
+				'Spostare 5 movimenti e le regole di Prestiti su Groceries? La categoria verrà poi eliminata.'
+			);
+		} finally {
+			setLanguage('en');
+		}
 	});
 });

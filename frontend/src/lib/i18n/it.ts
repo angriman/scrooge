@@ -1194,8 +1194,6 @@ export const it: Messages = {
 	'settings.themeSystem': 'Sistema',
 	'settings.themeDark': 'Scuro',
 	'settings.themeLight': 'Chiaro',
-	'settings.themeHint':
-		'Salvato in questo browser. Sistema segue l’aspetto chiaro o scuro del dispositivo.',
 	'settings.paletteTitle': 'Colori delle attività',
 	'settings.paletteNote':
 		'Scegli una tavolozza di colori per patrimonio e investimenti e assegna un colore a ogni tipo di attività.',
@@ -1288,7 +1286,6 @@ export const it: Messages = {
 		'Mostra i contratti d’opzione nella mappa e nell’elenco Titoli; i totali di portafoglio restano invariati.',
 	'settings.prefOn': 'Attivo',
 	'settings.prefOff': 'Disattivo',
-	'settings.preferencesHint': 'Salvate in scrooge.yaml nella sezione ui.',
 	'settings.preferencesNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare le preferenze da qui.',
 	'settings.peopleTitle': 'Persone',
@@ -1309,13 +1306,13 @@ export const it: Messages = {
 	'settings.peoplePatternAria': 'Pattern regex controparte {index}',
 	'settings.peopleRemovePatternAria': 'Rimuovi pattern {pattern}',
 	'settings.peopleTestPatternAria': 'Prova pattern {pattern}',
+	'settings.peopleTryPatternAria': 'Prova pattern {pattern}',
 	'settings.peopleTestTitle': 'Prova pattern: {pattern}',
-	'settings.peopleSampleLabel': 'Testo di prova (opzionale)',
+	'settings.peopleSampleLabel': 'Testo di prova (facoltativo)',
 	'settings.peopleSamplePlaceholder': 'es. Bonifico ad Anna Meier CH93…',
 	'settings.peopleSampleMatched': 'Corrisponde al testo di prova',
 	'settings.peopleSampleNotMatched': 'Nessuna corrispondenza sul testo di prova',
 	'settings.peopleCloseTest': 'Chiudi',
-	'settings.peopleAddSummary': 'Aggiungi una persona',
 	'settings.peopleNameLabel': 'Nome',
 	'settings.peopleNamePlaceholder': 'es. Clara',
 	'settings.peopleAddButton': 'Aggiungi persona',
@@ -1328,17 +1325,16 @@ export const it: Messages = {
 	'settings.peopleBlockedDefault': 'Scegli prima un altro intestatario predefinito',
 	'settings.peopleAccounts': 'Conti',
 	'settings.peopleNoAccounts': 'Nessun conto ancora.',
-	'settings.peopleTypedAccount': 'Saldi inseriti',
+	'settings.peopleTypedAccount': 'Saldi manuali',
 	'settings.peopleClosedAccounts': 'Chiusi',
 	'settings.peopleClosedOn': 'chiuso il {date}',
-	'settings.peopleSavedHint': 'Salvato in scrooge.yaml. Le modifiche si applicano subito.',
 	'settings.peopleReadOnlyHint':
 		'Modalità sola lettura: persone e pattern sono letti da scrooge.yaml e non possono essere modificati qui.',
 	'settings.peopleNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare le persone da qui.',
 	'settings.frozenTitle': 'Conti vincolati',
 	'settings.frozenNote':
-		'Conti separati come liquidità vincolata (es. deposito cauzionale). I fondi pensione Pilastro 2 e Pilastro 3a sono sempre vincolati automaticamente.',
+		'Conti separati come liquidità vincolata (es. deposito cauzionale). I fondi pensione 2º pilastro e pilastro 3a sono sempre vincolati automaticamente.',
 	'settings.frozenEmpty':
 		'Nessun conto vincolato aggiuntivo configurato. Le pensioni restano vincolate automaticamente.',
 	'settings.frozenAllOwners': 'Tutti gli intestatari',
@@ -1347,14 +1343,14 @@ export const it: Messages = {
 	'settings.frozenOwnerLabel': 'Intestatario',
 	'settings.frozenAllOwnersOption': 'Tutti gli intestatari (nome generico)',
 	'settings.frozenAddButton': 'Vincola',
+	'settings.frozenUnfreezeButton': 'Svincola',
 	'settings.frozenRemoveAria': 'Svincola {name}',
+	'settings.frozenConfirmRemoveTitle': 'Svincolare {name}?',
+	'settings.frozenConfirmRemove':
+		'Rimuovere {name} dai conti vincolati? Il saldo tornerà a contare come liquidità disponibile.',
 	'settings.frozenQuickPickLabel': 'Attiva o disattiva dai conti noti',
 	'settings.frozenQuickPickHint':
-		'Fai clic su un conto per vincolarlo o svincolarlo per quella persona. Le modifiche si applicano subito alla liquidità nella Home.',
-	'settings.frozenSavedHint':
-		'Salvato in scrooge.yaml. La ripartizione Liquidità in Home e Patrimonio si aggiorna subito.',
-	'settings.frozenReadOnlyHint':
-		'Modalità sola lettura: i conti vincolati sono letti da scrooge.yaml e non possono essere modificati qui.',
+		'Clicca su un conto per vincolarlo o svincolarlo per quella persona. Le modifiche si applicano subito alla liquidità nella Home.',
 	'settings.frozenNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare i conti vincolati da qui.',
 	'settings.labelsTitle': 'Etichette conti',
@@ -1369,16 +1365,14 @@ export const it: Messages = {
 	'settings.labelsEditAria': 'Modifica etichetta per {id}',
 	'settings.labelsRemoveAria': 'Rimuovi etichetta per {id}',
 	'settings.labelsDuplicateError': 'Esiste già una voce per {id}.',
-	'settings.labelsSavedHint':
-		'Salvato in scrooge.yaml. Le nuove importazioni usano subito le etichette aggiornate.',
-	'settings.labelsReadOnlyHint':
-		'Modalità sola lettura: le etichette dei conti sono lette da scrooge.yaml e non possono essere modificate qui.',
 	'settings.labelsNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare le etichette dei conti da qui.',
 	'settings.benchmarksTitle': 'Benchmark',
 	'settings.benchmarksNote':
 		'Simboli ticker Yahoo Finance scaricati da scrooge prices e proposti come riferimenti per il confronto dei rendimenti.',
+	'settings.benchmarksStatusDefaultOne': 'Valori predefiniti attivi (1 ticker).',
 	'settings.benchmarksStatusDefault': 'Valori predefiniti attivi ({count} ticker).',
+	'settings.benchmarksStatusCustomOne': 'Elenco personalizzato (1 ticker).',
 	'settings.benchmarksStatusCustom': 'Elenco personalizzato ({count} ticker).',
 	'settings.benchmarksStatusEmpty':
 		'Elenco vuoto (benchmarks: []) — nessun ticker benchmark viene scaricato.',
@@ -1396,8 +1390,6 @@ export const it: Messages = {
 	'settings.benchmarksQuickAddAria': 'Aggiungi benchmark predefinito {symbol}',
 	'settings.benchmarksInvalidTicker': 'Inserisci un ticker Yahoo Finance valido senza spazi.',
 	'settings.benchmarksDuplicateTicker': '{symbol} è già presente nell’elenco dei benchmark.',
-	'settings.benchmarksSavedHint':
-		'Salvato in scrooge.yaml. I confronti dei rendimenti e l’aggiornamento prezzi usano subito le modifiche.',
 	'settings.benchmarksReadOnlyHint':
 		'Modalità sola lettura: i benchmark sono letti da scrooge.yaml e non possono essere modificati qui.',
 	'settings.benchmarksNoConfigHint':
@@ -1406,19 +1398,25 @@ export const it: Messages = {
 	'settings.instrumentsNote':
 		'Voci personalizzate in instruments.yaml per categoria titolo, ticker di visualizzazione, simbolo prezzi Yahoo, titoli non quotati e scadenze T-bill.',
 	'settings.instrumentsEmpty': 'Nessuna voce personalizzata in instruments.yaml ancora.',
+	'settings.instrumentsCountOne': '1 configurato',
 	'settings.instrumentsCount': '{count} configurati',
-	'settings.instrumentsAddSummary': 'Aggiungi uno strumento',
+	'settings.instrumentKindEtf': 'ETF',
+	'settings.instrumentKindStock': 'Azione',
+	'settings.instrumentKindFund': 'Fondo',
+	'settings.instrumentKindBill': 'Buono del Tesoro',
+	'settings.instrumentKindBond': 'Obbligazione',
+	'settings.instrumentKindOption': 'Opzione',
 	'settings.instrumentsSymbolLabel': 'Simbolo / ISIN / CUSIP',
 	'settings.instrumentsSymbolPlaceholder': 'es. WIDG o 912797ZZ1',
 	'settings.instrumentsTabLabel': 'Categoria titolo',
 	'settings.instrumentsTabFromStatement': 'Dall’estratto conto',
 	'settings.instrumentsTickerLabel': 'Ticker visualizzato',
-	'settings.instrumentsTickerPlaceholder': 'es. WIDG (opzionale)',
+	'settings.instrumentsTickerPlaceholder': 'es. WIDG (facoltativo)',
 	'settings.instrumentsPriceSymbolLabel': 'Simbolo prezzi Yahoo',
-	'settings.instrumentsPriceSymbolPlaceholder': 'es. WIDG.DE (opzionale)',
+	'settings.instrumentsPriceSymbolPlaceholder': 'es. WIDG.DE (facoltativo)',
 	'settings.instrumentsMaturityLabel': 'Data di scadenza',
 	'settings.instrumentsMaturityHint': 'AAAA-MM-GG (T-bill / obbligazioni)',
-	'settings.instrumentsUnpricedLabel': 'Nessun prezzo di mercato (delistato / non quotato)',
+	'settings.instrumentsUnpricedLabel': 'Nessun prezzo di mercato (non più quotato o non quotato)',
 	'settings.instrumentsUnpricedHint':
 		'Salta i prezzi da Yahoo Finance e valuta con le chiusure degli estratti conto o gli scambi.',
 	'settings.instrumentsAddButton': 'Aggiungi voce',
@@ -1437,8 +1435,7 @@ export const it: Messages = {
 	'settings.instrumentsKnownNote':
 		'Titoli presenti negli estratti conto senza ancora una voce in instruments.yaml.',
 	'settings.instrumentsKnownConfigure': 'Configura',
-	'settings.instrumentsSavedHint':
-		'Salvato in instruments.yaml. Importazioni e aggiornamenti prezzi applicano subito le modifiche.',
+	'settings.instrumentsConfigureAria': 'Configura {symbol}',
 	'settings.instrumentsReadOnlyHint':
 		'Modalità sola lettura: le voci di instruments.yaml non possono essere modificate qui.',
 	'settings.instrumentsNoFileHint':
@@ -1455,28 +1452,24 @@ export const it: Messages = {
 	'settings.currencyDefault': 'Valuta predefinita',
 	'settings.currencyDefaultHint':
 		'Valuta usata all’apertura dell’app prima di sceglierne un’altra nell’intestazione.',
-	'settings.currencyOffered': 'Valute disponibili',
 	'settings.currencyTable': 'Colonne della tabella fine mese',
 	'settings.currencyTableHint':
 		'Ordine e scelta delle colonne valutarie nella tabella patrimonio di fine mese.',
-	'settings.currencyAddPlaceholder': 'Aggiungi valuta',
 	'settings.currencyAddButton': 'Aggiungi',
 	'settings.currencyMoveUpAria': 'Sposta {code} in su',
 	'settings.currencyMoveDownAria': 'Sposta {code} in giù',
 	'settings.currencyRemoveAria': 'Rimuovi {code}',
 	'settings.currencyKeepOneHint': 'È richiesta almeno una colonna.',
-	'settings.currencySavedHint': 'Salvato in scrooge.yaml. Le modifiche si applicano subito.',
 	'settings.currencyReadOnlyHint':
 		'Modalità sola lettura: le impostazioni delle valute sono lette da scrooge.yaml e non possono essere modificate qui.',
 	'settings.currencyNoConfigHint':
 		'Nessun file scrooge.yaml in uso: impossibile salvare le impostazioni delle valute da qui.',
 	'settings.unmatchedTitle': 'Movimenti senza regola',
 	'settings.unmatchedNote':
-		'Categoria assegnata ai movimenti che nessuna regola riconosce in importazione. Svuotala per richiedere la revisione (--review).',
+		'Categoria assegnata ai movimenti che nessuna regola riconosce in importazione. Svuotala per scegliere durante l’importazione.',
 	'settings.unmatchedLabel': 'Categoria predefinita per movimenti senza regola',
-	'settings.unmatchedNoneOption': 'Nessuna — chiedi durante l’importazione (--review)',
+	'settings.unmatchedNoneOption': 'Nessuna — chiedi durante l’importazione',
 	'settings.unmatchedClear': 'Svuota',
-	'settings.unmatchedSavedHint': 'Salvato in scrooge.yaml. Le modifiche si applicano subito.',
 	'settings.unmatchedReadOnlyHint':
 		'Modalità sola lettura: la categoria predefinita è letta da scrooge.yaml e non può essere modificata qui.',
 	'settings.unmatchedNoConfigHint':
@@ -1489,22 +1482,31 @@ export const it: Messages = {
 	'settings.logosFetching': 'Scaricamento…',
 	'settings.logosFetchedOne': '1 logo scaricato.',
 	'settings.logosFetchedMany': '{count} loghi scaricati.',
-	'settings.logosFetchedPartial': '{fetched} scaricati, {notFound} non trovati.',
+	'settings.logosFetchedPartOne': '1 scaricato',
+	'settings.logosFetchedPartMany': '{count} scaricati',
+	'settings.logosNotFoundPartOne': '1 non trovato',
+	'settings.logosNotFoundPartMany': '{count} non trovati',
+	'settings.logosFetchedPartial': '{fetched}, {notFound}.',
+	'settings.logosFetchedNoneOne': 'Nessun logo trovato (1 provato).',
 	'settings.logosFetchedNone': 'Nessun logo trovato ({notFound} provati).',
 	'settings.logosEmpty': 'Nessun titolo ancora.',
 	'settings.logosReadOnlyHint':
 		'Aggiungi i loghi da riga di comando con scrooge logo <SIMBOLO> <file>.',
 	'settings.logosNoLogo': 'Nessun logo',
 	'settings.logosHasLogo': 'Logo impostato',
+	'settings.logosAddAria': 'Aggiungi logo per {symbol}',
+	'settings.logosReplaceAria': 'Sostituisci logo per {symbol}',
+	'settings.logosFetchAria': 'Scarica logo per {symbol}',
 	'settings.categoriesTitle': 'Categorie',
 	'settings.categoriesNote':
 		'Uscite, entrate e movimenti tra conti. Rinomina e unione aggiornano anche i movimenti confermati e le regole. Le categorie di sistema alimentano i calcoli su investimenti e costi e restano così.',
-	'settings.addCategorySummary': 'Aggiungi categoria',
+	'settings.categoriesNoConfigHint':
+		'Nessun file delle categorie configurato: impossibile modificare le categorie da qui.',
 	'settings.rulesTitle': 'Regole',
-	'settings.rulesNoteOwner':
-		'Applicate ai movimenti di {owner}, nell’ordine indicato: vale la prima corrispondenza.',
 	'settings.rulesNoteAll':
 		'Nell’ordine in cui vengono valutate: la prima corrispondenza assegna la categoria.',
+	'settings.rulesNoConfigHint':
+		'Nessun file di regole configurato: impossibile modificare le regole da qui.',
 	'settings.noRulesFiles': 'Nessun file di regole configurato.',
 	'settings.noRulesYet':
 		'Nessuna regola ancora: scegliendo una categoria in Importa o Movimenti con “ricorda” ne verrà creata una.',
@@ -1514,12 +1516,13 @@ export const it: Messages = {
 	'settings.rowsNone': '0 movimenti',
 	'settings.rowsOne': '1 movimento',
 	'settings.rowsMany': '{count} movimenti',
-	'settings.confirmMerge': 'Spostare {rows} e regole di {name} su {target}? {gone}',
+	'settings.confirmMerge': 'Spostare {rows} e le regole di {name} su {target}? {gone}',
+	'settings.confirmMergeNoRows': 'Spostare le regole di {name} su {target}? {gone}',
 	'settings.mergeCustomGone': 'La categoria verrà poi eliminata.',
 	'settings.confirmRemoveCategory': 'Rimuovere la categoria {name}?',
 	'settings.newNameAria': 'Nuovo nome per {name}',
 	'settings.putUnder': 'Sposta {name} sotto',
-	'settings.chooseGroup': 'Scegli un gruppo',
+	'settings.chooseGroup': 'Scegli un gruppo…',
 	'settings.ownGroup': 'Gruppo principale a sé',
 	'settings.mergeInto': 'Unisci {name} in',
 	'settings.saving': 'Salvataggio…',
@@ -1556,8 +1559,7 @@ export const it: Messages = {
 	'settings.moveRuleAria': 'Sposta {match} in un altro elenco di regole',
 	'settings.moveRuleTitle': 'Sposta tra regole personali e condivise',
 	'settings.moveRuleTo': 'Sposta {match} in',
-	'settings.moveRuleToAria': 'Dove spostare {match}',
-	'settings.chooseRulePlace': 'Scegli dove',
+	'settings.chooseRulePlace': 'Scegli dove…',
 	'settings.moveUpAria': 'Sposta su {match}',
 	'settings.moveDownAria': 'Sposta giù {match}',
 	'settings.triedEarlierTitle': 'Valuta prima',
@@ -1613,10 +1615,6 @@ export const it: Messages = {
 	'settings.labelsConfirmRemoveTitle': 'Rimuovere l’etichetta?',
 	'settings.labelsConfirmRemove':
 		'Rimuovere l’etichetta “{label}” per {id}? Le prossime importazioni useranno il nome conto predefinito.',
-	'settings.scopeBrowser': 'Questo browser',
-	'settings.scopeConfig': 'scrooge.yaml',
-	'settings.languageRowHint': 'Si applica a titoli, menu e nomi delle categorie.',
-	'settings.languageHint': 'Salvata in questo browser. Funziona anche in modalità sola lettura.',
 	'settings.currencyAddDialogButton': 'Aggiungi valuta',
 	'settings.currencyAddDialogTitle': 'Aggiungi valuta alla tabella',
 	'settings.currencyAddLabel': 'Valuta',
@@ -1629,6 +1627,8 @@ export const it: Messages = {
 	'settings.benchmarksConfirmRemoveTitle': 'Rimuovere {symbol}?',
 	'settings.benchmarksConfirmRemove': 'Rimuovere {symbol} dall’elenco dei benchmark?',
 	'settings.benchmarksConfirmClearTitle': 'Svuotare tutti i benchmark?',
+	'settings.benchmarksConfirmClearOne':
+		'Rimuovere l’unico ticker benchmark da scrooge.yaml? Non verranno scaricati prezzi benchmark finché non aggiungi nuovi ticker o ripristini i predefiniti.',
 	'settings.benchmarksConfirmClear':
 		'Rimuovere tutti i {count} ticker benchmark da scrooge.yaml? Non verranno scaricati prezzi benchmark finché non aggiungi nuovi ticker o ripristini i predefiniti.',
 	'settings.benchmarksConfirmResetTitle': 'Ripristinare i benchmark predefiniti?',

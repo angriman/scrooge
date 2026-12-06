@@ -122,10 +122,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 	}
 ];
 
-export const DEFAULT_SECTION: SettingsSectionKey = 'categories';
+export const DEFAULT_SECTION: SettingsSectionKey = 'appearance';
 
 /** Which settings section `pathname` is on (with or without a `/app` base prefix); defaults
- * to `categories` when on `/settings` itself or anything unrecognised. */
+ * to `appearance` when on `/settings` itself or anything unrecognised. */
 export function activeSection(pathname: string, base = ''): SettingsSectionKey {
 	const trimmed = pathname.replace(/\/+$/, '');
 	const prefix = base.replace(/\/+$/, '');

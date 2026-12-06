@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Snowflake from '@lucide/svelte/icons/snowflake';
@@ -23,6 +24,7 @@
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
@@ -39,12 +41,9 @@
 	);
 	const knownIdMap = $derived(new Map(settings.account_ids.map((item) => [item.account_id, item])));
 
-	// Page-level errors for inline unfreeze action
-	let savingFrozen = $state(false);
-	let frozenProblem = $state<string | null>(null);
-
 	type AccountModal =
 		| { kind: 'freeze' }
+		| { kind: 'confirm-unfreeze'; entry: FrozenAccountEntry }
 		| { kind: 'add-label' }
 		| { kind: 'edit-label'; entry: AccountLabelEntry }
 		| { kind: 'confirm-remove-label'; entry: AccountLabelEntry };
@@ -64,12 +63,22 @@
 
 	const returnFocus = () => triggerRef;
 
+	const frozenDisplayName = (entry: FrozenAccountEntry) =>
+		entry.owner ? `${entry.owner} · ${entry.account}` : entry.account;
+
 	function openFreeze() {
 		triggerRef = freezeButtonRef;
 		frozenAccount = '';
 		frozenOwner = '';
 		problem = null;
 		modal = { kind: 'freeze' };
+	}
+
+	function openUnfreeze(entry: FrozenAccountEntry, trigger: HTMLElement | null) {
+		if (!settings.editable || busy) return;
+		triggerRef = trigger;
+		problem = null;
+		modal = { kind: 'confirm-unfreeze', entry };
 	}
 
 	function openAddLabel() {
@@ -100,28 +109,20 @@
 		problem = null;
 	}
 
-	async function saveFrozen(next: FrozenAccountEntry[], inModal: boolean): Promise<boolean> {
-		if (!settings.editable || savingFrozen || busy) return false;
-		if (inModal) {
-			busy = true;
-			problem = null;
-		} else {
-			savingFrozen = true;
-			frozenProblem = null;
-		}
+	async function saveFrozen(next: FrozenAccountEntry[]): Promise<boolean> {
+		if (!settings.editable || busy) return false;
+		busy = true;
+		problem = null;
 		try {
 			const done = await send('/api/settings/accounts/frozen', { frozen: next }, token);
 			if (!done.ok) {
-				const msg = errorMessage(done);
-				if (inModal) problem = msg;
-				else frozenProblem = msg;
+				problem = errorMessage(done);
 				return false;
 			}
 			await invalidateAll();
 			return true;
 		} finally {
-			if (inModal) busy = false;
-			else savingFrozen = false;
+			busy = false;
 		}
 	}
 
@@ -129,20 +130,22 @@
 		event.preventDefault();
 		if (!frozenAccount.trim()) return;
 		const next = addFrozenEntry(settings.frozen, frozenAccount, frozenOwner || null);
-		const ok = await saveFrozen(next, true);
+		const ok = await saveFrozen(next);
 		if (ok) {
 			modal = null;
 		}
 	}
 
-	function removeFrozen(entry: FrozenAccountEntry) {
-		const next = removeFrozenEntry(settings.frozen, entry);
-		void saveFrozen(next, false);
+	async function confirmUnfreeze() {
+		if (modal?.kind !== 'confirm-unfreeze' || busy) return;
+		const next = removeFrozenEntry(settings.frozen, modal.entry);
+		const ok = await saveFrozen(next);
+		if (ok) modal = null;
 	}
 
 	function toggleQuickAccount(owner: string, name: string) {
 		const next = toggleBookedFrozen(settings.frozen, owner, name);
-		void saveFrozen(next, true);
+		void saveFrozen(next);
 	}
 
 	async function saveLabels(next: AccountLabelEntry[]): Promise<boolean> {
@@ -204,12 +207,7 @@
 		{/each}
 
 		{#each settings.frozen_notes as note (note)}
-			<p
-				class="mb-3 rounded-control border border-caution/40 bg-sunken px-3 py-2 text-small text-caution"
-				role="status"
-			>
-				{note}
-			</p>
+			<Notice tone="caution" icon={CircleAlert} role="status" class="mb-3">{note}</Notice>
 		{/each}
 
 		{#if !settings.frozen.length}
@@ -236,14 +234,9 @@
 								<Button
 									variant="danger-ghost"
 									size="icon"
-									disabled={savingFrozen}
-									aria-label={t('settings.frozenRemoveAria', {
-										name: entry.owner ? `${entry.owner} · ${entry.account}` : entry.account
-									})}
-									title={t('settings.frozenRemoveAria', {
-										name: entry.owner ? `${entry.owner} · ${entry.account}` : entry.account
-									})}
-									onclick={() => removeFrozen(entry)}
+									aria-label={t('settings.frozenRemoveAria', { name: frozenDisplayName(entry) })}
+									title={t('settings.frozenRemoveAria', { name: frozenDisplayName(entry) })}
+									onclick={(event) => openUnfreeze(entry, event.currentTarget)}
 								>
 									<Trash class="size-4" aria-hidden="true" />
 								</Button>
@@ -254,18 +247,8 @@
 			</SettingsList>
 		{/if}
 
-		{#if frozenProblem}
-			<p class="mt-3 text-small text-loss" role="alert">{frozenProblem}</p>
-		{/if}
-
-		{#if !settings.editable}
-			<p class="mt-4 text-caption text-ink-muted">
-				{#if data.session.read_only}
-					{t('settings.frozenReadOnlyHint')}
-				{:else}
-					{t('settings.frozenNoConfigHint')}
-				{/if}
-			</p>
+		{#if !settings.editable && !data.session.read_only}
+			<p class="mt-4 text-caption text-ink-muted">{t('settings.frozenNoConfigHint')}</p>
 		{/if}
 	</Panel>
 
@@ -287,7 +270,8 @@
 					{@const known = knownIdMap.get(entry.account_id)}
 					<SettingsRow>
 						<div class="flex flex-wrap items-baseline gap-2">
-							<span class="font-mono text-small text-ink">{entry.account_id}</span>
+							<span class="min-w-0 font-mono text-small break-all text-ink">{entry.account_id}</span
+							>
 							<span class="text-caption text-ink-muted" aria-hidden="true">→</span>
 							<span class="text-body font-medium text-ink">{entry.label}</span>
 						</div>
@@ -326,14 +310,8 @@
 			</SettingsList>
 		{/if}
 
-		{#if !settings.editable}
-			<p class="mt-4 text-caption text-ink-muted">
-				{#if data.session.read_only}
-					{t('settings.labelsReadOnlyHint')}
-				{:else}
-					{t('settings.labelsNoConfigHint')}
-				{/if}
-			</p>
+		{#if !settings.editable && !data.session.read_only}
+			<p class="mt-4 text-caption text-ink-muted">{t('settings.labelsNoConfigHint')}</p>
 		{/if}
 	</Panel>
 </div>
@@ -359,14 +337,15 @@
 							{@const active = isBookedFrozen(settings.frozen, acct.owner, acct.name)}
 							<button
 								type="button"
-								disabled={busy}
+								aria-busy={busy || undefined}
 								aria-pressed={active}
 								onclick={() => toggleQuickAccount(acct.owner, acct.name)}
 								class={cn(
-									'inline-flex h-11 items-center gap-1.5 rounded-control border px-2.5 text-small transition-colors disabled:opacity-50 sm:h-8',
+									'inline-flex min-h-11 items-center gap-1.5 rounded-control border px-2.5 py-2 text-left text-small transition-colors sm:min-h-8 sm:py-1',
 									active
 										? 'border-brand/50 bg-brand-soft font-medium text-brand'
-										: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink'
+										: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink',
+									busy && 'opacity-70'
 								)}
 							>
 								<Snowflake class="size-3.5 shrink-0" aria-hidden="true" />
@@ -496,6 +475,23 @@
 		</form>
 	{/if}
 </Dialog>
+
+<ConfirmDialog
+	open={modal?.kind === 'confirm-unfreeze'}
+	title={modal?.kind === 'confirm-unfreeze'
+		? t('settings.frozenConfirmRemoveTitle', { name: frozenDisplayName(modal.entry) })
+		: ''}
+	message={modal?.kind === 'confirm-unfreeze'
+		? t('settings.frozenConfirmRemove', { name: frozenDisplayName(modal.entry) })
+		: ''}
+	confirmLabel={t('settings.frozenUnfreezeButton')}
+	tone="danger"
+	{busy}
+	error={problem}
+	{returnFocus}
+	onconfirm={confirmUnfreeze}
+	oncancel={closeModal}
+/>
 
 <ConfirmDialog
 	open={modal?.kind === 'confirm-remove-label'}

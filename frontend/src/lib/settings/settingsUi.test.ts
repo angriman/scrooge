@@ -90,11 +90,106 @@ describe('Settings UX architecture invariants', () => {
 		expect(read('routes/settings/benchmarks/+page.svelte')).toContain('<SettingsList as="ol">');
 	});
 
-	it('clarifies browser-local vs scrooge.yaml persistence scopes on Currencies', () => {
+	it('keeps Currencies flat without redundant scope badges or double-boxed Language card', () => {
 		const content = read('routes/settings/currencies/+page.svelte');
 		expect(content).toContain('SettingsRow');
-		expect(content).toContain('settings.scopeBrowser');
-		expect(content).toContain('settings.scopeConfig');
+		expect(content).not.toContain('settings.scopeBrowser');
+		expect(content).not.toContain('settings.scopeConfig');
+		expect(content).not.toContain('settings.languageRowHint');
+		expect(content).not.toContain('settings.languageHint');
+		expect(content).not.toContain('settings.currencyAddPlaceholder');
+	});
+
+	it('exposes Settings shell groups semantically, avoids ?owner= traps, and redirects /settings to appearance', () => {
+		const layout = read('routes/settings/+layout.svelte');
+		expect(layout).toContain("pick(here(), ['currency', 'range'])");
+		expect(layout).not.toContain("'owner'");
+		expect(layout).toContain('role="group"');
+		expect(layout).toContain('aria-labelledby="settings-group-{group.key}"');
+		expect(layout).toContain('text-caption');
+		expect(layout).not.toContain('text-[11px]');
+		expect(layout).not.toContain('aria-hidden="true"\n\t\t\t\t\t>');
+		expect(layout).toContain('<label for="settings-section"');
+		expect(layout).toContain('<select\n\t\t\tid="settings-section"');
+		expect(layout).not.toMatch(/<select[^>]*aria-label=\{t\('settings\.sectionsAria'\)\}/);
+
+		const indexLoad = read('routes/settings/+page.ts');
+		expect(indexLoad).toContain("resolve('/settings/appearance')");
+		expect(indexLoad).toContain("pick(url, ['currency', 'range'])");
+
+		const rulesLoad = read('routes/settings/rules/+page.ts');
+		expect(rulesLoad).not.toContain('owner');
+
+		const rulesPage = read('routes/settings/rules/+page.svelte');
+		expect(rulesPage).not.toContain('rulesNoteOwner');
+		expect(rulesPage).not.toContain('moveRuleToAria');
+		expect(rulesPage).toContain('settings.rulesNoConfigHint');
+	});
+
+	it('preserves keyboard focus during live saves and reorders across Settings subpages', () => {
+		const currencies = read('routes/settings/currencies/+page.svelte');
+		expect(currencies).not.toMatch(/disabled=\{[^}]*savingCurrency/);
+		expect(currencies).toContain('aria-busy={savingCurrency || undefined}');
+
+		const benchmarks = read('routes/settings/benchmarks/+page.svelte');
+		expect(benchmarks).not.toMatch(/disabled=\{[^}]*saving/);
+		expect(benchmarks).toContain('aria-busy={saving || undefined}');
+		expect(benchmarks).toContain('data-benchmark-quick={symbol}');
+
+		const ruleRow = read('lib/settings/RuleRow.svelte');
+		expect(ruleRow).not.toMatch(/disabled=\{[^}]*moving/);
+		expect(ruleRow).toContain('aria-busy={moving || undefined}');
+		expect(ruleRow).toContain('enabled:md:group-hover:opacity-100');
+		expect(ruleRow).toContain('stackActions={canEdit}');
+		expect(ruleRow).toContain('[content-visibility:auto]');
+
+		const people = read('routes/settings/people/+page.svelte');
+		expect(people).not.toMatch(/disabled=\{[^}]*savingDefault/);
+		expect(people).toContain('{#if configured.length > 1}');
+		expect(people).toContain('break-all');
+
+		const categories = read('routes/settings/categories/+page.svelte');
+		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
+		expect(categories).toContain("{#if modal?.kind === 'add'}");
+		expect(categories).not.toMatch(/<select[^>]*aria-label=\{t\('settings\.putUnder'/);
+		expect(categories).toContain('settings.categoriesNoConfigHint');
+
+		const logos = read('routes/settings/logos/+page.svelte');
+		expect(logos).not.toMatch(/disabled=\{working\}/);
+		expect(logos).toContain('tabindex="-1"');
+		expect(logos).toContain('settings.logosAddAria');
+		expect(logos).toContain('settings.logosReplaceAria');
+		expect(logos).toContain('settings.logosFetchAria');
+		expect(logos).toContain('[content-visibility:auto]');
+	});
+
+	it('enforces Accounts ConfirmDialog/Notice, Instruments localization, CategoryRow alignment, and PatternTest/People hygiene', () => {
+		const accounts = read('routes/settings/accounts/+page.svelte');
+		expect(accounts).toContain("kind: 'confirm-unfreeze'");
+		expect(accounts).toContain('<Notice tone="caution"');
+		expect(accounts).toContain('min-h-11');
+		expect(accounts).toContain('break-all');
+		expect(accounts).not.toContain('frozenReadOnlyHint');
+		expect(accounts).not.toContain('labelsReadOnlyHint');
+
+		const instruments = read('routes/settings/instruments/+page.svelte');
+		expect(instruments).toContain('instrumentKindName(item.kind)');
+		expect(instruments).toContain('instrumentsCountLabel(settings.entries.length)');
+		expect(instruments).toContain('settings.instrumentsConfigureAria');
+		expect(instruments).toContain('class="sm:col-span-2"');
+		expect(instruments).toContain('[content-visibility:auto]');
+
+		const categoryRow = read('lib/settings/CategoryRow.svelte');
+		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).toContain('stackActions={hasActions}');
+		expect(categoryRow).toContain('[content-visibility:auto]');
+
+		const patternTest = read('lib/settings/PatternTest.svelte');
+		expect(patternTest).toContain('overscroll-contain');
+
+		const personPatterns = read('lib/settings/PersonPatternsEditor.svelte');
+		expect(personPatterns).toContain('settings.peopleTryPatternAria');
+		expect(personPatterns).toContain('min-w-11');
 	});
 
 	it('uses accessible RadioGroup swatches, focus-preserving saves, and clean card grammar on Appearance', () => {

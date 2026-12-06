@@ -214,7 +214,7 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 				})}
 			</p>
 			{#if result.rows.length}
-				<ul class="mt-2 max-h-56 divide-y divide-line overflow-y-auto">
+				<ul class="mt-2 max-h-56 divide-y divide-line overflow-y-auto overscroll-contain">
 					{#each result.rows as row (row.id)}
 						<li
 							class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small"
