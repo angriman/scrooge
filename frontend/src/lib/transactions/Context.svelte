@@ -9,11 +9,14 @@ now. A month pointed at is said in full beneath.
 -->
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import { month, monthName } from '#lib/format/date.js';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import { day, month, monthName } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { TransactionsContext } from '#lib/types.js';
+	import type { Transaction, TransactionsContext } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import { barIndexAt, contextValueText, draw, flow } from './context.js';
+	import { kindName } from './filter.js';
 
 	interface Props {
 		context: TransactionsContext;
@@ -23,9 +26,20 @@ now. A month pointed at is said in full beneath.
 		onmerchant?: (name: string) => void;
 		/** Rendered inside a SidePanel: omit the outer card chrome and duplicate heading. */
 		embedded?: boolean;
+		/** Whether multiple owners are shown together (append owner to transaction metadata). */
+		people?: boolean;
+		/** Filtered transactions URL for the "See all transactions" link inside merchant view. */
+		transactionsHref?: string | null;
 	}
 
-	let { context, merchant, onmerchant, embedded = false }: Props = $props();
+	let {
+		context,
+		merchant,
+		onmerchant,
+		embedded = false,
+		people = false,
+		transactionsHref = null
+	}: Props = $props();
 
 	const KINDS = $derived({
 		category: t('transactions.kindCategory'),
@@ -74,6 +88,13 @@ now. A month pointed at is said in full beneath.
 		const rect = svgEl.getBoundingClientRect();
 		shown = barIndexAt(event.clientX - rect.left, rect.width, drawn.bars.length);
 	}
+
+	const amountTone = (row: Transaction) =>
+		row.kind === 'internal' || row.kind === 'transfer'
+			? 'text-ink-secondary'
+			: row.amount.startsWith('-')
+				? 'text-ink'
+				: 'text-gain';
 
 	function handleChartKey(event: KeyboardEvent) {
 		const count = drawn.bars.length;
@@ -295,6 +316,60 @@ now. A month pointed at is said in full beneath.
 						{/each}
 					</ul>
 				</div>
+			{/if}
+
+			{#if embedded && context.kind === 'merchant' && context.transactions}
+				{@const totalTransactions = context.total_transactions ?? context.transactions.length}
+				<section class="border-t border-line pt-4">
+					<div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+						<h3 class="text-small font-medium text-ink-secondary">
+							{t('transactions.latestTitle')}
+						</h3>
+						{#if transactionsHref && totalTransactions > 0}
+							<a
+								href={transactionsHref}
+								class="-my-2 inline-flex min-h-11 items-center text-caption font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+							>
+								{totalTransactions > context.transactions.length
+									? t('transactions.latestAllCount', { count: totalTransactions })
+									: t('transactions.latestAll')}
+							</a>
+						{/if}
+					</div>
+					{#if !context.transactions.length}
+						<p class="text-small text-ink-muted">{t('transactions.latestEmpty')}</p>
+					{:else}
+						<ul class="divide-y divide-line">
+							{#each context.transactions as row (row.id)}
+								<li class="flex items-start justify-between gap-3 py-2 text-small">
+									<div class="min-w-0">
+										<p class="truncate text-ink">{row.counterparty || row.description}</p>
+										<p class="truncate text-caption text-ink-muted">
+											{day(row.date)} · {row.category ?? kindName(row.kind)} · {row.account}{#if people},
+												{row.owner}{/if}
+										</p>
+									</div>
+									<div class="flex shrink-0 items-center gap-1.5 text-right">
+										<span class={cn('whitespace-nowrap', amountTone(row))}>
+											<Amount value={row.amount} currency={row.currency} />
+										</span>
+										{#if row.original}
+											<a
+												href={row.original}
+												data-sveltekit-reload
+												class="-my-2 -mr-3.5 inline-flex min-h-11 min-w-11 items-center justify-center text-ink-muted hover:text-brand sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0"
+												title={t('transactions.statementFileTitle')}
+												aria-label={t('transactions.statementFileAria', { account: row.account })}
+											>
+												<FileText class="size-3.5" aria-hidden="true" />
+											</a>
+										{/if}
+									</div>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
 			{/if}
 		</div>
 	{:else if !context.errors.length}

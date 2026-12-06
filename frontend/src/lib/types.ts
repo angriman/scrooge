@@ -1169,6 +1169,10 @@ export interface TransactionsContext {
 	merchants: { name: string; amount: Amount; count: number }[] | null;
 	/** For an account: what it holds now. */
 	balance: Amount | null;
+	/** For a merchant: latest committed transactions matching the active scope, newest first. */
+	transactions?: Transaction[] | null;
+	/** For a merchant: total committed transactions matching the active scope. */
+	total_transactions?: number | null;
 	errors: string[];
 }
 

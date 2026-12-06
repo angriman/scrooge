@@ -396,6 +396,7 @@
 	<ContextPanel
 		raw={rawDetail}
 		{owner}
+		{people}
 		currency={headerCurrency}
 		language={session.language}
 		side={detailSide}

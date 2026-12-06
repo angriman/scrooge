@@ -10,7 +10,7 @@ from scrooge.context import Merchant
 from scrooge.models import Kind, Transaction
 from scrooge.networth import MissingRateError
 from scrooge.storage import db, store
-from tests.storage.helpers import CLOSED_AT, OWNER, PARTNER, close, txn
+from tests.storage.helpers import CLOSED_AT, OWNER, PARTNER, close, stage_rows, txn
 
 START, END = date(2024, 9, 1), date(2026, 8, 20)  # the last month is not over
 SHOP = "KONSUM-1234 ZUERICH"
@@ -140,6 +140,7 @@ def test_a_category_month_by_month_against_its_usual_month(conn: sqlite3.Connect
         Merchant("KONSUM ZUERICH", Decimal(2380), 25),
         Merchant("Coop Bern", Decimal(480), 12),
     )
+    assert (found.transactions, found.total_transactions) == (None, None)
     assert amounts(shown(conn, "category", categories.GROCERIES)) == amounts(found)  # its one leaf
 
 
@@ -166,11 +167,27 @@ def test_a_merchant_as_the_cash_flow_names_it(conn: sqlite3.Connection) -> None:
     assert found.name == "KONSUM ZUERICH"  # as last written
     assert amounts(found) == [Decimal(100)] * 22 + [Decimal(80), Decimal(100)]
     assert (found.usual, found.merchants) == (Decimal(100), None)
+    assert found.total_transactions == 25
+    assert found.transactions is not None
+    assert len(found.transactions) == context.TRANSACTIONS
+    assert [(row.date, row.amount, row.owner) for row in found.transactions[:3]] == [
+        (date(2026, 8, 5), Decimal(-100), OWNER),
+        (date(2026, 7, 9), Decimal(20), OWNER),
+        (date(2026, 7, 5), Decimal(-100), OWNER),
+    ]
     nobody = shown(conn, "merchant", "Nowhere")
-    assert (nobody.name, set(amounts(nobody)), nobody.usual) == (
+    assert (
+        nobody.name,
+        set(amounts(nobody)),
+        nobody.usual,
+        nobody.transactions,
+        nobody.total_transactions,
+    ) == (
         "Nowhere",
         {Decimal(0)},
         Decimal(0),
+        (),
+        0,
     )
 
 
@@ -185,6 +202,7 @@ def test_an_account_is_its_net_flow_each_row_converted_on_its_day(
     assert (amounts(found)[16], amounts(found)[17]) == (Decimal(900), Decimal(0))
     assert sum(amounts(found)) == Decimal(900)
     assert (found.usual, found.merchants) == (Decimal(0), None)
+    assert (found.transactions, found.total_transactions) == (None, None)
     assert context.balance(conn, "IBKR USD", owner=OWNER, currency="CHF") == Decimal(796)
     assert context.balance(conn, "Nowhere", owner=OWNER, currency="CHF") is None
 
@@ -329,15 +347,33 @@ def test_nothing_committed_has_no_months() -> None:
     connection = db.connect(":memory:")
     db.migrate(connection, CLOSED_AT)
     found = context.run(connection, "merchant", "Coop", currency="CHF")
-    assert (found.months, found.usual, found.this_month, found.partial, found.earned) == (
+    assert (
+        found.months,
+        found.usual,
+        found.this_month,
+        found.partial,
+        found.earned,
+        found.transactions,
+        found.total_transactions,
+    ) == (
         (),
         None,
         None,
         False,
         False,
+        (),
+        0,
     )
     as_income = context.run(connection, "merchant", "Coop", currency="CHF", side="income")
-    assert (as_income.months, as_income.usual, as_income.earned) == ((), None, True)
+    assert (
+        as_income.months,
+        as_income.usual,
+        as_income.earned,
+        as_income.transactions,
+        as_income.total_transactions,
+    ) == ((), None, True, (), 0)
+    category = context.run(connection, "category", categories.INTEREST_CHARGED, currency="CHF")
+    assert (category.transactions, category.total_transactions) == (None, None)
     connection.close()
 
 
@@ -388,6 +424,13 @@ def test_income_payer_merchant_context_and_dual_side_disambiguation() -> None:
         Decimal("4200.00"),
         None,
     )
+    assert payer.total_transactions == 14
+    assert payer.transactions is not None
+    assert len(payer.transactions) == context.TRANSACTIONS
+    assert (payer.transactions[0].date, payer.transactions[0].amount) == (
+        date(2026, 8, 25),
+        Decimal(4200),
+    )
     assert amounts(payer)[-14:] == [Decimal("4200.00")] * 14
 
     # Explicit side="expenses" on an income-only payer forces spending view (0).
@@ -399,30 +442,63 @@ def test_income_payer_merchant_context_and_dual_side_disambiguation() -> None:
         currency="CHF",
         side="expenses",
     )
-    assert (payer_exp.earned, payer_exp.this_month) == (False, Decimal("0.00"))
+    assert (
+        payer_exp.earned,
+        payer_exp.this_month,
+        payer_exp.transactions,
+        payer_exp.total_transactions,
+    ) == (False, Decimal("0.00"), (), 0)
 
     # Dual-side merchant keeps spending default when side is omitted, and respects explicit side.
     dual_default = context.run(connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF")
-    assert (dual_default.earned, dual_default.this_month) == (False, Decimal("85.00"))
+    assert (dual_default.earned, dual_default.this_month, dual_default.total_transactions) == (
+        False,
+        Decimal("85.00"),
+        1,
+    )
+    assert dual_default.transactions is not None
+    assert [(row.date, row.amount) for row in dual_default.transactions] == [
+        (date(2026, 8, 5), Decimal(-85))
+    ]
 
     dual_income = context.run(
         connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF", side="income"
     )
-    assert (dual_income.earned, dual_income.this_month) == (True, Decimal("300.00"))
+    assert (dual_income.earned, dual_income.this_month, dual_income.total_transactions) == (
+        True,
+        Decimal("300.00"),
+        1,
+    )
+    assert dual_income.transactions is not None
+    assert [(row.date, row.amount) for row in dual_income.transactions] == [
+        (date(2026, 8, 12), Decimal(300))
+    ]
 
     dual_expense = context.run(
         connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF", side="expenses"
     )
-    assert (dual_expense.earned, dual_expense.this_month) == (False, Decimal("85.00"))
+    assert (dual_expense.earned, dual_expense.this_month, dual_expense.total_transactions) == (
+        False,
+        Decimal("85.00"),
+        1,
+    )
 
     # Unknown merchant with explicit side="income" returns earned=True and zero months.
     nobody = context.run(
         connection, "merchant", "Nowhere", owner=OWNER, currency="CHF", side="income"
     )
-    assert (nobody.earned, nobody.name, set(amounts(nobody))) == (
+    assert (
+        nobody.earned,
+        nobody.name,
+        set(amounts(nobody)),
+        nobody.transactions,
+        nobody.total_transactions,
+    ) == (
         True,
         "Nowhere",
         {Decimal("0.00")},
+        (),
+        0,
     )
     connection.close()
 
@@ -476,4 +552,80 @@ def test_side_disambiguates_a_dual_side_category() -> None:
             currency="CHF",
             side="transfers",
         )
+    connection.close()
+
+
+def test_merchant_transactions_respect_household_scope_cap_and_ordering(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Household scope includes partner rows and excludes inter-person transfers.
+    household = shown(conn, "merchant", "Konsum Zuerich", owner=None)
+    assert household.total_transactions == 26
+    assert household.transactions is not None
+    assert [(row.date, row.amount, row.owner) for row in household.transactions[:3]] == [
+        (date(2026, 8, 5), Decimal(-100), OWNER),
+        (date(2026, 7, 12), Decimal(-60), PARTNER),
+        (date(2026, 7, 9), Decimal(20), OWNER),
+    ]
+
+    partner_single = shown(conn, "merchant", "Anna Meier", owner=OWNER)
+    assert partner_single.total_transactions == 1
+    assert partner_single.transactions is not None
+    assert partner_single.transactions[0].amount == Decimal(-200)
+
+    partner_household = shown(conn, "merchant", "Anna Meier", owner=None)
+    assert (partner_household.transactions, partner_household.total_transactions) == ((), 0)
+
+    monkeypatch.setattr(context, "TRANSACTIONS", 3)
+    capped = shown(conn, "merchant", "Konsum Zuerich", owner=OWNER)
+    assert capped.total_transactions == 25
+    assert capped.transactions is not None
+    assert len(capped.transactions) == 3
+
+
+def test_merchant_transactions_exclude_staged_and_break_same_day_ties() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    july = (date(2026, 7, 1), date(2026, 7, 31))
+    committed = [
+        txn(
+            "-10",
+            date=date(2026, 7, 10),
+            booking_date=date(2026, 7, 11),
+            source_ref="earlier_booking",
+            counterparty="Corner Cafe",
+        ),
+        txn(
+            "-20",
+            date=date(2026, 7, 10),
+            booking_date=date(2026, 7, 12),
+            source_ref="later_booking",
+            counterparty="Corner Cafe",
+        ),
+    ]
+    close(connection, OWNER, july, july[1], ("migros", committed))
+    # Stage a newer August row without committing it: must not appear in context transactions.
+    staged = txn(
+        "-99",
+        date=date(2026, 8, 2),
+        booking_date=date(2026, 8, 2),
+        source_ref="staged_aug",
+        counterparty="Corner Cafe",
+        source_file="migros_aug.csv",
+    )
+    stage_rows(
+        connection,
+        OWNER,
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        ("migros", [staged]),
+        opening="-30",
+    )
+
+    found = context.run(connection, "merchant", "Corner Cafe", owner=OWNER, currency="CHF")
+    assert found.total_transactions == 2
+    assert found.transactions is not None
+    assert [(row.date, row.booking_date, row.amount) for row in found.transactions] == [
+        (date(2026, 7, 10), date(2026, 7, 12), Decimal(-20)),
+        (date(2026, 7, 10), date(2026, 7, 11), Decimal(-10)),
+    ]
     connection.close()
