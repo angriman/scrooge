@@ -11,6 +11,7 @@ import {
 	overTimeBreakdown,
 	overTimeDetail,
 	overTimeKeys,
+	overTimePeriodStatus,
 	overTimeRateOpacity,
 	overTimeScale,
 	overTimeSegmentOpacity,
@@ -466,6 +467,66 @@ describe('OverTime component wiring contracts', () => {
 		expect(source).not.toContain('cashflow.inShort');
 		expect(source).not.toContain('cashflow.outShort');
 		expect(source).not.toContain('activePeriod');
+		// Accessible SVG role="group", live period status announcements, and no unreachable slice buttons
+		expect(source).toContain('role="group"');
+		expect(source).not.toContain('role="img"');
+		expect(source).toContain('overTimePeriodStatus(');
+		expect(source).toContain('announcePeriod(');
+		expect(source).not.toContain('handleSegmentKeydown');
+		expect(source).not.toContain('tabindex={-1}');
+	});
+
+	it('formats screen-reader period status announcements across EN, IT, filters, salaryMetrics, and empty periods', () => {
+		const parts = ['Housing', 'Food', 'Other'];
+		const period = makePeriod();
+
+		setLanguage('en');
+		expect(overTimePeriodStatus(period, GROUPS, parts, new Set(), 'EUR', true)).toBe(
+			'Jun 2026: Came in 5’000 €, Went out 2’100 €, Saved 2’900 €, Savings rate 58%, On salary 64%'
+		);
+		expect(overTimePeriodStatus(period, GROUPS, parts, new Set(), 'EUR', false)).toBe(
+			'Jun 2026: Came in 5’000 €, Went out 2’100 €, Saved 2’900 €, Savings rate 58%'
+		);
+
+		// Income-only filter
+		const onlyIncomeHidden = new Set([...parts.map(spendingKey), RATE_KEY]);
+		expect(overTimePeriodStatus(period, GROUPS, parts, onlyIncomeHidden, 'EUR', true)).toBe(
+			'Jun 2026: Came in 5’000 €'
+		);
+
+		// Rate-only filter
+		const onlyRateHidden = new Set([...GROUPS.map(incomeKey), ...parts.map(spendingKey)]);
+		expect(overTimePeriodStatus(period, GROUPS, parts, onlyRateHidden, 'EUR', true)).toBe(
+			'Jun 2026: Savings rate 58%, On salary 64%'
+		);
+
+		// Empty period
+		const emptyPeriod = makePeriod({
+			income: '0.00',
+			spent: '0.00',
+			saved: '0.00',
+			rate: null,
+			rate_salary: null,
+			rate_12: null,
+			rate_salary_12: null,
+			earned_by: { Work: '0.00', Investments: '0.00', Other: '0.00' },
+			spent_by: { Housing: '0.00', Food: '0.00', Other: '0.00' }
+		});
+		expect(overTimePeriodStatus(emptyPeriod, GROUPS, parts, new Set(), 'EUR', true)).toBe(
+			'Jun 2026: No income or spending in this period.'
+		);
+
+		setLanguage('it');
+		try {
+			expect(overTimePeriodStatus(period, GROUPS, parts, new Set(), 'EUR', true)).toBe(
+				'Giu 2026: Entrate 5’000 €, Spese 2’100 €, Risparmi 2’900 €, Tasso di risparmio 58%, Su stipendio 64%'
+			);
+			expect(overTimePeriodStatus(emptyPeriod, GROUPS, parts, new Set(), 'EUR', true)).toBe(
+				'Giu 2026: Nessuna entrata o spesa in questo periodo.'
+			);
+		} finally {
+			setLanguage('en');
+		}
 	});
 });
 

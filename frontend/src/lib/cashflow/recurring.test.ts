@@ -370,22 +370,65 @@ describe('Recurring.svelte rendering and layout', () => {
 		expect(fullWidth).toContain('Next due');
 		expect(fullWidth).toContain('Cadence');
 		expect(fullWidth).toContain(
-			'md:grid-cols-[minmax(0,1fr)_7.5rem_6rem_minmax(7rem,11rem)_8.5rem]'
+			'md:grid-cols-[minmax(0,1fr)_9.5rem_5.5rem_minmax(6rem,9.5rem)_8rem]'
 		);
+		expect(fullWidth).toContain('md:contents');
+		expect(fullWidth).toContain('text-figure');
+		expect(fullWidth).toContain('border-t border-line pt-3');
 
 		const compact = render(RecurringCard, {
 			props: { recurring: makeList(), transactions, compact: true }
 		}).body;
 		expect(compact).not.toContain('Next due');
-		expect(compact).toContain('min-w-22');
+		expect(compact).toContain('min-w-28');
 	});
 
-	it('wires side-by-side Recurring + WhoPaid layout and compact prop in Cash Flow page', () => {
+	it('renders left-aligned KPI under the title (no Panel actions KPI) and handles missing FX rates as body copy', () => {
+		const recurringSource = readFileSync(new URL('./Recurring.svelte', import.meta.url), 'utf8');
+		expect(recurringSource).not.toContain('{#snippet actions()}');
+		expect(recurringSource).toContain('class="flex flex-col"');
+
+		const missingRate = render(RecurringCard, {
+			props: { recurring: makeList({ monthly: null }), transactions }
+		}).body;
+		expect(missingRate).toContain('What they cost a month together needs the missing rate.');
+		expect(missingRate).not.toContain('/ month');
+	});
+
+	it('renders canonical owner badges only in Household mode (showOwner=true)', () => {
+		const householdList = makeList({
+			active: [
+				payment({ id: 'a1', name: 'Spotify', owner: 'Anna', amount: '12.00' }),
+				payment({ id: 'a2', name: 'Spotify', owner: 'Lukas', amount: '12.00' })
+			]
+		});
+		const people = [{ name: 'Anna' }, { name: 'Lukas' }];
+
+		const household = render(RecurringCard, {
+			props: { recurring: householdList, transactions, people, showOwner: true, compact: true }
+		}).body;
+		expect(household).toContain('data-recurring-owner="Anna"');
+		expect(household).toContain('data-recurring-owner="Lukas"');
+		expect(household).toContain('background: var(--data-1)');
+		expect(household).toContain('background: var(--data-2)');
+
+		const singleOwner = render(RecurringCard, {
+			props: { recurring: householdList, transactions, people, showOwner: false, compact: false }
+		}).body;
+		expect(singleOwner).not.toContain('data-recurring-owner=');
+	});
+
+	it('wires aligned side-by-side Recurring + WhoPaid layout and owner props in Cash Flow page', () => {
 		const pageSource = readFileSync(
 			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
 			'utf8'
 		);
-		expect(pageSource).toContain("showRecurring && showWhoPaid && 'lg:grid-cols-2 lg:items-start'");
+		const whoPaidSource = readFileSync(new URL('./WhoPaid.svelte', import.meta.url), 'utf8');
+		expect(pageSource).toContain("showRecurring && showWhoPaid && 'lg:grid-cols-2'");
+		expect(pageSource).not.toContain('lg:items-start');
 		expect(pageSource).toContain('compact={showWhoPaid}');
+		expect(pageSource).toContain('people={data.session.people}');
+		expect(pageSource).toContain('showOwner={data.session.people.length > 1 && !owner}');
+		expect(whoPaidSource).toContain('class="flex flex-col"');
 	});
 });

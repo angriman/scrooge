@@ -227,7 +227,12 @@
 			);
 		}}
 	>
-		<Table periods={report.periods} totals={report.totals} currency={report.currency} />
+		<Table
+			periods={report.periods}
+			totals={report.totals}
+			currency={report.currency}
+			salaryMetrics={data.session.ui.cashflow_salary_metrics}
+		/>
 	</TableDialog>
 
 	<div class="mt-6">
@@ -254,15 +259,14 @@
 	{@const showWhoPaid = Boolean(report.paid_by)}
 	{#if showRecurring || showWhoPaid}
 		<div
-			class={cn(
-				'mt-6 grid grid-cols-1 gap-6',
-				showRecurring && showWhoPaid && 'lg:grid-cols-2 lg:items-start'
-			)}
+			class={cn('mt-6 grid grid-cols-1 gap-6', showRecurring && showWhoPaid && 'lg:grid-cols-2')}
 		>
 			{#if showRecurring}
 				<Recurring
 					recurring={data.recurring}
 					transactions={allTransactions}
+					people={data.session.people}
+					showOwner={data.session.people.length > 1 && !owner}
 					readOnly={data.session.read_only}
 					compact={showWhoPaid}
 					ondismiss={dismissRecurring}

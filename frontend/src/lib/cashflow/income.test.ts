@@ -223,7 +223,7 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		}
 	});
 
-	it('wires Top payees naming, PAYEES_GRID, and aligned CadenceChip in Spending.svelte', () => {
+	it('wires Top payees naming, header switcher, PAYEES_GRID, footer divider, and aligned spacing in Spending.svelte', () => {
 		expect(spendingSource).toContain("import CadenceChip from '#lib/ui/CadenceChip.svelte';");
 		expect(spendingSource).toContain('PAYEES_GRID');
 		expect(spendingSource).not.toContain('PLACES_GRID');
@@ -231,6 +231,11 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(spendingSource).toContain("t('cashflow.colPayee')");
 		expect(spendingSource).not.toContain("t('cashflow.tabTopPlaces')");
 		expect(spendingSource).not.toContain("t('cashflow.colPlace')");
+		expect(spendingSource).toContain('actions={hasPayees ? tabSwitcher : undefined}');
+		expect(spendingSource).not.toContain('fullWidth');
+		expect(spendingSource).toContain('border-t border-line px-2 pt-3');
+		expect(spendingSource).toContain('mb-2 hidden items-center');
+		expect(incomeSource).toContain('mb-2 hidden items-center');
 		expect(spendingSource).toContain('md:grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)]');
 		expect(spendingSource).toContain('<CadenceChip {every} class="md:justify-self-start" />');
 	});
@@ -283,7 +288,8 @@ describe('Income.svelte & Spending.svelte contract', () => {
 				onselectMerchant: () => {}
 			}
 		}).body;
-		expect(spendingIt).toContain('Principali beneficiari');
+		expect(spendingIt).toContain('Beneficiari');
+		expect(spendingIt).not.toContain('Principali beneficiari');
 		expect(spendingIt).toContain('aria-label="Al mese"');
 		expect(spendingIt).toContain('aria-label="vs abituale"');
 		expect(spendingIt).toContain('aria-label="a/a"');

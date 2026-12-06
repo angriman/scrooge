@@ -457,7 +457,7 @@ export const it: Messages = {
 	'cashflow.colPctSalary': '% sullo stipendio',
 	'cashflow.colPctSalaryTitle': 'Sullo stipendio in contanti (escluso RSU)',
 	'cashflow.tableNote':
-		'Lo stipendio considera solo lo stipendio in contanti (escluso RSU). Il gruppo Lavoro qui sotto include entrambi.',
+		'Lo stipendio considera solo lo stipendio in contanti (escluso RSU). Il gruppo Lavoro include entrambi.',
 	'cashflow.openTableAria': 'Mostra tabella dei flussi di cassa',
 	'cashflow.tableDialogTitle': 'Flussi di cassa nel tempo',
 	'cashflow.tableDialogMeta': '{currency} · {by} · {range}',
@@ -467,7 +467,7 @@ export const it: Messages = {
 	'cashflow.spendingTitle': 'Dove sono andati i soldi',
 	'cashflow.spendingTabAria': 'Dettaglio spese',
 	'cashflow.tabCategories': 'Categorie',
-	'cashflow.tabTopPayees': 'Principali beneficiari',
+	'cashflow.tabTopPayees': 'Beneficiari',
 	'cashflow.colNextDue': 'Prossimo',
 	'cashflow.colCadence': 'Cadenza',
 	'cashflow.nothingSpent': 'Nessuna spesa in questi mesi.',

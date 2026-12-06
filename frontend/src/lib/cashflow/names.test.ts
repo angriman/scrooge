@@ -42,13 +42,26 @@ describe('the names of the cash flow', () => {
 		expect(rangePillLabel({ key: 'all', label: 'All' })).toBe('All');
 	});
 
-	it('gives the largest categories a colour each and the rest one together', () => {
-		const colors = partColors(['Home', 'Groceries', OTHERS, PAID_BACK]);
-		expect([...colors]).toEqual([
-			['Home', 'var(--data-1)'],
-			['Groceries', 'var(--data-2)'],
-			[OTHERS, 'var(--data-other)']
-		]);
+	it('assigns canonical rank-independent category colours while preserving parts order and excluding Paid back', () => {
+		const first = partColors(['Home', 'Groceries', 'Transport', OTHERS, PAID_BACK]);
+		const reordered = partColors(['Transport', 'Home', 'Groceries', OTHERS, PAID_BACK]);
+
+		// Preserves caller (largest-first) key order for stacked charts and legends.
+		expect([...first.keys()]).toEqual(['Home', 'Groceries', 'Transport', OTHERS]);
+		expect([...reordered.keys()]).toEqual(['Transport', 'Home', 'Groceries', OTHERS]);
+
+		// Every named category keeps the exact same colour regardless of rank across date ranges.
+		expect(first.get('Groceries')).toBe('var(--data-1)');
+		expect(first.get('Home')).toBe('var(--data-2)');
+		expect(first.get('Transport')).toBe('var(--data-3)');
+		expect(first.get(OTHERS)).toBe('var(--data-other)');
+		expect(first.has(PAID_BACK)).toBe(false);
+
+		expect(reordered.get('Groceries')).toBe(first.get('Groceries'));
+		expect(reordered.get('Home')).toBe(first.get('Home'));
+		expect(reordered.get('Transport')).toBe(first.get('Transport'));
+		expect(reordered.get(OTHERS)).toBe('var(--data-other)');
+		expect(reordered.has(PAID_BACK)).toBe(false);
 	});
 
 	it('formats concrete Lead card date-range labels and disambiguates December YTD vs 1Y', () => {

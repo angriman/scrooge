@@ -452,7 +452,7 @@ export const en = {
 	'cashflow.colPctSalary': '% of salary',
 	'cashflow.colPctSalaryTitle': 'Of cash salary (excluding RSU)',
 	'cashflow.tableNote':
-		'Salary tracks cash salary (excluding RSU). The Work income group below includes both.',
+		'Salary tracks cash salary (excluding RSU). The Work income group includes both.',
 	'cashflow.openTableAria': 'View cash flow data table',
 	'cashflow.tableDialogTitle': 'Cash flow over time',
 	'cashflow.tableDialogMeta': '{currency} · {by} · {range}',

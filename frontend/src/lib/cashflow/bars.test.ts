@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { against, barWidth, changeTone } from './bars.js';
+import { against, barWidth, changeTone, INSIGHT_GRID } from './bars.js';
+
+describe('INSIGHT_GRID', () => {
+	it('gives vs usual comfortable slack at md without inflating YoY', () => {
+		expect(INSIGHT_GRID).toContain(
+			'md:grid-cols-[minmax(9rem,1.25fr)_minmax(3.5rem,1fr)_5.25rem_5.25rem_5.5rem_4.5rem_1rem]'
+		);
+	});
+});
 
 describe('barWidth', () => {
 	it('scales positive values proportionally with a 1.5% minimum and 100% cap', () => {

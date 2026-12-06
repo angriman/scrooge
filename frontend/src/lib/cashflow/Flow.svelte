@@ -24,13 +24,17 @@ theme.
 	import {
 		buildFlowDetails,
 		buildFlowGraph,
+		fitFlowNodeLabel,
 		FLOW_IN,
 		flowIncludesLine,
 		flowLabelPlacement,
 		flowLinkFocusId,
+		flowNodeHitBoxes,
+		flowScrollCueState,
 		placeFlowTooltip,
 		resolveFlowHighlight,
-		type FlowNodeDetail
+		type FlowNodeDetail,
+		type FlowScrollState
 	} from './flow.js';
 	import { downloadBlob, flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
 
@@ -56,7 +60,8 @@ theme.
 
 	const CHART_HEIGHT = 340;
 	// Room at the top for the hub's label, which sits above the hub, off the bands.
-	const PADDING = { left: 120, right: 140, top: 22, bottom: 6 };
+	const PADDING = { left: 140, right: 148, top: 22, bottom: 6 };
+	const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
 
 	let { report, colors, rangeSlug, transactions, class: className }: Props = $props();
 
@@ -65,6 +70,8 @@ theme.
 	const fill = (id: string) =>
 		graph.nodes.find((node) => node.id === id)?.fill ?? 'var(--data-other)';
 
+	let scrollRef = $state<HTMLDivElement | undefined>(undefined);
+	let scrollCue = $state<FlowScrollState>({ canScrollLeft: false, canScrollRight: false });
 	let svgRef = $state<SVGSVGElement | undefined>(undefined);
 	let sankeyLayout = $state<{ nodes: LayoutNode[] } | null>(null);
 	let hoveredId = $state<string | null>(null);
@@ -77,6 +84,27 @@ theme.
 	let tooltipHeight = $state(72);
 	// How the last node or band was reached: a touch first shows the figures, then opens.
 	let pointer = $state<'mouse' | 'touch' | 'keyboard'>('mouse');
+
+	function updateScrollCue() {
+		const node = scrollRef;
+		if (!node) {
+			scrollCue = { canScrollLeft: false, canScrollRight: false };
+			return;
+		}
+		scrollCue = flowScrollCueState(node.scrollLeft, node.clientWidth, node.scrollWidth);
+	}
+
+	$effect(() => {
+		const node = scrollRef;
+		void graph;
+		void containerWidth;
+		if (!node) return;
+		updateScrollCue();
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => updateScrollCue());
+		observer.observe(node);
+		return () => observer.disconnect();
+	});
 
 	$effect.pre(() => {
 		void report;
@@ -288,204 +316,249 @@ theme.
 
 	<!-- Narrower than its labels need, it scrolls sideways rather than squeeze the bands. -->
 	{#if graph.links.length}
-		<div class="-mx-4 overflow-x-auto px-4">
+		<div class="relative -mx-4">
 			<div
-				bind:clientWidth={containerWidth}
-				class="relative h-[340px] w-full min-w-[34rem]"
-				data-flow-chart
+				bind:this={scrollRef}
+				onscroll={updateScrollCue}
+				class="overflow-x-auto overscroll-x-contain px-4"
+				data-flow-scroll
 			>
-				{#key graph}
-					<Chart data={graph} padding={PADDING}>
-						<Svg bind:ref={svgRef} aria-label={t('cashflow.flowAria')}>
-							<Sankey
-								nodeId={(d) => d.id}
-								nodeWidth={8}
-								nodePadding={12}
-								nodeAlign="justify"
-								onUpdate={(layout) => (sankeyLayout = layout as unknown as { nodes: LayoutNode[] })}
-							>
-								{#snippet children({ nodes, links })}
-									{#each links as link (`${link.source.id}->${link.target.id}`)}
-										{@const linkKey = `${link.source.id}->${link.target.id}`}
-										{@const from = link.source.x1 ?? 0}
-										{@const to = link.target.x0 ?? 0}
-										{@const middle = (from + to) / 2}
-										{@const d = `M${from},${link.y0} C${middle},${link.y0} ${middle},${link.y1} ${to},${link.y1}`}
-										{@const focusId = flowLinkFocusId(link.source.id, link.target.id)}
-										{@const isHighlighted =
-											highlight.activeId !== null && highlight.links.has(linkKey)}
-										{@const isDimmed = highlight.activeId !== null && !isHighlighted}
-										<path
-											{d}
-											fill="none"
-											stroke={fill(focusId)}
-											stroke-opacity={isHighlighted ? 0.65 : isDimmed ? 0.1 : 0.35}
-											data-export-opacity="0.35"
-											stroke-width={Math.max(1, link.width ?? 1)}
-											class="pointer-events-none transition-[stroke-opacity] duration-150 motion-reduce:transition-none"
-										/>
-										<path
-											{d}
-											role="presentation"
-											fill="none"
-											stroke="transparent"
-											stroke-width={Math.max(10, link.width ?? 1)}
-											data-export-ignore="true"
-											data-flow-interactive="true"
-											data-flow-link={linkKey}
-											class="cursor-pointer"
-											onpointerenter={(event) => enterTarget(event, focusId)}
-											onpointerleave={(event) => leaveTarget(event, focusId)}
-											onclick={() => activateBand(focusId)}
-										/>
-									{/each}
-									{#each nodes as node (node.id)}
-										{@const left = node.depth === 0}
-										{@const isHub = node.id === FLOW_IN}
-										{@const x0 = node.x0 ?? 0}
-										{@const x1 = node.x1 ?? 0}
-										{@const y0 = node.y0 ?? 0}
-										{@const y1 = node.y1 ?? 0}
-										{@const nodeWidth = x1 - x0}
-										{@const nodeHeight = Math.max(1, y1 - y0)}
-										{@const midY = (y0 + y1) / 2}
-										{@const hitHeight = Math.max(12, nodeHeight)}
-										{@const hitY = midY - hitHeight / 2}
-										{@const hitX = isHub ? x0 - 2 : left ? x0 - PADDING.left : x0}
-										{@const hitWidth = isHub
-											? nodeWidth + 4
-											: left
-												? PADDING.left + nodeWidth
-												: nodeWidth + PADDING.right}
-										{@const isHighlighted =
-											highlight.activeId !== null && highlight.nodes.has(node.id)}
-										{@const isDimmed = highlight.activeId !== null && !isHighlighted}
-										{@const isFocused = focusedId === node.id && focusVisible}
-										{@const label = flowLabelPlacement({
-											x0,
-											x1,
-											y0,
-											y1,
-											side: isHub ? 'hub' : left ? 'left' : 'right'
-										})}
-										{@const href = hrefOf(node.id)}
-										<g
-											data-flow-node={node.id}
-											data-flow-interactive="true"
-											data-export-opacity="1"
-											opacity={isDimmed ? 0.28 : 1}
-											class="cursor-pointer transition-opacity duration-150 motion-reduce:transition-none"
-										>
-											<!-- A node of one category is a link to its transactions; one of several, or of
-											none, is a button that keeps its path highlighted. -->
-											<svelte:element
-												this={href ? 'a' : 'g'}
-												{href}
-												role={href ? undefined : 'button'}
-												tabindex="0"
-												aria-label={nodeAriaLabel(node.id)}
-												aria-pressed={href ? undefined : pinnedId === node.id}
-												data-flow-href={href ?? undefined}
-												class="outline-none"
-												onpointerenter={(event: PointerEvent) => enterTarget(event, node.id)}
-												onpointerleave={(event: PointerEvent) => leaveTarget(event, node.id)}
-												onclick={(event: MouseEvent) => activate(event, node.id)}
-												onkeydown={(event: KeyboardEvent) => onNodeKeydown(event, node.id)}
-												onfocus={(event: FocusEvent) => {
-													focusedId = node.id;
-													focusVisible = (event.currentTarget as Element).matches(':focus-visible');
-												}}
-												onblur={() => {
-													if (focusedId === node.id) {
-														focusedId = null;
-														focusVisible = false;
-													}
-												}}
+				<div
+					bind:clientWidth={containerWidth}
+					class="relative h-[340px] w-full min-w-[34rem]"
+					data-flow-chart
+				>
+					{#key graph}
+						<Chart data={graph} padding={PADDING}>
+							<Svg bind:ref={svgRef} aria-label={t('cashflow.flowAria')}>
+								<Sankey
+									nodeId={(d) => d.id}
+									nodeWidth={8}
+									nodePadding={12}
+									nodeAlign="justify"
+									onUpdate={(layout) =>
+										(sankeyLayout = layout as unknown as { nodes: LayoutNode[] })}
+								>
+									{#snippet children({ nodes, links })}
+										{@const leftHitBoxes = flowNodeHitBoxes(
+											nodes
+												.filter((n) => n.id !== FLOW_IN && n.depth === 0)
+												.map((n) => ({ id: n.id, y0: n.y0 ?? 0, y1: n.y1 ?? 0 })),
+											{ minY: 0, maxY: PLOT_HEIGHT }
+										)}
+										{@const rightHitBoxes = flowNodeHitBoxes(
+											nodes
+												.filter((n) => n.id !== FLOW_IN && n.depth !== 0)
+												.map((n) => ({ id: n.id, y0: n.y0 ?? 0, y1: n.y1 ?? 0 })),
+											{ minY: 0, maxY: PLOT_HEIGHT }
+										)}
+										{#each links as link (`${link.source.id}->${link.target.id}`)}
+											{@const linkKey = `${link.source.id}->${link.target.id}`}
+											{@const from = link.source.x1 ?? 0}
+											{@const to = link.target.x0 ?? 0}
+											{@const middle = (from + to) / 2}
+											{@const d = `M${from},${link.y0} C${middle},${link.y0} ${middle},${link.y1} ${to},${link.y1}`}
+											{@const focusId = flowLinkFocusId(link.source.id, link.target.id)}
+											{@const isHighlighted =
+												highlight.activeId !== null && highlight.links.has(linkKey)}
+											{@const isDimmed = highlight.activeId !== null && !isHighlighted}
+											<path
+												{d}
+												fill="none"
+												stroke={fill(focusId)}
+												stroke-opacity={isHighlighted ? 0.65 : isDimmed ? 0.1 : 0.35}
+												data-export-opacity="0.35"
+												stroke-width={Math.max(1, link.width ?? 1)}
+												class="pointer-events-none transition-[stroke-opacity] duration-150 motion-reduce:transition-none"
+											/>
+											<path
+												{d}
+												role="presentation"
+												fill="none"
+												stroke="transparent"
+												stroke-width={Math.max(16, link.width ?? 1)}
+												data-export-ignore="true"
+												data-flow-interactive="true"
+												data-flow-link={linkKey}
+												class="cursor-pointer"
+												onpointerenter={(event) => enterTarget(event, focusId)}
+												onpointerleave={(event) => leaveTarget(event, focusId)}
+												onclick={() => activateBand(focusId)}
+											/>
+										{/each}
+										{#each nodes as node (node.id)}
+											{@const left = node.depth === 0}
+											{@const isHub = node.id === FLOW_IN}
+											{@const x0 = node.x0 ?? 0}
+											{@const x1 = node.x1 ?? 0}
+											{@const y0 = node.y0 ?? 0}
+											{@const y1 = node.y1 ?? 0}
+											{@const nodeWidth = x1 - x0}
+											{@const nodeHeight = Math.max(1, y1 - y0)}
+											{@const hitBox = isHub
+												? { y: y0, height: nodeHeight }
+												: ((left ? leftHitBoxes : rightHitBoxes).get(node.id) ?? {
+														y: y0,
+														height: nodeHeight
+													})}
+											{@const hitX = isHub ? x0 - 2 : left ? x0 - PADDING.left : x0}
+											{@const hitWidth = isHub
+												? nodeWidth + 4
+												: left
+													? PADDING.left + nodeWidth
+													: nodeWidth + PADDING.right}
+											{@const amountText = isHub ? '' : short(String(Math.round(node.value ?? 0)))}
+											{@const displayLabel = isHub
+												? node.label
+												: fitFlowNodeLabel(
+														node.label,
+														amountText,
+														(left ? PADDING.left : PADDING.right) - 12
+													)}
+											{@const isHighlighted =
+												highlight.activeId !== null && highlight.nodes.has(node.id)}
+											{@const isDimmed = highlight.activeId !== null && !isHighlighted}
+											{@const isFocused = focusedId === node.id && focusVisible}
+											{@const label = flowLabelPlacement({
+												x0,
+												x1,
+												y0,
+												y1,
+												side: isHub ? 'hub' : left ? 'left' : 'right'
+											})}
+											{@const href = hrefOf(node.id)}
+											<g
+												data-flow-node={node.id}
+												data-flow-interactive="true"
+												data-export-opacity="1"
+												opacity={isDimmed ? 0.28 : 1}
+												class="cursor-pointer transition-opacity duration-150 motion-reduce:transition-none"
 											>
-												<rect
-													x={hitX}
-													y={hitY}
-													width={hitWidth}
-													height={hitHeight}
-													fill="transparent"
-													data-export-ignore="true"
-												/>
-												{#if isFocused}
-													<rect
-														x={x0 - 2}
-														y={y0 - 2}
-														width={nodeWidth + 4}
-														height={nodeHeight + 4}
-														rx="3"
-														fill="none"
-														stroke="var(--focus)"
-														stroke-width="2"
-														data-export-ignore="true"
-														class="pointer-events-none"
-													/>
-												{/if}
-												<rect
-													x={x0}
-													y={y0}
-													width={nodeWidth}
-													height={nodeHeight}
-													fill={node.fill}
-													rx="2"
-												/>
-												<text
-													x={label.x}
-													y={label.y}
-													dy={label.dy}
-													text-anchor={label.anchor}
-													class="pointer-events-none fill-ink text-caption"
+												<!-- A node of one category is a link to its transactions; one of several, or of
+												none, is a button that keeps its path highlighted. -->
+												<svelte:element
+													this={href ? 'a' : 'g'}
+													{href}
+													role={href ? undefined : 'button'}
+													tabindex="0"
+													aria-label={nodeAriaLabel(node.id)}
+													aria-pressed={href ? undefined : pinnedId === node.id}
+													data-flow-href={href ?? undefined}
+													class="outline-none"
+													onpointerenter={(event: PointerEvent) => enterTarget(event, node.id)}
+													onpointerleave={(event: PointerEvent) => leaveTarget(event, node.id)}
+													onclick={(event: MouseEvent) => activate(event, node.id)}
+													onkeydown={(event: KeyboardEvent) => onNodeKeydown(event, node.id)}
+													onfocus={(event: FocusEvent) => {
+														focusedId = node.id;
+														focusVisible = (event.currentTarget as Element).matches(
+															':focus-visible'
+														);
+													}}
+													onblur={() => {
+														if (focusedId === node.id) {
+															focusedId = null;
+															focusVisible = false;
+														}
+													}}
 												>
-													{node.label}
-													{#if node.id !== FLOW_IN}<tspan class="fill-ink-muted"
-															>{short(String(Math.round(node.value ?? 0)))}</tspan
-														>{/if}
-												</text>
-											</svelte:element>
-										</g>
-									{/each}
-								{/snippet}
-							</Sankey>
-						</Svg>
-					</Chart>
-				{/key}
+													<rect
+														x={hitX}
+														y={hitBox.y}
+														width={hitWidth}
+														height={hitBox.height}
+														fill="transparent"
+														data-export-ignore="true"
+													/>
+													{#if isFocused}
+														<rect
+															x={x0 - 2}
+															y={y0 - 2}
+															width={nodeWidth + 4}
+															height={nodeHeight + 4}
+															rx="3"
+															fill="none"
+															stroke="var(--focus)"
+															stroke-width="2"
+															data-export-ignore="true"
+															class="pointer-events-none"
+														/>
+													{/if}
+													<rect
+														x={x0}
+														y={y0}
+														width={nodeWidth}
+														height={nodeHeight}
+														fill={node.fill}
+														rx="2"
+													/>
+													<text
+														x={label.x}
+														y={label.y}
+														dy={label.dy}
+														text-anchor={label.anchor}
+														class="pointer-events-none fill-ink text-caption"
+													>
+														{displayLabel}
+														{#if amountText}<tspan class="fill-ink-muted">{amountText}</tspan>{/if}
+													</text>
+												</svelte:element>
+											</g>
+										{/each}
+									{/snippet}
+								</Sankey>
+							</Svg>
+						</Chart>
+					{/key}
 
-				{#if activeDetail && tooltipPosition}
-					<div
-						bind:offsetWidth={tooltipWidth}
-						bind:offsetHeight={tooltipHeight}
-						data-flow-tooltip
-						aria-hidden="true"
-						class="pointer-events-none absolute z-20 min-w-32 max-w-52 rounded-panel border border-line bg-raised/95 px-2.5 py-2 text-caption text-ink shadow-float tabular-nums"
-						style:left="{tooltipPosition.left}px"
-						style:top="{tooltipPosition.top}px"
-					>
-						<div class="flex items-center gap-1.5">
-							<span
-								class="inline-block size-2 shrink-0 rounded-mark"
-								style:background-color={activeColor}
-							></span>
-							<span class="truncate font-medium text-ink">{activeDetail.label}</span>
+					{#if activeDetail && tooltipPosition}
+						<div
+							bind:offsetWidth={tooltipWidth}
+							bind:offsetHeight={tooltipHeight}
+							data-flow-tooltip
+							aria-hidden="true"
+							class="pointer-events-none absolute z-20 min-w-32 max-w-52 rounded-panel border border-line bg-raised/95 px-2.5 py-2 text-caption text-ink shadow-float tabular-nums"
+							style:left="{tooltipPosition.left}px"
+							style:top="{tooltipPosition.top}px"
+						>
+							<div class="flex items-center gap-1.5">
+								<span
+									class="inline-block size-2 shrink-0 rounded-mark"
+									style:background-color={activeColor}
+								></span>
+								<span class="truncate font-medium text-ink">{activeDetail.label}</span>
+							</div>
+							<p class="mt-0.5 text-small font-medium text-ink">
+								<Amount value={activeDetail.amount} currency={report.currency} />
+							</p>
+							{#if activeLines.length}
+								<ul class="mt-1 space-y-0.5 text-caption text-ink-secondary">
+									{#each activeLines as line (line)}
+										<li>{line}</li>
+									{/each}
+								</ul>
+							{/if}
+							{#if activeHint}
+								<p class="mt-1 text-caption text-brand">{activeHint}</p>
+							{/if}
 						</div>
-						<p class="mt-0.5 text-small font-medium text-ink">
-							<Amount value={activeDetail.amount} currency={report.currency} />
-						</p>
-						{#if activeLines.length}
-							<ul class="mt-1 space-y-0.5 text-caption text-ink-secondary">
-								{#each activeLines as line (line)}
-									<li>{line}</li>
-								{/each}
-							</ul>
-						{/if}
-						{#if activeHint}
-							<p class="mt-1 text-caption text-brand">{activeHint}</p>
-						{/if}
-					</div>
-				{/if}
+					{/if}
+				</div>
 			</div>
+			{#if scrollCue.canScrollLeft}
+				<div
+					aria-hidden="true"
+					data-flow-scroll-cue="left"
+					class="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-linear-to-r from-panel via-panel/75 to-transparent"
+				></div>
+			{/if}
+			{#if scrollCue.canScrollRight}
+				<div
+					aria-hidden="true"
+					data-flow-scroll-cue="right"
+					class="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-linear-to-l from-panel via-panel/80 to-transparent"
+				></div>
+			{/if}
 		</div>
 		<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
 	{:else}

@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashFlowPeriod, Saved } from '#lib/types.js';
+import Table from './Table.svelte';
 import { cashflowCsv, periodName, periodRows, totalRow } from './table.js';
 
 const saved = (income: string, work: string, spent: string, saved: string): Saved => ({
@@ -113,5 +116,52 @@ describe('the cash flow as a table', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('Table.svelte rendering and settings', () => {
+	const periods = [
+		period('2026-08', '2026-08-01', saved('5000.00', '4000.00', '2500.00', '2500.00'))
+	];
+	const totals = saved('5000.00', '4000.00', '2500.00', '2500.00');
+
+	it('renders Salary and % of salary with clickable ColumnHint popovers when salaryMetrics is enabled', () => {
+		const { body } = render(Table, {
+			props: { periods, totals, currency: 'EUR', salaryMetrics: true }
+		});
+		expect(body).toContain('aria-label="Salary"');
+		expect(body).toContain('aria-label="% of salary"');
+		expect(body).not.toContain('title="Cash salary');
+		expect(body).not.toContain('title="Of cash salary');
+		expect(body).toContain('4’000');
+		expect(body).toContain('62.5%');
+		expect(body).toContain('The Work income group includes both.');
+		expect(body).not.toContain('group below');
+	});
+
+	it('hides Salary, % of salary, and salary footnote when salaryMetrics is disabled', () => {
+		const { body } = render(Table, {
+			props: { periods, totals, currency: 'EUR', salaryMetrics: false }
+		});
+		expect(body).not.toContain('aria-label="Salary"');
+		expect(body).not.toContain('aria-label="% of salary"');
+		expect(body).not.toContain('4’000');
+		expect(body).not.toContain('62.5%');
+		expect(body).not.toContain('Salary tracks cash salary');
+		expect(body).toContain('Came in');
+		expect(body).toContain('% of income');
+		expect(body).toContain('50.0%');
+	});
+
+	it('wires salaryMetrics from session UI config in Cash Flow page and uses ColumnHint in Table.svelte', () => {
+		const pageSource = readFileSync(
+			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		const tableSource = readFileSync(new URL('./Table.svelte', import.meta.url), 'utf8');
+		expect(pageSource).toContain('<Table');
+		expect(pageSource).toContain('salaryMetrics={data.session.ui.cashflow_salary_metrics}');
+		expect(tableSource).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
+		expect(tableSource).not.toContain('title={t(');
 	});
 });
