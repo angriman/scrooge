@@ -1540,7 +1540,10 @@ export const en = {
 	'settings.matchesOne': 'would match 1 row on its own',
 	'settings.matchesMany': 'would match {count} rows on its own',
 	'settings.confirmRemoveRule':
-		'Remove the rule {match} → {category}? Rows committed keep their category.',
+		'Remove the rule {match} → {category}? Matching transactions will use another matching rule, or keep their current category.',
+	'settings.applyRuleToExisting': 'Update existing matching transactions',
+	'settings.ruleUpdatedOne': 'Updated 1 transaction.',
+	'settings.ruleUpdatedMany': 'Updated {count} transactions.',
 	'settings.patternLabel': 'Pattern',
 	'settings.moneyLabel': 'Money',
 	'settings.moneyBoth': 'In and out',

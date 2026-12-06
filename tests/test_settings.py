@@ -2,6 +2,7 @@
 they are, and on the committed rows."""
 
 import dataclasses
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
@@ -16,7 +17,7 @@ from scrooge.models import CashBalance, Kind, TypedHolding
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
 from tests.storage import helpers
-from tests.storage.helpers import OWNER, PARTNER, txn
+from tests.storage.helpers import OWNER, PARTNER, PEOPLE, txn
 
 NOW = datetime(2026, 11, 2, 10, 0, tzinfo=UTC)
 AUGUST = (date(2026, 8, 1), date(2026, 8, 31))
@@ -1275,3 +1276,562 @@ def test_listed_booked_accounts_account_ids_and_instruments(tmp_path: Path) -> N
         ]
     finally:
         conn.close()
+
+
+def _ctx(
+    conn: sqlite3.Connection,
+    places: settings.Places,
+    *,
+    people: dict[str, list[re.Pattern[str]]] | None = None,
+    unmatched: str = "",
+) -> settings.RuleContext:
+    return settings.RuleContext(
+        conn=conn,
+        database=places.database,
+        shared=[_shared(places)],
+        people=PEOPLE if people is None else people,
+        now=NOW,
+        unmatched=unmatched,
+    )
+
+
+def _row_state(
+    conn: sqlite3.Connection, owner: str
+) -> dict[str, tuple[str | None, str, str | None, bool]]:
+    rows = conn.execute(
+        "SELECT t.description, c.key, t.kind, co.name, t.counterparty_paired "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        "LEFT JOIN owners co ON co.id = t.counterparty_owner_id "
+        "WHERE o.name = ? ORDER BY t.id",
+        (owner,),
+    ).fetchall()
+    return {str(r[0]): (r[1], str(r[2]), r[3], bool(r[4])) for r in rows}
+
+
+def test_reapply_add_rule_respects_priority_overrides_protected_and_between_people(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    day = date(2026, 9, 12)
+    extra_rows = [
+        txn(
+            "-100",
+            date=day,
+            source_ref="10",
+            description="KONSUM INVEST",
+            category=categories.INVESTMENTS,
+        ),
+        txn(
+            "500",
+            date=day,
+            source_ref="11",
+            description="KONSUM RSU",
+            kind=Kind.INCOME,
+            category=categories.STOCK_VESTING,
+        ),
+        txn(
+            "-30",
+            date=day,
+            source_ref="12",
+            description="KONSUM MANUAL",
+            category=categories.GROCERIES,
+        ),
+        txn(
+            "15",
+            date=day,
+            source_ref="13",
+            description="KONSUM REFUND",
+            kind=Kind.INCOME,
+            category=categories.REFUNDS,
+        ),
+        txn(
+            "-60",
+            date=day,
+            source_ref="14",
+            description="TRANSFER TO ANNA MEIER",
+            category=categories.GIFTS,
+        ),
+        txn(
+            "-12",
+            date=day,
+            source_ref="15",
+            description="FEE CHARGE",
+            category=categories.OTHER_SHOPPING,
+        ),
+        txn(
+            "12",
+            date=day,
+            source_ref="16",
+            description="FEE REFUND",
+            kind=Kind.INCOME,
+            category=categories.REFUNDS,
+        ),
+    ]
+    helpers.stage_rows(
+        conn,
+        OWNER,
+        (date(2026, 9, 1), date(2026, 9, 30)),
+        ("migros", extra_rows),
+        opening="5745",
+        now=NOW,
+    )
+    staging.commit(conn, owner=OWNER, now=NOW)
+    # Mark KONSUM MANUAL with a manual override.
+    manual_id = conn.execute(
+        "SELECT id FROM transactions WHERE description = 'KONSUM MANUAL'"
+    ).fetchone()[0]
+    groceries_id = store.leaf_categories(conn)["expenses", categories.GROCERIES]
+    store.set_category(conn, manual_id, groceries_id, "manual", "expense")
+    store.set_override(conn, manual_id, groceries_id, None, db.timestamp(NOW))
+    conn.commit()
+
+    ctx = _ctx(conn, places)
+
+    # Adding at the end (first=False) behind existing KONSUM -> Groceries leaves rows unchanged.
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="KONSUM", category=categories.EATING_OUT, first=False),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 0
+    )
+
+    # Adding at top (first=True) updates Lukas + Anna KONSUM rows and refund (keeping income kind),
+    # while skipping manual override and extractor-assigned Investments/RSU.
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="KONSUM", category=categories.EATING_OUT, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 3
+    )
+    lukas_state = _row_state(conn, OWNER)
+    assert lukas_state["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+    assert lukas_state["KONSUM REFUND"][:2] == (categories.EATING_OUT, "income")
+    assert lukas_state["KONSUM MANUAL"][:2] == (categories.GROCERIES, "expense")
+    assert lukas_state["KONSUM INVEST"][:2] == (categories.INVESTMENTS, "expense")
+    assert lukas_state["KONSUM RSU"][:2] == (categories.STOCK_VESTING, "income")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+
+    # Personal rule overrides shared rule for Lukas only, leaving Anna unchanged.
+    assert (
+        settings.add_rule(
+            _own(places),
+            settings.NewRule(match="^KONSUM$", category=categories.GIFTS, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GIFTS, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+
+    # Transfer rule respects `between_people`: does NOT turn a flow naming Anna into a transfer.
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="TRANSFER", category=categories.OWN_TRANSFER, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 0
+    )
+    assert _row_state(conn, OWNER)["TRANSFER TO ANNA MEIER"][:2] == (categories.GIFTS, "expense")
+
+    # Dual-sided category (Fees) picks expense side for negative and income side for positive.
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="^FEE", category=categories.FEES, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    sides = dict(
+        conn.execute(
+            "SELECT t.description, c.side FROM transactions t "
+            "JOIN categories c ON c.id = t.category_id "
+            "WHERE t.description IN ('FEE CHARGE', 'FEE REFUND')"
+        ).fetchall()
+    )
+    assert sides == {"FEE CHARGE": "expenses", "FEE REFUND": "income"}
+
+
+def test_reapply_edit_rule_handles_fallbacks_transfers_paired_and_protected(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    # Add a staged file for Lukas to verify staged vs committed clearing, plus transfers & pairs.
+    sep = (date(2026, 9, 1), date(2026, 9, 30))
+    staged_txns = [
+        txn(
+            "-25",
+            date=date(2026, 9, 5),
+            source_ref="s1",
+            description="POSTA STAGED",
+            category="shipping",
+        ),
+        txn(
+            "-40",
+            date=date(2026, 9, 6),
+            source_ref="s2",
+            description="WIRE OWN",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn(
+            "-50",
+            date=date(2026, 9, 7),
+            source_ref="s3",
+            description="CLARA WIRE",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+    ]
+    stmt = helpers.statement(
+        "migros",
+        staged_txns,
+        [CashBalance("Migros", "CHF", Decimal(5745), Decimal(5630))],
+        month=sep[0],
+        end=sep[1],
+    )
+    staging.stage(conn, helpers.batch(stmt, owner=OWNER, month=sep[0], end=sep[1]), NOW)
+
+    # Mark Lukas's committed KONSUM row as paired with Anna.
+    anna_id = store.ensure_owner(conn, PARTNER)
+    conn.execute(
+        "UPDATE transactions SET counterparty_owner_id = ?, counterparty_paired = 1 "
+        "WHERE description = 'KONSUM' AND account_id IN "
+        "(SELECT a.id FROM accounts a JOIN owners o ON o.id = a.owner_id WHERE o.name = ?)",
+        (anna_id, OWNER),
+    )
+    conn.commit()
+
+    # Include unimported configured person Clara so lazy ensure_owner is exercised.
+    people_with_clara = {
+        **PEOPLE,
+        "Clara": [re.compile(r"CLARA", re.IGNORECASE)],
+    }
+    ctx = _ctx(conn, places, people=people_with_clara)
+
+    # Edit KONSUM -> Eating out: preserves counterparty_paired=1 when kind stays expense.
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="KONSUM",
+            category=categories.EATING_OUT,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert _row_state(conn, OWNER)["KONSUM"] == (categories.EATING_OUT, "expense", PARTNER, True)
+
+    # Edit KONSUM -> Own transfer: Lukas's row does not name Anna so it becomes a transfer and
+    # clears paired; Anna's row also becomes a transfer.
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="KONSUM",
+            category=categories.OWN_TRANSFER,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert _row_state(conn, OWNER)["KONSUM"] == (categories.OWN_TRANSFER, "transfer", None, False)
+
+    # Edit rule 2 (POSTA -> Shipping) so it no longer matches POSTA with unmatched="":
+    # committed POSTA keeps Shipping (never nulled); staged POSTA STAGED clears to NULL.
+    assert (
+        settings.edit_rule(
+            _seen(places, 2),
+            match="NOMATCH",
+            category="Shipping",
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    state = _row_state(conn, OWNER)
+    assert state["POSTA"][:2] == ("shipping", "expense")
+    assert state["POSTA STAGED"][:2] == (None, "expense")
+
+    # Edit rule 2 back to POSTA -> Shipping, then edit away with unmatched configured:
+    # both committed POSTA and staged POSTA STAGED fall back to Uncategorized.
+    assert (
+        settings.edit_rule(
+            _seen(places, 2),
+            match="POSTA",
+            category="Shipping",
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    ctx_unmatched = _ctx(conn, places, people=people_with_clara, unmatched=categories.UNSORTED)
+    assert (
+        settings.edit_rule(
+            _seen(places, 2),
+            match="NOMATCH",
+            category="Shipping",
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx_unmatched,
+        )
+        == 2
+    )
+    state = _row_state(conn, OWNER)
+    assert state["POSTA"][:2] == (categories.UNSORTED, "expense")
+    assert state["POSTA STAGED"][:2] == (categories.UNSORTED, "expense")
+
+    # Add a transfer rule matching WIRE, then edit it to Gifts: switches kind transfer -> expense
+    # and resolves counterparty_owner_id for Clara (lazily ensuring Clara in owners).
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="WIRE", category=categories.OWN_TRANSFER, first=True),
+        places.categories_file,
+        reapply=ctx,
+    )
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="WIRE",
+            category=categories.GIFTS,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    state = _row_state(conn, OWNER)
+    assert state["WIRE OWN"] == (categories.GIFTS, "expense", None, False)
+    assert state["CLARA WIRE"] == (categories.GIFTS, "expense", "Clara", False)
+
+    # Edit a rule that previously assigned `investments`: allowed to re-categorize rows it assigned!
+    _shared(places).write_text(
+        "rules:\n  - {match: 'WIRE OWN', category: Investments}\n", encoding="utf-8"
+    )
+    inv_id = store.leaf_categories(conn)["expenses", categories.INVESTMENTS]
+    wire_id = conn.execute("SELECT id FROM transactions WHERE description = 'WIRE OWN'").fetchone()[
+        0
+    ]
+    store.apply_rule_category(conn, wire_id, inv_id, "expense", None)
+    conn.commit()
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="WIRE OWN",
+            category=categories.GIFTS,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["WIRE OWN"][:2] == (categories.GIFTS, "expense")
+
+    # Editing an existing rule on Anna Meier to Own transfer is rejected by between_people
+    # on Lukas's row naming Anna Meier and falls back to unmatched.
+    assert (
+        settings.edit_rule(
+            _seen(places, 1, _own(places)),
+            match="Anna Meier",
+            category=categories.OWN_TRANSFER,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx_unmatched,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["Anna Meier"][:2] == (categories.UNSORTED, "expense")
+
+    # Editing a staged transfer rule away clears category and flips kind back to expense.
+    _shared(places).write_text(
+        "rules:\n  - {match: 'WIRE OWN', category: Own transfer}\n", encoding="utf-8"
+    )
+    own_tr_id = store.leaf_categories(conn)["transfer", categories.OWN_TRANSFER]
+    store.apply_rule_category(conn, wire_id, own_tr_id, "transfer", None)
+    conn.commit()
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="OTHER",
+            category=categories.OWN_TRANSFER,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["WIRE OWN"][:2] == (None, "expense")
+
+    # Editing a previously broken regex into a valid rule succeeds cleanly.
+    _shared(places).write_text("rules:\n  - {match: '(', category: Groceries}\n", encoding="utf-8")
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="WIRE OWN",
+            category=categories.GROCERIES,
+            direction="",
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["WIRE OWN"][:2] == (categories.GROCERIES, "expense")
+
+
+def test_reapply_move_move_to_and_remove_rules(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    ctx = _ctx(conn, places)
+    _shared(places).write_text(
+        "rules:\n"
+        "  - {match: 'KONSUM', category: Groceries}\n"
+        "  - {match: 'KONSUM', category: Eating out}\n"
+        "  - {match: 'POSTA', category: Shipping}\n",
+        encoding="utf-8",
+    )
+    # Move rule 2 (Eating out) above rule 1 (Groceries): both Lukas and Anna update.
+    beside = rulesfile.read(_shared(places))[1][0].version
+    assert (
+        settings.move_rule(_seen(places, 2), -1, beside, places.categories_file, reapply=ctx) == 2
+    )
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+
+    # Move rule 1 (Eating out) from shared -> rules.lukas.yaml:
+    # Lukas keeps Eating out (personal > shared); Anna falls through to rule 1 (Groceries).
+    assert (
+        settings.move_rule_to(
+            _seen(places, 1), _own(places), places.categories_file, first=False, reapply=ctx
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+
+    # Move Eating out from rules.lukas.yaml -> rules.anna.yaml (personal -> personal):
+    # Lukas falls through to shared Groceries; Anna gains Eating out over shared Groceries.
+    anna_file = places.rule_files[1]
+    assert (
+        settings.move_rule_to(
+            _seen(places, 2, _own(places)),
+            anna_file,
+            places.categories_file,
+            first=False,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+
+    # Move Eating out from rules.anna.yaml -> shared (first=True):
+    # Anna keeps Eating out (priority change); Lukas gains Eating out (add semantics).
+    assert (
+        settings.move_rule_to(
+            _seen(places, 1, anna_file),
+            _shared(places),
+            places.categories_file,
+            first=True,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.EATING_OUT, "expense")
+
+    # Remove top rule (Eating out): both Lukas and Anna fall back to Groceries.
+    assert settings.remove_rule(_seen(places, 1), places.categories_file, reapply=ctx) == 2
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+
+    # Remove the last KONSUM rule (Groceries): no remaining rule matches, so both keep Groceries.
+    assert settings.remove_rule(_seen(places, 1), places.categories_file, reapply=ctx) == 0
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+
+    # Removing a broken rule succeeds cleanly with 0 rows updated.
+    _shared(places).write_text("rules:\n  - {match: '(', category: Groceries}\n", encoding="utf-8")
+    assert settings.remove_rule(_seen(places, 1), places.categories_file, reapply=ctx) == 0
+
+
+def test_reapply_rolls_back_db_yaml_and_backup_on_failure(
+    conn: sqlite3.Connection, places: settings.Places, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _ctx(conn, places)
+    anna_file = places.rule_files[1]
+    before_shared = _shared(places).read_text(encoding="utf-8")
+    assert not anna_file.exists()
+
+    # 1. Invalid `unmatched` rolls back newly created personal file + DB and removes backup copy.
+    bad_ctx = _ctx(conn, places, unmatched="NoSuchCategory")
+    with pytest.raises(settings.SettingsError, match="unmatched"):
+        settings.add_rule(
+            anna_file,
+            settings.NewRule(match="KONSUM", category=categories.EATING_OUT),
+            places.categories_file,
+            reapply=bad_ctx,
+        )
+    assert not anna_file.exists()
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert list((places.database.parent / "backups").iterdir()) == []
+
+    # 2. Failure mid-reapply (after updating Lukas, before Anna) rolls back DB + YAML + backup.
+    real_apply = store.apply_rule_category
+    calls = 0
+
+    def fail_second(*args: Any, **kwargs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            msg = "simulated db failure"
+            raise sqlite3.OperationalError(msg)
+        real_apply(*args, **kwargs)
+
+    monkeypatch.setattr(store, "apply_rule_category", fail_second)
+    with pytest.raises(sqlite3.OperationalError, match="simulated db failure"):
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="KONSUM", category=categories.EATING_OUT, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+    monkeypatch.undo()
+    assert _shared(places).read_text(encoding="utf-8") == before_shared
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert _row_state(conn, PARTNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+    assert list((places.database.parent / "backups").iterdir()) == []
+
+    # 3. Unrestorable YAML keeps backup copy and names it in SettingsError.
+    def unwritable(*_: object) -> None:
+        raise PermissionError("read-only folder")
+
+    def fail_reapply(*_: object, **__: object) -> int:
+        monkeypatch.setattr(yamlfiles, "write_bytes", unwritable)
+        msg = "apply exploded"
+        raise settings.SettingsError(msg)
+
+    monkeypatch.setattr(settings, "_reapply_for_owners", fail_reapply)
+    with pytest.raises(settings.SettingsError, match="kept in") as raised:
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="KONSUM", category=categories.EATING_OUT, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+    (copy,) = (places.database.parent / "backups").iterdir()
+    assert str(copy) in str(raised.value)
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")

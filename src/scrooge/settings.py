@@ -27,11 +27,12 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from typing import overload
 
 import yaml
 
@@ -47,8 +48,9 @@ from scrooge import (
     yamlfiles,
 )
 from scrooge.errors import ConfigError
-from scrooge.models import CERTIFICATE_SOURCES
+from scrooge.models import CERTIFICATE_SOURCES, Kind, Transaction
 from scrooge.storage import db, store, taxonomy
+from scrooge.storage.money import from_nano
 
 SHOWN = 50  # rows a test of a pattern lists; how many match is counted all the same
 LONGEST = classification.LONGEST  # characters of a pattern tried or saved here
@@ -370,15 +372,429 @@ def _known(categories_file: Path | None) -> tuple[str, ...]:
     return categories.names(_extras(categories_file))
 
 
-def _write_rules(path: Path, text: str, known: Sequence[str]) -> None:
-    """Write `text` to the rules file `path`, unless it would not load as an import reads it."""
-    with _kept([path]):
+_PROTECTED_RULE_CATEGORIES = frozenset({categories.INVESTMENTS, categories.STOCK_VESTING})
+_FLOW_KINDS = frozenset({Kind.INCOME.value, Kind.EXPENSE.value})
+
+
+@dataclass(frozen=True, slots=True)
+class RuleContext:
+    """Database and household context for re-applying rule changes atomically."""
+
+    conn: sqlite3.Connection
+    database: Path
+    shared: Sequence[Path]
+    people: Mapping[str, classification.Patterns]
+    now: datetime
+    unmatched: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _TaggedRule:
+    """A compiled classification rule tagged with its resolved file and 1-based position."""
+
+    file: Path
+    position: int
+    rule: classification.Rule
+
+
+@dataclass(frozen=True, slots=True)
+class _ReapplyEnv:
+    """Shared lookup tables for one rule re-application pass."""
+
+    conn: sqlite3.Connection
+    leaves: dict[tuple[str, str], int]
+    known: frozenset[str]
+    transfers: frozenset[str]
+    people: Mapping[str, classification.Patterns]
+    unmatched: str
+
+
+@dataclass(frozen=True, slots=True)
+class _OwnerState:
+    """Compiled post-change rules and candidate rows for one owner."""
+
+    owner: str
+    paths: tuple[Path, ...]
+    others: classification.Patterns
+    after_rules: tuple[_TaggedRule, ...]
+    rows: list[store.RuleRow]
+
+
+def _write_and_validate(writes: Sequence[tuple[Path, str]], known: Sequence[str]) -> None:
+    """Write every `(path, text)` in `writes` and verify each file loads cleanly."""
+    for path, text in writes:
         yamlfiles.write(path, text)
+    try:
+        classification.load_rules([path for path, _ in writes], known)
+    except (ConfigError, yaml.YAMLError) as exc:
+        msg = (
+            f"the rules file was left as it was: {exc}"
+            if len(writes) == 1
+            else f"the rules files were left as they were: {exc}"
+        )
+        raise SettingsError(msg) from None
+
+
+def _row_txn(row: store.RuleRow) -> Transaction:
+    return Transaction(
+        date=date.min,
+        account=row.account,
+        amount=from_nano(row.amount_nano),
+        currency="",
+        description=row.description,
+        counterparty=row.counterparty,
+        kind=Kind(row.kind),
+        source_file="",
+        source_ref="",
+    )
+
+
+def _file_owner(path: Path, shared: Sequence[Path], people: Iterable[str]) -> str | None:
+    resolved = path.resolve()
+    if not shared or any(item.resolve() == resolved for item in shared):
+        return None
+    for person in people:
+        if classification.personal_file(shared[0], person).resolve() == resolved:
+            return person
+    return None
+
+
+def _owner_rule_paths(shared: Sequence[Path], owner: str) -> tuple[Path, ...]:
+    if not shared:
+        return ()
+    return (classification.personal_file(shared[0], owner), *shared)
+
+
+def _others_for(
+    owner: str, people: Mapping[str, classification.Patterns]
+) -> tuple[re.Pattern[str], ...]:
+    return tuple(p for name, pats in people.items() if name != owner for p in pats)
+
+
+def _tagged_rules(
+    paths: Sequence[Path],
+    others: classification.Patterns,
+    known: Collection[str],
+    transfers: Collection[str],
+) -> tuple[_TaggedRule, ...]:
+    tagged: list[_TaggedRule] = []
+    for path in paths:
+        resolved = path.resolve()
         try:
-            classification.load_rules([path], known)
-        except ConfigError as exc:
-            msg = f"the rules file was left as it was: {exc}"
+            loaded = classification.load_rules([path], known)
+        except (ConfigError, yaml.YAMLError) as exc:
+            msg = f"the rules could not be applied: {exc}"
             raise SettingsError(msg) from None
+        scoped = classification.between_people(loaded, others, transfers=transfers)
+        tagged.extend(_TaggedRule(resolved, pos, rule) for pos, rule in enumerate(scoped, start=1))
+    return tuple(tagged)
+
+
+def _entry_rule(
+    entry: rulesfile.Entry,
+    others: classification.Patterns,
+    transfers: Collection[str],
+) -> classification.Rule | None:
+    if entry.direction not in DIRECTIONS:
+        return None
+    try:
+        pattern = re.compile(entry.match, re.IGNORECASE)
+        kind = Kind(entry.kind) if entry.kind else None
+    except (re.error, ValueError):
+        return None
+    rule = classification.Rule(pattern, entry.category, kind, entry.account, entry.direction)
+    return classification.between_people((rule,), others, transfers=transfers)[0]
+
+
+def _winner(rules: Sequence[_TaggedRule], txn: Transaction) -> _TaggedRule | None:
+    return next((tagged for tagged in rules if tagged.rule.matches(txn)), None)
+
+
+def _counterparty_owner_name(
+    txn: Transaction, owner: str, people: Mapping[str, classification.Patterns]
+) -> str | None:
+    return next(
+        (
+            name
+            for name, pats in people.items()
+            if name != owner and classification.names(txn, pats)
+        ),
+        None,
+    )
+
+
+def _target_kind(
+    row: store.RuleRow,
+    category_key: str,
+    explicit_kind: Kind | None,
+    transfers: Collection[str],
+) -> str:
+    if explicit_kind is not None:
+        return explicit_kind.value
+    if category_key in transfers:
+        return Kind.TRANSFER.value
+    if row.kind == Kind.TRANSFER.value:
+        return Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value
+    return row.kind
+
+
+def _resolve_unmatched(unmatched: str, known: Collection[str]) -> str:
+    if not unmatched.strip():
+        return ""
+    resolved = categories.key(unmatched)
+    if resolved not in known:
+        msg = f"unmatched: {unmatched!r} is no category"
+        raise SettingsError(msg)
+    return resolved
+
+
+def _update_row(  # noqa: PLR0913  # row context plus target category and kind
+    env: _ReapplyEnv,
+    row: store.RuleRow,
+    txn: Transaction,
+    *,
+    category_key: str | None,
+    explicit_kind: Kind | None = None,
+    from_transfer: bool = False,
+) -> int:
+    """Apply a target category (or clear to None) to `row`; returns 1 if stored fields changed."""
+    if category_key is None:
+        new_category_id: int | None = None
+        new_kind = (
+            (Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value)
+            if (from_transfer and row.kind == Kind.TRANSFER.value)
+            else row.kind
+        )
+    else:
+        new_category_id = store.category_id_for(
+            env.leaves, category_key, from_nano(row.amount_nano)
+        )
+        new_kind = _target_kind(row, category_key, explicit_kind, env.transfers)
+
+    if new_kind not in _FLOW_KINDS:
+        new_cp: int | None = None
+        new_paired = False
+    elif row.kind in _FLOW_KINDS and row.counterparty_paired:
+        new_cp = row.counterparty_owner_id
+        new_paired = True
+    else:
+        other = _counterparty_owner_name(txn, row.owner, env.people)
+        new_cp = None if other is None else store.ensure_owner(env.conn, other)
+        new_paired = False
+
+    new_source = None if new_category_id is None else "rule"
+    before = (
+        row.category_id,
+        row.category_source,
+        row.kind,
+        row.counterparty_owner_id,
+        row.counterparty_paired,
+    )
+    after = (new_category_id, new_source, new_kind, new_cp, new_paired)
+    if after == before:
+        return 0
+    store.apply_rule_category(
+        env.conn, row.id, new_category_id, new_kind, new_cp, paired=new_paired
+    )
+    return 1
+
+
+def _reapply_for_owners(
+    reapply: RuleContext,
+    extras: Sequence[categories.Extra],
+    touched_paths: Sequence[Path],
+    *,
+    owner_filter: str | None,
+    evaluate: Callable[[_OwnerState, _ReapplyEnv], int],
+) -> int:
+    rows = store.rule_rows(reapply.conn, owner=owner_filter)
+    if not rows:
+        return 0
+    by_owner: dict[str, list[store.RuleRow]] = defaultdict(list)
+    for row in rows:
+        by_owner[row.owner].append(row)
+    known = frozenset(categories.names(extras))
+    transfers = frozenset(categories.transfers(extras))
+    env = _ReapplyEnv(
+        conn=reapply.conn,
+        leaves=store.leaf_categories(reapply.conn),
+        known=known,
+        transfers=transfers,
+        people=reapply.people,
+        unmatched=_resolve_unmatched(reapply.unmatched, known),
+    )
+    relevant = {path.resolve() for path in touched_paths}
+    updated = 0
+    for owner, owner_rows in by_owner.items():
+        paths = _owner_rule_paths(reapply.shared, owner)
+        if not any(path.resolve() in relevant for path in paths):
+            continue
+        others = _others_for(owner, reapply.people)
+        after_rules = _tagged_rules(paths, others, known, transfers)
+        updated += evaluate(_OwnerState(owner, paths, others, after_rules, owner_rows), env)
+    return updated
+
+
+def _apply_added(
+    state: _OwnerState, env: _ReapplyEnv, target_resolved: Path, added_pos: int
+) -> int:
+    updated = 0
+    for row in state.rows:
+        if row.category in _PROTECTED_RULE_CATEGORIES:
+            continue
+        txn = _row_txn(row)
+        winner = _winner(state.after_rules, txn)
+        if winner is not None and (winner.file, winner.position) == (target_resolved, added_pos):
+            updated += _update_row(
+                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            )
+    return updated
+
+
+def _apply_edit_fallback(
+    env: _ReapplyEnv,
+    row: store.RuleRow,
+    txn: Transaction,
+    winner: _TaggedRule | None,
+    old_rule: classification.Rule,
+) -> int:
+    if winner is not None:
+        return _update_row(
+            env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+        )
+    if env.unmatched:
+        return _update_row(env, row, txn, category_key=env.unmatched)
+    if not row.committed:
+        return _update_row(
+            env,
+            row,
+            txn,
+            category_key=None,
+            from_transfer=old_rule.category in env.transfers,
+        )
+    return 0
+
+
+def _apply_edited(
+    state: _OwnerState,
+    env: _ReapplyEnv,
+    seen_resolved: Path,
+    position: int,
+    old_entry: rulesfile.Entry,
+) -> int:
+    old_rule = _entry_rule(old_entry, state.others, env.transfers)
+    updated = 0
+    for row in state.rows:
+        txn = _row_txn(row)
+        matched_old = (
+            old_rule is not None and old_rule.matches(txn) and row.category == old_rule.category
+        )
+        if row.category in _PROTECTED_RULE_CATEGORIES and not matched_old:
+            continue
+        winner = _winner(state.after_rules, txn)
+        if winner is not None and (winner.file, winner.position) == (seen_resolved, position):
+            updated += _update_row(
+                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            )
+        elif matched_old and old_rule is not None:
+            updated += _apply_edit_fallback(env, row, txn, winner, old_rule)
+    return updated
+
+
+def _apply_removed(state: _OwnerState, env: _ReapplyEnv, removed_entry: rulesfile.Entry) -> int:
+    removed_rule = _entry_rule(removed_entry, state.others, env.transfers)
+    if removed_rule is None:
+        return 0
+    updated = 0
+    for row in state.rows:
+        if row.category != removed_rule.category:
+            continue
+        txn = _row_txn(row)
+        if not removed_rule.matches(txn):
+            continue
+        winner = _winner(state.after_rules, txn)
+        if winner is not None:
+            updated += _update_row(
+                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            )
+    return updated
+
+
+def _apply_reevaluated(
+    state: _OwnerState, env: _ReapplyEnv, file_resolved: Path, positions: Collection[int]
+) -> int:
+    candidates = tuple(
+        tagged.rule
+        for tagged in state.after_rules
+        if tagged.file == file_resolved and tagged.position in positions
+    )
+    if not candidates:
+        return 0
+    updated = 0
+    for row in state.rows:
+        txn = _row_txn(row)
+        hits = [rule for rule in candidates if rule.matches(txn)]
+        if not hits:
+            continue
+        if row.category in _PROTECTED_RULE_CATEGORIES and not any(
+            rule.category == row.category for rule in hits
+        ):
+            continue
+        winner = _winner(state.after_rules, txn)
+        if winner is not None:
+            updated += _update_row(
+                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            )
+    return updated
+
+
+@dataclass(frozen=True, slots=True)
+class _MovedFile:
+    src: Path
+    dst: Path
+    dst_pos: int
+    entry: rulesfile.Entry
+
+
+def _apply_moved_file(state: _OwnerState, env: _ReapplyEnv, moved: _MovedFile) -> int:
+    resolved_paths = {path.resolve() for path in state.paths}
+    had_before = moved.src in resolved_paths
+    has_after = moved.dst in resolved_paths
+    if had_before and has_after:
+        return _apply_reevaluated(state, env, moved.dst, {moved.dst_pos})
+    if had_before:
+        return _apply_removed(state, env, moved.entry)
+    if has_after:
+        return _apply_added(state, env, moved.dst, moved.dst_pos)
+    return 0
+
+
+def _commit_rule_change(
+    writes: Sequence[tuple[Path, str]],
+    categories_file: Path | None,
+    extras: Sequence[categories.Extra],
+    reapply: RuleContext | None,
+    apply_rows: Callable[[RuleContext], int],
+) -> int | None:
+    known = categories.names(extras)
+    paths = [path for path, _ in writes]
+    if reapply is None:
+        with _kept(paths):
+            _write_and_validate(writes, known)
+        return None
+
+    def act() -> int:
+        _write_and_validate(writes, known)
+        return apply_rows(reapply)
+
+    return _with_copy_files(
+        reapply.conn,
+        reapply.database,
+        reapply.now,
+        categories_file=categories_file,
+        files=paths,
+        change=act,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,23 +806,18 @@ class Seen:
     version: str
 
 
-Change = Callable[[str, tuple[rulesfile.Entry, ...], rulesfile.Entry], str]
-
-
-def _change_rule(
-    seen: Seen, categories_file: Path | None, change: Change, *, editing: bool = False
-) -> None:
-    """Make `change` of the text of the rule `seen`'s file, read once, under the lock."""
-    with yamlfiles.LOCK:
-        try:
-            text, found, entry = rulesfile.find(seen.file, seen.position, seen.version)
-        except ConfigError as exc:
-            raise SettingsError(str(exc)) from None
-        refusal = entry.refusal(editing=editing)
-        if refusal:
-            msg = f"rule {seen.position} of {seen.file.name} cannot be changed here: {refusal}"
-            raise SettingsError(msg)
-        _write_rules(seen.file, change(text, found, entry), _known(categories_file))
+def _find_editable(
+    seen: Seen, *, editing: bool = False
+) -> tuple[str, tuple[rulesfile.Entry, ...], rulesfile.Entry]:
+    try:
+        text, found, entry = rulesfile.find(seen.file, seen.position, seen.version)
+    except ConfigError as exc:
+        raise SettingsError(str(exc)) from None
+    refusal = entry.refusal(editing=editing)
+    if refusal:
+        msg = f"rule {seen.position} of {seen.file.name} cannot be changed here: {refusal}"
+        raise SettingsError(msg)
+    return text, found, entry
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,9 +830,28 @@ class NewRule:
     first: bool = False
 
 
-def add_rule(target: Path, rule: NewRule, categories_file: Path | None) -> None:
+@overload
+def add_rule(
+    target: Path, rule: NewRule, categories_file: Path | None, *, reapply: None = None
+) -> None: ...
+
+
+@overload
+def add_rule(
+    target: Path, rule: NewRule, categories_file: Path | None, *, reapply: RuleContext
+) -> int: ...
+
+
+def add_rule(
+    target: Path,
+    rule: NewRule,
+    categories_file: Path | None,
+    *,
+    reapply: RuleContext | None = None,
+) -> int | None:
     """Add `rule` to `target` (first when `rule.first`, last otherwise), creating the file if
-    needed. Written and checked under the lock, and put back as it was if anything fails."""
+    needed. Written and checked under the lock, and put back as it was if anything fails.
+    With `reapply`, updates matching non-manual transactions atomically and returns the count."""
     _compiled(rule.match)
     _direction(rule.direction)
     with yamlfiles.LOCK:
@@ -434,46 +864,154 @@ def add_rule(target: Path, rule: NewRule, categories_file: Path | None) -> None:
         written = categories.Labels.of(extras).written(cat_key)
         block = rulesfile.formatted_rule(rule.match, written, direction=rule.direction)
         try:
-            text, _ = rulesfile.read(target)
+            text, before_entries = rulesfile.read(target)
             updated = rulesfile.inserted(text, target, block, first=rule.first)
         except ConfigError as exc:
             raise SettingsError(str(exc)) from None
-        _write_rules(target, updated, known)
+        added_pos = 1 if rule.first else len(before_entries) + 1
+        target_resolved = target.resolve()
+        return _commit_rule_change(
+            [(target, updated)],
+            categories_file,
+            extras,
+            reapply,
+            lambda ctx: _reapply_for_owners(
+                ctx,
+                extras,
+                [target],
+                owner_filter=_file_owner(target, ctx.shared, ctx.people),
+                evaluate=lambda state, env: _apply_added(state, env, target_resolved, added_pos),
+            ),
+        )
 
 
+@overload
 def edit_rule(
-    seen: Seen, *, match: str, category: str, direction: str, categories_file: Path | None
-) -> None:
-    """Give the rule `seen` another pattern, category or direction ("" for both)."""
+    seen: Seen,
+    *,
+    match: str,
+    category: str,
+    direction: str,
+    categories_file: Path | None,
+    reapply: None = None,
+) -> None: ...
+
+
+@overload
+def edit_rule(
+    seen: Seen,
+    *,
+    match: str,
+    category: str,
+    direction: str,
+    categories_file: Path | None,
+    reapply: RuleContext,
+) -> int: ...
+
+
+def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, and reapply context
+    seen: Seen,
+    *,
+    match: str,
+    category: str,
+    direction: str,
+    categories_file: Path | None,
+    reapply: RuleContext | None = None,
+) -> int | None:
+    """Give the rule `seen` another pattern, category or direction ("" for both).
+    With `reapply`, updates affected non-manual transactions atomically and returns the count."""
     _compiled(match)
     _direction(direction)
-    if categories.key(category) not in _known(categories_file):
-        msg = f"there is no category {category!r}"
-        raise SettingsError(msg)
-    written = categories.Labels.of(_extras(categories_file)).written(categories.key(category))
-    changes = {"match": match, "category": written, "direction": direction}
-    _change_rule(
-        seen,
-        categories_file,
-        lambda text, _, entry: rulesfile.rewritten(text, entry, changes),
-        editing=True,
-    )
+    with yamlfiles.LOCK:
+        extras = _extras(categories_file)
+        cat_key = categories.key(category)
+        if cat_key not in categories.names(extras):
+            msg = f"there is no category {category!r}"
+            raise SettingsError(msg)
+        written = categories.Labels.of(extras).written(cat_key)
+        changes = {"match": match, "category": written, "direction": direction}
+        text, _, entry = _find_editable(seen, editing=True)
+        updated = rulesfile.rewritten(text, entry, changes)
+        seen_resolved = seen.file.resolve()
+        return _commit_rule_change(
+            [(seen.file, updated)],
+            categories_file,
+            extras,
+            reapply,
+            lambda ctx: _reapply_for_owners(
+                ctx,
+                extras,
+                [seen.file],
+                owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
+                evaluate=lambda state, env: _apply_edited(
+                    state, env, seen_resolved, seen.position, entry
+                ),
+            ),
+        )
 
 
-def remove_rule(seen: Seen, categories_file: Path | None) -> None:
-    """Take the rule `seen` out of its file."""
-    _change_rule(seen, categories_file, lambda text, _, entry: rulesfile.removed(text, entry))
+@overload
+def remove_rule(seen: Seen, categories_file: Path | None, *, reapply: None = None) -> None: ...
 
 
-def move_rule(seen: Seen, by: int, beside: str, categories_file: Path | None) -> None:
+@overload
+def remove_rule(seen: Seen, categories_file: Path | None, *, reapply: RuleContext) -> int: ...
+
+
+def remove_rule(
+    seen: Seen, categories_file: Path | None, *, reapply: RuleContext | None = None
+) -> int | None:
+    """Take the rule `seen` out of its file. With `reapply`, re-evaluates non-manual rows
+    that matched it against remaining rules atomically and returns how many changed."""
+    with yamlfiles.LOCK:
+        extras = _extras(categories_file)
+        text, _, entry = _find_editable(seen, editing=False)
+        updated = rulesfile.removed(text, entry)
+        return _commit_rule_change(
+            [(seen.file, updated)],
+            categories_file,
+            extras,
+            reapply,
+            lambda ctx: _reapply_for_owners(
+                ctx,
+                extras,
+                [seen.file],
+                owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
+                evaluate=lambda state, env: _apply_removed(state, env, entry),
+            ),
+        )
+
+
+@overload
+def move_rule(
+    seen: Seen, by: int, beside: str, categories_file: Path | None, *, reapply: None = None
+) -> None: ...
+
+
+@overload
+def move_rule(
+    seen: Seen, by: int, beside: str, categories_file: Path | None, *, reapply: RuleContext
+) -> int: ...
+
+
+def move_rule(
+    seen: Seen,
+    by: int,
+    beside: str,
+    categories_file: Path | None,
+    *,
+    reapply: RuleContext | None = None,
+) -> int | None:
     """Move the rule `seen` one place up (`by` -1) or down (1) in its file, past the rule
     there, which must still be as the page showed it too (`beside`, its digest): of two rules
-    that both match a row, the one tried first gives the category. A rule stays in its file."""
+    that both match a row, the one tried first gives the category. A rule stays in its file.
+    With `reapply`, re-evaluates rows matching either swapped rule atomically."""
     if by not in {-1, 1}:
         msg = "a rule moves one place up or down"
         raise SettingsError(msg)
-
-    def swap(text: str, found: tuple[rulesfile.Entry, ...], entry: rulesfile.Entry) -> str:
+    with yamlfiles.LOCK:
+        extras = _extras(categories_file)
+        text, found, entry = _find_editable(seen, editing=False)
         at = seen.position - 1 + by
         if not 0 <= at < len(found):
             where = "first" if by < 0 else "last"
@@ -488,17 +1026,60 @@ def move_rule(seen: Seen, by: int, beside: str, categories_file: Path | None) ->
             msg = f"rule {at + 1} of {seen.file.name}, next to it, cannot be moved here"
             raise SettingsError(msg)
         upper, lower = (found[at], entry) if by < 0 else (entry, found[at])
-        return rulesfile.swapped(text, upper, lower)
+        updated = rulesfile.swapped(text, upper, lower)
+        seen_resolved = seen.file.resolve()
+        other_pos = at + 1
+        return _commit_rule_change(
+            [(seen.file, updated)],
+            categories_file,
+            extras,
+            reapply,
+            lambda ctx: _reapply_for_owners(
+                ctx,
+                extras,
+                [seen.file],
+                owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
+                evaluate=lambda state, env: _apply_reevaluated(
+                    state, env, seen_resolved, {seen.position, other_pos}
+                ),
+            ),
+        )
 
-    _change_rule(seen, categories_file, swap)
+
+@overload
+def move_rule_to(
+    seen: Seen,
+    target: Path,
+    categories_file: Path | None,
+    *,
+    first: bool = False,
+    reapply: None = None,
+) -> None: ...
+
+
+@overload
+def move_rule_to(
+    seen: Seen,
+    target: Path,
+    categories_file: Path | None,
+    *,
+    first: bool = False,
+    reapply: RuleContext,
+) -> int: ...
 
 
 def move_rule_to(
-    seen: Seen, target: Path, categories_file: Path | None, *, first: bool = False
-) -> None:
+    seen: Seen,
+    target: Path,
+    categories_file: Path | None,
+    *,
+    first: bool = False,
+    reapply: RuleContext | None = None,
+) -> int | None:
     """Move the rule `seen` into another rules file `target`, keeping its lines, comments and
     formatting intact. Both files are written and checked together under the lock, and put back
-    byte for byte (with a newly created `target` removed) if anything fails."""
+    byte for byte (with a newly created `target` removed) if anything fails. With `reapply`,
+    updates affected non-manual transactions atomically and returns the count."""
     with yamlfiles.LOCK:
         if seen.file == target or seen.file.resolve() == target.resolve():
             msg = f"rule {seen.position} is already in {target.name}"
@@ -512,21 +1093,29 @@ def move_rule_to(
             msg = f"rule {seen.position} of {seen.file.name} cannot be moved here: {refusal}"
             raise SettingsError(msg)
         try:
-            dest_text, _ = rulesfile.read(target)
+            dest_text, dest_entries = rulesfile.read(target)
             block = src_text[entry.lines[0] : entry.lines[1]]
             updated_dest = rulesfile.inserted(dest_text, target, block, first=first)
         except ConfigError as exc:
             raise SettingsError(str(exc)) from None
         updated_src = rulesfile.removed(src_text, entry)
-        known = _known(categories_file)
-        with _kept([seen.file, target]):
-            yamlfiles.write(target, updated_dest)
-            yamlfiles.write(seen.file, updated_src)
-            try:
-                classification.load_rules([seen.file, target], known)
-            except (ConfigError, yaml.YAMLError) as exc:
-                msg = f"the rules files were left as they were: {exc}"
-                raise SettingsError(msg) from None
+        extras = _extras(categories_file)
+        moved = _MovedFile(
+            seen.file.resolve(), target.resolve(), 1 if first else len(dest_entries) + 1, entry
+        )
+        return _commit_rule_change(
+            [(target, updated_dest), (seen.file, updated_src)],
+            categories_file,
+            extras,
+            reapply,
+            lambda ctx: _reapply_for_owners(
+                ctx,
+                extras,
+                [seen.file, target],
+                owner_filter=None,
+                evaluate=lambda state, env: _apply_moved_file(state, env, moved),
+            ),
+        )
 
 
 def _movable_rules(personal: Path) -> tuple[str, tuple[rulesfile.Entry, ...]]:
@@ -666,18 +1255,25 @@ def _recategorize(places: Places, old: str, new: str) -> int:
     return changed
 
 
-def _with_copy(
-    conn: sqlite3.Connection, places: Places, now: datetime, change: Callable[[], int]
+def _with_copy_files(  # noqa: PLR0913  # db connection, path, clock, files, and callback
+    conn: sqlite3.Connection,
+    database: Path,
+    now: datetime,
+    *,
+    categories_file: Path | None,
+    files: Sequence[Path],
+    change: Callable[[], int],
 ) -> int:
     """Make `change` in one transaction, after a copy of the database, with every file put
     back when anything raises and the lock held throughout. The copy is dropped when the change
     fails and everything was put back; it is kept, and named, when a file could not be. After a
     change that succeeded the older copies beyond the newest `staging.COPIES_KEPT` are removed."""
+    kept_paths = [*([] if categories_file is None else [categories_file]), *files]
     with yamlfiles.LOCK:
-        copy = staging.copy_before(conn, places.database, now)
+        copy = staging.copy_before(conn, database, now)
         try:
-            with _kept([places.categories_file, *places.rule_files]), db.transaction(conn):
-                store.seed_categories(conn, categories.load(places.categories_file))
+            with _kept(kept_paths), db.transaction(conn):
+                store.seed_categories(conn, _extras(categories_file))
                 changed = change()
         except _UnrestoredError as exc:
             msg = f"{exc}; the database as it was before is kept in {copy}"
@@ -685,8 +1281,21 @@ def _with_copy(
         except BaseException:
             copy.unlink()
             raise
-        staging.prune_copies(places.database, keep=copy)
+        staging.prune_copies(database, keep=copy)
         return changed
+
+
+def _with_copy(
+    conn: sqlite3.Connection, places: Places, now: datetime, change: Callable[[], int]
+) -> int:
+    return _with_copy_files(
+        conn,
+        places.database,
+        now,
+        categories_file=places.categories_file,
+        files=places.rule_files,
+        change=change,
+    )
 
 
 def _fresh_name(places: Places, name: str) -> str:

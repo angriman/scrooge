@@ -173,7 +173,7 @@ def test_a_rule_is_added_and_validated(site: Site) -> None:
         },
     )
     assert added.status_code == 200
-    assert added.json() == {"errors": []}
+    assert added.json() == {"rows": 0, "errors": []}
     listed = site.client.get("/api/settings/rules").json()["rules"]
     shared_rules = [r for r in listed if r["file"] == "rules.yaml"]
     assert (
@@ -193,7 +193,7 @@ def test_a_rule_is_added_and_validated(site: Site) -> None:
         {"file": "rules.anna.yaml", "match": "CAFE", "category": "Eating out"},
     )
     assert added_anna.status_code == 200
-    assert added_anna.json() == {"errors": []}
+    assert added_anna.json() == {"rows": 0, "errors": []}
     assert "CAFE" in anna_file.read_text(encoding="utf-8")
 
     # Bad requests (400)
@@ -219,6 +219,14 @@ def test_a_rule_is_added_and_validated(site: Site) -> None:
             site,
             "rules/add",
             {"file": "rules.yaml", "match": "A", "category": "Groceries", "first": "yes"},
+        ).status_code
+        == 400
+    )
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "A", "category": "Groceries", "apply": "yes"},
         ).status_code
         == 400
     )
@@ -259,29 +267,30 @@ def test_a_rule_is_added_and_validated(site: Site) -> None:
 def test_a_rule_is_edited_moved_and_removed(site: Site) -> None:
     shared = site.folder / "rules.yaml"
     edit = _rule(site, 3, match="KONSUM", category=categories.GROCERIES, direction="out")
-    assert _post(site, "rules/edit", edit).json() == {"errors": []}
+    assert _post(site, "rules/edit", edit).json() == {"rows": 0, "errors": []}
     written = shared.read_text(encoding="utf-8")
     assert "  - {match: 'KONSUM', category: Groceries, direction: out}\n" in written
     above = site.client.get("/api/settings/rules").json()["rules"][2]["version"]
     assert _post(site, "rules/move", _rule(site, 3, by=-1)).status_code == 409  # no "beside"
     moved = _post(site, "rules/move", _rule(site, 3, by=-1, beside=above))
-    assert moved.json() == {"errors": []}
+    assert moved.json() == {"rows": 0, "errors": []}
     assert [r["match"] for r in site.client.get("/api/settings/rules").json()["rules"][1:4]] == [
         "Hans Muster",
         "KONSUM",
         "ACME SWITZERLAND",
     ]
-    assert _post(site, "rules/remove", _rule(site, 0)).json() == {"errors": []}
+    assert _post(site, "rules/remove", _rule(site, 0)).json() == {"rows": 0, "errors": []}
     assert (site.folder / "rules.lukas.yaml").read_text(encoding="utf-8") == "rules:\n"
 
 
 def test_a_rule_is_moved_between_personal_and_shared_files(site: Site) -> None:
     # Move a shared rule (KONSUM|FRISCHMARKT) to Anna, creating rules.anna.yaml.
+    # Lukas's 2 KONSUM rows fall through to the catch-all '.' -> Gifts rule.
     anna_file = site.folder / "rules.anna.yaml"
     assert not anna_file.exists()
     moved_to_anna = _post(site, "rules/file", _rule(site, 3, to="rules.anna.yaml"))
     assert moved_to_anna.status_code == 200
-    assert moved_to_anna.json() == {"errors": []}
+    assert moved_to_anna.json() == {"rows": 2, "errors": []}
     assert "KONSUM|FRISCHMARKT" in anna_file.read_text(encoding="utf-8")
     listed = site.client.get("/api/settings/rules").json()["rules"]
     anna_rules = [r for r in listed if r["file"] == "rules.anna.yaml"]
@@ -289,10 +298,11 @@ def test_a_rule_is_moved_between_personal_and_shared_files(site: Site) -> None:
         (1, PARTNER, "KONSUM|FRISCHMARKT", 0)
     ]
 
-    # Move Lukas's personal rule to shared: inserted first, keeping its inline comment.
+    # Move Lukas's personal rule to shared: inserted first, keeping its inline comment,
+    # and updating Lukas's ANNA MEIER row from Prestiti -> Gifts.
     moved_to_shared = _post(site, "rules/file", _rule(site, 0, to="rules.yaml"))
     assert moved_to_shared.status_code == 200
-    assert moved_to_shared.json() == {"errors": []}
+    assert moved_to_shared.json() == {"rows": 1, "errors": []}
     assert (site.folder / "rules.lukas.yaml").read_text(encoding="utf-8") == "rules:\n"
     shared_text = (site.folder / "rules.yaml").read_text(encoding="utf-8")
     assert "# birthdays\n" in shared_text
@@ -303,6 +313,74 @@ def test_a_rule_is_moved_between_personal_and_shared_files(site: Site) -> None:
         "ANNA MEIER",
         1,
     )
+
+
+def test_rule_mutations_reapply_and_respect_apply_flag(site: Site) -> None:
+    def categories_by_desc() -> list[tuple[str, str]]:
+        rows = site.client.get("/api/transactions").json()["rows"]
+        return sorted((r["description"], r["category"]) for r in rows)
+
+    # Add with apply=False leaves existing KONSUM rows as Groceries and returns rows=0.
+    skipped = _post(
+        site,
+        "rules/add",
+        {
+            "file": "rules.yaml",
+            "match": "KONSUM",
+            "category": "Eating out",
+            "first": True,
+            "apply": False,
+        },
+    )
+    assert skipped.status_code == 200
+    assert skipped.json() == {"rows": 0, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Groceries")) == 2
+
+    # Edit with invalid non-bool apply returns 400.
+    bad_apply = _rule(site, 1, match="KONSUM", category="Eating out", direction="", apply="no")
+    assert _post(site, "rules/edit", bad_apply).status_code == 400
+
+    # Edit with apply=False updates YAML only.
+    edit_skip = _rule(site, 1, match="KONSUM", category="Gifts", direction="", apply=False)
+    assert _post(site, "rules/edit", edit_skip).json() == {"rows": 0, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Groceries")) == 2
+
+    # Edit with default apply=True updates both KONSUM rows to Eating out.
+    edit_apply = _rule(site, 1, match="KONSUM", category="Eating out", direction="")
+    assert _post(site, "rules/edit", edit_apply).json() == {"rows": 2, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Eating out")) == 2
+
+    # Move rule down past Hans Muster (0 rows), then move down past ACME SWITZERLAND (0 rows),
+    # then down past KONSUM|FRISCHMARKT -> Groceries (reverts both KONSUM rows to Groceries!).
+    for pos in (1, 2, 3):
+        rules = site.client.get("/api/settings/rules").json()["rules"]
+        moved = _post(site, "rules/move", _rule(site, pos, by=1, beside=rules[pos + 1]["version"]))
+        assert moved.status_code == 200
+        expected_rows = 2 if pos == 3 else 0
+        assert moved.json() == {"rows": expected_rows, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Groceries")) == 2
+
+    # Move Eating out into Lukas's personal file -> overrides shared Groceries.
+    moved_file = _post(site, "rules/file", _rule(site, 4, to="rules.lukas.yaml"))
+    assert moved_file.status_code == 200
+    assert moved_file.json() == {"rows": 2, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Eating out")) == 2
+
+    # Remove Eating out from Lukas's personal file -> shared Groceries rule takes over again!
+    removed = _post(site, "rules/remove", _rule(site, 1))
+    assert removed.status_code == 200
+    assert removed.json() == {"rows": 2, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Groceries")) == 2
+
+    # Add with default apply=True at top of rules.yaml updates both KONSUM rows immediately.
+    added_apply = _post(
+        site,
+        "rules/add",
+        {"file": "rules.yaml", "match": "KONSUM", "category": "Gifts", "first": True},
+    )
+    assert added_apply.status_code == 200
+    assert added_apply.json() == {"rows": 2, "errors": []}
+    assert categories_by_desc().count(("KONSUM", "Gifts")) == 2
 
 
 def test_move_rule_file_refuses_bad_requests_and_read_only(site: Site) -> None:
