@@ -64,7 +64,7 @@ cross that clears it. Choosing it opens what it can be set to.
 			type="button"
 			onclick={onclear}
 			aria-label={t('transactions.clearFilterAria', { label: label.toLowerCase() })}
-			class="mr-0.5 grid size-10 place-items-center rounded-full text-ink-secondary hover:bg-sunken hover:text-ink sm:mr-1 sm:size-6 dark:hover:bg-raised"
+			class="-my-px grid size-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-sunken hover:text-ink sm:my-0 sm:mr-0.5 sm:size-7 dark:hover:bg-raised"
 		>
 			<X class="size-3.5" aria-hidden="true" />
 		</button>

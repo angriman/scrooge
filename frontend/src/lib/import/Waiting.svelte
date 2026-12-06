@@ -47,11 +47,13 @@ of them, and, where rules are kept, to the counterparty's rows of every import t
 						{#if group.incoming}
 							<ArrowDownLeft
 								class="size-4 shrink-0 text-gain"
+								role="img"
 								aria-label={t('import.receivedAria')}
 							/>
 						{:else}
 							<ArrowUpRight
 								class="size-4 shrink-0 text-ink-muted"
+								role="img"
 								aria-label={t('import.paidAria')}
 							/>
 						{/if}
@@ -65,7 +67,9 @@ of them, and, where rules are kept, to the counterparty's rows of every import t
 					<ul class="mt-1 space-y-0.5 pl-5.5">
 						{#each shown as row (row.id)}
 							<li class="flex items-baseline gap-3 text-small text-ink-secondary">
-								<span class="w-12 shrink-0 tabular-nums">{dayOfYear(row.date)}</span>
+								<span class="min-w-12 shrink-0 whitespace-nowrap tabular-nums"
+									>{dayOfYear(row.date)}</span
+								>
 								<span class="min-w-0 flex-1 truncate">
 									{row.description !== group.name ? row.description : row.account}
 								</span>

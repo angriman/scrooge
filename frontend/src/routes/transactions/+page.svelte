@@ -151,8 +151,11 @@
 	<title>{t('transactions.pageTitle')}</title>
 </svelte:head>
 
+<h1 class="sr-only">{t('transactions.heading')}</h1>
+
 {#if !listed.count && !cut}
 	<EmptyState
+		level="h2"
 		heading={t('transactions.emptyHeading')}
 		body={t('transactions.emptyBody')}
 		importCta={!session.read_only}
@@ -162,7 +165,6 @@
 		...Object.fromEntries(FIELDS.map((name) => [name, null])),
 		view: null
 	})}
-	<h1 class="sr-only">{t('transactions.heading')}</h1>
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
 		<p class="text-small text-ink-secondary" aria-live="polite">
 			<span class="font-medium text-ink">
@@ -171,7 +173,9 @@
 					: t('transactions.countMany', { count: money(String(listed.count), 0) })}
 			</span>
 			{#if listed.totals.length}
-				<span class="ml-1">{t('transactions.addUpTo')}</span>
+				<span class="ml-1"
+					>{t(listed.count === 1 ? 'transactions.addUpToOne' : 'transactions.addUpTo')}</span
+				>
 				{#each listed.totals as total, index (total.currency)}
 					{#if index === 0}{' '}{:else if index === listed.totals.length - 1}{' '}
 						{t('common.andWord')}{' '}{:else},{' '}
@@ -230,7 +234,7 @@
 
 	{#if !listed.count}
 		<section class="mt-6 rounded-panel border border-line bg-panel px-6 py-12 text-center">
-			<p class="text-title font-medium text-ink">{t('transactions.noMatchHeading')}</p>
+			<h2 class="text-title font-medium text-ink">{t('transactions.noMatchHeading')}</h2>
 			<p class="mt-1 text-body text-ink-secondary">{t('transactions.noMatchBody')}</p>
 			{#if cut}
 				<a
@@ -272,15 +276,6 @@
 		</div>
 	{/if}
 
-	<CategoryDialog
-		row={session.read_only ? null : editingRow}
-		leaves={listed.choices.leaves}
-		rules={session.rules}
-		returnFocus={() => lastEditTrigger}
-		onclose={closeEdit}
-		onsave={recategorize}
-	/>
-
 	<ContextPanel
 		raw={rawDetail}
 		{owner}
@@ -298,5 +293,14 @@
 		returnFocus={() => lastDetailTrigger}
 		onclose={closeDetail}
 		onmerchant={(name) => openDetail('merchant', name)}
+	/>
+
+	<CategoryDialog
+		row={session.read_only ? null : editingRow}
+		leaves={listed.choices.leaves}
+		rules={session.rules}
+		returnFocus={() => lastEditTrigger}
+		onclose={closeEdit}
+		onsave={recategorize}
 	/>
 {/if}

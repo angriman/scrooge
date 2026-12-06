@@ -37,11 +37,13 @@ first in its rules file only when added, so future imports classify that merchan
 								{#if offer.direction === 'in'}
 									<ArrowDownLeft
 										class="size-4 shrink-0 text-gain"
+										role="img"
 										aria-label={t('import.receivedAria')}
 									/>
 								{:else}
 									<ArrowUpRight
 										class="size-4 shrink-0 text-ink-muted"
+										role="img"
 										aria-label={t('import.paidAria')}
 									/>
 								{/if}

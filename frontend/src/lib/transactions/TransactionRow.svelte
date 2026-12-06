@@ -182,10 +182,11 @@ details in the side panel; changing a row's category opens a modal dialog.
 			{#if row.changeable && changeable}
 				<button
 					type="button"
+					aria-haspopup="dialog"
 					onclick={(event) => onedit(row, event.currentTarget)}
 					title={t('transactions.changeCategoryTitle')}
 					aria-label={t('transactions.changeCategoryAria', { category: row.category ?? '' })}
-					class="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:order-first md:size-7 md:opacity-50 md:group-hover/row:opacity-100"
+					class="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:order-first md:size-7 md:opacity-50 md:group-hover/row:opacity-100 dark:hover:bg-raised"
 				>
 					<Pencil class="size-3.5" aria-hidden="true" />
 				</button>
@@ -197,7 +198,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 
 		<!-- 4. Account (aligned fixed-width column on desktop; row 2 right on mobile) -->
 		<div
-			class="order-4 flex min-w-0 items-center justify-end gap-1 text-caption text-ink-muted md:order-none md:justify-start"
+			class="order-4 flex max-w-36 min-w-0 items-center justify-end justify-self-end gap-1 text-caption text-ink-muted md:order-none md:max-w-none md:justify-start md:justify-self-auto"
 		>
 			<span class="truncate">
 				{row.account}{#if people}, {row.owner}{/if}
@@ -206,7 +207,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 				<a
 					href={row.original}
 					data-sveltekit-reload
-					class="relative -mr-3.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-brand focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:order-first md:mr-0 md:size-7 md:opacity-50 md:group-hover/row:opacity-100"
+					class="relative -mr-3.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink-muted transition-[opacity,color,background-color] hover:bg-sunken hover:text-brand focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:order-first md:mr-0 md:size-7 md:opacity-50 md:group-hover/row:opacity-100 dark:hover:bg-raised"
 					title={t('transactions.statementFileTitle')}
 					aria-label={t('transactions.statementFileAria', { account: row.account })}
 				>

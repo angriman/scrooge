@@ -148,7 +148,7 @@ look bills up on TreasuryDirect) and import the same files again.
 			type="button"
 			disabled={busy}
 			onclick={() => onlookup(answer.undated!.held!)}
-			class="mb-3 h-11 rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-9"
+			class="mb-3 min-h-11 rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:min-h-9"
 		>
 			{looking
 				? t('import.lookingUpBills')
@@ -224,7 +224,7 @@ look bills up on TreasuryDirect) and import the same files again.
 				<button
 					type="submit"
 					disabled={busy}
-					class="h-11 rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-9"
+					class="min-h-11 rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:min-h-9"
 				>
 					{resolving ? t('import.resolveSaving') : t('import.resolveSaveCta')}
 				</button>

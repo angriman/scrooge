@@ -5,7 +5,7 @@
 	import { beforeNavigate, goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { send } from '#lib/api.js';
+	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import AddCategory from '#lib/import/AddCategory.svelte';
 	import DropZone from '#lib/import/DropZone.svelte';
@@ -100,6 +100,7 @@
 	let removing = $state<number | 'selected' | 'all' | null>(null);
 	let saving = $state<'save' | 'commit-selected' | 'commit-ready' | null>(null);
 	let problems = $state<string[]>([]);
+	let confirmError = $state<string | null>(null);
 	let committed = $state<number | null>(null);
 	let offers = $state<RuleSuggestion[]>([]);
 	let unoffered = $state<string | null>(null);
@@ -127,6 +128,7 @@
 			resolveError = null;
 			committed = null;
 			problems = [];
+			confirmError = null;
 			clearOffers();
 		});
 	});
@@ -207,6 +209,7 @@
 		if (allowLeave || pending.length === 0) return;
 		if (!navigation.to?.route.id) return;
 		navigation.cancel();
+		confirmError = null;
 		confirmModal = { kind: 'leave', targetUrl: navigation.to.url };
 	});
 
@@ -221,6 +224,7 @@
 			file.transactions === 1 ? 'accounts.confirmDiscardOne' : 'accounts.confirmDiscardMany',
 			{ filename: file.filename, count: file.transactions }
 		);
+		confirmError = null;
 		confirmModal = { kind: 'remove-file', file, message };
 	}
 
@@ -241,6 +245,7 @@
 							: 'import.confirmDiscardSelectedMany',
 						{ count: targets.length, rows: rowsText }
 					);
+		confirmError = null;
 		confirmModal = { kind: 'discard-many', mode, targets, message };
 	}
 
@@ -249,6 +254,7 @@
 		if (!modal) return;
 		if (modal.kind === 'leave') {
 			const destination = modal.targetUrl;
+			confirmError = null;
 			confirmModal = null;
 			allowLeave = true;
 			try {
@@ -261,9 +267,13 @@
 		if (modal.kind === 'remove-file') {
 			removing = modal.file.id;
 			problems = [];
+			confirmError = null;
 			try {
 				const done = await send(`/api/statements/${modal.file.id}/discard`, {}, token);
-				problems = done.sent.errors ?? [];
+				if (!done.ok) {
+					confirmError = errorMessage(done);
+					return;
+				}
 				confirmModal = null;
 				await invalidate('api:import');
 			} finally {
@@ -273,14 +283,18 @@
 		}
 		removing = modal.mode;
 		problems = [];
+		confirmError = null;
 		const payload =
 			modal.mode === 'all'
 				? { owner: staged.owner, all: true }
 				: { owner: staged.owner, ids: modal.targets.map((file) => file.id) };
 		try {
 			const done = await send<DiscardResult>('/api/import/discard', payload, token);
-			problems = done.sent.errors ?? [];
-			if (done.ok && modal.targets.length === staged.files.length) {
+			if (!done.ok) {
+				confirmError = errorMessage(done);
+				return;
+			}
+			if (modal.targets.length === staged.files.length) {
 				answer = null;
 			}
 			confirmModal = null;
@@ -357,7 +371,9 @@
 	<title>{t('import.pageTitle')}</title>
 </svelte:head>
 
-<h1 class="sr-only">{t('import.heading')}</h1>
+<header class="mb-5">
+	<h1 class="text-heading font-medium text-ink">{t('import.heading')}</h1>
+</header>
 
 {#if whose === null}
 	<section
@@ -453,14 +469,14 @@
 				{/if}
 
 				<details
-					class="rounded-panel border border-line bg-panel px-4 py-3"
+					class="rounded-panel border border-line bg-panel p-4 sm:p-5"
 					open={!staged.groups.length}
 				>
 					<summary
-						class="-my-2.5 cursor-pointer py-2.5 text-title font-medium text-ink sm:my-0 sm:py-0"
+						class="-my-3 min-h-11 cursor-pointer py-3 text-title font-medium text-ink sm:my-0 sm:min-h-0 sm:py-0"
 					>
-						{t('import.everyStagedRow')}
-						<span class="text-body font-normal text-ink-muted">{staged.rows.length}</span>
+						<h2 class="inline text-title font-medium text-ink">{t('import.everyStagedRow')}</h2>
+						<span class="ml-1 text-body font-normal text-ink-muted">{staged.rows.length}</span>
 					</summary>
 					<p class="mt-1 mb-2 text-small text-ink-secondary">
 						{t('import.everyStagedRowNote')}
@@ -494,7 +510,7 @@
 						type="button"
 						onclick={() => save('commit-selected')}
 						disabled={busy || selected.length === 0}
-						class="h-11 w-full rounded-control bg-brand px-4 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-10"
+						class="min-h-11 w-full rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:min-h-10"
 					>
 						{saving === 'commit-selected'
 							? t('import.committing')
@@ -510,7 +526,7 @@
 							type="button"
 							onclick={() => save('commit-ready')}
 							disabled={busy}
-							class="h-11 w-full rounded-control border border-line px-4 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:h-10"
+							class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body font-medium text-ink hover:border-line-strong disabled:opacity-60 sm:min-h-10"
 						>
 							{saving === 'commit-ready'
 								? t('import.committing')
@@ -522,7 +538,7 @@
 							type="button"
 							onclick={() => save('save')}
 							disabled={busy}
-							class="h-11 w-full rounded-control border border-line px-4 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:h-9"
+							class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body text-ink hover:border-line-strong disabled:opacity-60 sm:min-h-9"
 						>
 							{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}
 						</button>
@@ -539,9 +555,9 @@
 						{#each staged.totals as line (`${line.side}:${line.category}:${line.currency}`)}
 							<li class="flex items-baseline justify-between gap-3 text-small">
 								<span class="min-w-0 truncate {line.category ? 'text-ink' : 'text-caution'}">
-									{line.category ?? t('import.waitingForCategory')}
-									{#if line.side === 'transfer'}<span class="text-ink-muted"
-											>{t('import.transferTag')}</span
+									{line.category ??
+										t('import.waitingForCategory')}{#if line.side === 'transfer'}<span
+											class="text-ink-muted">{' · '}{t('import.transferTag')}</span
 										>{/if}
 								</span>
 								<span class="shrink-0 text-ink-secondary">
@@ -568,8 +584,13 @@
 		: t('import.confirmDiscardButton')}
 	tone="danger"
 	busy={removing !== null}
+	busyLabel={t('import.discarding')}
+	error={confirmError}
 	onconfirm={executeConfirm}
 	oncancel={() => {
-		if (removing === null) confirmModal = null;
+		if (removing === null) {
+			confirmModal = null;
+			confirmError = null;
+		}
 	}}
 />

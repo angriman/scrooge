@@ -232,6 +232,30 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('fixes Transactions and Import grammar, median wording, CSV label, apostrophes, and spelling', () => {
+		setLanguage('en');
+		expect(t('transactions.addUpToOne')).toBe('adds up to');
+		expect(t('transactions.addUpTo')).toBe('add up to');
+		expect(t('transactions.downloadCsv')).toBe(t('ui.downloadCsv'));
+		expect(t('transactions.downloadCsv')).toBe('Download CSV');
+		expect(t('import.everyStagedRowNote')).toContain('counterparty’s');
+		expect(t('import.everyStagedRowNote')).not.toContain("counterparty's");
+		expect(t('import.dropHint')).toContain('recognized');
+		expect(t('import.dropHint')).not.toContain('recognised');
+
+		setLanguage('it');
+		expect(t('transactions.addUpToOne')).toBe('per un totale di');
+		expect(t('transactions.downloadCsv')).toBe(t('ui.downloadCsv'));
+		expect(t('transactions.contextAgainstUsualAria')).toBe(', rispetto al mese abituale');
+		expect(t('transactions.contextUsualUnknown')).toBe('Mese abituale non ancora disponibile');
+		expect(t('transactions.contextUsualNet', { flow: 'accantonato' })).toBe(
+			'Mese abituale: accantonato'
+		);
+		expect(t('transactions.contextUsual')).toBe('Mese abituale');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

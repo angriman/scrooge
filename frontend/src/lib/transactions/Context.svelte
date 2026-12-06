@@ -13,7 +13,7 @@ now. A month pointed at is said in full beneath.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { TransactionsContext } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
-	import { draw, flow } from './context.js';
+	import { contextValueText, draw, flow } from './context.js';
 
 	interface Props {
 		context: TransactionsContext;
@@ -89,7 +89,7 @@ now. A month pointed at is said in full beneath.
 
 {#snippet body()}
 	{#each context.errors as error (error)}
-		<p class="mt-3 flex items-start gap-2 text-small text-ink" role="status">
+		<p class="mb-3 flex items-start gap-2 text-small text-ink" role="status">
 			<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
 			{error}
 		</p>
@@ -98,11 +98,7 @@ now. A month pointed at is said in full beneath.
 	{#if first && last}
 		{@const told = pointed ?? last}
 		{@const sofar = context.partial && told === last ? t('transactions.contextSoFarSuffix') : ''}
-		<div
-			class={embedded
-				? 'space-y-5'
-				: 'mt-3 grid gap-x-6 gap-y-4 md:grid-cols-[minmax(0,1fr)_16rem]'}
-		>
+		<div class={embedded ? 'space-y-5' : 'grid gap-x-6 gap-y-4 md:grid-cols-[minmax(0,1fr)_16rem]'}>
 			<div class="min-w-0">
 				<div bind:clientWidth={width}>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -120,8 +116,8 @@ now. A month pointed at is said in full beneath.
 						aria-valuemin={drawn.bars.length > 1 ? 0 : undefined}
 						aria-valuemax={drawn.bars.length > 1 ? drawn.bars.length - 1 : undefined}
 						aria-valuenow={drawn.bars.length > 1 ? (shown ?? drawn.bars.length - 1) : undefined}
-						aria-valuetext={told
-							? `${monthName(told.month)}: ${told.amount} ${context.currency}`
+						aria-valuetext={drawn.bars.length > 1 && told
+							? contextValueText(told.month, told.amount, context.currency)
 							: undefined}
 						onkeydown={handleChartKey}
 						onblur={() => (shown = null)}
@@ -262,7 +258,7 @@ now. A month pointed at is said in full beneath.
 									<button
 										type="button"
 										onclick={() => onmerchant(payee.name)}
-										class="flex min-h-11 w-full items-center gap-3 rounded-control px-1.5 py-2 text-left hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5"
+										class="flex min-h-11 w-full items-center gap-3 rounded-control px-1.5 py-2 text-left hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
 										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
 										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
@@ -276,7 +272,7 @@ now. A month pointed at is said in full beneath.
 								{:else}
 									<a
 										href={merchant?.(payee.name)}
-										class="flex min-h-11 items-center gap-3 rounded-control px-1 py-2 hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5"
+										class="flex min-h-11 items-center gap-3 rounded-control px-1 py-2 hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
 										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
 										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
@@ -295,7 +291,7 @@ now. A month pointed at is said in full beneath.
 			{/if}
 		</div>
 	{:else if !context.errors.length}
-		<p class="mt-2 text-small text-ink-secondary">{t('transactions.contextEmpty')}</p>
+		<p class="text-small text-ink-secondary">{t('transactions.contextEmpty')}</p>
 	{/if}
 {/snippet}
 
@@ -305,23 +301,21 @@ now. A month pointed at is said in full beneath.
 	</div>
 {:else}
 	<section
-		class="rounded-panel border border-line bg-panel p-4"
+		class="rounded-panel border border-line bg-panel p-4 sm:p-5"
 		aria-label={t('transactions.contextSectionAria', { name: context.name })}
 	>
-		<header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-			<div class="min-w-0">
-				<p class="text-caption text-ink-muted">{KINDS[context.kind]}, {said}</p>
-				<h2 class="truncate text-title font-medium text-ink">{context.name}</h2>
-			</div>
+		<header class="mb-4 min-w-0">
+			<h2 class="truncate text-title font-medium text-ink">{context.name}</h2>
+			<p class="mt-0.5 text-caption text-ink-muted">{KINDS[context.kind]}, {said}</p>
 			{#if context.balance !== null}
-				<p class="text-small text-ink-secondary">
+				{@const after = t('transactions.holdsNowAfter')}
+				<p class="mt-1.5 text-small text-ink-secondary">
 					{t('transactions.holdsNowBefore')}
 					<Amount
 						value={context.balance}
 						currency={context.currency}
 						class="text-body text-ink"
-					/>{#if t('transactions.holdsNowAfter')}
-						{t('transactions.holdsNowAfter')}{/if}
+					/>{#if after}{' '}{after}{/if}
 				</p>
 			{/if}
 		</header>
