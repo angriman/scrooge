@@ -660,13 +660,13 @@ export const en = {
 	'investments.oneHoldingPaid': '1 holding paid',
 	'investments.manyHoldingsPaid': '{count} holdings paid',
 	'investments.holdingsPaidSubtitle':
-		'By what each payment names: a payment that names nothing is under its account.',
+		'Grouped by security; unattributed payments appear under their account.',
 	'investments.amountsInCurrency': 'Amounts in {currency}',
 	'investments.incomeEmptyOneMonth': 'Nothing was paid this month.',
 	'investments.incomeEmptyMonths': 'Nothing was paid over these months.',
 	'investments.colHolding': 'Holding',
 	'investments.colLastPaid': 'Last paid',
-	'investments.unnamedPayments': 'payments that name nothing',
+	'investments.unnamedPayments': 'unattributed payments',
 	'investments.lastDateShort': 'last {date}',
 	'investments.mobileGrossTax': 'gross {gross} · tax {tax}',
 
@@ -676,9 +676,6 @@ export const en = {
 	'costs.partRefunded': '{name} refunded {amount}',
 	'costs.partCharged': '{name} {amount}',
 	'costs.title': 'Costs',
-	'costs.note': 'What investing cost each year, in {currency}: commissions and the tax withheld',
-	'costs.noteWithInterest':
-		'What investing cost each year, in {currency}: commissions, tax withheld, and debit interest',
 	'costs.infoAria': 'About investment costs',
 	'costs.allYearsScopeTitle':
 		'Always shows every calendar year, regardless of the range selected above',

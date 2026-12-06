@@ -43,15 +43,30 @@ describe('i18n', () => {
 	});
 
 	test('uses Payouts in English and Proventi in Italian for investments payouts', () => {
+		expect('costs.note' in en).toBe(false);
+		expect('costs.note' in it).toBe(false);
+		expect('costs.noteWithInterest' in en).toBe(false);
+		expect('costs.noteWithInterest' in it).toBe(false);
+
 		setLanguage('en');
 		expect(t('overview.incomeLink')).toBe('Payouts');
 		expect(t('investments.viewIncome')).toBe('Payouts');
 		expect(t('investments.pageTitlePayouts')).toBe('Payouts · scrooge');
+		expect(t('investments.householdPayoutsTitle')).toBe('Household payouts');
+		expect(t('investments.unnamedPayments')).toBe('unattributed payments');
+		expect(t('investments.holdingsPaidSubtitle')).toBe(
+			'Grouped by security; unattributed payments appear under their account.'
+		);
 
 		setLanguage('it');
 		expect(t('overview.incomeLink')).toBe('Proventi');
 		expect(t('investments.viewIncome')).toBe('Proventi');
 		expect(t('investments.pageTitlePayouts')).toBe('Proventi · scrooge');
+		expect(t('investments.householdPayoutsTitle')).toBe('Proventi familiari');
+		expect(t('investments.unnamedPayments')).toBe('pagamenti non associati');
+		expect(t('investments.holdingsPaidSubtitle')).toBe(
+			'Raggruppati per titolo; i pagamenti non associati compaiono sotto il rispettivo conto.'
+		);
 
 		setLanguage('en');
 	});
