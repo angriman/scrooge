@@ -14,6 +14,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import {
 		isYearRange,
 		parseRange,
+		pastYears,
 		resolveRange,
 		standardRangeOptions,
 		type Range
@@ -21,7 +22,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { here, show } from '#lib/view.js';
 	import { accountKey, findParentKey, timelineTicks } from './accounts.js';
@@ -97,10 +98,13 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	);
 	const earliest = $derived(scopeEarliest ?? localEarliest);
 	const ranges = $derived(standardRangeOptions(earliest, today));
+	const years = $derived(pastYears(earliest, today));
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), '1y'));
 	const range = $derived<Range>(resolveRange(askedRange, ranges, '1y', earliest, today));
 	const selectedRange = $derived<Range | ''>(
-		ranges.some((option) => option.value === range) ? range : ''
+		ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)
+			? range
+			: ''
 	);
 
 	const span = $derived.by((): { start: string; end: string } => {
@@ -203,14 +207,13 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 				><span class="staged h-2 w-4 rounded-mark"></span>{t('accounts.legendStaged')}</span
 			>
 		</span>
-		<Segmented
+		<RangePicker
 			class="hidden md:flex"
 			label={t('accounts.timelineAria')}
 			value={selectedRange}
-			options={ranges}
-			onchange={(chosen) => {
-				if (chosen) show(here(), { range: chosen }, { shallow: true });
-			}}
+			presets={ranges}
+			{years}
+			onchange={(chosen) => show(here(), { range: chosen }, { shallow: true })}
 		/>
 		{#if headerAction}
 			{@render headerAction()}

@@ -10,6 +10,7 @@ import EmptyState from './EmptyState.svelte';
 import Panel from './Panel.svelte';
 
 const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
+const columnHintSource = readFileSync(new URL('./ColumnHint.svelte', import.meta.url), 'utf8');
 
 describe('Button.svelte rendering', () => {
 	const label = createRawSnippet(() => ({
@@ -162,6 +163,22 @@ describe('ColumnHint.svelte rendering', () => {
 			}
 		}).body;
 		expect(centerHtml).toContain('justify-center');
+	});
+
+	it('accepts an optional concrete summary line rendered prominently above hint in the popover', () => {
+		const { body } = render(ColumnHint, {
+			props: {
+				label: '+12% YoY',
+				summary: '2025: 82’400 Fr. · +4’120 Fr.',
+				hint: 'Compared with the same dates a year earlier'
+			}
+		});
+		expect(body).toContain('aria-label="+12% YoY"');
+		expect(columnHintSource).toContain('{#if summary}');
+		expect(columnHintSource).toContain(
+			'<p class="font-medium text-ink tabular-nums">{summary}</p>'
+		);
+		expect(columnHintSource).toContain('<p class="mt-1">{hint}</p>');
 	});
 });
 

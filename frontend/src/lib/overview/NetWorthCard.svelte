@@ -21,6 +21,7 @@ dialog.
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
@@ -34,6 +35,7 @@ dialog.
 		rangeOptions,
 		rangePhrase,
 		rangeWindow,
+		rangeYears,
 		type Range
 	} from './range.js';
 
@@ -165,8 +167,11 @@ dialog.
 	);
 
 	const ranges = $derived(rangeOptions(series.first, lastDay));
+	const years = $derived(rangeYears(series.first, lastDay));
 	const selectedRange = $derived<Range | ''>(
-		ranges.some((option) => option.value === range) ? range : ''
+		ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)
+			? range
+			: ''
 	);
 	const legendItems = $derived(
 		series.parts.map((part) => ({
@@ -250,7 +255,7 @@ dialog.
 	</HeroHeader>
 
 	<div
-		class="mt-4 flex flex-col gap-2 px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:h-9 lg:flex-nowrap"
+		class="mt-4 flex flex-col gap-2 px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:min-h-9 lg:flex-nowrap"
 	>
 		{#if breakdowns.length > 1}
 			<div class="max-w-full self-start sm:self-auto">
@@ -262,14 +267,15 @@ dialog.
 				/>
 			</div>
 		{/if}
-		<div class="flex max-w-full items-center gap-2 self-end sm:ml-auto sm:self-auto">
-			<Segmented
+		<div
+			class="flex max-w-full flex-wrap items-center justify-end gap-2 self-end sm:ml-auto sm:self-auto"
+		>
+			<RangePicker
 				label={t('overview.rangeAria')}
 				value={selectedRange}
-				options={ranges}
-				onchange={(chosen) => {
-					if (chosen) onrange(chosen);
-				}}
+				presets={ranges}
+				{years}
+				onchange={onrange}
 			/>
 			<TableButton
 				bind:ref={tableButton}

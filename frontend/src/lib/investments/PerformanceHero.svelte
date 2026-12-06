@@ -33,6 +33,7 @@ with a segmented toggle between:
 	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import AccountsPicker from './AccountsPicker.svelte';
@@ -75,6 +76,7 @@ with a segmented toggle between:
 		report: PortfolioPerformanceReport;
 		range: Range;
 		ranges: readonly { value: string; label: string }[];
+		years?: readonly string[];
 		selectedRange: string;
 		showRangePicker?: boolean;
 		mode: ChartMode;
@@ -100,6 +102,7 @@ with a segmented toggle between:
 		report,
 		range,
 		ranges,
+		years = [],
 		selectedRange,
 		showRangePicker = true,
 		mode,
@@ -593,10 +596,11 @@ with a segmented toggle between:
 				onchange={oncompare}
 			/>
 			{#if showRangePicker && ranges.length > 0}
-				<Segmented
+				<RangePicker
 					label={t('overview.rangeAria')}
 					value={selectedRange}
-					options={ranges}
+					presets={ranges}
+					{years}
 					onchange={onrange}
 				/>
 			{/if}

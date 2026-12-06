@@ -11,7 +11,7 @@ structured year-over-year comparisons, and a horizontal split bar.
 	import type { Saved } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import LeadColumn, { type LeadMetricRow } from './LeadColumn.svelte';
-	import { summarizeLead } from './lead.js';
+	import { priorPeriodLabel, summarizeLead } from './lead.js';
 
 	interface Props {
 		totals: Saved;
@@ -19,14 +19,29 @@ structured year-over-year comparisons, and a horizontal split bar.
 		currency: string;
 		/** Active period and concrete date span for the right-aligned header. */
 		range: string;
+		/** Optional date bounds so YoY popovers show the concrete prior-year span (`2025` / `2024–2025`). */
+		first?: string | null;
+		last?: string | null;
+		through?: string | null;
 		paidBack: string;
 		/** Whether `% of salary` metrics are enabled (from `scrooge.yaml`). */
 		salaryMetrics?: boolean;
 	}
 
-	let { totals, yearBefore, currency, range, paidBack, salaryMetrics = true }: Props = $props();
+	let {
+		totals,
+		yearBefore,
+		currency,
+		range,
+		first = null,
+		last = null,
+		through = null,
+		paidBack,
+		salaryMetrics = true
+	}: Props = $props();
 
 	const summary = $derived(summarizeLead(totals, yearBefore));
+	const priorLabel = $derived(priorPeriodLabel(first, last, through));
 	const showSalary = $derived(salaryMetrics && summary.hasSalary);
 	const hasPaidBack = $derived(approximate(paidBack) > 0);
 	const unit = $derived(currencySymbol(currency));
@@ -149,6 +164,7 @@ structured year-over-year comparisons, and a horizontal split bar.
 			label={t('cashflow.moneyIn')}
 			value={totals.income}
 			{currency}
+			{priorLabel}
 			change={summary.incomeChange}
 			rows={incomeRows}
 			notes={hasIncomeNotes ? incomeNotes : undefined}
@@ -158,6 +174,7 @@ structured year-over-year comparisons, and a horizontal split bar.
 			label={t('cashflow.spent')}
 			value={totals.spent}
 			{currency}
+			{priorLabel}
 			change={summary.spentChange}
 			rows={spentRows}
 			notes={hasPaidBack ? spentNotes : undefined}
@@ -167,6 +184,7 @@ structured year-over-year comparisons, and a horizontal split bar.
 			label={t(summary.deficit ? 'cashflow.deficit' : 'cashflow.saved')}
 			value={summary.savedMagnitude}
 			{currency}
+			{priorLabel}
 			valueClass={summary.deficit ? 'text-loss' : 'text-ink'}
 			change={summary.savedChange}
 			rows={savedRows}

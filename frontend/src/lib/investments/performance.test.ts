@@ -26,6 +26,7 @@ import {
 	plot,
 	rangeOf,
 	rangeOptions,
+	rangeYears,
 	resolvePointIndex,
 	resolveView,
 	twrPlot,
@@ -56,6 +57,8 @@ describe('the range', () => {
 			'1y',
 			'all'
 		]);
+		expect(rangeYears('2026-01-01', '2026-09-30')).toEqual([]);
+		expect(rangeYears('2022-03-01', '2026-09-30')).toEqual(['2025', '2024', '2023', '2022']);
 	});
 
 	it('is named after the figure it is of', () => {
@@ -563,6 +566,10 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 
 	it('wires PerformanceHero with TWR % / Absolute / Attribution modes, AccountsPicker, and fixed layout boxes', () => {
 		const heroSource = readFileSync(new URL('./PerformanceHero.svelte', import.meta.url), 'utf8');
+		const investmentsPageSource = readFileSync(
+			new URL('../../routes/investments/+page.svelte', import.meta.url),
+			'utf8'
+		);
 		const pickerSource = readFileSync(new URL('./BaselinePicker.svelte', import.meta.url), 'utf8');
 		const accountsPickerSource = readFileSync(
 			new URL('./AccountsPicker.svelte', import.meta.url),
@@ -577,6 +584,13 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain("t('investments.chartModeAbsolute')");
 		expect(heroSource).toContain("t('investments.chartModeAttribution')");
 		expect(heroSource).toContain('<AccountsPicker');
+		expect(heroSource).toContain('<RangePicker');
+		expect(investmentsPageSource).toContain('<RangePicker');
+		expect(investmentsPageSource).toContain('splitOfferedRanges(ranges)');
+		expect(investmentsPageSource).toContain(
+			'returns.rangeYears(perfHistoryFirst, perfHistoryLast)'
+		);
+		expect(investmentsPageSource).toContain('years={perfYears}');
 		expect(heroSource).toContain('<PerformanceChart');
 		expect(heroSource).toContain('<SeriesLegend');
 		expect(heroSource).toContain("t('investments.perfByHolding')");
@@ -752,6 +766,40 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(opposing).toContain('−500');
 		expect(opposing).toContain('bg-gain-soft text-gain');
 		expect(opposing).toContain('+4.2%');
+
+		// Past calendar year highlights in the Year selector; out-of-history year stays unhighlighted alongside the empty-period All CTA.
+		const pastYear = render(PerformanceHero, {
+			props: {
+				...commonProps,
+				range: '2023',
+				ranges: [
+					{ value: 'ytd', label: 'YTD' },
+					{ value: 'all', label: 'All' }
+				],
+				years: ['2025', '2024', '2023'],
+				selectedRange: '2023',
+				report: baseReport
+			}
+		}).body;
+		expect(pastYear).toContain('aria-label="Calendar year: 2023"');
+		expect(pastYear).toContain('border-brand/40 bg-brand-soft font-medium text-ink');
+
+		const beforeBroker = render(PerformanceHero, {
+			props: {
+				...commonProps,
+				range: '2020',
+				ranges: [
+					{ value: 'ytd', label: 'YTD' },
+					{ value: 'all', label: 'All' }
+				],
+				years: ['2025', '2024'],
+				selectedRange: '',
+				report: { ...baseReport, totals: null, series: [] }
+			}
+		}).body;
+		expect(beforeBroker).toContain('Nothing to show for this period');
+		expect(beforeBroker).toContain('aria-label="Calendar year"');
+		expect(beforeBroker).not.toContain('border-brand/40 bg-brand-soft');
 	});
 
 	it('renders PerformancePending hero skeleton matching HeroHeader and PerformanceChart keyboard scrubber', () => {

@@ -21,7 +21,7 @@ import {
 	signedPercent
 } from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
-import { daysBack, rangeOptions } from '#lib/overview/range.js';
+import { daysBack, rangeOptions, rangeYears } from '#lib/overview/range.js';
 import { isYearRange, parseRange, type Range } from '#lib/period.js';
 import type {
 	Amount,
@@ -33,7 +33,7 @@ import type {
 } from '#lib/types.js';
 import { baselineLabel } from './baselines.js';
 
-export { rangeOptions, type Range };
+export { rangeOptions, rangeYears, type Range };
 
 export type InvestmentsView = 'holdings' | 'payouts';
 

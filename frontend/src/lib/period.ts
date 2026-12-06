@@ -1,7 +1,7 @@
 // The period a page is looked at over, by the same names on every page (`range` in the
-// address: 1m, 6m, ytd, 1y, <year>, all). Overview, Investments Performance, Accounts,
-// and Payouts offer the base presets (1M, 6M, YTD, 1Y, and All when history reaches
-// before the current year); Cash Flow also includes explicit past calendar years.
+// address: 1m, 6m, ytd, 1y, <year>, all). Primary views offer the base presets (1M, 6M,
+// YTD, 1Y, and All when history reaches before the current year) alongside a Year selector
+// unlocking every earlier calendar year in reverse chronological order.
 
 import { t } from './i18n/index.svelte.js';
 import type { Day, OfferedRange } from './types.js';
@@ -66,6 +66,46 @@ export function standardRangeOptions(earliest: Day | null, last: Day | null): Ra
 		options.push({ value: 'all', label: t('range.all') });
 	}
 	return options;
+}
+
+/** Past calendar years covered by `earliest..last` in reverse chronological order
+ * (`lastYear - 1` down to `startYear`); empty when history fits inside a single year or
+ * bounds are missing. */
+export function pastYears(earliest: Day | null, last: Day | null): YearRange[] {
+	if (!earliest || !last) return [];
+	const startYear = Number(earliest.slice(0, 4));
+	const lastYear = Number(last.slice(0, 4));
+	if (!Number.isFinite(startYear) || !Number.isFinite(lastYear) || startYear >= lastYear) {
+		return [];
+	}
+	const years: YearRange[] = [];
+	for (let year = lastYear - 1; year >= startYear; year--) {
+		years.push(`${year}` as YearRange);
+	}
+	return years;
+}
+
+export interface SplitOfferedRanges {
+	presets: { value: string; label: string }[];
+	years: YearRange[];
+}
+
+/** Split API-offered ranges into localized preset pills (`1M`, `6M`, `YTD`, `1Y`, `All`) and
+ * reverse-chronological past calendar years for `RangePicker`. */
+export function splitOfferedRanges(ranges: readonly OfferedRange[]): SplitOfferedRanges {
+	const presets: { value: string; label: string }[] = [];
+	const years: YearRange[] = [];
+	for (const item of ranges) {
+		if (isYearRange(item.key)) {
+			years.push(item.key);
+			continue;
+		}
+		const normalized = item.key.trim().toLowerCase();
+		const label = isRange(normalized) ? rangePillText(normalized) : item.label;
+		presets.push({ value: item.key, label });
+	}
+	years.sort((a, b) => Number(b) - Number(a));
+	return { presets, years };
 }
 
 /** Resolve an asked range against the offered presets and active history `earliest..last`:

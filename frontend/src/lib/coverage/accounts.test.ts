@@ -300,12 +300,15 @@ describe('Coverage timeframe presets', () => {
 		'utf8'
 	);
 
-	it('uses standardRangeOptions and resolveRange so year deep links work without year pills', () => {
+	it('uses RangePicker with standardRangeOptions, pastYears, and resolveRange to unlock past calendar years', () => {
+		expect(coverageSource).toContain("import RangePicker from '#lib/ui/RangePicker.svelte';");
 		expect(coverageSource).toContain('standardRangeOptions(earliest, today)');
+		expect(coverageSource).toContain('pastYears(earliest, today)');
 		expect(coverageSource).toContain("resolveRange(askedRange, ranges, '1y', earliest, today)");
 		expect(coverageSource).toContain(
-			"ranges.some((option) => option.value === range) ? range : ''"
+			'ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)'
 		);
+		expect(coverageSource).toContain('<RangePicker');
 		expect(coverageSource).toContain('value={selectedRange}');
 	});
 
