@@ -1991,6 +1991,281 @@ def cmd_capture_media(args: argparse.Namespace, config: dict[str, Any]) -> dict[
     )
 
 
+AUTO_MERGE_METHODS = frozenset({"squash", "merge", "rebase"})
+CHECK_PASS_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+CHECK_FAIL_CONCLUSIONS = frozenset(
+    {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
+)
+PR_URL_NUM_RE = re.compile(r"/pull/(\d+)(?:/|$)")
+FACTORY_BRANCH_ISSUE_RE = re.compile(r"issue-(\d+)")
+
+
+def parse_pr_number(pr_url: str) -> int | None:
+    match = PR_URL_NUM_RE.search(pr_url.strip())
+    return int(match.group(1)) if match else None
+
+
+def evaluate_pr_checks(rollup: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """Summarize GitHub `statusCheckRollup` entries as (state, check_names).
+
+    Returns one of:
+    - ("failed", failed_names)   if any check failed or was cancelled
+    - ("pending", pending_names) if any check is still queued/running
+    - ("passed", passed_names)   if all checks completed cleanly and >=1 succeeded
+    - ("none", [])               if no checks have registered yet (or all were skipped)
+    """
+    if not rollup:
+        return "none", []
+
+    failed: list[str] = []
+    pending: list[str] = []
+    succeeded: list[str] = []
+
+    for entry in rollup:
+        if "status" in entry:
+            name = str(entry.get("name") or "check")
+            status = str(entry.get("status") or "").upper()
+            conclusion = str(entry.get("conclusion") or "").upper()
+            if status != "COMPLETED":
+                pending.append(name)
+            elif conclusion == "SUCCESS":
+                succeeded.append(name)
+            elif conclusion in CHECK_PASS_CONCLUSIONS:
+                continue
+            else:
+                failed.append(name)
+        else:
+            name = str(entry.get("context") or entry.get("name") or "status")
+            state = str(entry.get("state") or "").upper()
+            if state in {"PENDING", "EXPECTED", ""}:
+                pending.append(name)
+            elif state == "SUCCESS":
+                succeeded.append(name)
+            else:
+                failed.append(name)
+
+    if failed:
+        return "failed", failed
+    if pending:
+        return "pending", pending
+    if succeeded:
+        return "passed", succeeded
+    return "none", []
+
+
+def _merge_flag(config: dict[str, Any]) -> str:
+    method = str(config.get("auto_merge_method", "squash")).lower()
+    if method not in AUTO_MERGE_METHODS:
+        raise FactoryError(f"Unsupported auto_merge_method {method!r}; expected one of {sorted(AUTO_MERGE_METHODS)}")
+    return f"--{method}"
+
+
+def schedule_auto_merge(
+    *,
+    repo: str,
+    pr_num: int,
+    base_branch: str,
+    status: str,
+    workspace: Path,
+    config_path: Path,
+    config: dict[str, Any],
+    issue_num: int | None = None,
+    no_auto_merge: bool = False,
+) -> dict[str, Any]:
+    """Enable GitHub native auto-merge, or spawn a detached background CI watcher.
+
+    Strictly refuses non-approved PRs or stacked PRs targeting non-base branches.
+    """
+    if no_auto_merge or not config.get("auto_merge", False):
+        return {"enabled": False, "state": "disabled"}
+    if status != "approved":
+        return {"enabled": False, "state": "skipped", "reason": f"status is {status!r}"}
+    target_base = str(config.get("base_branch", "main"))
+    if base_branch != target_base:
+        return {
+            "enabled": False,
+            "state": "skipped",
+            "reason": f"stacked PR targets {base_branch!r}, not {target_base!r}",
+        }
+
+    state_dir = resolve_state_dir(workspace)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    flag = _merge_flag(config)
+
+    # Tier 1: GitHub native auto-merge (runs entirely on GitHub; zero local process).
+    native = run_cmd(
+        ["gh", "pr", "merge", str(pr_num), "--repo", repo, "--auto", flag, "--delete-branch"],
+        cwd=state_dir,
+        check=False,
+    )
+    if native.returncode == 0:
+        return {"enabled": True, "mode": "github_auto", "state": "enabled", "pr": pr_num}
+
+    # Tier 2: Detached background watcher that waits for CI checks to pass, then merges.
+    logs_dir = state_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log_path = logs_dir / f"auto-merge-pr-{pr_num}.log"
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--workspace",
+        str(workspace),
+        "--config",
+        str(config_path),
+        "auto-merge",
+        "--pr",
+        str(pr_num),
+        "--wait",
+    ]
+    if issue_num is not None:
+        cmd.extend(["--issue", str(issue_num)])
+    with log_path.open("a", encoding="utf-8") as log_fh:
+        log_fh.write(f"\n=== [{utc_now_iso()}] Starting background auto-merge watcher for PR #{pr_num} ===\n")
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(state_dir),
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    return {
+        "enabled": True,
+        "mode": "background_watcher",
+        "state": "watching",
+        "pr": pr_num,
+        "pid": proc.pid,
+        "log": str(log_path),
+    }
+
+
+def watch_and_merge_pr(
+    *,
+    repo: str,
+    pr_num: int,
+    state_dir: Path,
+    config: dict[str, Any],
+    wait: bool = False,
+    issue_num: int | None = None,
+) -> dict[str, Any]:
+    """Check CI on `pr_num` (optionally polling until done) and merge only if all checks pass."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    flag = _merge_flag(config)
+    target_base = str(config.get("base_branch", "main"))
+    timeout_sec = int(config.get("auto_merge_timeout_sec", 1800))
+    poll_sec = max(1, int(config.get("auto_merge_poll_sec", 15)))
+    grace_sec = int(config.get("auto_merge_grace_sec", 120))
+    started = time.monotonic()
+
+    while True:
+        pr = gh_json(
+            [
+                "pr",
+                "view",
+                str(pr_num),
+                "--repo",
+                repo,
+                "--json",
+                "state,isDraft,baseRefName,headRefOid,mergeable,statusCheckRollup",
+            ],
+            cwd=state_dir,
+        )
+        pr_state = str(pr.get("state") or "").upper()
+        if pr_state != "OPEN":
+            return {"ok": True, "state": "already_closed", "pr": pr_num, "pr_state": pr_state}
+        if pr.get("isDraft"):
+            return {"ok": False, "state": "draft", "pr": pr_num, "reason": "PR is a draft"}
+        base_ref = str(pr.get("baseRefName") or "")
+        if base_ref != target_base:
+            return {
+                "ok": False,
+                "state": "wrong_base",
+                "pr": pr_num,
+                "reason": f"PR targets {base_ref!r}, expected {target_base!r}",
+            }
+
+        rollup = pr.get("statusCheckRollup") or []
+        check_state, names = evaluate_pr_checks(rollup)
+
+        if check_state == "failed":
+            return {"ok": False, "state": "checks_failed", "pr": pr_num, "failed": names}
+
+        if check_state == "passed":
+            if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
+                return {"ok": False, "state": "conflicting", "pr": pr_num}
+            proc = run_cmd(
+                ["gh", "pr", "merge", str(pr_num), "--repo", repo, flag, "--delete-branch"],
+                cwd=state_dir,
+                check=False,
+            )
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout).strip()
+                return {"ok": False, "state": "merge_failed", "pr": pr_num, "error": detail}
+            if issue_num is not None:
+                needs_review = config["labels"]["needs_review"]["name"]
+                try:
+                    _apply_label_transition(repo, issue_num, [], [needs_review])
+                except FactoryError:
+                    pass  # merge already succeeded; label cleanup is best-effort
+            return {
+                "ok": True,
+                "state": "merged",
+                "pr": pr_num,
+                "method": flag.lstrip("-"),
+                "checks": names,
+            }
+
+        if not wait:
+            return {"ok": False, "state": check_state, "pr": pr_num, "checks": names}
+
+        elapsed = time.monotonic() - started
+        if check_state == "none" and elapsed >= grace_sec:
+            return {
+                "ok": False,
+                "state": "no_checks_appeared",
+                "pr": pr_num,
+                "reason": f"No CI checks registered after {int(elapsed)}s; refusing to merge unchecked PR",
+            }
+        if elapsed >= timeout_sec:
+            return {"ok": False, "state": "timed_out", "pr": pr_num, "checks": names}
+        time.sleep(poll_sec)
+
+
+def cmd_auto_merge(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    workspace = Path(args.workspace).resolve()
+    config_path = Path(args.config).resolve()
+    state_dir = resolve_state_dir(workspace)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    repo = config["repo"]
+    pr_num = int(args.pr)
+    issue_num = int(args.issue) if getattr(args, "issue", None) is not None else None
+    if getattr(args, "background", False):
+        pr = gh_json(
+            ["pr", "view", str(pr_num), "--repo", repo, "--json", "isDraft,baseRefName"],
+            cwd=state_dir,
+        )
+        status = "blocked" if pr.get("isDraft") else "approved"
+        outcome = schedule_auto_merge(
+            repo=repo,
+            pr_num=pr_num,
+            base_branch=str(pr.get("baseRefName") or ""),
+            status=status,
+            workspace=workspace,
+            config_path=config_path,
+            config={**config, "auto_merge": True},
+            issue_num=issue_num,
+        )
+        return {"ok": bool(outcome.get("enabled")), **outcome}
+    return watch_and_merge_pr(
+        repo=repo,
+        pr_num=pr_num,
+        state_dir=state_dir,
+        config=config,
+        wait=bool(getattr(args, "wait", False)),
+        issue_num=issue_num,
+    )
+
+
 def cmd_publish_pr(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     workspace = Path(args.workspace).resolve()
     main_repo = resolve_main_repo(workspace)
@@ -2089,6 +2364,7 @@ def cmd_publish_pr(args: argparse.Namespace, config: dict[str, Any]) -> dict[str
         if status != "approved":
             create_cmd.append("--draft")
         pr_url = run_cmd(create_cmd, cwd=clone_dir).stdout.strip()
+        pr_num = parse_pr_number(pr_url) or 0
 
     target_state = "needs_review" if status == "approved" else "blocked"
     add, remove = compute_label_delta(target_state, config)
@@ -2103,10 +2379,32 @@ def cmd_publish_pr(args: argparse.Namespace, config: dict[str, Any]) -> dict[str
         )
         run_cmd(["gh", "issue", "comment", str(issue["number"]), "--repo", repo, "--body", diag_comment])
 
-    return {"ok": True, "status": status, "pr_url": pr_url, "label_state": target_state}
+    auto_merge: dict[str, Any] = {"enabled": False, "state": "skipped"}
+    if pr_num:
+        auto_merge = schedule_auto_merge(
+            repo=repo,
+            pr_num=pr_num,
+            base_branch=str(packet.get("base_branch") or config["base_branch"]),
+            status=status,
+            workspace=workspace,
+            config_path=Path(args.config).resolve(),
+            config=config,
+            issue_num=int(issue["number"]),
+            no_auto_merge=bool(getattr(args, "no_auto_merge", False)),
+        )
+
+    return {
+        "ok": True,
+        "status": status,
+        "pr": pr_num,
+        "pr_url": pr_url,
+        "label_state": target_state,
+        "auto_merge": auto_merge,
+    }
 
 
 def cmd_publish_respond(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    workspace = Path(args.workspace).resolve()
     run_dir = Path(args.run_dir).resolve()
     packet = json.loads((run_dir / "pr_packet.json").read_text(encoding="utf-8"))
     result = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
@@ -2115,6 +2413,7 @@ def cmd_publish_respond(args: argparse.Namespace, config: dict[str, Any]) -> dic
     pr_num = int(packet["pr"]["number"])
     branch = packet["branch"]
     marker = config["comment_marker"]
+    status = result.get("status", "blocked")
 
     run_cmd(["git", "push", "origin", branch], cwd=clone_dir)
 
@@ -2125,14 +2424,28 @@ def cmd_publish_respond(args: argparse.Namespace, config: dict[str, Any]) -> dic
         lines.append("**Addressed items:**")
         for item in replies:
             lines.append(f"- {item}")
-    if result.get("status") != "approved":
+    if status != "approved":
         lines.append("")
         lines.append("**Status:** Blocked after retry budget; human guidance needed.")
         for d in result.get("blocking_diagnostics") or []:
             lines.append(f"- {d}")
 
     run_cmd(["gh", "pr", "comment", str(pr_num), "--repo", repo, "--body", "\n".join(lines) + "\n"])
-    return {"ok": True, "pr": pr_num, "status": result.get("status", "blocked")}
+
+    match = FACTORY_BRANCH_ISSUE_RE.search(branch)
+    issue_num = int(match.group(1)) if match else None
+    auto_merge = schedule_auto_merge(
+        repo=repo,
+        pr_num=pr_num,
+        base_branch=str(packet["pr"].get("baseRefName") or config["base_branch"]),
+        status=status,
+        workspace=workspace,
+        config_path=Path(args.config).resolve(),
+        config=config,
+        issue_num=issue_num,
+        no_auto_merge=bool(getattr(args, "no_auto_merge", False)),
+    )
+    return {"ok": True, "pr": pr_num, "status": status, "auto_merge": auto_merge}
 
 
 def cmd_prepare_wave(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
@@ -2170,7 +2483,12 @@ def cmd_publish_wave(args: argparse.Namespace, config: dict[str, Any]) -> dict[s
     published: list[dict[str, Any]] = []
     for issue_num in args.issues:
         run_dir = state_dir / "runs" / f"issue-{issue_num}"
-        pub_args = argparse.Namespace(workspace=args.workspace, config=args.config, run_dir=str(run_dir))
+        pub_args = argparse.Namespace(
+            workspace=args.workspace,
+            config=args.config,
+            run_dir=str(run_dir),
+            no_auto_merge=bool(getattr(args, "no_auto_merge", False)),
+        )
         pub = cmd_publish_pr(pub_args, config)
         cl_args = argparse.Namespace(workspace=args.workspace, config=args.config, issue=issue_num, run_dir=None)
         cl = cmd_cleanup_run(cl_args, config)
@@ -2267,8 +2585,9 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--issue", type=int, required=True)
     pp.add_argument("--file", required=True)
 
-    pub = sub.add_parser("publish-pr", help="Push branch, open/update PR, and transition labels")
+    pub = sub.add_parser("publish-pr", help="Push branch, open/update PR, transition labels, and schedule auto-merge")
     pub.add_argument("--run-dir", required=True)
+    pub.add_argument("--no-auto-merge", action="store_true", help="Leave PR open for manual merge")
 
     cm = sub.add_parser("capture-media", help="Capture PR screenshot & interaction GIF via Playwright against make dev-db")
     cm.add_argument("--run-dir", default=None)
@@ -2279,8 +2598,15 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--prefix", default="after")
     cm.add_argument("--no-upload", action="store_true")
 
-    pubr = sub.add_parser("publish-respond", help="Push PR fix commits and post response comment")
+    pubr = sub.add_parser("publish-respond", help="Push PR fix commits, post response comment, and schedule auto-merge")
     pubr.add_argument("--run-dir", required=True)
+    pubr.add_argument("--no-auto-merge", action="store_true", help="Leave PR open for manual merge")
+
+    am = sub.add_parser("auto-merge", help="Merge an approved PR once CI checks pass (optionally in background)")
+    am.add_argument("--pr", type=int, required=True)
+    am.add_argument("--issue", type=int, default=None, help="Linked issue number whose factory:needs-review label to clear on merge")
+    am.add_argument("--wait", action="store_true", help="Poll CI checks until green, then squash-merge")
+    am.add_argument("--background", action="store_true", help="Enable GitHub native auto-merge or spawn a detached background watcher")
 
     cl = sub.add_parser("cleanup-run", help="Archive run summary and remove temporary clone")
     cl.add_argument("--issue", type=int)
@@ -2293,6 +2619,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pubw = sub.add_parser("publish-wave", help="Publish PRs and clean up clones for a wave in one command")
     pubw.add_argument("issues", nargs="+", type=int)
+    pubw.add_argument("--no-auto-merge", action="store_true", help="Leave wave PRs open for manual merge")
 
     ext = sub.add_parser("run-external-stage", help="Run a stage through an external CLI adapter")
     ext.add_argument("--adapter", required=True)
@@ -2327,6 +2654,7 @@ def main(argv: list[str] | None = None) -> int:
         "publish-pr": cmd_publish_pr,
         "capture-media": cmd_capture_media,
         "publish-respond": cmd_publish_respond,
+        "auto-merge": cmd_auto_merge,
         "prepare-wave": cmd_prepare_wave,
         "publish-wave": cmd_publish_wave,
         "cleanup-run": cmd_cleanup_run,

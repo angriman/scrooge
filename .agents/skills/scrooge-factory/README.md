@@ -17,7 +17,7 @@ The factory enforces a strict **3-phase boundary**:
    - **3 independent zero-memory reviewers:** `spec` (`flash`), `invariant` (`pro`), and `privacy` (`flash`) review the git diff independently from scratch. Any blocking finding triggers an automated fix cycle (up to `max_fix_cycles: 3`).
 3. **Phase 3 — Visual Preview & Publish (parent chat):**
    - For approved PRs touching `frontend/`, builds synthetic `make dev-db`, runs headless Playwright + optional `ffmpeg` (`scripts/capture_media.mjs`) to capture a 2× retina `after.png` (plus Before/After comparison when reproduced and a smooth 12fps cursor-tracked `interaction.gif` when interactions changed), uploads assets to an auto-pruned orphan `pr-media` branch, and embeds them inline under `## Visual Preview`.
-   - Pushes the branch, opens a Ready PR (or Draft PR if blocked), transitions labels (`factory:needs-review` or `factory:blocked`), and cleans up the clone. **Humans always merge.**
+   - Pushes the branch, opens a Ready PR (or Draft PR if blocked), transitions labels (`factory:needs-review` or `factory:blocked`), schedules background squash-merge once GitHub CI passes for approved PRs targeting `main` (preferring GitHub native auto-merge and falling back to a detached background CI watcher under `.agents/state/scrooge-factory/logs/`), and cleans up the clone.
 
 ## Prerequisites
 
@@ -64,6 +64,7 @@ Edit [config.json](./config.json) to tune behavior:
 
 - `max_parallel_issues`: Max concurrent issues per wave (default `3`).
 - `max_fix_cycles`: Max implementer <-> reviewer retry cycles before opening a Draft PR (default `3`).
+- `auto_merge` / `auto_merge_method` / `auto_merge_timeout_sec` / `auto_merge_poll_sec` / `auto_merge_grace_sec`: Controls automatic background squash-merge after CI passes on approved PRs targeting `main` (default `true`, `"squash"`, 30m timeout, 15s poll, 120s grace for CI registration). Pass `--no-auto-merge` to `publish-pr`/`publish-wave`/`publish-respond` for one-off manual review, or run `factory_ctl.py auto-merge --pr <N> --background` directly.
 - `pr_media_enabled` / `pr_media_branch` / `pr_media_keep`: Controls automatic Playwright visual previews (stored on orphan branch `pr-media`, pruned to newest `30` issues).
 - `stages`: Per-stage engine and model (`inherit`, `pro`, `flash`). Every stage defaults to native Antigravity (`"engine": "antigravity"`), and any stage can be switched to an external CLI (`claude`, `codex`, `gemini`) via `external_cli_adapters`.
 

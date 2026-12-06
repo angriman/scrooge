@@ -35,7 +35,13 @@ Let `SKILL_DIR` be the absolute directory containing this `SKILL.md`, and
    (clones, work packets, logs, Playwright tools) is strictly git-ignored and
    blocked by `verify-diff`. Never stage or push factory state, logs, or other
    local `.agents/` files.
-3. **Human always merges**: Never merge a PR (`gh pr merge` is forbidden).
+3. **Autosubmit only after green CI**: Never merge a PR inside `run_workflow` (Phase 2),
+   never merge Draft/blocked PRs or stacked PRs targeting non-`main` branches, and never
+   merge without passing CI checks. In Phase 3 (`publish-pr` / `publish-respond`), when
+   `auto_merge: true` in `config.json`, `factory_ctl.py` automatically schedules background
+   squash-merge once CI passes (preferring GitHub native `--auto`, falling back to a detached
+   background watcher logged under `.agents/state/scrooge-factory/logs/auto-merge-pr-<N>.log`).
+   Pass `--no-auto-merge` to leave a PR open for manual merge.
 4. **3-phase boundary**: Never call `gh` or push/fetch remotes inside a
    `run_workflow` script. All GitHub API calls and remote `git` fetches/pushes
    happen in Phase 1 and Phase 3 from the parent chat turn.
@@ -89,7 +95,7 @@ Full autonomous pipeline: **(Automatic DAG when 2+ issues)** -> **Conditional Mi
 3. **Phase 3 (Visual Preview + Publish)**:
    - Run `$CTL publish-pr --run-dir <run_dir>` (or `publish-wave` for multi-issue batches):
      - For approved PRs touching `frontend/`, automatically builds synthetic `make dev-db`, runs Playwright + `ffmpeg` (`scripts/capture_media.mjs`) to capture a 2× retina `after.png` and (when `media_plan.needs_video` is true) a smooth cursor-tracked `interaction.gif`, uploads them to the auto-pruned orphan `pr-media` branch, and embeds them inline under `## Visual Preview` in the PR description.
-     - Pushes the branch, creates/updates the Ready PR (or Draft PR if `blocked`), and updates issue labels (`factory:needs-review` or `factory:blocked`).
+     - Pushes the branch, creates/updates the Ready PR (or Draft PR if `blocked`), updates issue labels (`factory:needs-review` or `factory:blocked`), and schedules background auto-merge after CI for approved PRs targeting `main` (unless `--no-auto-merge` or `auto_merge: false`).
    - Run `$CTL cleanup-run --issue <N>`.
 
 #### Multiple issues (`factory run #A #B ...` or `factory drain [--max K]`):
@@ -121,7 +127,7 @@ Address human PR review comments and/or failed GitHub Actions checks on open fac
    - Call `run_workflow(ScriptPath="$SKILL_DIR/workflows/respond_workflow.py", Description="Address PR feedback & CI", Args={"packet_paths": [...], "skill_dir": "$SKILL_DIR"})`.
 3. **Phase 3 (Verify UI if touched + Push & Reply)**:
    - If `status == "approved"` and `needs_browser_smoke == true`: follow [browser-smoke.md](./references/browser-smoke.md).
-   - Run `$CTL publish-respond --run-dir <run_dir>` (pushes new commits, posts structured summary comment replying to each addressed thread/CI check, keeps `factory:needs-review` or transitions to `factory:blocked`).
+   - Run `$CTL publish-respond --run-dir <run_dir>` (pushes new commits, posts structured summary comment replying to each addressed thread/CI check, keeps `factory:needs-review` or transitions to `factory:blocked`, and schedules background auto-merge after CI when `status == "approved"` and the PR targets `main`).
    - Run `$CTL cleanup-run --run-dir <run_dir>`.
 
 ### `factory audit [focus]`
