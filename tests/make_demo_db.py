@@ -11,13 +11,14 @@ synthetic statements are written under `to_import/<owner>/`, chained onto the co
 and open positions, for testing the import flow.
 
 Lukas has a Migros EUR account his salary is paid into, Revolut for his card, a multi-currency
-Wise account (EUR and USD) for travel and foreign spending, and an IBKR account that buys a world
-ETF in euros every month plus European and US stocks, a mix of invented option strategies (naked
-puts, put and call credit spreads, 1x2 ratio spreads, covered calls, and multi-month LEAPS), EUR
-credit interest, and USD margin borrowing with debit interest; Anna has her own Migros EUR and
-Revolut accounts and a finpension 3a she pays into every month. Each half of the rent goes from
-each person's bank account. Every name, amount and price is invented: the closes and rates are
-random walks, the same on every run (`SEED`), and nothing connects (D9).
+Wise account (CHF and EUR, with CHF-to-EUR conversions) for Swiss and European travel spending, and
+an IBKR account that buys a world ETF in euros every month plus European and US stocks, a mix of
+invented option strategies (naked puts, put and call credit spreads, 1x2 ratio spreads, covered
+calls, and multi-month LEAPS), EUR credit interest, and USD margin borrowing with debit interest;
+Anna has her own Migros EUR and Revolut accounts and a finpension 3a she pays into every month.
+Each half of the rent goes from each person's bank account. Every name, amount and price is
+invented: the closes and rates are random walks, the same on every run (`SEED`), and nothing
+connects (D9).
 
 Like `make dev-db`, only a folder this script made is ever emptied, and never the real
 database's.
@@ -103,7 +104,6 @@ RULES = """rules:
   - {match: 'MOBILHAUS', category: Household}
   - {match: 'TECHNIKUM', category: Electronics}
   - {match: 'FINPENSION', category: Own transfer, kind: transfer}
-  - {match: 'WISE EUROPE', category: Own transfer, kind: transfer}
 """
 # Closes in the instrument's currency on the first day, and their yearly drift and volatility.
 STOCKS = {
@@ -333,7 +333,7 @@ def _statements(
         bucket: dict[str, list[Path]], root: str, idx: int, start: date, end: date
     ) -> None:
         lukas.month(start, end, invest=Decimal(900))
-        wise.month(start, end, lukas.bank)
+        wise.month(start, end)
         anna.month(start, end, pension=Decimal(220))
         pension.month(start, end, Decimal(205))
         write(bucket, root, "Lukas", f"Migros {start:%Y-%m}.csv", lukas.bank.statement(start, end))
@@ -350,8 +350,8 @@ def _statements(
     for idx, (start, end) in enumerate(all_months[:MONTHS]):
         write_month(committed, "statements", idx, start, end)
     write(committed, "statements", "Lukas", "Revolut.tsv", lukas.card.statement())
+    write(committed, "statements", "Lukas", "Wise CHF.csv", wise.chf.statement())
     write(committed, "statements", "Lukas", "Wise EUR.csv", wise.eur.statement())
-    write(committed, "statements", "Lukas", "Wise USD.csv", wise.usd.statement())
     write(committed, "statements", "Anna", "Revolut.tsv", anna.card.statement())
     write(committed, "statements", "Anna", "finpension.tsv", pension.statement())
     if scans:
@@ -360,7 +360,7 @@ def _statements(
             shutil.copy(FIXTURES / source / "certificate.pdf", path)
             committed["Anna"].append(path)
 
-    marks = [len(lukas.card.rows), len(anna.card.rows), len(wise.eur.rows), len(wise.usd.rows)]
+    marks = [len(lukas.card.rows), len(anna.card.rows), len(wise.chf.rows), len(wise.eur.rows)]
     for idx, (start, end) in enumerate(all_months[MONTHS:], start=MONTHS):
         write_month(pending, TO_IMPORT, idx, start, end)
         write(
@@ -374,12 +374,12 @@ def _statements(
             pending, TO_IMPORT, "Anna", f"Revolut {start:%Y-%m}.tsv", anna.card.statement(marks[1])
         )
         write(
-            pending, TO_IMPORT, "Lukas", f"Wise EUR {start:%Y-%m}.csv", wise.eur.statement(marks[2])
+            pending, TO_IMPORT, "Lukas", f"Wise CHF {start:%Y-%m}.csv", wise.chf.statement(marks[2])
         )
         write(
-            pending, TO_IMPORT, "Lukas", f"Wise USD {start:%Y-%m}.csv", wise.usd.statement(marks[3])
+            pending, TO_IMPORT, "Lukas", f"Wise EUR {start:%Y-%m}.csv", wise.eur.statement(marks[3])
         )
-        marks = [len(lukas.card.rows), len(anna.card.rows), len(wise.eur.rows), len(wise.usd.rows)]
+        marks = [len(lukas.card.rows), len(anna.card.rows), len(wise.chf.rows), len(wise.eur.rows)]
     write(pending, TO_IMPORT, "Anna", "finpension.tsv", pension.statement())
     return committed, pending
 
@@ -481,16 +481,16 @@ _WISE_HEADER = (
     'Attachment,Note,"Total fees","Exchange To Amount","Transaction Type",'
     '"Transaction Details Type"'
 )
+_WISE_CHF_SHOPS = (
+    ("Cafe Lindenhof", 2, 6.5),
+    ("ALPENBAHN", 1, 28),
+    ("Apotheke am Platz", 0.5, 22),
+)
 _WISE_EUR_SHOPS = (
     ("Supermercato Alpina", 1, 38),
-    ("Cafe Lindenhof", 2, 6.5),
     ("Osteria del Corso", 1, 44),
     ("Carburanti Nord", 0.6, 52),
     ("Autostrada Pedaggio", 0.6, 14),
-)
-_WISE_USD_SHOPS = (
-    ("Coffee Roasters Bay", 1, 7.5),
-    ("Listenly", 1, 11.99),
 )
 
 
@@ -656,43 +656,42 @@ class WiseBalance:
 
 @dataclass(slots=True)
 class WiseAccount:
-    """Lukas's multi-currency Wise account (EUR and USD pockets), topped up from Migros."""
+    """Lukas's multi-currency Wise account (CHF and EUR pockets) with CHF-to-EUR conversions."""
 
     holder: str
     draw: random.Random
     market: Market
+    chf: WiseBalance = field(init=False)
     eur: WiseBalance = field(init=False)
-    usd: WiseBalance = field(init=False)
     conv_seq: int = 5000000
 
     def __post_init__(self) -> None:
-        self.eur = WiseBalance("EUR", self.holder, self.draw, Decimal("1350.00"))
-        self.usd = WiseBalance("USD", self.holder, self.draw, Decimal("420.00"))
+        self.chf = WiseBalance("CHF", self.holder, self.draw, Decimal("1850.00"))
+        self.eur = WiseBalance("EUR", self.holder, self.draw, Decimal("950.00"))
 
     def _times(self, often: float) -> int:
         whole = int(often)
         return whole + (self.draw.random() < often - whole)
 
-    def _fund_eur(self, day: date, needed: Decimal, bank: Bank) -> None:
-        if self.eur.balance >= needed + 250:
+    def _fund_chf(self, day: date, needed: Decimal) -> None:
+        if self.chf.balance >= needed + 300:
             return
-        top_up = Decimal(400) * (1 + int((needed + 250 - self.eur.balance) // 400))
-        self.eur.top_up(day, top_up)
-        bank.book(day, "Wise Europe SA, Rue du Trône 100, 1050 Brussels", -top_up, "Wise top-up")
+        top_up = Decimal(500) * (1 + int((needed + 300 - self.chf.balance) // 500))
+        self.chf.top_up(day, top_up)
 
-    def _convert_eur_to_usd(self, day: date, gross_eur: Decimal, bank: Bank) -> None:
-        self._fund_eur(day, gross_eur, bank)
-        fee = Decimal("0.60")
-        net_eur = gross_eur - fee
-        rate = (self.market.rate("EUR", day) / self.market.rate("USD", day)).quantize(
+    def _convert_chf_to_eur(self, day: date, gross_chf: Decimal) -> None:
+        self._fund_chf(day, gross_chf)
+        fee = Decimal("0.65")
+        net_chf = gross_chf - fee
+        rate = (Decimal(1) / self.market.rate("EUR", day)).quantize(
             Decimal("0.0001"), ROUND_HALF_UP
         )
-        usd_amount = (net_eur * rate).quantize(CENT, ROUND_HALF_UP)
+        eur_amount = (net_chf * rate).quantize(CENT, ROUND_HALF_UP)
         self.conv_seq += 1
         row_id = f"CONVERSION-{self.conv_seq}"
-        fx = ("EUR", "USD", rate, usd_amount)
-        self.eur.convert(day, row_id, -gross_eur, fee, fx)
-        self.usd.convert(day, row_id, usd_amount, Decimal("0.00"), fx)
+        fx = ("CHF", "EUR", rate, eur_amount)
+        self.chf.convert(day, row_id, -gross_chf, fee, fx)
+        self.eur.convert(day, row_id, eur_amount, Decimal("0.00"), fx)
 
     def _plan_month(self, start: date, end: date) -> list[tuple[date, int, str, str, Decimal]]:
         draw, days = self.draw, (end - start).days + 1
@@ -700,64 +699,61 @@ class WiseAccount:
             (
                 start + timedelta(days=draw.randrange(days)),
                 1,
+                "chf_card",
+                shop,
+                _eur(draw.uniform(0.8, 1.2) * t),
+            )
+            for shop, often, t in _WISE_CHF_SHOPS
+            for _ in range(self._times(often))
+        ]
+        events.append((start.replace(day=11), 0, "fx", "", Decimal("250.00")))
+        events.extend(
+            (
+                start + timedelta(days=draw.randrange(days)),
+                2,
                 "eur_card",
                 shop,
                 _eur(draw.uniform(0.7, 1.3) * t),
             )
             for shop, often, t in _WISE_EUR_SHOPS
             for _ in range(self._times(often))
-        ]
+        )
         if start.month % 4 == 2:
             stay = start.replace(day=14)
-            events.append((stay, 2, "hotel_stay", "Hotel Seeblick", Decimal("165.00")))
+            events.append((stay, 3, "hotel_stay", "Hotel Seeblick", Decimal("165.00")))
             events.append(
-                (stay + timedelta(days=2), 2, "hotel_release", "Hotel Seeblick", Decimal("100.00"))
+                (stay + timedelta(days=2), 3, "hotel_release", "Hotel Seeblick", Decimal("100.00"))
             )
         if start.month % 3 == 0:
-            events.append((start.replace(day=18), 3, "atm", "Atm Bahnhof", Decimal("50.00")))
-        if start.month % 3 == 1:
-            events.append((start.replace(day=11), 0, "fx", "", Decimal("140.00")))
-        events.extend(
-            (
-                start + timedelta(days=draw.randrange(days)),
-                4,
-                "usd_card",
-                shop,
-                _eur(draw.uniform(0.8, 1.2) * t),
-            )
-            for shop, often, t in _WISE_USD_SHOPS
-            for _ in range(self._times(often))
-        )
-        if start.month % 6 == 0:
-            events.append(
-                (start.replace(day=20), 4, "usd_card", "Hotel Harbor View", Decimal("145.00"))
-            )
+            events.append((start.replace(day=18), 4, "atm", "Atm Bahnhof", Decimal("50.00")))
         return sorted(events, key=lambda row: (row[0], row[1]))
 
-    def month(self, start: date, end: date, bank: Bank) -> None:
+    def month(self, start: date, end: date) -> None:
         hold_id = ""
         for day, _, kind, shop, amount in self._plan_month(start, end):
-            if kind == "eur_card":
-                self._fund_eur(day, amount, bank)
+            if kind == "chf_card":
+                self._fund_chf(day, amount)
+                self.chf.card_pay(day, shop, amount)
+            elif kind == "fx":
+                self._convert_chf_to_eur(day, amount)
+            elif kind == "eur_card":
+                if self.eur.balance < amount + 150:
+                    self._convert_chf_to_eur(day, Decimal("250.00"))
                 self.eur.card_pay(day, shop, amount)
             elif kind == "hotel_stay":
-                self._fund_eur(day, amount + Decimal("100.00"), bank)
+                if self.eur.balance < amount + Decimal("250.00"):
+                    self._convert_chf_to_eur(day, Decimal("300.00"))
                 hold_id = self.eur.card_pay(day, shop, Decimal("100.00"))
                 self.eur.card_pay(day, shop, amount)
             elif kind == "hotel_release":
                 self.eur.card_refund(day, shop, amount, hold_id)
             elif kind == "atm":
-                self._fund_eur(day, amount, bank)
+                if self.eur.balance < amount + 150:
+                    self._convert_chf_to_eur(day, Decimal("200.00"))
                 self.eur.atm(day, amount)
-            elif kind == "fx":
-                self._convert_eur_to_usd(day, amount, bank)
-            elif kind == "usd_card":
-                if self.usd.balance < amount + 80:
-                    self._convert_eur_to_usd(day, Decimal("150.00"), bank)
-                self.usd.card_pay(day, shop, amount)
         self.eur.cashback(end, _eur(self.draw.uniform(0.45, 1.15)))
-        interest = max(Decimal("0.25"), (self.usd.balance * Decimal("0.003")).quantize(CENT))
-        self.usd.interest(end, interest)
+        interest = max(Decimal("0.25"), (self.eur.balance * Decimal("0.002")).quantize(CENT))
+        self.eur.interest(end, interest)
 
 
 # Where each person spends by card: the shop, how often in a month, and a typical amount.

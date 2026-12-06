@@ -59,7 +59,17 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
         uncategorized = conn.execute("SELECT 1 FROM transactions WHERE category_id IS NULL")
         assert not uncategorized.fetchall()
         groups = query.service_groups(conn)
-    assert groups["Lukas", "Wise"] == ("Wise EUR", "Wise USD")
+        wise_fx = {
+            (row[0], row[1])
+            for row in conn.execute(
+                "SELECT a.name, c.key FROM transactions t "
+                "JOIN accounts a ON a.id = t.account_id "
+                "JOIN categories c ON c.id = t.category_id "
+                "WHERE a.source = 'wise' AND t.kind = 'fx'"
+            )
+        }
+    assert groups["Lukas", "Wise"] == ("Wise CHF", "Wise EUR")
+    assert wise_fx == {("Wise CHF", "buy_eur"), ("Wise EUR", "buy_eur")}
     assert files[:2] == ("2024-08-01", "2026-07-31")
     assert files[2] == files[3]
     assert {"EUR", "USD"} <= currencies
@@ -188,10 +198,10 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
         "Migros 2026-09.csv",
         "Revolut 2026-08.tsv",
         "Revolut 2026-09.tsv",
+        "Wise CHF 2026-08.csv",
+        "Wise CHF 2026-09.csv",
         "Wise EUR 2026-08.csv",
         "Wise EUR 2026-09.csv",
-        "Wise USD 2026-08.csv",
-        "Wise USD 2026-09.csv",
     ]
     assert [p.name for p in anna_files] == [
         "Migros 2026-08.csv",
