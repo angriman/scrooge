@@ -7,15 +7,10 @@ chart mark or row highlights both in sync and updates the readout. The investmen
 allocation of securities alone.
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Arc, PieChart } from 'layerchart';
 	import CashDivergingChart from '#lib/charts/CashDivergingChart.svelte';
-	import {
-		assetColor,
-		assetName,
-		inOrder,
-		liquidityColor,
-		liquidityName
-	} from '#lib/design/data.js';
+	import { assetColor, assetName, liquidityColor, liquidityName } from '#lib/design/data.js';
 	import { approximate, currencySymbol, money, percent, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashPart, Part } from '#lib/types.js';
@@ -26,10 +21,13 @@ allocation of securities alone.
 	import Swatch from '#lib/ui/Swatch.svelte';
 	import {
 		allocationChartLabel,
+		cashColorMap,
 		cashDivergingChartLabel,
 		hasNegativeCash,
 		isCashPart,
+		resolveAllocationSlice,
 		sortAllocationSlices,
+		toggleAllocationPin,
 		visibleCashParts,
 		type AllocationMode,
 		type AllocationSlice
@@ -51,6 +49,7 @@ allocation of securities alone.
 		currency: string;
 		mode?: AllocationMode;
 		hovered?: string | null;
+		pinned?: string | null;
 	}
 
 	let {
@@ -62,13 +61,19 @@ allocation of securities alone.
 		cashHeld,
 		currency,
 		mode = $bindable<AllocationMode>('asset'),
-		hovered = $bindable<string | null>(null)
+		hovered = $bindable<string | null>(null),
+		pinned = $bindable<string | null>(null)
 	}: Props = $props();
+
+	let rootRef = $state<HTMLDivElement>();
+	let focused = $state<string | null>(null);
 
 	$effect.pre(() => {
 		void mode;
 		void currency;
 		hovered = null;
+		pinned = null;
+		focused = null;
 	});
 
 	const ROW_GRID =
@@ -99,17 +104,13 @@ allocation of securities alone.
 				: sortAllocationSlices(held)
 	);
 
-	const positiveCashColors = $derived(
-		inOrder(
-			visibleCash.filter((part) => !part.native.trim().startsWith('-')).map((part) => part.name)
-		)
-	);
+	const cashColors = $derived(cashColorMap(visibleCash));
 	const colorOf = (part: AllocationSlice) => {
 		if (mode === 'liquidity') return liquidityColor(part.name);
 		if (mode === 'cash') {
 			return isCashPart(part) && part.native.trim().startsWith('-')
 				? 'var(--loss)'
-				: (positiveCashColors.get(part.name) ?? 'var(--data-other)');
+				: (cashColors.get(part.name) ?? 'var(--data-other)');
 		}
 		return assetColor(part.name);
 	};
@@ -128,15 +129,60 @@ allocation of securities alone.
 		isDivergingCash ? visibleCash : currentHeld
 	);
 	const chartNames = $derived(new Set(chartRows.map((part) => part.name)));
+
+	$effect.pre(() => {
+		const valid = chartNames;
+		const currentPinned = untrack(() => pinned);
+		if (currentPinned !== null && !valid.has(currentPinned)) pinned = null;
+		const currentHovered = untrack(() => hovered);
+		if (currentHovered !== null && !valid.has(currentHovered)) hovered = null;
+		const currentFocused = untrack(() => focused);
+		if (currentFocused !== null && !valid.has(currentFocused)) focused = null;
+	});
+
+	const activeName = $derived(resolveAllocationSlice(chartNames, pinned, hovered, focused));
 	const pointed = $derived(
-		hovered === null ? null : (chartRows.find((part) => part.name === hovered) ?? null)
+		activeName === null ? null : (chartRows.find((part) => part.name === activeName) ?? null)
 	);
 	const chartLabel = $derived(
 		isDivergingCash
 			? cashDivergingChartLabel(visibleCash)
 			: allocationChartLabel(currentHeld, named, mode)
 	);
+
+	function togglePin(name: string) {
+		pinned = toggleAllocationPin(chartNames, pinned, name);
+	}
+
+	function handleRowFocus(name: string, event: FocusEvent) {
+		const target = event.currentTarget;
+		if (target instanceof Element && target.matches(':focus-visible')) {
+			focused = name;
+		}
+	}
+
+	function handleWindowClick(event: MouseEvent) {
+		if (pinned === null) return;
+		const target = event.target;
+		if (
+			target instanceof Element &&
+			rootRef?.contains(target) &&
+			target.closest('[data-allocation-interactive]')
+		) {
+			return;
+		}
+		pinned = null;
+	}
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && (pinned !== null || focused !== null)) {
+			pinned = null;
+			focused = null;
+		}
+	}
 </script>
+
+<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
 {#snippet rowContent(part: AllocationSlice)}
 	<span class="flex min-w-0 items-center gap-2">
@@ -183,7 +229,7 @@ allocation of securities alone.
 			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noCash')}</p>
 		</div>
 	{:else}
-		<div class="flex min-h-0 flex-1 flex-col gap-4">
+		<div bind:this={rootRef} class="flex min-h-0 flex-1 flex-col gap-4">
 			{#if isDivergingCash}
 				<CashDivergingChart
 					parts={visibleCash}
@@ -191,6 +237,10 @@ allocation of securities alone.
 					{colorOf}
 					{hovered}
 					onhover={(name) => (hovered = name)}
+					{pinned}
+					onpin={togglePin}
+					{focused}
+					onfocuspart={(name) => (focused = name)}
 					ariaLabel={chartLabel}
 				/>
 			{:else if currentHeld.length > 0}
@@ -216,6 +266,7 @@ allocation of securities alone.
 							<Arc
 								{...arcProps}
 								tooltip={false}
+								data-allocation-interactive
 								outerRadius={active ? -1 : -6}
 								innerRadius={active ? 0.68 : 0.72}
 								opacity={dimmed ? 0.35 : 1}
@@ -226,9 +277,7 @@ allocation of securities alone.
 								onpointerleave={(event) => {
 									if (event.pointerType !== 'touch' && hovered === slice.name) hovered = null;
 								}}
-								onclick={() => {
-									hovered = hovered === slice.name ? null : slice.name;
-								}}
+								onclick={() => togglePin(slice.name)}
 							/>
 						{/snippet}
 					</PieChart>
@@ -296,17 +345,19 @@ allocation of securities alone.
 					>
 				</div>
 				<ul
-					class="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-t border-line text-body"
+					class="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain border-t border-line text-body"
 				>
 					{#each rows as part (part.name)}
 						{@const sliceable = chartNames.has(part.name)}
 						{@const active = sliceable && pointed?.name === part.name}
+						{@const isPinned = sliceable && pinned === part.name}
 						<li data-allocation-row={part.name}>
 							{#if sliceable}
 								<button
 									type="button"
-									aria-pressed={active}
-									class="{ROW_GRID} w-full cursor-pointer py-2 text-left transition-colors {active
+									data-allocation-interactive
+									aria-pressed={isPinned}
+									class="{ROW_GRID} min-h-11 w-full cursor-pointer py-2 text-left transition-colors motion-reduce:transition-none sm:min-h-0 {active
 										? 'bg-sunken dark:bg-raised'
 										: 'hover:bg-sunken/60 dark:hover:bg-raised/60'}"
 									onpointerenter={(event) => {
@@ -315,18 +366,16 @@ allocation of securities alone.
 									onpointerleave={(event) => {
 										if (event.pointerType !== 'touch' && hovered === part.name) hovered = null;
 									}}
-									onfocus={() => (hovered = part.name)}
+									onfocus={(event) => handleRowFocus(part.name, event)}
 									onblur={() => {
-										if (hovered === part.name) hovered = null;
+										if (focused === part.name) focused = null;
 									}}
-									onclick={() => {
-										hovered = hovered === part.name ? null : part.name;
-									}}
+									onclick={() => togglePin(part.name)}
 								>
 									{@render rowContent(part)}
 								</button>
 							{:else}
-								<div class="{ROW_GRID} w-full py-2 text-left">
+								<div class="{ROW_GRID} min-h-11 w-full py-2 text-left sm:min-h-0">
 									{@render rowContent(part)}
 								</div>
 							{/if}

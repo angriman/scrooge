@@ -19,27 +19,68 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 		colorOf: (part: CashPart) => string;
 		hovered: string | null;
 		onhover: (name: string | null) => void;
+		pinned?: string | null;
+		onpin?: (name: string) => void;
+		focused?: string | null;
+		onfocuspart?: (name: string | null) => void;
 		ariaLabel: string;
 	}
 
-	let { parts, currency, colorOf, hovered, onhover, ariaLabel }: Props = $props();
+	let {
+		parts,
+		currency,
+		colorOf,
+		hovered,
+		onhover,
+		pinned = null,
+		onpin,
+		focused = null,
+		onfocuspart,
+		ariaLabel
+	}: Props = $props();
 
 	let width = $state(360);
 
 	const netTotal = $derived(sum(parts.map((part) => part.value)));
+	const activeName = $derived(pinned ?? hovered ?? focused);
 	const pointed = $derived(
-		hovered === null ? null : (parts.find((part) => part.name === hovered) ?? null)
+		activeName === null ? null : (parts.find((part) => part.name === activeName) ?? null)
 	);
 	const layout = $derived(computeDivergingLayout(parts, width, colorOf));
+
+	function activate(name: string) {
+		if (onpin) onpin(name);
+		else onhover(hovered === name ? null : name);
+	}
+
+	function handleFocus(name: string, event: FocusEvent) {
+		if (!onfocuspart) {
+			onhover(name);
+			return;
+		}
+		const target = event.currentTarget;
+		if (target instanceof Element && target.matches(':focus-visible')) {
+			onfocuspart(name);
+		}
+	}
+
+	function handleBlur(name: string) {
+		if (onfocuspart) {
+			if (focused === name) onfocuspart(null);
+		} else if (hovered === name) {
+			onhover(null);
+		}
+	}
 
 	function handleKeydown(event: KeyboardEvent, name: string) {
 		if (event.key === 'Escape') {
 			onhover(null);
+			onfocuspart?.(null);
 			return;
 		}
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
-			onhover(hovered === name ? null : name);
+			activate(name);
 		}
 	}
 </script>
@@ -77,7 +118,10 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 		{/if}
 	</div>
 
-	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto" bind:clientWidth={width}>
+	<div
+		class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+		bind:clientWidth={width}
+	>
 		<svg
 			width={layout.width}
 			height={layout.height}
@@ -100,8 +144,9 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 					role="button"
 					tabindex="0"
 					data-cash-bar={bar.name}
+					data-allocation-interactive
 					aria-label={cashDivergingRowLabel(bar.part, currency)}
-					aria-pressed={active}
+					aria-pressed={onpin ? pinned === bar.name : active}
 					opacity={dimmed ? 0.35 : 1}
 					class="cursor-pointer transition-opacity duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
 					onpointerenter={(event) => {
@@ -110,11 +155,9 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 					onpointerleave={(event) => {
 						if (event.pointerType !== 'touch' && hovered === bar.name) onhover(null);
 					}}
-					onfocus={() => onhover(bar.name)}
-					onblur={() => {
-						if (hovered === bar.name) onhover(null);
-					}}
-					onclick={() => onhover(hovered === bar.name ? null : bar.name)}
+					onfocus={(event) => handleFocus(bar.name, event)}
+					onblur={() => handleBlur(bar.name)}
+					onclick={() => activate(bar.name)}
 					onkeydown={(event) => handleKeydown(event, bar.name)}
 				>
 					<rect

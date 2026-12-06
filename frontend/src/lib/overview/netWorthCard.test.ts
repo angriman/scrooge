@@ -23,6 +23,8 @@ const legendSource = readFileSync(
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
 const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
+const monthEndsSource = readFileSync(new URL('./MonthEnds.svelte', import.meta.url), 'utf8');
+const holdingsSource = readFileSync(new URL('./Holdings.svelte', import.meta.url), 'utf8');
 
 describe('NetWorthCard layout stability', () => {
 	it('displays Net Worth only without a Performance tab switcher', () => {
@@ -41,7 +43,9 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('fixedHeight');
 		expect(source).toContain('suffix={rangePhrase(range, series.first)}');
 		expect(source).toContain('asideText={whenText}');
-		expect(source).toContain('asideTitle={whenTitle}');
+		expect(source).not.toContain('asideTitle=');
+		expect(source).toContain('{#snippet deltaExtra()}');
+		expect(source).toContain('motion-reduce:transition-none');
 		expect(heroHeaderSource).toContain(mobileGrid);
 		expect(heroHeaderSource).toContain(desktopGrid);
 		expect(heroHeaderSource).toContain('sm:h-[7.75rem]');
@@ -82,15 +86,33 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('<MonthEnds');
 	});
 
-	it('clarifies the hero valuation date vs monthly-statement floor with tooltip and hover override', () => {
+	it('clarifies the hero valuation date vs monthly-statement floor with an accessible popover and hover override', () => {
 		expect(source).toContain("t('overview.onDay', { date: day(hovered.day) })");
 		expect(source).toContain("t('overview.asOf', { date: day(lastDay) })");
 		expect(source).toContain("t('overview.statementsUpTo', { date: day(through) })");
-		expect(source).toContain(
-			"t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })"
-		);
-		expect(source).toContain('asideTitle={whenTitle}');
-		expect(heroHeaderSource).toContain('title={asideTitle ?? asideText}');
+		expect(source).toContain("t('overview.asOfInfoAria')");
+		expect(source).toContain("t('overview.asOfWithStatementsTitle'");
+		expect(source).toContain('<Popover.Root>');
+		expect(source).not.toContain('whenTitle');
+	});
+
+	it('uses ColumnHint popovers, overscroll-contain, and content-visibility on MonthEnds and Holdings', () => {
+		expect(holdingsSource).toContain('overscroll-contain');
+		expect(monthEndsSource).toContain('overscroll-contain');
+		expect(monthEndsSource).toContain('<ColumnHint');
+		expect(monthEndsSource).not.toContain('title=');
+		expect(monthEndsSource).toContain('[content-visibility:auto]');
+		expect(monthEndsSource).toContain('[contain-intrinsic-size:auto_2rem]');
+	});
+
+	it('formats Pillar 3a drawer share, YTD tones/timeframe, lazy logo, and alert notice on Overview', () => {
+		expect(pageSource).toContain('<Notice tone="caution" icon={CircleAlert} role="alert"');
+		expect(pageSource).toContain('loading="lazy"');
+		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
+		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
+		expect(pageSource).toContain("t('investments.thisYear')");
+		expect(pageSource).toContain('text-gain');
+		expect(pageSource).toContain('text-loss');
 	});
 
 	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and clickable hint', () => {
@@ -116,7 +138,14 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain('pointer-events-none absolute');
 	});
 
-	it('wires interactive slice pinning, Escape/outside dismissal, and keyboard attributes', () => {
+	it('wires interactive slice pinning, Escape/outside dismissal, keyboard scrubbing, and seam-free diverging paths', () => {
+		expect(chartSource).toContain('divergingSeriesPaths(');
+		expect(chartSource).toContain('line={false}');
+		expect(chartSource).not.toContain('line={{');
+		expect(chartSource).toContain('role="slider"');
+		expect(chartSource).toContain('data-chart-scrub');
+		expect(chartSource).toContain('resolveScrubIndex(');
+		expect(chartSource).toContain('aria-live="polite"');
 		expect(chartSource).toContain('data-chart-slice={interactive ? s.key : undefined}');
 		expect(chartSource).toContain("role={interactive ? 'button' : undefined}");
 		expect(chartSource).toContain('aria-pressed={interactive ? isPinned : undefined}');

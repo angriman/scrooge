@@ -20,6 +20,9 @@ describe('i18n', () => {
 		expect(t('overview.statementsUpTo', { date: '30 Sep 2026' })).toBe(
 			' · statements up to 30 Sep 2026'
 		);
+		expect(t('overview.shareOfNetWorth', { percent: '12.3%' })).toBe('12.3% of net worth');
+		expect(t('overview.asOfInfoAria')).toContain('valuation');
+		expect(t('monthSection.seeCashFlow')).toBe('Cash flow');
 		expect(t('monthSection.twelveMonthRateTitle')).toContain('12-month');
 
 		setLanguage('it');
@@ -37,6 +40,9 @@ describe('i18n', () => {
 		expect(t('overview.statementsUpTo', { date: '30 Set 2026' })).toBe(
 			' · estratti fino al 30 Set 2026'
 		);
+		expect(t('overview.shareOfNetWorth', { percent: '12.3%' })).toBe('12.3% del patrimonio netto');
+		expect(t('overview.asOfInfoAria')).toContain('valutazione');
+		expect(t('monthSection.seeCashFlow')).toBe('Flussi di cassa');
 		expect(t('monthSection.twelveMonthRateTitle')).toContain('12 mesi');
 
 		setLanguage('en');

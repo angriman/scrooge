@@ -33,6 +33,7 @@
 		measuredOver,
 		shownRange
 	} from '#lib/investments/pensions.js';
+	import { direction } from '#lib/investments/performance.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Holdings from '#lib/overview/Holdings.svelte';
 	import { holdingHref } from '#lib/overview/holdings.js';
@@ -427,6 +428,8 @@
 	const panelLogoUrl = $derived(panelSymbol ? heldLogos[panelSymbol] : undefined);
 	const editToken = $derived(data.session.read_only ? null : data.session.token);
 	const showPeople = $derived(!single && !owner);
+	const tone = (value: string | null, places = 0) =>
+		({ up: 'text-gain', down: 'text-loss', flat: 'text-ink-secondary' })[direction(value, places)];
 
 	let costTarget = $state<CostBasisTarget | null>(null);
 
@@ -472,7 +475,7 @@
 />
 
 {#each pageErrors as error (error)}
-	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
+	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>
 {/each}
 
 {#if !figures || !figures.day || !series}
@@ -553,6 +556,7 @@
 					alt=""
 					width="32"
 					height="32"
+					loading="lazy"
 					class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 				/>
 			{:else if panelSymbol && panelAsset}
@@ -616,8 +620,7 @@
 					/>
 					{#if panelSummary.share !== null}
 						<span class="text-small text-ink-secondary tabular-nums">
-							{percent(panelSummary.share)}
-							{t('overview.ofNetWorth')}
+							{t('overview.shareOfNetWorth', { percent: percent(panelSummary.share) })}
 						</span>
 					{/if}
 				</div>
@@ -648,13 +651,14 @@
 											class="block font-medium text-ink"
 										/>
 										{#if measured.twr !== null || change !== null}
-											<span class="text-caption text-ink-secondary">
-												{change !== null
-													? signed(change, 0)
-													: ''}{#if change !== null && measured.twr !== null}{' · '}{/if}{measured.twr !==
-												null
-													? signedPercent(measured.twr)
-													: ''}
+											<span class="block text-caption">
+												{#if change !== null}<span class={tone(change, 0)}>{signed(change, 0)}</span
+													>{/if}{#if change !== null && measured.twr !== null}<span
+														class="text-ink-muted">{' · '}</span
+													>{/if}{#if measured.twr !== null}<span class={tone(measured.twr, 1)}
+														>{signedPercent(measured.twr)}</span
+													>{/if}
+												<span class="text-ink-muted">{t('investments.thisYear')}</span>
 											</span>
 										{/if}
 									</span>

@@ -47,6 +47,179 @@ export interface HoverReadoutPlacement {
 	side: 'right' | 'left';
 }
 
+export interface DivergingSeriesInput {
+	key: string;
+	values: readonly number[];
+}
+
+export interface DivergingSeriesPath {
+	area: string;
+	line: string;
+}
+
+function roundCoord(value: number): number {
+	return Math.round(value * 100) / 100;
+}
+
+function buildLayerPaths(
+	xs: readonly number[],
+	active: readonly boolean[],
+	y0s: readonly number[],
+	y1s: readonly number[],
+	outers: readonly number[],
+	yOf: (value: number) => number
+): DivergingSeriesPath {
+	const count = xs.length;
+	const areaSegments: string[] = [];
+	const lineSegments: string[] = [];
+
+	let cursor = 0;
+	while (cursor < count) {
+		if (!active[cursor]) {
+			cursor += 1;
+			continue;
+		}
+		const start = cursor;
+		while (cursor + 1 < count && active[cursor + 1]) {
+			cursor += 1;
+		}
+		const end = cursor;
+		cursor += 1;
+
+		const from = Math.max(0, start - 1);
+		const to = Math.min(count - 1, end + 1);
+		if (to <= from) continue;
+
+		const topPoints: string[] = [];
+		const bottomPoints: string[] = [];
+		const outerPoints: string[] = [];
+		let valid = true;
+
+		for (let i = from; i <= to; i += 1) {
+			const x = xs[i];
+			const yTop = yOf(y1s[i]);
+			const yBot = yOf(y0s[i]);
+			const yOuter = yOf(outers[i]);
+			if (
+				!Number.isFinite(x) ||
+				!Number.isFinite(yTop) ||
+				!Number.isFinite(yBot) ||
+				!Number.isFinite(yOuter)
+			) {
+				valid = false;
+				break;
+			}
+			const rx = roundCoord(x);
+			topPoints.push(`${rx},${roundCoord(yTop)}`);
+			bottomPoints.push(`${rx},${roundCoord(yBot)}`);
+			outerPoints.push(`${rx},${roundCoord(yOuter)}`);
+		}
+		if (!valid || topPoints.length < 2) continue;
+
+		const forward = topPoints.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt}`).join('');
+		const backward = [...bottomPoints]
+			.reverse()
+			.map((pt) => `L${pt}`)
+			.join('');
+		areaSegments.push(`${forward}${backward}Z`);
+		lineSegments.push(outerPoints.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt}`).join(''));
+	}
+
+	return {
+		area: areaSegments.join(''),
+		line: lineSegments.join('')
+	};
+}
+
+/**
+ * Compute per-series SVG area and outer-edge separator paths for a stacked diverging chart.
+ * Positive values (`> 0`) and negative values (`< 0`) are stacked on independent monotonic layers
+ * so zero points stay anchored to their stack baseline (never jumping to `[0, 0]`) and sign
+ * crossings never draw vertical seam lines or wedges across the stack.
+ */
+export function divergingSeriesPaths(
+	xs: readonly number[],
+	series: readonly DivergingSeriesInput[],
+	yOf: (value: number) => number
+): Map<string, DivergingSeriesPath> {
+	const result = new Map<string, DivergingSeriesPath>();
+	const count = xs.length;
+	if (count < 2 || series.length === 0) {
+		for (const item of series) result.set(item.key, { area: '', line: '' });
+		return result;
+	}
+
+	const layerCount = series.length;
+	const posY0 = Array.from({ length: layerCount }, () => new Array<number>(count));
+	const posY1 = Array.from({ length: layerCount }, () => new Array<number>(count));
+	const posActive = Array.from({ length: layerCount }, () => new Array<boolean>(count));
+	const negY0 = Array.from({ length: layerCount }, () => new Array<number>(count));
+	const negY1 = Array.from({ length: layerCount }, () => new Array<number>(count));
+	const negActive = Array.from({ length: layerCount }, () => new Array<boolean>(count));
+
+	for (let i = 0; i < count; i += 1) {
+		let pos = 0;
+		let neg = 0;
+		for (let p = 0; p < layerCount; p += 1) {
+			const raw = series[p].values[i] ?? 0;
+			const val = Number.isFinite(raw) ? raw : 0;
+
+			posY0[p][i] = pos;
+			if (val > 0) {
+				pos += val;
+				posActive[p][i] = true;
+			} else {
+				posActive[p][i] = false;
+			}
+			posY1[p][i] = pos;
+
+			negY1[p][i] = neg;
+			if (val < 0) {
+				neg += val;
+				negActive[p][i] = true;
+			} else {
+				negActive[p][i] = false;
+			}
+			negY0[p][i] = neg;
+		}
+	}
+
+	for (let p = 0; p < layerCount; p += 1) {
+		const posPaths = buildLayerPaths(xs, posActive[p], posY0[p], posY1[p], posY1[p], yOf);
+		const negPaths = buildLayerPaths(xs, negActive[p], negY0[p], negY1[p], negY0[p], yOf);
+		result.set(series[p].key, {
+			area: posPaths.area + negPaths.area,
+			line: posPaths.line + negPaths.line
+		});
+	}
+
+	return result;
+}
+
+/** Next focused day index for keyboard scrubbing on the net worth chart. Returns `undefined` for
+ * keys the chart does not handle. */
+export function resolveScrubIndex(
+	key: string,
+	current: number | null,
+	length: number
+): number | null | undefined {
+	if (length <= 0) return undefined;
+	switch (key) {
+		case 'ArrowLeft':
+			return current === null ? length - 1 : Math.max(0, current - 1);
+		case 'ArrowRight':
+			return current === null ? 0 : Math.min(length - 1, current + 1);
+		case 'Home':
+			return 0;
+		case 'End':
+			return length - 1;
+		case 'Escape':
+			return null;
+		default:
+			return undefined;
+	}
+}
+
 /** Screen-reader label for the net worth area chart over `first`..`last`. */
 export function netWorthChartLabel(
 	title: string,

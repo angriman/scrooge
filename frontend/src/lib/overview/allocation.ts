@@ -1,6 +1,7 @@
 // Helpers for the overview allocation card: breakdown modes, zero-balance cash filtering,
-// negative-cash detection, and screen-reader labels.
+// negative-cash detection, deterministic cash colours, slice pinning, and screen-reader labels.
 
+import { stableColorMap } from '#lib/design/data.js';
 import { approximate, money, percent } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { CashPart, Part } from '#lib/types.js';
@@ -58,6 +59,49 @@ export function visibleCashParts(parts: readonly CashPart[]): CashPart[] {
 /** Whether any visible cash currency has a negative native balance. */
 export function hasNegativeCash(parts: readonly CashPart[]): boolean {
 	return visibleCashParts(parts).some((part) => part.native.trim().startsWith('-'));
+}
+
+/** Deterministic, rank-independent colours for visible cash currencies: positive balances take
+ * canonical `stableColorMap` slots so colours stay stable across owners and balance changes,
+ * while negative balances wear `var(--loss)` without consuming a palette slot. */
+export function cashColorMap(parts: readonly CashPart[]): Map<string, string> {
+	const positiveNames: string[] = [];
+	const negativeNames: string[] = [];
+	for (const part of parts) {
+		if (part.native.trim().startsWith('-')) {
+			negativeNames.push(part.name);
+		} else {
+			positiveNames.push(part.name);
+		}
+	}
+	const assigned = stableColorMap(positiveNames);
+	for (const name of negativeNames) {
+		assigned.set(name, 'var(--loss)');
+	}
+	return assigned;
+}
+
+/** Resolve which allocation slice is active: pinned takes precedence over hover and keyboard focus. */
+export function resolveAllocationSlice(
+	validNames: ReadonlySet<string>,
+	pinned: string | null,
+	hovered: string | null,
+	focused: string | null
+): string | null {
+	if (pinned !== null && validNames.has(pinned)) return pinned;
+	if (hovered !== null && validNames.has(hovered)) return hovered;
+	if (focused !== null && validNames.has(focused)) return focused;
+	return null;
+}
+
+/** Toggle pinning an allocation slice; returns null when the slice is already pinned or invalid. */
+export function toggleAllocationPin(
+	validNames: ReadonlySet<string>,
+	current: string | null,
+	name: string
+): string | null {
+	if (!validNames.has(name)) return null;
+	return current === name ? null : name;
 }
 
 /** Sort allocation slices by share descending, keeping negative balances/debts at the bottom.

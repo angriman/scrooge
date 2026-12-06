@@ -285,4 +285,53 @@ describe('what needs a look', () => {
 			action: { label: 'Imposta costo di carico', href: '/investments' }
 		});
 	});
+
+	it('omits /import actions for behind and staged notices in read-only mode across EN and IT', () => {
+		const attention: Attention = {
+			...nothing,
+			staged: [{ owner: 'Anna', count: 1 }],
+			behind: [
+				{
+					owner: 'Lukas',
+					account: 'Swisscard',
+					label: 'Swisscard',
+					committed: '2026-09-30'
+				}
+			],
+			unknown_cost: 1,
+			uncategorised: [{ owner: 'Anna', count: 2 }]
+		};
+
+		const editable = noticeLines(attention, household, links);
+		expect(editable.find((line) => line.kind === 'staged')?.action).toEqual({
+			label: 'Commit them',
+			href: '/import?owner=Anna'
+		});
+		expect(editable.find((line) => line.kind === 'behind')?.action).toEqual({
+			label: 'Import',
+			href: '/import?owner=Lukas'
+		});
+
+		const readOnly = noticeLines(attention, { onePerson: false, readOnly: true }, links);
+		expect(readOnly.find((line) => line.kind === 'staged')?.action).toBeUndefined();
+		expect(readOnly.find((line) => line.kind === 'behind')?.action).toBeUndefined();
+		expect(readOnly.find((line) => line.kind === 'missing_cost')?.action).toEqual({
+			label: 'See them',
+			href: '/investments'
+		});
+		expect(readOnly.find((line) => line.kind === 'uncategorised')?.action).toEqual({
+			label: 'See them',
+			href: '/transactions?category=Uncategorized&owner=Anna'
+		});
+
+		setLanguage('it');
+		const itEditable = noticeLines(attention, household, links);
+		expect(itEditable.find((line) => line.kind === 'behind')?.action).toEqual({
+			label: 'Importa',
+			href: '/import?owner=Lukas'
+		});
+		const itReadOnly = noticeLines(attention, { onePerson: false, readOnly: true }, links);
+		expect(itReadOnly.find((line) => line.kind === 'behind')?.action).toBeUndefined();
+		expect(itReadOnly.find((line) => line.kind === 'staged')?.action).toBeUndefined();
+	});
 });

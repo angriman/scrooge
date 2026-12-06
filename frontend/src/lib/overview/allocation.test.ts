@@ -10,10 +10,13 @@ import Allocation from './Allocation.svelte';
 import {
 	ALLOCATION_MODES,
 	allocationChartLabel,
+	cashColorMap,
 	cashDivergingChartLabel,
 	hasNegativeCash,
 	isCashPart,
+	resolveAllocationSlice,
 	sortAllocationSlices,
+	toggleAllocationPin,
 	visibleCashParts
 } from './allocation.js';
 
@@ -170,6 +173,88 @@ describe('allocation helpers and Allocation.svelte structure & SSR', () => {
 		expect(allocationSource).toContain('outerRadius={active ? -1 : -6}');
 		expect(allocationSource).toContain('opacity={dimmed ? 0.35 : 1}');
 		expect(allocationSource).toContain('<Amount');
+		expect(allocationSource).toContain('cashColorMap');
+		expect(allocationSource).not.toContain('inOrder(');
+		expect(allocationSource).toContain('min-h-11 w-full cursor-pointer');
+		expect(allocationSource).toContain('sm:min-h-0');
+		expect(allocationSource).toContain('overscroll-contain');
+		expect(allocationSource).toContain('motion-reduce:transition-none');
+		expect(allocationSource).toContain('aria-pressed={isPinned}');
+		expect(allocationSource).toContain(
+			'<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />'
+		);
+	});
+
+	it('assigns canonical rank-independent cash colours and reserves var(--loss) for negative currencies', () => {
+		const ownerA: CashPart[] = [
+			{ name: 'USD', native: '9000.00', value: '8000.00', share: '80.0' },
+			{ name: 'CHF', native: '2000.00', value: '2000.00', share: '20.0' }
+		];
+		const ownerB: CashPart[] = [
+			{ name: 'CHF', native: '9000.00', value: '9000.00', share: '90.0' },
+			{ name: 'USD', native: '1000.00', value: '900.00', share: '10.0' }
+		];
+		const colorsA = cashColorMap(ownerA);
+		const colorsB = cashColorMap(ownerB);
+		expect(colorsA.get('CHF')).toBe(colorsB.get('CHF'));
+		expect(colorsA.get('USD')).toBe(colorsB.get('USD'));
+		expect(colorsA.get('CHF')).not.toBe(colorsA.get('USD'));
+
+		// Negative balance uses var(--loss) without consuming a positive palette slot.
+		const withNegative: CashPart[] = [
+			{ name: 'CHF', native: '5000.00', value: '5000.00', share: '125.0' },
+			{ name: 'EUR', native: '-1000.00', value: '-1000.00', share: '-25.0' },
+			{ name: 'USD', native: '2000.00', value: '1800.00', share: '45.0' }
+		];
+		const mixedColors = cashColorMap(withNegative);
+		expect(mixedColors.get('EUR')).toBe('var(--loss)');
+		expect(mixedColors.get('CHF')).toBe(colorsA.get('CHF'));
+		expect(mixedColors.get('USD')).toBe(colorsA.get('USD'));
+	});
+
+	it('separates pinned, hovered, and focused slice state so clicking while hovered pins instead of clearing', () => {
+		const valid = new Set(['ETFs', 'Cash']);
+		expect(resolveAllocationSlice(valid, null, 'Cash', null)).toBe('Cash');
+		// Clicking Cash while hovered pins it (stays active with pinned = 'Cash').
+		const pinned = toggleAllocationPin(valid, null, 'Cash');
+		expect(pinned).toBe('Cash');
+		expect(resolveAllocationSlice(valid, pinned, 'ETFs', null)).toBe('Cash');
+		expect(resolveAllocationSlice(valid, pinned, null, 'ETFs')).toBe('Cash');
+		// Clicking Cash again unpins it; clicking ETFs switches the pin.
+		expect(toggleAllocationPin(valid, pinned, 'Cash')).toBeNull();
+		expect(toggleAllocationPin(valid, pinned, 'ETFs')).toBe('ETFs');
+		expect(toggleAllocationPin(valid, pinned, 'Card')).toBeNull();
+		expect(resolveAllocationSlice(valid, 'Card', null, 'ETFs')).toBe('ETFs');
+
+		const hoveredBody = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: [],
+				cashHeld: [],
+				currency: 'EUR',
+				hovered: 'Cash'
+			}
+		}).body;
+		expect(hoveredBody).toContain('aria-pressed="false"');
+		expect(hoveredBody).toContain('bg-sunken dark:bg-raised');
+
+		const pinnedBody = render(Allocation, {
+			props: {
+				assets,
+				held,
+				liquidity,
+				liquidityHeld: liquidity,
+				cash: [],
+				cashHeld: [],
+				currency: 'EUR',
+				pinned: 'Cash'
+			}
+		}).body;
+		expect(pinnedBody).toContain('aria-pressed="true"');
+		expect(pinnedBody).toContain('bg-sunken dark:bg-raised');
 	});
 
 	it('sorts allocation slices descending by share with negatives at the bottom and value fallback/tie-break', () => {
