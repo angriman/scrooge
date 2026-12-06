@@ -68,6 +68,7 @@ over each range, its latest committed transactions, and its logo.
 
 	const CHART_W = 420;
 	const CHART_H = 120;
+	const positionsTitleId = $props.id();
 
 	const color = $derived(assetColor(holding.asset));
 	const displayName = $derived(holdingName(holding));
@@ -126,6 +127,9 @@ over each range, its latest committed transactions, and its logo.
 	);
 	const activePoint = $derived(
 		geometry ? geometry.points[hovered ?? geometry.points.length - 1] : null
+	);
+	const chartRangeDistinct = $derived(
+		geometry ? money(geometry.min, 0) !== money(geometry.max, 0) : false
 	);
 	const transactionsHref = $derived(
 		`${resolve('/transactions')}?${holdingTransactionsParams(holding, owner)}`
@@ -187,8 +191,11 @@ over each range, its latest committed transactions, and its logo.
 		<p class="text-figure font-medium tracking-tight text-ink">
 			<Amount value={holding.value} {currency} places={0} />
 		</p>
-		<p class="mt-1">
+		<p class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
 			<Share share={holding.share} {color} showLabel labelClass="min-w-0 text-left" />
+			{#if holding.share !== null}
+				<span class="text-small text-ink-secondary">{t('holdings.ofSecurities')}</span>
+			{/if}
 		</p>
 	</div>
 	<div class="text-left sm:text-right">
@@ -201,7 +208,7 @@ over each range, its latest committed transactions, and its logo.
 						const target = defaultCostTarget(holding);
 						oneditcost(target.holding, target.position);
 					}}
-					class="-my-2 mt-1 inline-flex min-h-11 items-center text-caption font-medium text-brand hover:text-brand-hover sm:my-0 sm:mt-1 sm:min-h-0"
+					class="mt-1 inline-flex min-h-11 items-center text-caption font-medium text-brand hover:text-brand-hover sm:min-h-0"
 				>
 					{t('holdings.setCostBasis')}
 				</button>
@@ -215,7 +222,7 @@ over each range, its latest committed transactions, and its logo.
 
 {#if holding.option}
 	<dl
-		class="mb-5 grid grid-cols-2 gap-x-4 gap-y-2 border-b border-line pb-4 text-small sm:grid-cols-4"
+		class="mb-5 grid grid-cols-2 gap-x-4 gap-y-2 border-b border-line pb-4 text-small sm:grid-cols-3"
 	>
 		<div>
 			<dt class="text-caption text-ink-muted">{t('holdings.optionUnderlying')}</dt>
@@ -224,8 +231,7 @@ over each range, its latest committed transactions, and its logo.
 		<div>
 			<dt class="text-caption text-ink-muted">{t('holdings.optionTypeLabel')}</dt>
 			<dd class="mt-0.5 font-medium text-ink">
-				{#if optDir}{optDir}
-				{/if}{optionPutCall(holding.option)}
+				{optDir ? `${optDir} ${optionPutCall(holding.option)}` : optionPutCall(holding.option)}
 			</dd>
 		</div>
 		<div>
@@ -246,7 +252,9 @@ over each range, its latest committed transactions, and its logo.
 <!-- Value over time chart -->
 <section class="mb-5 border-b border-line pb-4">
 	<div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-		<p class="text-caption text-ink-muted">{t('holdings.chartTitle', { currency })}</p>
+		<h3 class="text-small font-medium text-ink-secondary">
+			{t('holdings.chartTitle', { currency })}
+		</h3>
 		{#if activePoint}
 			<p class="text-small text-ink-secondary tabular-nums" aria-live="polite">
 				<span>{day(activePoint.day)}</span>
@@ -271,6 +279,12 @@ over each range, its latest committed transactions, and its logo.
 			</p>
 		{/each}
 	{:else if geometry}
+		<div class="mb-1 flex items-center justify-between text-caption text-ink-muted tabular-nums">
+			<span>{money(geometry.max, 0)} {currencySymbol(currency)}</span>
+			{#if chartRangeDistinct}
+				<span>{money(geometry.min, 0)} {currencySymbol(currency)}</span>
+			{/if}
+		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<svg
 			viewBox="0 0 {CHART_W} {CHART_H}"
@@ -292,12 +306,13 @@ over each range, its latest committed transactions, and its logo.
 			onkeydown={handleChartKey}
 			onblur={() => (hovered = null)}
 		>
+			<line x1="6" x2={CHART_W - 6} y1="10" y2="10" class="stroke-line/60" stroke-width="1" />
 			<line
 				x1="6"
 				x2={CHART_W - 6}
 				y1={geometry.baselineY}
 				y2={geometry.baselineY}
-				class="stroke-line"
+				class="stroke-line/60"
 				stroke-width="1"
 			/>
 			{#if geometry.points.length === 1}
@@ -311,7 +326,14 @@ over each range, its latest committed transactions, and its logo.
 					stroke-dasharray="3 3"
 					opacity="0.5"
 				/>
-				<circle cx={geometry.points[0].x} cy={geometry.points[0].y} r="4" fill={color} />
+				<circle
+					cx={geometry.points[0].x}
+					cy={geometry.points[0].y}
+					r="4"
+					fill={color}
+					stroke="var(--surface-panel)"
+					stroke-width="1.5"
+				/>
 			{:else}
 				<path d={geometry.areaPath} style:fill="color-mix(in srgb, {color} 18%, transparent)" />
 				<path
@@ -326,13 +348,22 @@ over each range, its latest committed transactions, and its logo.
 					<line
 						x1={activePoint.x}
 						x2={activePoint.x}
-						y1="6"
+						y1="10"
 						y2={geometry.baselineY}
 						class="stroke-line-strong"
 						stroke-width="1"
 						stroke-dasharray="2 2"
 					/>
-					<circle cx={activePoint.x} cy={activePoint.y} r="3.5" fill={color} />
+				{/if}
+				{#if activePoint}
+					<circle
+						cx={activePoint.x}
+						cy={activePoint.y}
+						r="3.5"
+						fill={color}
+						stroke="var(--surface-panel)"
+						stroke-width="1.5"
+					/>
 				{/if}
 			{/if}
 		</svg>
@@ -347,55 +378,81 @@ over each range, its latest committed transactions, and its logo.
 	{/if}
 </section>
 
-<div class="overflow-x-auto">
-	<table class="w-full text-small">
-		<thead class="text-caption text-ink-muted">
-			<tr>
-				<th scope="col" class="pb-2 text-left font-normal">{t('investments.colAccount')}</th>
-				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colQuantity')}</th>
-				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colPrice')}</th>
-				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colValue')}</th>
-				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colCost')}</th>
-				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('investments.sinceBought')}</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each holding.positions as position (position.owner + position.account)}
-				<tr class="border-t border-line">
-					<td class="py-2 whitespace-nowrap">
-						{position.account}{#if people}<span class="text-ink-muted">, {position.owner}</span
-							>{/if}
-					</td>
-					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
-						{exact(position.quantity)}{#if optMult}<span class="block text-caption text-ink-muted"
-								>{optMult}</span
-							>{/if}
-					</td>
-					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
-						{priced(position)}
-						{#if priceNote(position)}<span class="block text-caption text-ink-muted"
-								>{priceNote(position)}</span
-							>{/if}
-					</td>
-					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
-						{money(position.value_native)}
-						<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
-					</td>
-					<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
-						<div>
-							{position.cost_native === null ? t('common.notKnown') : money(position.cost_native)}
-						</div>
-						{#if position.cost_source === 'manual'}
-							<span class="block text-caption text-ink-muted">
-								{t('holdings.manualCostBadge')}{#if position.cost_date}
-									· {day(position.cost_date)}{/if}
-							</span>
-							{#if position.cost_note}
-								<span class="block max-w-48 whitespace-normal text-caption text-ink-secondary">
-									{position.cost_note}
-								</span>
-							{/if}
+<!-- Positions account by account -->
+<section aria-labelledby={positionsTitleId}>
+	<h3 id={positionsTitleId} class="mb-2 text-small font-medium text-ink-secondary">
+		{t('holdings.positionsTitle', { currency: holding.currency })}
+	</h3>
+
+	<ul
+		class="divide-y divide-line border-t border-line sm:hidden"
+		aria-labelledby={positionsTitleId}
+	>
+		{#each holding.positions as position (position.owner + position.account)}
+			<li class="py-3 text-small">
+				<div class="flex items-start justify-between gap-3">
+					<div class="min-w-0">
+						<p class="truncate font-medium text-ink">{position.account}</p>
+						{#if people}
+							<p class="truncate text-caption text-ink-muted">{position.owner}</p>
 						{/if}
+					</div>
+					<div class="shrink-0 text-right tabular-nums">
+						<p class="font-medium text-ink">
+							{money(position.value_native)}
+							<span class="text-caption font-normal text-ink-muted"
+								>{currencySymbol(holding.currency)}</span
+							>
+						</p>
+						<div class="mt-0.5 text-caption">
+							<Change amount={position.gain_native} percent={position.gain_percent} />
+						</div>
+					</div>
+				</div>
+				<dl class="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 text-small">
+					<div>
+						<dt class="text-caption text-ink-muted">{t('holdings.colQuantity')}</dt>
+						<dd class="mt-0.5 text-ink tabular-nums">
+							{exact(position.quantity)}{#if optMult}<span class="ml-1 text-caption text-ink-muted"
+									>{optMult}</span
+								>{/if}
+						</dd>
+					</div>
+					<div class="text-right">
+						<dt class="text-caption text-ink-muted">{t('holdings.colPrice')}</dt>
+						<dd class="mt-0.5 text-ink tabular-nums">
+							{priced(position)}{#if position.price !== null}{' '}<span
+									class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
+								>{/if}
+							{#if priceNote(position)}<span class="block text-caption text-ink-muted"
+									>{priceNote(position)}</span
+								>{/if}
+						</dd>
+					</div>
+					<div
+						class="col-span-2 flex items-start justify-between gap-3 border-t border-line/60 pt-2"
+					>
+						<div class="min-w-0">
+							<dt class="text-caption text-ink-muted">{t('holdings.colCost')}</dt>
+							<dd class="mt-0.5 text-ink tabular-nums">
+								{#if position.cost_native === null}
+									<span class="text-ink-muted">{t('common.notKnown')}</span>
+								{:else}
+									{money(position.cost_native)}
+									<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
+									>
+								{/if}
+								{#if position.cost_source === 'manual'}
+									<span class="block text-caption text-ink-muted">
+										{t('holdings.manualCostBadge')}{#if position.cost_date}
+											· {day(position.cost_date)}{/if}
+									</span>
+									{#if position.cost_note}
+										<span class="block text-caption text-ink-secondary">{position.cost_note}</span>
+									{/if}
+								{/if}
+							</dd>
+						</div>
 						{#if oneditcost}
 							<button
 								type="button"
@@ -407,7 +464,7 @@ over each range, its latest committed transactions, and its logo.
 									{ symbol: holding.symbol, account: position.account }
 								)}
 								class={cn(
-									'-my-2 mt-0.5 inline-flex min-h-11 items-center text-caption font-medium sm:my-0 sm:mt-0.5 sm:min-h-0',
+									'inline-flex min-h-11 shrink-0 items-center text-caption font-medium',
 									position.cost_source === 'unknown'
 										? 'text-brand hover:text-brand-hover'
 										: 'text-ink-secondary hover:text-brand'
@@ -420,15 +477,109 @@ over each range, its latest committed transactions, and its logo.
 								)}
 							</button>
 						{/if}
-					</td>
-					<td class="py-2 pl-3 text-right whitespace-nowrap">
-						<Change amount={position.gain_native} percent={position.gain_percent} />
-					</td>
+					</div>
+				</dl>
+			</li>
+		{/each}
+	</ul>
+
+	<div class="hidden overflow-x-auto sm:block">
+		<table class="w-full text-small" aria-labelledby={positionsTitleId}>
+			<thead class="text-caption text-ink-muted">
+				<tr>
+					<th scope="col" class="pb-2 text-left font-normal">{t('investments.colAccount')}</th>
+					<th scope="col" class="pb-2 pl-2 text-right font-normal">{t('holdings.colQuantity')}</th>
+					<th scope="col" class="pb-2 pl-2 text-right font-normal">{t('holdings.colPrice')}</th>
+					<th scope="col" class="pb-2 pl-2 text-right font-normal">{t('holdings.colValue')}</th>
+					<th scope="col" class="pb-2 pl-2 text-right font-normal">{t('holdings.colCost')}</th>
+					<th scope="col" class="pb-2 pl-2 text-right font-normal"
+						>{t('investments.sinceBought')}</th
+					>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
+			</thead>
+			<tbody>
+				{#each holding.positions as position (position.owner + position.account)}
+					<tr class="border-t border-line">
+						<td class="py-2 align-top whitespace-nowrap">
+							{position.account}{#if people}<span class="block text-caption text-ink-muted"
+									>{position.owner}</span
+								>{/if}
+						</td>
+						<td class="py-2 pl-2 text-right align-top whitespace-nowrap tabular-nums">
+							{exact(position.quantity)}{#if optMult}<span class="block text-caption text-ink-muted"
+									>{optMult}</span
+								>{/if}
+						</td>
+						<td class="py-2 pl-2 text-right align-top tabular-nums">
+							<div class="whitespace-nowrap">
+								{priced(position)}{#if position.price !== null}{' '}<span
+										class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
+									>{/if}
+							</div>
+							{#if priceNote(position)}<span
+									class="block text-caption whitespace-normal text-ink-muted"
+									>{priceNote(position)}</span
+								>{/if}
+						</td>
+						<td class="py-2 pl-2 text-right align-top whitespace-nowrap tabular-nums">
+							{money(position.value_native)}
+							<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
+						</td>
+						<td class="py-2 pl-2 text-right align-top tabular-nums">
+							<div class="whitespace-nowrap">
+								{#if position.cost_native === null}
+									<span class="text-ink-muted">{t('common.notKnown')}</span>
+								{:else}
+									{money(position.cost_native)}
+									<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
+									>
+								{/if}
+							</div>
+							{#if position.cost_source === 'manual'}
+								<span class="block whitespace-nowrap text-caption text-ink-muted">
+									{t('holdings.manualCostBadge')}{#if position.cost_date}
+										· {day(position.cost_date)}{/if}
+								</span>
+								{#if position.cost_note}
+									<span class="block max-w-48 whitespace-normal text-caption text-ink-secondary"
+										>{position.cost_note}</span
+									>
+								{/if}
+							{/if}
+							{#if oneditcost}
+								<button
+									type="button"
+									onclick={() => oneditcost(holding, position)}
+									aria-label={t(
+										position.cost_source === 'unknown'
+											? 'holdings.setCostBasisAria'
+											: 'holdings.editCostBasisAria',
+										{ symbol: holding.symbol, account: position.account }
+									)}
+									class={cn(
+										'mt-0.5 inline-flex min-h-11 items-center text-caption font-medium sm:min-h-0',
+										position.cost_source === 'unknown'
+											? 'text-brand hover:text-brand-hover'
+											: 'text-ink-secondary hover:text-brand'
+									)}
+								>
+									{t(
+										position.cost_source === 'unknown'
+											? 'holdings.setCostBasis'
+											: 'holdings.editCostBasis'
+									)}
+								</button>
+							{/if}
+						</td>
+						<td class="py-2 pl-2 text-right align-top whitespace-nowrap">
+							<Change amount={position.gain_native} percent={position.gain_percent} />
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+</section>
 
 <HoldingReturns {holding} {currency} {people} />
 
@@ -436,7 +587,7 @@ over each range, its latest committed transactions, and its logo.
 {#if detail}
 	<section class="mt-5 border-t border-line pt-4">
 		<div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-			<h3 class="text-caption text-ink-muted">{t('holdings.transactionsTitle')}</h3>
+			<h3 class="text-small font-medium text-ink-secondary">{t('holdings.transactionsTitle')}</h3>
 			{#if detail.total_transactions > 0}
 				<a
 					href={transactionsHref}
@@ -469,7 +620,7 @@ over each range, its latest committed transactions, and its logo.
 								<a
 									href={row.original}
 									data-sveltekit-reload
-									class="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center text-ink-muted hover:text-brand sm:my-0 sm:min-h-0 sm:min-w-0"
+									class="-my-2 -mr-3.5 inline-flex min-h-11 min-w-11 items-center justify-center text-ink-muted hover:text-brand sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0"
 									title={t('transactions.statementFileTitle')}
 									aria-label={t('transactions.statementFileAria', { account: row.account })}
 								>
@@ -485,5 +636,7 @@ over each range, its latest committed transactions, and its logo.
 {/if}
 
 {#if token && holding.asset !== 'Bills' && holding.asset !== 'Options'}
-	<LogoControl symbol={holding.symbol} has={hasLogo} {token} onchange={onlogo} />
+	{#key holding.symbol}
+		<LogoControl symbol={holding.symbol} has={hasLogo} {token} onchange={onlogo} />
+	{/key}
 {/if}

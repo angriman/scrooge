@@ -771,6 +771,9 @@ export const en = {
 	'holdings.tooSmallAccount':
 		'{account}: never worth 100 CHF at the start of a day, so too small for a return.',
 	'holdings.unheldNote': '– Not held through all of the range.',
+	'holdings.unknownCostReturnNote': '– Realised or unrealised gain not known (missing cost basis).',
+	'holdings.ofSecurities': 'of securities',
+	'holdings.positionsTitle': 'Positions, in {currency}',
 	'holdings.lastTradePrice': 'last trade price',
 	'holdings.lastTradePriceBadge': 'Last trade price',
 	'holdings.lastTradePriceTitle':

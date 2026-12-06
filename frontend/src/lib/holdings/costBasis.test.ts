@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
@@ -260,5 +261,105 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		expect(itWritable).toContain('Imposta costo di carico');
 		expect(itWritable).toContain('Costo manuale');
 		expect(itWritable).toContain('Modifica');
+		expect(itWritable).toContain('Posizioni, in USD');
+		expect(itWritable).toContain('dei titoli');
+	});
+
+	it('renders HoldingDetails section headings, currency units, option spacing, and responsive positions layout', () => {
+		const optionHolding = makeHolding('AAPL 16OCT26 90 C', {
+			asset: 'Options',
+			type: 'option',
+			currency: 'USD',
+			share: '12.5',
+			gain: '120.00',
+			return_percent: '25.0',
+			cost: '480.00',
+			cost_source: 'trades',
+			option: {
+				underlying: 'AAPL',
+				expiry: '2026-10-16',
+				strike: '90',
+				put_call: 'call',
+				multiplier: '100'
+			},
+			positions: [
+				makePosition({
+					account: 'Tastytrade',
+					owner: 'Anna',
+					quantity: '1',
+					price: '6.25',
+					value_native: '625.00',
+					cost_native: '480.00',
+					gain_native: '120.00',
+					gain_percent: '25.00',
+					cost_source: 'trades'
+				})
+			]
+		});
+
+		const { body } = render(HoldingDetails, {
+			props: {
+				holding: optionHolding,
+				hasLogo: false,
+				currency: 'EUR',
+				lastDay: '2026-09-30',
+				people: true,
+				token: 'tok',
+				oneditcost: () => {}
+			}
+		});
+
+		// Proper space between Long/Short and Call/Put, 3-column desktop option grid, labeled share.
+		expect(body).toContain('Long Call');
+		expect(body).not.toContain('LongCall');
+		expect(body).toContain('sm:grid-cols-3');
+		expect(body).not.toContain('sm:grid-cols-4');
+		expect(body).toContain('of securities');
+
+		// Unified <h3> section headers for chart and positions + aria-labelledby linkage.
+		expect(body).toMatch(
+			/<h3[^>]*text-small font-medium text-ink-secondary[^>]*>[^<]*Value over time, in EUR/
+		);
+		expect(body).toMatch(
+			/<h3 id="([^"]+)" class="mb-2 text-small font-medium text-ink-secondary">Positions, in USD<\/h3>/
+		);
+		const titleMatch = body.match(/<h3 id="([^"]+)"[^>]*>Positions, in USD<\/h3>/);
+		expect(titleMatch).not.toBeNull();
+		const titleId = titleMatch![1];
+		expect(body).toContain(`aria-labelledby="${titleId}"`);
+
+		// Stacked mobile list + desktop table with align-top, currency symbols on Price/Value/Cost, and no -my-2 overlap on cost buttons.
+		const clean = body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(body).toContain('sm:hidden');
+		expect(body).toContain('hidden overflow-x-auto sm:block');
+		expect(body).toContain('align-top');
+		expect(clean).toMatch(/6\.25\s*<span[^>]*>\$<\/span>/);
+		expect(clean).toMatch(/480\.00\s*<span[^>]*>\$<\/span>/);
+
+		const detailsSource = readFileSync(new URL('./HoldingDetails.svelte', import.meta.url), 'utf8');
+		expect(detailsSource).toContain('{#key holding.symbol}');
+		expect(detailsSource).toContain('money(geometry.max, 0)');
+		expect(detailsSource).toContain('money(geometry.min, 0)');
+		expect(detailsSource).toContain('stroke="var(--surface-panel)"');
+		expect(detailsSource).toContain('-mr-3.5');
+		expect(detailsSource).toContain('sm:mr-0');
+		expect(detailsSource).not.toMatch(/-my-2[^"]*holdings\.setCostBasis/);
+		expect(detailsSource).not.toMatch(/-my-2[^"]*editCostBasis/);
+
+		const logoControlSource = readFileSync(
+			new URL('./LogoControl.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(logoControlSource).toContain(
+			'mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4'
+		);
+
+		const sidePanelSource = readFileSync(
+			new URL('./HoldingSidePanel.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(sidePanelSource).toContain('<Logo');
+		expect(sidePanelSource).toContain('holdingMetaTokens(holding)');
+		expect(sidePanelSource).toContain('<span aria-hidden="true">·</span>');
 	});
 });

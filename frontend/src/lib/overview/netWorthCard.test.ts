@@ -105,14 +105,23 @@ describe('NetWorthCard layout stability', () => {
 		expect(monthEndsSource).toContain('[contain-intrinsic-size:auto_2rem]');
 	});
 
-	it('formats Pillar 3a drawer share, YTD tones/timeframe, lazy logo, and alert notice on Overview', () => {
+	it('formats Pillar 3a drawer share, currency units, YTD tones/timeframe, shared HoldingSidePanel, fallback layout, and dialog focus on Overview', () => {
 		expect(pageSource).toContain('<Notice tone="caution" icon={CircleAlert} role="alert"');
-		expect(pageSource).toContain('<Logo');
+		expect(pageSource).toContain('<HoldingSidePanel');
 		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
 		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
 		expect(pageSource).toContain("t('investments.thisYear')");
 		expect(pageSource).toContain('text-gain');
 		expect(pageSource).toContain('text-loss');
+		expect(pageSource).toContain('describedPension(pension, showPeople, pensionCurrency)');
+		expect(pageSource).toContain('{signed(change, 0)} {currencySymbol(pensionCurrency)}');
+		expect(pageSource).toContain(
+			'<h3 class="mb-2 text-small font-medium text-ink-secondary">{t(\'pensions.title\')}</h3>'
+		);
+		expect(pageSource).toContain('class="text-figure font-medium tracking-tight text-ink"');
+		expect(pageSource).toContain('<p class="text-figure font-medium tracking-tight text-ink">');
+		expect(pageSource).toContain('returnFocus={returnCostFocus}');
+		expect(pageSource).toContain("hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined");
 	});
 
 	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and clickable hint', () => {

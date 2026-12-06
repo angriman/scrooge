@@ -209,6 +209,14 @@ export function dashNotes(columns: Column[], lines: Line[]): string[] {
 	return notes;
 }
 
+/** Whether any column renders an unknown-cost `–` cell in the Realised or Unrealised rows. */
+export function hasUnknownCostReturn(columns: readonly Column[]): boolean {
+	return columns.some(({ returns }) => {
+		if (!returns) return false;
+		return (returns.sold && returns.realised === null) || returns.unrealised === null;
+	});
+}
+
 const isOptionHolding = (holding: HeldInstrument) =>
 	holding.type === 'option' || holding.asset === 'Options';
 
