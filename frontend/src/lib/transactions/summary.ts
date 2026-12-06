@@ -9,6 +9,11 @@ import type { Amount, CurrencyTotal, Transaction } from '#lib/types.js';
 export const ROW_GRID =
 	'md:grid-cols-[5rem_minmax(0,1fr)_10.5rem_9rem_8rem] lg:grid-cols-[5.75rem_minmax(0,1fr)_13rem_11rem_10rem]';
 
+/** Desktop grid with a leading selection checkbox column when rows are writable and editable:
+ * select · date · description · category · account · amount. */
+export const SELECTABLE_ROW_GRID =
+	'md:grid-cols-[1.5rem_5rem_minmax(0,1fr)_10.5rem_9rem_8rem] lg:grid-cols-[1.5rem_5.75rem_minmax(0,1fr)_13rem_11rem_10rem]';
+
 /** Whether any currency renders wider than a single-character symbol (e.g. `CHF`, `CAD`, `JPY`),
  * so aligned currency slots should keep room for 3-letter ISO codes. */
 export function hasWideCurrency(currencies: readonly string[]): boolean {

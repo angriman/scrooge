@@ -1091,31 +1091,65 @@ async def _sent(request: Request) -> dict[str, object] | None:
     return sent if isinstance(sent, dict) else None
 
 
+def _categorize_items(raw_items: object) -> list[tuple[str, list[str]]] | str:
+    """Parse `items: [{"owner", "id"}, ...]` grouped by owner in insertion order."""
+    if not isinstance(raw_items, list) or not raw_items:
+        return 'Send "items" as a non-empty list of {"owner", "id"} objects.'
+    by_owner: dict[str, list[str]] = {}
+    for item in raw_items:
+        if not isinstance(item, dict):
+            return 'Send "items" as a non-empty list of {"owner", "id"} objects.'
+        owner, row_id = item.get("owner"), item.get("id")
+        if (
+            not isinstance(owner, str)
+            or not owner.strip()
+            or not isinstance(row_id, str)
+            or not row_id.strip()
+        ):
+            return 'Send each item with non-empty text "owner" and "id".'
+        by_owner.setdefault(owner, []).append(row_id)
+    return [(owner, list(dict.fromkeys(row_ids))) for owner, row_ids in by_owner.items()]
+
+
+def _categorize_groups(sent: dict[str, object]) -> list[tuple[str, list[str]]] | str:
+    """Parse either `{"items": [{"owner", "id"}], ...}` or legacy `{"owner", "ids", ...}`."""
+    has_items, has_ids = "items" in sent, "ids" in sent
+    if has_items and has_ids:
+        return 'Send either "items" or "ids", not both.'
+    if has_items:
+        return _categorize_items(sent.get("items"))
+    listed = sent.get("ids")
+    if not isinstance(listed, list):
+        return "Send the owner, the ids of the rows and the category as JSON."
+    return [(str(sent.get("owner", "")), [str(row) for row in listed])]
+
+
 async def _categorize(request: Request) -> Response:
-    """Give committed rows of one person another category, `{"owner", "ids", "category",
-    "remember"}`: remembered as a rule for the next imports when asked and when rules are
-    kept."""
+    """Give committed rows of one or more people another category: either
+    `{"owner", "ids", "category", "remember"}` or `{"items": [{"owner", "id"}], "category",
+    "remember"?}`. Remembered as a rule for the next imports when asked and when rules are kept."""
     sent = await _sent(request)
-    listed = None if sent is None else sent.get("ids")
-    if sent is None or not isinstance(listed, list):
+    if sent is None:
         return _refused(("Send the owner, the ids of the rows and the category as JSON.",))
+    groups = _categorize_groups(sent)
+    if isinstance(groups, str):
+        return _refused((groups,))
     state = request.app.state
-    owner, category = str(sent.get("owner", "")), str(sent.get("category", ""))
-    ids = [str(row) for row in listed]
+    category = str(sent.get("category", ""))
     remember = sent.get("remember") is True and state.rules is not None
 
     def change() -> int:
         conn = db.connect(state.database)
         try:
-            return staging.categorize(
-                conn,
-                owner=owner,
-                ids=ids,
-                category=category,
-                now=state.clock(),
-                remember=state.rules.of(owner) if remember else None,
-                change=True,
-            )
+            batches = [
+                (
+                    owner,
+                    [staging.Choice(ids, category, rule=remember, change=True)],
+                    state.rules.of(owner) if remember and state.rules is not None else None,
+                )
+                for owner, ids in groups
+            ]
+            return staging.categorize_many(conn, batches, now=state.clock())
         finally:
             conn.close()
 

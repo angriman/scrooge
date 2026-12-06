@@ -11,7 +11,8 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 	import { cn } from '#lib/ui/cn.js';
 	import TransactionRow from './TransactionRow.svelte';
 	import type { DetailKind } from './detail.js';
-	import { groupByDay, hasWideCurrency, ROW_GRID } from './summary.js';
+	import { daySelectionState } from './selection.js';
+	import { groupByDay, hasWideCurrency, ROW_GRID, SELECTABLE_ROW_GRID } from './summary.js';
 
 	interface Props {
 		rows: Transaction[];
@@ -21,12 +22,32 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 		changeable: boolean;
 		thisYear: number;
 		activeDetail: string | null;
+		/** Selected transaction IDs for bulk editing. */
+		selected?: ReadonlySet<string>;
+		/** Whether selection controls are pinned visible (at least one selected or mobile Select mode). */
+		inSelectionMode?: boolean;
 		ondetail: (kind: DetailKind, name: string, trigger: HTMLElement) => void;
 		onedit: (row: Transaction, trigger: HTMLElement) => void;
+		ontoggle?: (id: string, shiftKey: boolean) => void;
+		ontoggleday?: (dayRows: Transaction[]) => void;
 	}
 
-	let { rows, booking, people, changeable, thisYear, activeDetail, ondetail, onedit }: Props =
-		$props();
+	const EMPTY_SET: ReadonlySet<string> = new Set();
+
+	let {
+		rows,
+		booking,
+		people,
+		changeable,
+		thisYear,
+		activeDetail,
+		selected = EMPTY_SET,
+		inSelectionMode = false,
+		ondetail,
+		onedit,
+		ontoggle,
+		ontoggleday
+	}: Props = $props();
 
 	const days = $derived(groupByDay(rows, booking));
 	const wideCurrency = $derived(hasWideCurrency(rows.map((row) => row.currency)));
@@ -40,9 +61,12 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 		aria-hidden="true"
 		class={cn(
 			'hidden items-center gap-x-3 border-b border-line px-3 pb-1.5 text-caption font-medium text-ink-muted md:grid',
-			ROW_GRID
+			hasEditable ? SELECTABLE_ROW_GRID : ROW_GRID
 		)}
 	>
+		{#if hasEditable}
+			<span></span>
+		{/if}
 		<span>{t('transactions.colDate')}</span>
 		<span>{t('transactions.colDescription')}</span>
 		<span class={hasEditable ? 'pl-8' : undefined}>{t('transactions.colCategory')}</span>
@@ -51,13 +75,43 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 	</div>
 
 	{#each days as group (group.day)}
+		{@const dayHeading = weekday(group.day, thisYear)}
+		{@const dayState =
+			hasEditable && inSelectionMode ? daySelectionState(group.rows, selected) : null}
 		<section
-			aria-label={weekday(group.day, thisYear)}
+			aria-label={dayHeading}
 			style="content-visibility: auto; contain-intrinsic-size: auto 120px;"
 		>
-			<header class="flex items-baseline justify-between gap-4 px-3 pb-1">
-				<h2 class="text-small font-medium text-ink-secondary">{weekday(group.day, thisYear)}</h2>
-				<p class="text-right text-caption text-ink-muted tabular-nums">
+			<header class="flex items-center justify-between gap-4 px-3 pb-1">
+				<div class="flex min-w-0 items-center gap-2 md:gap-3">
+					{#if dayState}
+						{#if dayState.selectableCount > 0}
+							<label
+								class="-my-2.5 -ml-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-control md:my-0 md:ml-0 md:size-6"
+								title={t(
+									dayState.all ? 'transactions.deselectDayTitle' : 'transactions.selectDayTitle',
+									{ day: dayHeading }
+								)}
+							>
+								<input
+									type="checkbox"
+									checked={dayState.all}
+									indeterminate={dayState.some}
+									onchange={() => ontoggleday?.(group.rows)}
+									aria-label={t(
+										dayState.all ? 'transactions.deselectDayAria' : 'transactions.selectDayAria',
+										{ day: dayHeading }
+									)}
+									class="size-4 cursor-pointer rounded-[3px] accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-page"
+								/>
+							</label>
+						{:else}
+							<span class="w-8 shrink-0 md:w-6" aria-hidden="true"></span>
+						{/if}
+					{/if}
+					<h2 class="truncate text-small font-medium text-ink-secondary">{dayHeading}</h2>
+				</div>
+				<p class="shrink-0 text-right text-caption text-ink-muted tabular-nums">
 					{#each group.totals as total, index (total.currency)}{@const last =
 							index === group.totals.length - 1}{#if index}, {' '}{/if}<span
 							class="whitespace-nowrap"
@@ -80,9 +134,12 @@ header with its exact per-currency totals and its compact aligned rows beneath.
 						{hasEditable}
 						{hasOriginals}
 						{wideCurrency}
+						selected={selected.has(row.id)}
+						{inSelectionMode}
 						{activeDetail}
 						{ondetail}
 						{onedit}
+						{ontoggle}
 					/>
 				{/each}
 			</ul>

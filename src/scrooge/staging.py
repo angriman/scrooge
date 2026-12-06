@@ -1011,6 +1011,19 @@ def categorize_all(
     and the rule files are left as they were. A choice to remember is remembered in
     `remember`, and kept for its rows alone without it. Returns how many rows were given one.
     """
+    return categorize_many(conn, [(owner, choices, remember)], now=now)
+
+
+def categorize_many(
+    conn: sqlite3.Connection,
+    batches: Sequence[tuple[str, Sequence[Choice], Remember | None]],
+    *,
+    now: datetime,
+) -> int:
+    """Make every choice across one or more owners in a single transaction: when any fails,
+    none is kept and every modified rule file is put back as it was. Returns how many rows were
+    given a category.
+    """
     with _rules_kept() as before, db.transaction(conn):
         return sum(
             _categorize(
@@ -1021,6 +1034,7 @@ def categorize_all(
                 now=now,
                 remember=remember if choice.rule else None,
             )
+            for owner, choices, remember in batches
             for choice in choices
         )
 

@@ -300,3 +300,22 @@ def test_a_copy_refuses_manual_cost_basis_updates_and_leaves_db_unchanged(
         == 403
     )
     assert database.read_bytes() == before
+
+
+def test_a_copy_refuses_bulk_category_updates_and_leaves_db_unchanged(
+    client: TestClient, database: Path
+) -> None:
+    before = database.read_bytes()
+    token = str(client.get("/api/session").json()["token"])
+    rows: list[dict[str, object]] = client.get("/api/transactions").json()["rows"]
+    row = next(r for r in rows if r["changeable"])
+    headers = {"x-token": token, "origin": SITE}
+    assert (
+        client.post(
+            "/api/transactions/category",
+            json={"items": [{"owner": row["owner"], "id": row["id"]}], "category": "Gifts"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert database.read_bytes() == before
