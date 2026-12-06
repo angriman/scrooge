@@ -416,7 +416,7 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
 		expect(pageSource).toContain('pensions={hasPensions ? pensions : null}');
 		expect(pageSource).toContain('role="alert"');
-		expect(pageSource).toContain('loading="lazy"');
+		expect(pageSource).toContain('<Logo');
 		expect(pageSource).toContain('returnFocus={returnCostFocus}');
 		expect(pageSource).toContain("heroShown ? 'mt-6 rounded-panel p-4 sm:p-5'");
 		// Every EmptyState on the route uses level="h2" so there is no duplicate <h1>.

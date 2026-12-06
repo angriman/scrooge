@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Session, SettingsLogos } from '#lib/types.js';
 import SettingsLogosPage from '../../routes/settings/logos/+page.svelte';
+import Logo from './Logo.svelte';
 import LogoBadge from './LogoBadge.svelte';
 import LogoControl from './LogoControl.svelte';
 import { assetOfInstrumentType, logoMonogram } from './logos.js';
@@ -65,7 +66,37 @@ describe('logoMonogram and assetOfInstrumentType', () => {
 	});
 });
 
-describe('LogoBadge and LogoControl SSR rendering', () => {
+describe('Logo, LogoBadge and LogoControl SSR rendering', () => {
+	it('renders a full-bleed Logo with a hairline border and falls back to LogoBadge when absent', () => {
+		const sm = render(Logo, {
+			props: { src: '/logos/WIDG?v=abc123', symbol: 'WIDG', name: 'Widget AG', asset: 'Stocks' }
+		}).body;
+		expect(sm).toContain('src="/logos/WIDG?v=abc123"');
+		expect(sm).toContain('width="28"');
+		expect(sm).toContain('height="28"');
+		expect(sm).toContain('loading="lazy"');
+		expect(sm).toContain('size-7');
+		expect(sm).toContain('rounded-control');
+		expect(sm).toContain('border-line');
+		expect(sm).not.toContain('p-0.5');
+		expect(sm).not.toContain('dark:bg-ink');
+
+		const md = render(Logo, {
+			props: { src: '/logos/WIDG?v=abc123', size: 'md', class: 'ring-1' }
+		}).body;
+		expect(md).toContain('width="32"');
+		expect(md).toContain('height="32"');
+		expect(md).toContain('size-8');
+		expect(md).toContain('ring-1');
+
+		const fallback = render(Logo, {
+			props: { src: null, symbol: 'WIDG', name: 'Widget AG', asset: 'Stocks', size: 'md' }
+		}).body;
+		expect(fallback).toContain('size-8');
+		expect(fallback).toContain('var(--asset-stocks)');
+		expect(fallback).toContain('>WI<');
+	});
+
 	it('renders an asset-tinted monogram badge in sm and md sizes', () => {
 		const sm = render(LogoBadge, {
 			props: { symbol: 'WIDG', name: 'Widget AG', asset: 'Stocks' }

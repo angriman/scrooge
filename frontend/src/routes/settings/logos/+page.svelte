@@ -5,7 +5,7 @@
 	import { invalidate } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
+	import Logo from '#lib/holdings/Logo.svelte';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
@@ -226,23 +226,13 @@
 					class="[content-visibility:auto] [contain-intrinsic-size:auto_3.75rem]"
 				>
 					{#snippet leading()}
-						{#if logoUrl}
-							<img
-								src={logoUrl}
-								alt=""
-								width="32"
-								height="32"
-								loading="lazy"
-								class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-							/>
-						{:else}
-							<LogoBadge
-								symbol={instrument.symbol}
-								name={instrument.name}
-								asset={instrument.asset}
-								size="md"
-							/>
-						{/if}
+						<Logo
+							src={logoUrl}
+							symbol={instrument.symbol}
+							name={instrument.name}
+							asset={instrument.asset}
+							size="md"
+						/>
 					{/snippet}
 
 					<p class="truncate font-medium text-ink">

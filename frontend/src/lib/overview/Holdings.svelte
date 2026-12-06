@@ -9,7 +9,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	import { resolve } from '$app/paths';
 	import { navigating } from '$app/state';
 	import { assetColor, assetName } from '#lib/design/data.js';
-	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
+	import Logo from '#lib/holdings/Logo.svelte';
 	import { holdingDue, holdingName } from '#lib/holdings/names.js';
 	import { holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -50,18 +50,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 	{@const display = holdingName(holding)}
 	{@const due = holdingDue(holding)}
 	{@const shareMetrics = computeShareMetrics(holding.share)}
-	{#if logos[holding.symbol]}
-		<img
-			src={logos[holding.symbol]}
-			alt=""
-			width="28"
-			height="28"
-			loading="lazy"
-			class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-		/>
-	{:else}
-		<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
-	{/if}
+	<Logo src={logos[holding.symbol]} symbol={holding.symbol} name={display} asset={holding.asset} />
 	<span class="min-w-0 flex-1">
 		<span class="block truncate font-medium text-ink" title={display}>
 			{display}

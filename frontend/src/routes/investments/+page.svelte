@@ -12,7 +12,7 @@
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
 	import HoldingsList from '#lib/holdings/HoldingsList.svelte';
 	import HoldingsMap from '#lib/holdings/HoldingsMap.svelte';
-	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
+	import Logo from '#lib/holdings/Logo.svelte';
 	import Spread from '#lib/holdings/Spread.svelte';
 	import { missingCostPositions, type CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import {
@@ -721,23 +721,13 @@
 		>
 			{#snippet leading()}
 				{#if panelHolding}
-					{#if data.held?.logos?.[panelHolding.symbol]}
-						<img
-							src={data.held.logos[panelHolding.symbol]}
-							alt=""
-							width="32"
-							height="32"
-							loading="lazy"
-							class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-						/>
-					{:else}
-						<LogoBadge
-							symbol={panelHolding.symbol}
-							name={holdingName(panelHolding)}
-							asset={panelHolding.asset}
-							size="md"
-						/>
-					{/if}
+					<Logo
+						src={data.held?.logos?.[panelHolding.symbol]}
+						symbol={panelHolding.symbol}
+						name={holdingName(panelHolding)}
+						asset={panelHolding.asset}
+						size="md"
+					/>
 				{/if}
 			{/snippet}
 			{#snippet meta()}

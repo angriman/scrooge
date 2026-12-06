@@ -107,7 +107,7 @@ describe('NetWorthCard layout stability', () => {
 
 	it('formats Pillar 3a drawer share, YTD tones/timeframe, lazy logo, and alert notice on Overview', () => {
 		expect(pageSource).toContain('<Notice tone="caution" icon={CircleAlert} role="alert"');
-		expect(pageSource).toContain('loading="lazy"');
+		expect(pageSource).toContain('<Logo');
 		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
 		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
 		expect(pageSource).toContain("t('investments.thisYear')");
