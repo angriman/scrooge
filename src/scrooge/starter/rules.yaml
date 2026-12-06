@@ -1,43 +1,65 @@
-# Your rules: description -> category (the categories are in src/scrooge/categories.py).
-# `scrooge init` wrote this file from the starter in src/scrooge/starter/; it is yours now, in
-# your git-ignored users/<name>/ folder, since rules that name shops, people or an employer
-# are personal.
+# Your rules: description -> category (the categories are in categories.yaml plus built-in
+# system categories). `scrooge init` wrote this file from the starter in src/scrooge/starter/;
+# it is yours now, in your git-ignored users/<name>/ folder, since rules that name local shops,
+# people or an employer are personal.
 #
 # `match` is a case-insensitive regular expression searched in the transaction's description and
-# counterparty. The first matching rule wins, so put the specific rules (a shop, a person) first.
+# counterparty. The first matching rule wins, so put specific rules (a shop, a person) first.
 # Optional keys: `kind` (expense, income, ...), `account` (apply only to that account) and
 # `direction` (in | out). One person's rules for rows naming either person go in
 # `rules.<owner>.yaml` beside it, read before this file. `--review` and the import page add
 # rules here. Transactions no rule matches are left for review.
 rules:
-  # --- Transport
-  - {match: 'CARBURANTI|TANKSTELLE|DISTRIBUTORE', category: Fuel}
-  - {match: 'PARKING|PARCHEGGIO|PARKHAUS|AUTOSTRAD|PEDAGGIO', category: Parking and tolls}
+  # --- Home & utilities (specific sub-brands before MIGROS/COOP groceries)
+  - {match: 'DO IT \+ GARDEN|MIGROS D\+G', category: Household}
+  - {match: 'IKEA|CONFORAMA|HORNBACH|BAUHAUS|\bJUMBO\b|JUMBO-\d|\bOBI\b|MICASA|INTERIO|BAUMARKT|ENTSORGUNG|RECYCLING', category: Household}
+  - {match: 'ELEKTRIZIT(?:[AÄ]|AE)TSWERK|\bEWZ\b|\bEKZ\b|SERAFE|INIT7', category: Utilities}
 
-  # --- Eating out
-  - {match: 'RESTAURANT|RISTORANTE|TRATTORIA|OSTERIA|PIZZERIA|\bPIZZA|RAMEN|SUSHI|\bGRILL\b', category: "Eating out"}
-  - {match: 'GELAT|\bCAF[EÉ]\b|CAFF[EÈ]|\bKAFI\b|KAFFEE|COFFEE|\bBAR\b|BISTRO|BAKERY|B[AÄ]CKEREI|CONFISERIE|CONFISEUR', category: "Eating out"}
-
-  # --- Food
-  - {match: 'SUPERMARKET|SUPERMERCATO|HOFLADEN', category: Groceries}
-
-  # --- Home, health, personal care
-  - {match: 'ELEKTRIZIT[AÄ]TSWERK', category: Utilities}
-  - {match: 'KRANKEN-?VERSICHERUNG', category: Health insurance}
-  - {match: 'APOTHEKE|PHARMACIE|FARMACIA|DROGERIE', category: Doctor/Pharmacy}
+  # --- Health & personal care
+  - {match: 'COOP VITALITY', category: Doctor/Pharmacy}
+  - {match: 'KRANKENKASSE|KRANKEN-?VERSICHERUNG|CSS (?:KRANKEN|VERSICHERUNG|ASSICURAZION|ASSURANCE)|HELSANA|SWICA|SANITAS|ASSURA|SYMPANY|CONCORDIA|ATUPRI|VISANA|GROUPE MUTUEL|\bKPT\b', category: Health insurance}
   - {match: 'ZAHNARZT|DENTIST', category: Dentist}
-  - {match: 'BARBIERE|BARBER|COIFFEUR', category: Barber}
+  - {match: 'APOTHEKE|PHARMACIE|PHARMACY|FARMACIA|\bAMAVITA\b|SUN STORE|DROGERIE|ARZT|DOCTOR|MEDICO|KLINIK|SPITAL|HOSPITAL|OPTIK|OPTICIAN', category: Doctor/Pharmacy}
+  - {match: 'BARBIERE|BARBER|COIFF(?:EUR|URE)|FRISEUR|HAIRDRESSER|PARRUCCHIER', category: Personal care}
 
-  # --- Education, travel
-  - {match: 'LIBRERIA|BUCHHANDLUNG', category: Books}
-  - {match: '\bHOTELS?\b|HOSTEL', category: Accommodation}
-  - {match: 'BERGBAHNEN|LUFTSEILBAHN|\bKINO\b|CINEMA|MUSEUM|MUSEO', category: Activities}
+  # --- Car & transport
+  - {match: 'STRASSENVERKEHRSAMT|TOURING CLUB|\bTCS\b|CAR WASH|WASCHANLAGE', category: Car}
+  - {match: 'BAZG VIA-WEBSHOP|EASYPARK|PARKINGPAY|PARKING|PARCHEGGIO|PARKHAUS|PARKGARAGE|AUTOSTRAD|TELEPASS|PEDAGGIO', category: Parking and tolls}
+  - {match: '\bSHELL\b|\bAVIA\b|\bENI\b|\bAGIP\b|\bQ8\b|TAMOIL|\bMIGROL\b|SOCAR|CARBURANTI|TANKSTELLE|DISTRIBUTORE', category: Fuel}
+  - {match: '\bSBB\b|\bCFF\b|\bFFS\b|\bZVV\b|\bVBZ\b|Z(?:[UÜ]|UE)RCHER VERKEHRSVERBUND|FAIRTIQ|PUBLIBIKE|TRENITALIA|ITALO TRENO|\bDB VERTRIEB|\bSNCF\b|\b(?:Ö|OE)BB\b', category: Public transport}
+  - {match: 'UBER ?EATS|JUST ?EAT|\bEAT\.CH|DELIVEROO|\bWOLT\b', category: Takeout & delivery}
+  - {match: 'UBER ONE', category: Digital subscriptions}
+  - {match: '(?m)UBER\s+TRIP|^Uber$|\bTAXI\b|\bBOLT\b', category: Taxi & rideshare}
+
+  # --- Dining & food (before HOTEL and before MIGROS/COOP so "Migros Restaurant" matches Dining)
+  - {match: 'HOTEL REST\.|HOTEL RESTAURANT', category: Eating out}
+  - {match: 'RESTAURANT|RISTORANTE|TRATTORIA|OSTERIA|PIZZERIA|\bPIZZA|RAMEN|SUSHI|\bGRILL\b|STEAKHOUSE|LOCANDA|VINERIA|PASTICC?ERIA|FOCACCERIA|CATERING|\bGASTRO\b', category: Eating out}
+  - {match: 'GELAT|\bCAF[EÉ]\b|CAFF[EÈ]|\bKAFI\b|KAFFEE|COFFEE|\bBAR\b|BISTRO|BAKERY|B(?:[AÄ]|AE)CKEREI|CONFISERIE|CONFISEUR|MCDONALD|BURGER KING|\bSUBWAY\b|STARBUCKS', category: Eating out}
+  - {match: 'MIGROS(?!\s+BANK\b)|MIGROLINO|\bCOOP\b|COOP-\d|DENNER|ALNATURA|\bLIDL\b|\bALDI\b|\bVOLG\b|\bSPAR\b|SELECTA|KKIOSK|\bK KIOSK\b|SUPERMARKET|SUPERMERCATO|HOFLADEN', category: Groceries}
+  - {match: 'ESSELUNGA|CONAD|EUROSPAR|CARREFOUR|PAM (?:LOCAL|PANORAMA)|SUPERMERCATI PAM|FAMILA|DESPAR', category: Groceries}
+
+  # --- Travel & leisure
+  - {match: 'SWISS INT|EASYJET|LUFTHANSA|RYANAIR|IBERIA|VUELING|ITA AIRWAYS|WIZZ ?AIR|EUROWINGS|AIR FRANCE|\bKLM\b|BRITISH AIRWAYS|TURKISH AIRLINES', category: Flights}
+  - {match: 'BOOKING[.\s]COM|BOOKING\s+BV|AIRBNB|\bHOTELS?\b|HOSTEL', category: Accommodation}
+  - {match: 'DECATHLON|OCHSNER SPORT|SPORTX|INTERSPORT|FREIBAD|HALLENBAD|SCHWIMMBAD|FITNESS|\bGYM\b', category: Sport}
+  - {match: 'BERGBAHNEN|LUFTSEILBAHN|\bKINO\b|CINEMA|PATHÉ|TICKETCORNER|EVENTFROG|MUSEUM|MUSEO|THEATRE|THEATER|THERME|AQUA-SPA', category: Activities}
+
+  # --- Subscriptions & phone (APPLE.COM/BILL before APPLE STORE)
+  - {match: 'APPLE\.COM/BILL|ICLOUD|ITUNES|NETFLIX|SPOTIFY|YOUTUBE|AUDIBLE|GOOGLE ONE|DISNEY\+|GITHUB|DROPBOX|1PASSWORD|ANTHROPIC|CLAUDE\.AI|OPENAI|CHATGPT|CLOUDFLARE|Metal( repricing \d+)? plan fee', category: Digital subscriptions}
+  - {match: 'SWISSCOM|SUNRISE|SALT\.CH|SALT MOBILE|YALLO|TALKTALK|\bILIAD\b', category: Phone}
+
+  # --- Shopping & education
+  - {match: 'DIGITEC|GALAXUS|MEDIA ?MARKT|INTERDISCOUNT|APPLE STORE|APPLE\.COM/', category: Electronics}
+  - {match: 'HENNES & MAURITZ|\bH&M\b|ITX RETAIL|\bZARA\b|UNIQLO|ZALANDO', category: Clothes}
+  - {match: 'AMAZON|AMZN|ALIEXPRESS|\bTEMU\b|RICARDO AG', category: Other shopping}
+  - {match: 'PREPLY|ITALKI|LINGODA', category: Language lessons}
+  - {match: 'ORELL F(?:[UÜ]|UE)SSLI|THALIA|FELTRINELLI|LIBRERIA|BUCHHANDLUNG', category: Books}
+
+  # --- Insurance, donations, taxes & paperwork (after Health insurance and Utilities)
+  - {match: 'REGA G(?:[OÖ]|OE)NNER|VERSICHERUNG|ASSICURAZION|INSURANCE', category: Insurance}
+  - {match: 'STIFTUNG|UNICEF|\bWWF\b|MEDECINS SANS|RED CROSS|ROTES KREUZ', category: Donations}
+  - {match: 'STEUERAMT|AGENZIA DELLE ENTRATE|TAX OFFICE', category: Taxes}
+  - {match: 'CONSOLATO|STADTPOLIZEI|POST CH AG|SCHWEIZERISCHE POST|POST BILLING ?ONLINE|EINWOHNERKONTROLLE', category: Paperwork}
 
   # --- Banking
-  - {match: 'Metal( repricing \d+)? plan fee', category: Revolut Metal}
   - {match: 'Spese per traffico pagamenti|SPESE DI GESTIONE|Withdrawal Fee', category: Fees}
-
-  # --- Donations, taxes and paperwork (after Utilities: "Elektrizitätswerk der Stadt ...")
-  - {match: 'STIFTUNG', category: Donations}
-  - {match: 'STEUERAMT|AGENZIA DELLE ENTRATE', category: Taxes}
-  - {match: 'CONSOLATO|STADTPOLIZEI', category: Paperwork}

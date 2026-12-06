@@ -22,7 +22,7 @@ RULES = """rules:
   - {match: 'Hans Muster', category: Rent}
   - {match: 'ACME SWITZERLAND', category: Salary}
   - {match: 'KONSUM|FRISCHMARKT', category: Groceries}
-  - {match: 'Metal plan fee', category: Revolut Metal}
+  - {match: 'Metal plan fee', category: Digital subscriptions}
   - {match: '.', category: Gifts}
 """
 

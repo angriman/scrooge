@@ -11,43 +11,46 @@ categories:
       - Rent
       - Utilities
       - Household
+      - Cleaning
+    Food:
+      - Groceries
+    Dining:
+      - Eating out
+      - Takeout & delivery
+    Car:
+      - Car
+      - Car insurance
+      - Parking and tolls
+      - Fuel
+    Transport:
+      - Public transport
+      - Taxi & rideshare
+    Travel:
+      - Flights
+      - Accommodation
+    Leisure & sport:
+      - Activities
+      - Sport
     Health:
       - Health insurance
       - Dentist
       - Doctor/Pharmacy
-    Food:
-      - Groceries
-    Eating out:
-      - Eating out
-    Transport:
-      - Trains
-      - Fuel
-      - Local transport
-      - Flights
-      - Parking and tolls
-    Phone:
-      - SIM
-    Subscriptions:
-      - Digital subscriptions
-      - Revolut Metal
-    Personal care:
-      - Barber
-    Clothing:
-      - Clothes
+      - Personal care
     Shopping:
+      - Clothes
       - Electronics
       - Other shopping
-    Travel and leisure:
-      - Accommodation
-      - Activities
-      - Sport
+    Subscriptions & phone:
+      - Phone
+      - Digital subscriptions
     Education:
       - Language lessons
       - Books
     Gifts:
       - Gifts
       - Donations
-    Taxes and paperwork:
+    Taxes & insurance:
+      - Insurance
       - Taxes
       - Paperwork
     Uncategorized:

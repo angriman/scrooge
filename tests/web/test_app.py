@@ -189,7 +189,7 @@ def test_the_result_can_be_saved_as_csv_with_exact_amounts(client: TestClient) -
     assert (named["kind"], named["category"], named["category_parent"]) == (
         "expense",
         "Eating out",
-        "Eating out",
+        "Dining",
     )
 
 

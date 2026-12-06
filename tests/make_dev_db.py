@@ -80,8 +80,8 @@ INSTRUMENTS = INSTRUMENTS_YAML + MATURED
 # The rules naming the invented people and shops of the fixtures come first, then those of
 # the starter rules.yaml. What no rule matches is a present, so that
 # everything can be committed.
-SHOPS = """  - {match: 'ALPENBAHN', category: Trains}
-  - {match: 'VELOSHARE', category: Local transport}
+SHOPS = """  - {match: 'ALPENBAHN', category: Public transport}
+  - {match: 'VELOSHARE', category: Public transport}
   - {match: 'AEROSUR', category: Flights}
   - {match: 'MOBILHAUS', category: Household}
   - {match: 'TECHNIKUM', category: Electronics}

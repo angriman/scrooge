@@ -103,7 +103,7 @@ def test_each_person_paid_a_share_of_what_the_household_spent(conn: sqlite3.Conn
     assert shown.categories == (
         Split(categories.GROUP_HOME, D(9000), {PARTNER: D(0), OWNER: D(9000)}),
         Split(categories.GROUP_FOOD, D(2380), {PARTNER: D(1800), OWNER: D(580)}),
-        Split(categories.GROUP_EATING_OUT, D(185), {PARTNER: D(185), OWNER: D(0)}),
+        Split(categories.GROUP_DINING, D(185), {PARTNER: D(185), OWNER: D(0)}),
     )
 
 

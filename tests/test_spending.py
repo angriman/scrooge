@@ -174,7 +174,7 @@ def test_each_category_against_its_usual_month_and_the_year_before(
             (Leaf(categories.GIFTS, 1, D(200)),),
         ),
         Category(
-            categories.EATING_OUT,
+            categories.GROUP_DINING,
             1,
             D(40),
             D(40) / D("15464.50"),
@@ -213,7 +213,7 @@ def test_merchants_are_named_without_numbers_places_or_addresses(
         ),
         Merchant(
             "MARIAS CAFÉ BISTRO",
-            categories.EATING_OUT,
+            categories.GROUP_DINING,
             1,
             D(40),
             date(2026, 3, 10),

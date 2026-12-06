@@ -1,4 +1,5 @@
-"""The starter files `scrooge init` copies must load, and the rules sort by generic words only.
+"""The starter files `scrooge init` copies must load, and the rules sort by generic words and major
+universal/Swiss chains only (no personal shops, employers, or people).
 
 The real rules.yaml, instruments.yaml and categories.yaml are personal and git-ignored.
 """
@@ -40,16 +41,37 @@ def _category(description: str) -> str:
         ("RISTORANTE DA MARIO, LUGANO", categories.EATING_OUT),
         ("ESEMPIO-RAMEN GMBH, BERN", categories.EATING_OUT),
         ("MARIAS CAFÉ BISTRO, BERN", categories.EATING_OUT),
+        ("HOTEL RESTAURANT POST, BERN", categories.EATING_OUT),
+        ("MIGROS RESTAURANT ZUERICH", categories.EATING_OUT),
         ("Supermarket Esempio", categories.GROCERIES),
+        ("MIGROS ZUERICH", categories.GROCERIES),
+        ("MIGROS BANK AG", ""),
+        ("Paiement avec carte", ""),
+        ("DO IT + GARDEN ZUERICH", categories.HOUSEHOLD),
         ("Elektrizitätswerk der Stadt Bern", categories.UTILITIES),
         ("Muster Kranken-Versicherung AG, Beispielstrasse 21", categories.HEALTH_INSURANCE),
+        ("CSS VERSICHERUNG AG", categories.HEALTH_INSURANCE),
+        ("CSS-TRICKS SUBSCRIPTION", ""),
+        ("COOP VITALITY APOTHEKE", categories.DOCTOR),
         ("BAHNHOF APOTHEKE, BERN", categories.DOCTOR),
-        ("Il Barbiere Di Esempio", categories.BARBER),
-        ("LIBRERIA ESEMPIO, MILANO", categories.BOOKS),
+        ("Il Barbiere Di Esempio", categories.PERSONAL_CARE),
+        ("SBB CFF FFS MOBILE", categories.PUBLIC_TRANSPORT),
+        ("UBER EATS CH", categories.TAKEOUT_DELIVERY),
+        ("UBER ONE MEMBERSHIP", categories.DIGITAL_SUBSCRIPTIONS),
+        ("UBER TRIP HELP.UBER.COM", categories.TAXI_RIDESHARE),
+        ("SWISS INTL AIR LINES", categories.FLIGHTS),
+        ("BOOKING.COM AMSTERDAM", categories.ACCOMMODATION),
         ("Esempio Hotels", categories.ACCOMMODATION),
         ("MUSEO CIVICO, MILANO", categories.ACTIVITIES),
-        ("Metal plan fee", categories.REVOLUT_METAL),
+        ("Cinema booking fee", categories.ACTIVITIES),
+        ("APPLE.COM/BILL ITUNES.COM", categories.DIGITAL_SUBSCRIPTIONS),
+        ("APPLE STORE ZUERICH", categories.ELECTRONICS),
+        ("SWISSCOM AG", categories.PHONE),
+        ("LIBRERIA ESEMPIO, MILANO", categories.BOOKS),
+        ("Metal plan fee", categories.DIGITAL_SUBSCRIPTIONS),
         ("Spese per traffico pagamenti", categories.FEES),
+        ("REGA GOENNERBEITRAG", categories.INSURANCE),
+        ("Muster Haftpflichtversicherung", categories.INSURANCE),
         ("MUSTER STIFTUNG, BERN", categories.DONATIONS),
         ("CONSOLATO ONORARIO, BERNA", categories.PAPERWORK),
         ("ESEMPIO CHOCOLATIER, BERN", ""),  # a name alone says nothing: the user decides

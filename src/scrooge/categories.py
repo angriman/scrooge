@@ -53,37 +53,48 @@ UNSORTED = "uncategorized"
 
 # The top-level categories of the expenses.
 GROUP_HOME = "home"
-GROUP_HEALTH = "health"
 GROUP_FOOD = "food"
+GROUP_DINING = "dining"
+GROUP_CAR = "car"
 GROUP_TRANSPORT = "transport"
+GROUP_TRAVEL = "travel"
+GROUP_LEISURE = "leisure_sport"
+GROUP_HEALTH = "health"
+GROUP_SHOPPING = "shopping"
+GROUP_SUBSCRIPTIONS_PHONE = "subscriptions_phone"
+GROUP_EDUCATION = "education"
+GROUP_TAXES_INSURANCE = "taxes_insurance"
+GROUP_BANKING = "banking"
+
+# Retired top-level groups kept for existing databases, rules, and `migrate-files`.
 GROUP_PHONE = "phone"
 GROUP_SUBSCRIPTIONS = "subscriptions"
 GROUP_PERSONAL_CARE = "personal_care"
 GROUP_CLOTHING = "clothing"
-GROUP_SHOPPING = "shopping"
-GROUP_TRAVEL = "travel_and_leisure"
-GROUP_EDUCATION = "education"
+GROUP_TRAVEL_LEISURE = "travel_and_leisure"
 GROUP_TAXES = "taxes_and_paperwork"
-GROUP_BANKING = "banking"
 
 # The leaves of the expenses.
 RENT = "rent"
 UTILITIES = "utilities"
 HOUSEHOLD = "household"
+CLEANING = "cleaning"
 HEALTH_INSURANCE = "health_insurance"
 DENTIST = "dentist"
 DOCTOR = "doctor_pharmacy"
+PERSONAL_CARE = GROUP_PERSONAL_CARE
 GROCERIES = "groceries"
 EATING_OUT = "eating_out"
-TRAINS = "trains"
+TAKEOUT_DELIVERY = "takeout_delivery"
+CAR = GROUP_CAR
+CAR_INSURANCE = "car_insurance"
 FUEL = "fuel"
-LOCAL_TRANSPORT = "local_transport"
-FLIGHTS = "flights"
 PARKING = "parking_and_tolls"
-SIM = "sim"
+PUBLIC_TRANSPORT = "public_transport"
+TAXI_RIDESHARE = "taxi_rideshare"
+FLIGHTS = "flights"
+PHONE = GROUP_PHONE
 DIGITAL_SUBSCRIPTIONS = "digital_subscriptions"
-REVOLUT_METAL = "revolut_metal"
-BARBER = "barber"
 CLOTHES = "clothes"
 ELECTRONICS = "electronics"
 OTHER_SHOPPING = "other_shopping"
@@ -94,15 +105,22 @@ LANGUAGE_LESSONS = "language_lessons"
 BOOKS = "books"
 GIFTS = "gifts"
 DONATIONS = "donations"
+INSURANCE = "insurance"
 TAXES = "taxes"
 PAPERWORK = "paperwork"
 WITHHOLDING_TAX = "withholding_tax"
+# Retired default leaves kept for existing databases, rules, and `migrate-files`.
+TRAINS = "trains"
+LOCAL_TRANSPORT = "local_transport"
+SIM = "sim"
+REVOLUT_METAL = "revolut_metal"
+BARBER = "barber"
 # Leaves of both sides: what was paid and what came back.
 FEES = "fees"
 TRADING = "trading"  # what trading won or lost
 INVESTMENTS = "investments"  # securities bought and sold: principal, never income or spending
 
-# Top-level categories named like their leaf.
+# Top-level categories named like their leaf (and legacy aliases).
 GROUP_EATING_OUT = EATING_OUT
 GROUP_GIFTS = GIFTS
 GROUP_INVESTMENTS = INVESTMENTS  # of the leaves INVESTMENTS and TRADING
@@ -135,24 +153,38 @@ def buy(currency: str) -> str:
 
 
 EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
-    GROUP_HOME: (RENT, UTILITIES, HOUSEHOLD),
-    GROUP_HEALTH: (HEALTH_INSURANCE, DENTIST, DOCTOR),
+    GROUP_HOME: (RENT, UTILITIES, HOUSEHOLD, CLEANING),
     GROUP_FOOD: (GROCERIES,),
-    GROUP_EATING_OUT: (EATING_OUT,),
-    GROUP_TRANSPORT: (TRAINS, FUEL, LOCAL_TRANSPORT, FLIGHTS, PARKING),
-    GROUP_PHONE: (SIM,),
-    GROUP_SUBSCRIPTIONS: (DIGITAL_SUBSCRIPTIONS, REVOLUT_METAL),
-    GROUP_PERSONAL_CARE: (BARBER,),
-    GROUP_CLOTHING: (CLOTHES,),
-    GROUP_SHOPPING: (ELECTRONICS, OTHER_SHOPPING),
-    GROUP_TRAVEL: (ACCOMMODATION, ACTIVITIES, SPORT),
+    GROUP_DINING: (EATING_OUT, TAKEOUT_DELIVERY),
+    GROUP_CAR: (CAR, CAR_INSURANCE, PARKING, FUEL),
+    GROUP_TRANSPORT: (PUBLIC_TRANSPORT, TAXI_RIDESHARE),
+    GROUP_TRAVEL: (FLIGHTS, ACCOMMODATION),
+    GROUP_LEISURE: (ACTIVITIES, SPORT),
+    GROUP_HEALTH: (HEALTH_INSURANCE, DENTIST, DOCTOR, PERSONAL_CARE),
+    GROUP_SHOPPING: (CLOTHES, ELECTRONICS, OTHER_SHOPPING),
+    GROUP_SUBSCRIPTIONS_PHONE: (PHONE, DIGITAL_SUBSCRIPTIONS),
     GROUP_EDUCATION: (LANGUAGE_LESSONS, BOOKS),
     GROUP_GIFTS: (GIFTS, DONATIONS),
-    GROUP_TAXES: (TAXES, PAPERWORK),
+    GROUP_TAXES_INSURANCE: (INSURANCE, TAXES, PAPERWORK),
     GROUP_BANKING: (FEES, WITHHOLDING_TAX),
     GROUP_INVESTMENTS: (TRADING, INVESTMENTS),
     UNSORTED: (UNSORTED,),
 }
+# Retired default keys kept in `LABELS_EN` / `LABELS_IT` so existing databases and
+# `scrooge migrate-files` keep their localized labels.
+LEGACY_KEYS: frozenset[str] = frozenset(
+    {
+        GROUP_SUBSCRIPTIONS,
+        GROUP_CLOTHING,
+        GROUP_TRAVEL_LEISURE,
+        GROUP_TAXES,
+        TRAINS,
+        LOCAL_TRANSPORT,
+        SIM,
+        REVOLUT_METAL,
+        BARBER,
+    }
+)
 INCOME_LEAVES: tuple[str, ...] = (
     SALARY,
     STOCK_VESTING,
@@ -178,29 +210,40 @@ TRANSFERS: tuple[str, ...] = (
 LABELS_EN: dict[str, str] = {
     UNSORTED: "Uncategorized",
     GROUP_HOME: "Home",
-    GROUP_HEALTH: "Health",
     GROUP_FOOD: "Food",
+    GROUP_DINING: "Dining",
+    GROUP_CAR: "Car",
     GROUP_TRANSPORT: "Transport",
+    GROUP_TRAVEL: "Travel",
+    GROUP_LEISURE: "Leisure & sport",
+    GROUP_HEALTH: "Health",
+    GROUP_SHOPPING: "Shopping",
+    GROUP_SUBSCRIPTIONS_PHONE: "Subscriptions & phone",
+    GROUP_EDUCATION: "Education",
+    GROUP_TAXES_INSURANCE: "Taxes & insurance",
+    GROUP_BANKING: "Banking",
     GROUP_PHONE: "Phone",
     GROUP_SUBSCRIPTIONS: "Subscriptions",
     GROUP_PERSONAL_CARE: "Personal care",
     GROUP_CLOTHING: "Clothing",
-    GROUP_SHOPPING: "Shopping",
-    GROUP_TRAVEL: "Travel and leisure",
-    GROUP_EDUCATION: "Education",
+    GROUP_TRAVEL_LEISURE: "Travel and leisure",
     GROUP_TAXES: "Taxes and paperwork",
-    GROUP_BANKING: "Banking",
     RENT: "Rent",
     UTILITIES: "Utilities",
     HOUSEHOLD: "Household",
+    CLEANING: "Cleaning",
     HEALTH_INSURANCE: "Health insurance",
     DENTIST: "Dentist",
     DOCTOR: "Doctor/Pharmacy",
     GROCERIES: "Groceries",
     EATING_OUT: "Eating out",
+    TAKEOUT_DELIVERY: "Takeout & delivery",
+    CAR_INSURANCE: "Car insurance",
     TRAINS: "Trains",
     FUEL: "Fuel",
     LOCAL_TRANSPORT: "Local transport",
+    PUBLIC_TRANSPORT: "Public transport",
+    TAXI_RIDESHARE: "Taxi & rideshare",
     FLIGHTS: "Flights",
     PARKING: "Parking and tolls",
     SIM: "SIM",
@@ -217,6 +260,7 @@ LABELS_EN: dict[str, str] = {
     BOOKS: "Books",
     GIFTS: "Gifts",
     DONATIONS: "Donations",
+    INSURANCE: "Insurance",
     TAXES: "Taxes",
     PAPERWORK: "Paperwork",
     WITHHOLDING_TAX: "Withholding tax",
@@ -243,29 +287,40 @@ LABELS_EN: dict[str, str] = {
 LABELS_IT: dict[str, str] = {
     UNSORTED: "Non classificato",
     GROUP_HOME: "Casa",
-    GROUP_HEALTH: "Salute",
     GROUP_FOOD: "Alimentari",
+    GROUP_DINING: "Ristorazione",
+    GROUP_CAR: "Auto",
     GROUP_TRANSPORT: "Trasporti",
+    GROUP_TRAVEL: "Viaggi",
+    GROUP_LEISURE: "Svago e sport",
+    GROUP_HEALTH: "Salute",
+    GROUP_SHOPPING: "Acquisti",
+    GROUP_SUBSCRIPTIONS_PHONE: "Abbonamenti e telefonia",
+    GROUP_EDUCATION: "Formazione",
+    GROUP_TAXES_INSURANCE: "Tasse e assicurazioni",
+    GROUP_BANKING: "Banca e broker",
     GROUP_PHONE: "Telefonia",
     GROUP_SUBSCRIPTIONS: "Abbonamenti",
     GROUP_PERSONAL_CARE: "Cura personale",
     GROUP_CLOTHING: "Abbigliamento",
-    GROUP_SHOPPING: "Acquisti",
-    GROUP_TRAVEL: "Viaggi e svago",
-    GROUP_EDUCATION: "Formazione",
+    GROUP_TRAVEL_LEISURE: "Viaggi e svago",
     GROUP_TAXES: "Tasse e burocrazia",
-    GROUP_BANKING: "Banca e broker",
     RENT: "Affitto",
     UTILITIES: "Utenze",
     HOUSEHOLD: "Arredamento e casa",
+    CLEANING: "Pulizie",
     HEALTH_INSURANCE: "Assicurazione sanitaria",
     DENTIST: "Dentista",
     DOCTOR: "Medico/Farmacia",
     GROCERIES: "Spesa",
     EATING_OUT: "Ristoranti e bar",
+    TAKEOUT_DELIVERY: "Asporto e consegne",
+    CAR_INSURANCE: "Assicurazione auto",
     TRAINS: "Treni",
     FUEL: "Carburante",
     LOCAL_TRANSPORT: "Trasporti locali",
+    PUBLIC_TRANSPORT: "Trasporti pubblici",
+    TAXI_RIDESHARE: "Taxi e rideshare",
     FLIGHTS: "Voli",
     PARKING: "Parcheggi e pedaggi",
     SIM: "SIM",
@@ -282,6 +337,7 @@ LABELS_IT: dict[str, str] = {
     BOOKS: "Libri",
     GIFTS: "Regali",
     DONATIONS: "Donazioni",
+    INSURANCE: "Assicurazioni",
     TAXES: "Tasse",
     PAPERWORK: "Documenti e burocrazia",
     WITHHOLDING_TAX: "Ritenute",

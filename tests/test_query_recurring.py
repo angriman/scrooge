@@ -253,7 +253,7 @@ def test_restaurant_or_retail_visited_twice_a_year_apart_is_not_yearly() -> None
             "-120",
             "Moda Shop",
             category=categories.CLOTHES,
-            parent=categories.GROUP_CLOTHING,
+            parent=categories.GROUP_SHOPPING,
         ),
         _row(
             4,
@@ -261,10 +261,40 @@ def test_restaurant_or_retail_visited_twice_a_year_apart_is_not_yearly() -> None
             "-120",
             "Moda Shop",
             category=categories.CLOTHES,
-            parent=categories.GROUP_CLOTHING,
+            parent=categories.GROUP_SHOPPING,
         ),
     ]
-    assert query.recurring([*dinner, *retail]) == {}
+    new_discretionary = [
+        row
+        for idx, (cat, parent) in enumerate(
+            (
+                (categories.TAKEOUT_DELIVERY, categories.GROUP_DINING),
+                (categories.PERSONAL_CARE, categories.GROUP_HEALTH),
+                (categories.PUBLIC_TRANSPORT, categories.GROUP_TRANSPORT),
+                (categories.TAXI_RIDESHARE, categories.GROUP_TRANSPORT),
+            ),
+            start=1,
+        )
+        for row in (
+            _row(
+                100 + idx * 2,
+                date(2025, 7, 1),
+                "-45",
+                f"Merchant {idx}",
+                category=cat,
+                parent=parent,
+            ),
+            _row(
+                101 + idx * 2,
+                date(2026, 7, 2),
+                "-45",
+                f"Merchant {idx}",
+                category=cat,
+                parent=parent,
+            ),
+        )
+    ]
+    assert query.recurring([*dinner, *retail, *new_discretionary]) == {}
 
 
 def test_variable_monthly_dining_and_groceries_are_not_recurring() -> None:
