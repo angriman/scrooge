@@ -78,7 +78,117 @@ export const PALETTE_META: readonly PaletteMeta[] = [
 	{ id: 'quiet', nameKey: 'settings.paletteQuiet', noteKey: 'settings.paletteQuietNote' }
 ];
 
+/** Localized swatch names for every preset and slot (`1`–`8`), used as accessible labels and
+ * tooltips in Settings -> Appearance. */
+export const PALETTE_SWATCH_NAME_KEYS: Readonly<
+	Record<AssetPalette, Readonly<Record<PaletteSlot, MessageKey>>>
+> = {
+	classic: {
+		1: 'settings.swatchClassic1',
+		2: 'settings.swatchClassic2',
+		3: 'settings.swatchClassic3',
+		4: 'settings.swatchClassic4',
+		5: 'settings.swatchClassic5',
+		6: 'settings.swatchClassic6',
+		7: 'settings.swatchClassic7',
+		8: 'settings.swatchClassic8'
+	},
+	botanical: {
+		1: 'settings.swatchBotanical1',
+		2: 'settings.swatchBotanical2',
+		3: 'settings.swatchBotanical3',
+		4: 'settings.swatchBotanical4',
+		5: 'settings.swatchBotanical5',
+		6: 'settings.swatchBotanical6',
+		7: 'settings.swatchBotanical7',
+		8: 'settings.swatchBotanical8'
+	},
+	nordic: {
+		1: 'settings.swatchNordic1',
+		2: 'settings.swatchNordic2',
+		3: 'settings.swatchNordic3',
+		4: 'settings.swatchNordic4',
+		5: 'settings.swatchNordic5',
+		6: 'settings.swatchNordic6',
+		7: 'settings.swatchNordic7',
+		8: 'settings.swatchNordic8'
+	},
+	mineral: {
+		1: 'settings.swatchMineral1',
+		2: 'settings.swatchMineral2',
+		3: 'settings.swatchMineral3',
+		4: 'settings.swatchMineral4',
+		5: 'settings.swatchMineral5',
+		6: 'settings.swatchMineral6',
+		7: 'settings.swatchMineral7',
+		8: 'settings.swatchMineral8'
+	},
+	colorblind: {
+		1: 'settings.swatchColorblind1',
+		2: 'settings.swatchColorblind2',
+		3: 'settings.swatchColorblind3',
+		4: 'settings.swatchColorblind4',
+		5: 'settings.swatchColorblind5',
+		6: 'settings.swatchColorblind6',
+		7: 'settings.swatchColorblind7',
+		8: 'settings.swatchColorblind8'
+	},
+	quiet: {
+		1: 'settings.swatchQuiet1',
+		2: 'settings.swatchQuiet2',
+		3: 'settings.swatchQuiet3',
+		4: 'settings.swatchQuiet4',
+		5: 'settings.swatchQuiet5',
+		6: 'settings.swatchQuiet6',
+		7: 'settings.swatchQuiet7',
+		8: 'settings.swatchQuiet8'
+	}
+};
+
+export function paletteSwatchNameKey(palette: AssetPalette, slot: PaletteSlot): MessageKey {
+	return PALETTE_SWATCH_NAME_KEYS[palette][slot];
+}
+
+export type LiquidityToken = '--liquidity-liquid' | '--liquidity-frozen';
+
+/** Palette slots (`1`–`8`) whose resolved hue matches a categorical `--data-*` slot in either
+ * Night or Alpine for each preset. Verified against `tokens/palettes.css` by `tokens.test.ts`. */
+export const PALETTE_SLOT_DATA_COLLISIONS: Readonly<
+	Record<AssetPalette, Readonly<Partial<Record<PaletteSlot, PaletteSlot>>>>
+> = {
+	classic: { 1: 3, 3: 2, 8: 8 },
+	botanical: {},
+	nordic: {},
+	mineral: { 8: 4 },
+	colorblind: {},
+	quiet: {}
+};
+
+/** Liquidity tokens whose resolved hue matches a categorical `--data-*` slot in either Night or
+ * Alpine for each preset. Verified against `tokens/palettes.css` by `tokens.test.ts`. */
+export const LIQUIDITY_DATA_COLLISIONS: Readonly<
+	Record<AssetPalette, Readonly<Partial<Record<LiquidityToken, PaletteSlot>>>>
+> = {
+	classic: { '--liquidity-frozen': 7 },
+	botanical: {},
+	nordic: { '--liquidity-frozen': 7 },
+	mineral: { '--liquidity-frozen': 7 },
+	colorblind: {},
+	quiet: {}
+};
+
 const PALETTE_SET = new Set<string>(ASSET_PALETTES);
+
+let activePalette: AssetPalette = DEFAULT_ASSET_PALETTE;
+let activeAssetColors: Readonly<Record<string, PaletteSlot>> = {};
+
+export function getActiveAssetPalette(): AssetPalette {
+	return activePalette;
+}
+
+export function getActiveAssetColors(): Readonly<Record<string, PaletteSlot>> {
+	return activeAssetColors;
+}
 
 export function parseAssetPalette(value: string | null | undefined): AssetPalette {
 	return value && PALETTE_SET.has(value) ? (value as AssetPalette) : DEFAULT_ASSET_PALETTE;
@@ -114,6 +224,28 @@ export function withAssetSlot(
 	return next;
 }
 
+/** For every assignable asset, list any sibling assets currently sharing the same palette slot. */
+export function sharedSlotPeers(
+	overrides: Readonly<Record<string, number>> | null | undefined
+): Record<AssignableAsset, AssignableAsset[]> {
+	const bySlot = new Map<PaletteSlot, AssignableAsset[]>();
+	for (const asset of ASSET_ORDER) {
+		const slot = effectiveAssetSlot(asset, overrides);
+		const group = bySlot.get(slot);
+		if (group) {
+			group.push(asset);
+		} else {
+			bySlot.set(slot, [asset]);
+		}
+	}
+	const peers = {} as Record<AssignableAsset, AssignableAsset[]>;
+	for (const asset of ASSET_ORDER) {
+		const group = bySlot.get(effectiveAssetSlot(asset, overrides)) ?? [];
+		peers[asset] = group.filter((other) => other !== asset);
+	}
+	return peers;
+}
+
 /** CSS value for swatch slot `slot` in the active palette. */
 export function paletteSlotColor(slot: PaletteSlot): string {
 	return `var(--palette-${slot})`;
@@ -123,22 +255,37 @@ function defaultRoot(): HTMLElement | null {
 	return typeof document !== 'undefined' ? document.documentElement : null;
 }
 
-/** Apply `palette` and per-asset slot overrides to `root` (`<html>` by default). */
+/** Apply `palette` and per-asset slot overrides to `root` (`<html>` by default). When targeting
+ * the default document root (`root === undefined`), also updates the active palette state read
+ * by `data.ts` for palette-aware colour collision avoidance. */
 export function applyAssetPalette(
 	palette: string | null | undefined,
 	overrides: Readonly<Record<string, number>> | null | undefined,
-	root: HTMLElement | null | undefined = defaultRoot()
+	root?: HTMLElement | null
 ): AssetPalette {
 	const resolved = parseAssetPalette(palette);
-	if (!root) return resolved;
-	root.dataset.palette = resolved;
+	const normalized: Record<string, PaletteSlot> = {};
 	for (const asset of ASSET_ORDER) {
-		const cssVar = ASSET_CSS_VAR[asset];
 		const slot = effectiveAssetSlot(asset, overrides);
 		if (slot !== DEFAULT_ASSET_SLOTS[asset]) {
-			root.style.setProperty(cssVar, paletteSlotColor(slot));
+			normalized[asset] = slot;
+		}
+	}
+	const useDefaultRoot = root === undefined;
+	if (useDefaultRoot) {
+		activePalette = resolved;
+		activeAssetColors = normalized;
+	}
+	const target = useDefaultRoot ? defaultRoot() : root;
+	if (!target) return resolved;
+	target.dataset.palette = resolved;
+	for (const asset of ASSET_ORDER) {
+		const cssVar = ASSET_CSS_VAR[asset];
+		const slot = normalized[asset];
+		if (slot !== undefined) {
+			target.style.setProperty(cssVar, paletteSlotColor(slot));
 		} else {
-			root.style.removeProperty(cssVar);
+			target.style.removeProperty(cssVar);
 		}
 	}
 	return resolved;

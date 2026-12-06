@@ -6,19 +6,23 @@ A type of asset or a group of income renamed here and not there would quietly lo
 import re
 from pathlib import Path
 
-from scrooge import configfile, income, networth, settings
+from scrooge import classification, configfile, income, networth, settings
 
 DATA = Path(__file__).parents[2] / "frontend" / "src" / "lib" / "design" / "data.ts"
 PALETTES = DATA.with_name("palettes.ts")
 
 
-def _entries(table: str) -> dict[str, str]:
-    found = re.search(rf"export const {table}\b[^=]*= \{{(.*?)\}};", DATA.read_text(), re.DOTALL)
-    assert found, f"{table} is not in {DATA.name}"
+def _entries_in(path: Path, table: str) -> dict[str, str]:
+    found = re.search(rf"export const {table}\b[^=]*= \{{(.*?)\}};", path.read_text(), re.DOTALL)
+    assert found, f"{table} is not in {path.name}"
     return {
         key.strip("'\""): value.strip("'\" ")
         for key, value in re.findall(r"^\s*('[^']+'|\w+):\s*([^,\n]+)", found[1], re.MULTILINE)
     }
+
+
+def _entries(table: str) -> dict[str, str]:
+    return _entries_in(DATA, table)
 
 
 def _keys(table: str) -> set[str]:
@@ -27,8 +31,13 @@ def _keys(table: str) -> set[str]:
 
 def test_every_type_of_asset_has_its_colour() -> None:
     # A card, only ever owed, wears the colour of a loss instead of an asset token; Funds appears
-    # in instrument listings such as Settings -> Logos (`settings._ASSET_BY_TYPE`).
-    expected = (set(networth.ASSETS) - {networth.CARD}) | set(settings._ASSET_BY_TYPE.values())
+    # in instrument listings such as Settings -> Logos (`settings._ASSET_BY_TYPE`) and Bonds is an
+    # instrument classification tab (`classification.ASSET_TABS`, mapped to `--asset-bills`).
+    expected = (
+        (set(networth.ASSETS) - {networth.CARD})
+        | set(settings._ASSET_BY_TYPE.values())
+        | set(classification.ASSET_TABS)
+    )
     assert expected <= _keys("ASSET_COLORS") <= (set(networth.ASSETS) | expected)
 
 
@@ -65,7 +74,9 @@ def test_overview_and_investments_share_asset_colour_map() -> None:
 
 
 def test_asset_palette_and_color_slots_match_backend_config() -> None:
-    assert set(configfile.DEFAULT_ASSET_COLOR_SLOTS) == _keys("ASSET_COLORS")
+    ts_slots = {key: int(val) for key, val in _entries_in(PALETTES, "DEFAULT_ASSET_SLOTS").items()}
+    assert ts_slots == configfile.DEFAULT_ASSET_COLOR_SLOTS
+    assert set(configfile.DEFAULT_ASSET_COLOR_SLOTS) <= _keys("ASSET_COLORS")
     text = PALETTES.read_text()
     found = re.search(r"export const ASSET_PALETTES\b[^=]*=\s*\[(.*?)\];", text, re.DOTALL)
     assert found, "ASSET_PALETTES is not in palettes.ts"
