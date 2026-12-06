@@ -33,6 +33,7 @@ isolates).
 		overTimeBreakdown,
 		overTimeDetail,
 		overTimeKeys,
+		overTimePeriodStatus,
 		overTimeRateOpacity,
 		overTimeScale,
 		overTimeSegmentOpacity,
@@ -250,10 +251,24 @@ isolates).
 		}
 	}
 
+	function announcePeriod(index: number) {
+		const period = periods[index];
+		if (!period) return;
+		statusAnnouncement = overTimePeriodStatus(
+			period,
+			GROUPS,
+			parts,
+			hidden,
+			currency,
+			salaryMetrics
+		);
+	}
+
 	function handleColumnFocus(index: number, event: FocusEvent) {
 		const target = event.currentTarget;
 		if (target instanceof Element && target.matches(':focus-visible')) {
 			focusedPeriod = index;
+			announcePeriod(index);
 		}
 	}
 
@@ -262,24 +277,29 @@ isolates).
 			event.preventDefault();
 			const next = Math.max(0, index - 1);
 			focusedPeriod = next;
+			announcePeriod(next);
 			svgRef?.querySelector<SVGRectElement>(`[data-period-hit="${next}"]`)?.focus();
 		} else if (event.key === 'ArrowRight') {
 			event.preventDefault();
 			const next = Math.min(columns.length - 1, index + 1);
 			focusedPeriod = next;
+			announcePeriod(next);
 			svgRef?.querySelector<SVGRectElement>(`[data-period-hit="${next}"]`)?.focus();
 		} else if (event.key === 'Home') {
 			event.preventDefault();
 			focusedPeriod = 0;
+			announcePeriod(0);
 			svgRef?.querySelector<SVGRectElement>('[data-period-hit="0"]')?.focus();
 		} else if (event.key === 'End') {
 			event.preventDefault();
 			const next = Math.max(0, columns.length - 1);
 			focusedPeriod = next;
+			announcePeriod(next);
 			svgRef?.querySelector<SVGRectElement>(`[data-period-hit="${next}"]`)?.focus();
 		} else if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
 			tappedPeriod = tappedPeriod === index ? null : index;
+			if (tappedPeriod !== null) announcePeriod(index);
 		}
 	}
 
@@ -288,12 +308,6 @@ isolates).
 			tappedPeriod = tappedPeriod === index ? null : index;
 			return;
 		}
-		togglePin(key);
-	}
-
-	function handleSegmentKeydown(key: string, event: KeyboardEvent) {
-		if (event.key !== 'Enter' && event.key !== ' ') return;
-		event.preventDefault();
 		togglePin(key);
 	}
 
@@ -322,7 +336,7 @@ isolates).
 			pinnedSeries = null;
 			tappedPeriod = null;
 			focusedPeriod = null;
-			if (hadPin) statusAnnouncement = t('chart.sliceUnpinnedStatus');
+			statusAnnouncement = hadPin ? t('chart.sliceUnpinnedStatus') : '';
 		}
 	}
 
@@ -356,7 +370,7 @@ isolates).
 			bind:this={svgRef}
 			viewBox="0 0 {width} {HEIGHT}"
 			class="block h-[240px] w-full"
-			role="img"
+			role="group"
 			aria-label={t('cashflow.overTimeAria')}
 		>
 			{#if layout.showHighestTick}
@@ -425,7 +439,6 @@ isolates).
 						{#if piece.height > 0}
 							{@const key = incomeKey(piece.name)}
 							{@const isActive = resolvedSeries === key}
-							{@const isPinned = sliceHighlightEnabled && pinnedSeries === key}
 							{@const showStroke = isActive && (activeColumn === null || isColumnActive)}
 							{#if sliceHighlightEnabled}
 								<rect
@@ -437,14 +450,9 @@ isolates).
 									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 1)}
 									data-chart-slice={key}
 									data-period={column.period.name}
-									role="button"
-									tabindex={-1}
-									aria-pressed={isPinned}
-									aria-label={isPinned
-										? t('chart.sliceUnpin', { name: incomeGroupName(piece.name) })
-										: t('chart.slicePin', { name: incomeGroupName(piece.name) })}
+									role="presentation"
 									class={cn(
-										'cursor-pointer transition-opacity duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none',
+										'cursor-pointer transition-opacity duration-150 motion-reduce:transition-none',
 										showStroke && 'stroke-ink stroke-[1.25]'
 									)}
 									onpointerenter={(event) => {
@@ -456,7 +464,6 @@ isolates).
 										}
 									}}
 									onclick={() => handleSegmentClick(key, index)}
-									onkeydown={(event) => handleSegmentKeydown(key, event)}
 								/>
 							{:else}
 								<rect
@@ -475,7 +482,6 @@ isolates).
 						{#if piece.height > 0}
 							{@const key = spendingKey(piece.name)}
 							{@const isActive = resolvedSeries === key}
-							{@const isPinned = sliceHighlightEnabled && pinnedSeries === key}
 							{@const showStroke = isActive && (activeColumn === null || isColumnActive)}
 							{#if sliceHighlightEnabled}
 								<rect
@@ -487,14 +493,9 @@ isolates).
 									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 0.85)}
 									data-chart-slice={key}
 									data-period={column.period.name}
-									role="button"
-									tabindex={-1}
-									aria-pressed={isPinned}
-									aria-label={isPinned
-										? t('chart.sliceUnpin', { name: spendingPartName(piece.name) })
-										: t('chart.slicePin', { name: spendingPartName(piece.name) })}
+									role="presentation"
 									class={cn(
-										'cursor-pointer transition-opacity duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none',
+										'cursor-pointer transition-opacity duration-150 motion-reduce:transition-none',
 										showStroke && 'stroke-ink stroke-[1.25]'
 									)}
 									onpointerenter={(event) => {
@@ -506,7 +507,6 @@ isolates).
 										}
 									}}
 									onclick={() => handleSegmentClick(key, index)}
-									onkeydown={(event) => handleSegmentKeydown(key, event)}
 								/>
 							{:else}
 								<rect

@@ -92,6 +92,7 @@ describe('cashDivergingRowLabel & CashDivergingChart rendering', () => {
 			}
 		}).body;
 		expect(idle).toContain('h-48');
+		expect(idle).toContain('overscroll-contain');
 		expect(idle).toContain('Net cash');
 		expect(idle).toContain('800');
 		expect(idle).toContain('data-cash-bar="CHF"');

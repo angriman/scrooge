@@ -10,6 +10,7 @@ scrolls sideways, the page does not.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowPeriod, Saved } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { periodRows, totalRow } from './table.js';
 
@@ -17,13 +18,19 @@ scrolls sideways, the page does not.
 		periods: CashFlowPeriod[];
 		totals: Saved;
 		currency: string;
+		/** Whether salary and `% of salary` columns are enabled (from `scrooge.yaml`). */
+		salaryMetrics?: boolean;
 	}
 
-	let { periods, totals, currency }: Props = $props();
+	let { periods, totals, currency, salaryMetrics = true }: Props = $props();
 
 	const rows = $derived(periodRows(periods));
 	const total = $derived(totalRow(totals));
-	const AMOUNTS = ['income', 'salary', 'spent', 'saved'] as const;
+	const amountFields = $derived(
+		salaryMetrics
+			? (['income', 'salary', 'spent', 'saved'] as const)
+			: (['income', 'spent', 'saved'] as const)
+	);
 	// Every column after the first, with less room between them on a narrow screen.
 	const CELL = 'pl-3 text-right sm:pl-4';
 	// What went out, which a narrow screen leaves out.
@@ -38,15 +45,27 @@ scrolls sideways, the page does not.
 			<tr>
 				<th class="pb-2 text-left font-normal">{t('cashflow.colPeriod')}</th>
 				<th class={amount('income', 'pb-2 font-normal')}>{t('cashflow.cameIn')}</th>
-				<th class={amount('salary', 'pb-2 font-normal')} title={t('cashflow.salaryTitle')}
-					>{t('cashflow.salary')}</th
-				>
+				{#if salaryMetrics}
+					<th class={amount('salary', 'pb-2 font-normal')}>
+						<ColumnHint
+							label={t('cashflow.salary')}
+							hint={t('cashflow.salaryTitle')}
+							class="whitespace-nowrap"
+						/>
+					</th>
+				{/if}
 				<th class={amount('spent', 'pb-2 font-normal')}>{t('cashflow.wentOut')}</th>
 				<th class={amount('saved', 'pb-2 font-normal')}>{t('cashflow.saved')}</th>
 				<th class={cn('pb-2 font-normal', CELL)}>{t('cashflow.colPctIncome')}</th>
-				<th class={cn('pb-2 font-normal', CELL)} title={t('cashflow.colPctSalaryTitle')}
-					>{t('cashflow.colPctSalary')}</th
-				>
+				{#if salaryMetrics}
+					<th class={cn('pb-2 font-normal', CELL)}>
+						<ColumnHint
+							label={t('cashflow.colPctSalary')}
+							hint={t('cashflow.colPctSalaryTitle')}
+							class="whitespace-nowrap"
+						/>
+					</th>
+				{/if}
 			</tr>
 		</thead>
 		<tbody>
@@ -55,7 +74,7 @@ scrolls sideways, the page does not.
 					<th scope="row" class="py-2 text-left font-normal whitespace-nowrap text-ink-secondary"
 						>{row.period}</th
 					>
-					{#each AMOUNTS as field (field)}
+					{#each amountFields as field (field)}
 						<td class={amount(field, 'py-2')}>
 							<Amount
 								value={row[field]}
@@ -65,14 +84,16 @@ scrolls sideways, the page does not.
 						</td>
 					{/each}
 					<td class={cn('py-2 tabular-nums text-ink', CELL)}>{row.rate}</td>
-					<td class={cn('py-2 tabular-nums text-ink', CELL)}>{row.rateSalary}</td>
+					{#if salaryMetrics}
+						<td class={cn('py-2 tabular-nums text-ink', CELL)}>{row.rateSalary}</td>
+					{/if}
 				</tr>
 			{/each}
 		</tbody>
 		<tfoot class="font-medium text-ink">
 			<tr class="border-t border-line-strong">
 				<th scope="row" class="py-2 text-left font-medium whitespace-nowrap">{total.period}</th>
-				{#each AMOUNTS as field (field)}
+				{#each amountFields as field (field)}
 					<td class={amount(field, 'py-2')}>
 						<Amount
 							value={total[field]}
@@ -82,9 +103,13 @@ scrolls sideways, the page does not.
 					</td>
 				{/each}
 				<td class={cn('py-2 tabular-nums text-brand', CELL)}>{total.rate}</td>
-				<td class={cn('py-2 tabular-nums text-brand', CELL)}>{total.rateSalary}</td>
+				{#if salaryMetrics}
+					<td class={cn('py-2 tabular-nums text-brand', CELL)}>{total.rateSalary}</td>
+				{/if}
 			</tr>
 		</tfoot>
 	</table>
 </div>
-<p class="mt-2 text-caption text-ink-muted">{t('cashflow.tableNote')}</p>
+{#if salaryMetrics}
+	<p class="mt-2 text-caption text-ink-muted">{t('cashflow.tableNote')}</p>
+{/if}

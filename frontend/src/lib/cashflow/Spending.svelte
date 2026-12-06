@@ -1,7 +1,7 @@
 <!--
 @component
-Where the money went: full-width Categories | Top payees tabs. Categories show aligned desktop
-columns (name + count, bar, total, / month, vs usual, vs year before); Top payees show each
+Where the money went: Categories | Top payees switcher in the panel header. Categories show aligned
+desktop columns (name + count, bar, total, / month, vs usual, vs year before); Top payees show each
 payee with its category, visit count, recurring Monthly/Yearly badge when applicable, and total
 spent. Choosing a category or payee opens its details in the side panel.
 -->
@@ -63,26 +63,23 @@ spent. Choosing a category or payee opens its details in the side panel.
 	]);
 </script>
 
-<Panel title={t('cashflow.spendingTitle')}>
-	{#if hasPayees}
-		<div class="mb-4">
-			<Segmented
-				fullWidth
-				label={t('cashflow.spendingTabAria')}
-				value={activeTab}
-				options={tabOptions}
-				onchange={(next) => (tab = next)}
-			/>
-		</div>
-	{/if}
+{#snippet tabSwitcher()}
+	<Segmented
+		label={t('cashflow.spendingTabAria')}
+		value={activeTab}
+		options={tabOptions}
+		onchange={(next) => (tab = next)}
+	/>
+{/snippet}
 
+<Panel title={t('cashflow.spendingTitle')} actions={hasPayees ? tabSwitcher : undefined}>
 	{#if activeTab === 'categories'}
 		{#if !report.categories.length}
 			<p class="text-body text-ink-secondary">{t('cashflow.nothingSpent')}</p>
 		{:else}
 			<div
 				class={cn(
-					'mb-1 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
+					'mb-2 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
 					INSIGHT_GRID
 				)}
 			>
@@ -235,7 +232,7 @@ spent. Choosing a category or payee opens its details in the side panel.
 		<div
 			aria-hidden="true"
 			class={cn(
-				'mb-1 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
+				'mb-2 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
 				PAYEES_GRID
 			)}
 		>
@@ -329,7 +326,7 @@ spent. Choosing a category or payee opens its details in the side panel.
 		</ul>
 
 		{#if report.other_merchants.count}
-			<p class="mt-3 px-2 text-caption text-ink-muted">
+			<p class="mt-3 border-t border-line px-2 pt-3 text-caption text-ink-muted">
 				{t('cashflow.morePlacesBefore', { count: report.other_merchants.count })}
 				<Amount value={report.other_merchants.spent} places={0} />
 				{t('cashflow.morePlacesAfter')}

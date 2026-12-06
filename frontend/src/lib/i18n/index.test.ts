@@ -116,7 +116,7 @@ describe('i18n', () => {
 			'Rispetto al mese abituale (mediana dei 12 mesi precedenti)'
 		);
 		expect(t('common.yoyTitle')).toBe('Rispetto alle stesse date un anno prima');
-		expect(t('cashflow.tabTopPayees')).toBe('Principali beneficiari');
+		expect(t('cashflow.tabTopPayees')).toBe('Beneficiari');
 		expect(t('cashflow.colPayee')).toBe('Beneficiario');
 		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo beneficiario');
 
@@ -135,6 +135,7 @@ describe('i18n', () => {
 		expect(t('cashflow.tableNote')).toContain('RSU');
 		expect(t('cashflow.tableNote')).toContain('Work');
 		expect(t('cashflow.tableNote')).not.toContain('RSU / Stock vesting');
+		expect(t('cashflow.tableNote')).not.toContain('below');
 		expect(t('settings.cashflowSalaryHint')).toContain('cash salary');
 		expect(t('settings.cashflowSalaryHint')).toContain('RSU');
 		expect(t('settings.cashflowSalaryHint')).not.toContain('RSU / Stock vesting');
@@ -150,6 +151,7 @@ describe('i18n', () => {
 		expect(t('cashflow.tableNote')).toContain('RSU');
 		expect(t('cashflow.tableNote')).toContain('Lavoro');
 		expect(t('cashflow.tableNote')).not.toContain('Vesting RSU / azioni');
+		expect(t('cashflow.tableNote')).not.toContain('qui sotto');
 		expect(t('settings.cashflowSalaryHint')).toContain('stipendio in contanti');
 		expect(t('settings.cashflowSalaryHint')).toContain('RSU');
 		expect(t('settings.cashflowSalaryHint')).not.toContain('Vesting RSU / azioni');

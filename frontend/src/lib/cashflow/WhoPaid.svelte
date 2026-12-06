@@ -76,7 +76,7 @@ other, and each person's share after settling up.
 	</ul>
 {/snippet}
 
-<Panel title={t('cashflow.whoPaidTitle')} info={t('cashflow.whoPaidNote')}>
+<Panel title={t('cashflow.whoPaidTitle')} info={t('cashflow.whoPaidNote')} class="flex flex-col">
 	{@render shares('spent')}
 	<div class="mt-3">{@render bar(whole, said(whole))}</div>
 

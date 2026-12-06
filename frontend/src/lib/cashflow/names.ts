@@ -1,6 +1,6 @@
 // The names the cash flow is cut by, as the API sends them and as the page says them.
 
-import { inOrder } from '#lib/design/data.js';
+import { stableColorMap } from '#lib/design/data.js';
 import { day, dayOfYear } from '#lib/format/date.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { trailingFrom } from '#lib/investments/income.js';
@@ -20,11 +20,16 @@ export function incomeColor(group: string): string {
 export const OTHERS = 'Others';
 export const PAID_BACK = 'Paid back';
 
-/** The colour of each of the parts the bars stack: the largest categories in order, the
- * rest in the colour of the rest. */
+/** Canonical, rank-independent colour for each spending part in `parts`, preserving `parts`
+ * order (largest first) for stacked charts and legends while keeping category colours stable
+ * across date ranges. */
 export function partColors(parts: readonly string[]): Map<string, string> {
 	const named = parts.filter((name) => name !== OTHERS && name !== PAID_BACK);
-	const colors = inOrder(named);
+	const stable = stableColorMap(named);
+	const colors = new Map<string, string>();
+	for (const name of named) {
+		colors.set(name, stable.get(name) ?? 'var(--data-other)');
+	}
 	if (parts.includes(OTHERS)) colors.set(OTHERS, 'var(--data-other)');
 	return colors;
 }

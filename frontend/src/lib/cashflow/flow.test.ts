@@ -6,6 +6,7 @@ import type { CashFlowReport } from '#lib/types.js';
 import {
 	buildFlowDetails,
 	buildFlowGraph,
+	fitFlowNodeLabel,
 	FLOW_DRAWN,
 	FLOW_IN,
 	FLOW_PAID_BACK,
@@ -14,8 +15,11 @@ import {
 	flowIncludesLine,
 	flowLabelPlacement,
 	flowLinkFocusId,
+	flowNodeHitBoxes,
+	flowScrollCueState,
 	placeFlowTooltip,
-	resolveFlowHighlight
+	resolveFlowHighlight,
+	workLeafColor
 } from './flow.js';
 import { OTHERS, partColors } from './names.js';
 
@@ -366,9 +370,9 @@ describe('Cash Flow Sankey graph builder', () => {
 		);
 		expect(leftNodes.map((n) => n.id)).toEqual(['RSU', 'Stipendio', 'Bonus']);
 		expect(leftNodes.map((n) => n.fill)).toEqual([
-			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))',
 			'color-mix(in srgb, var(--gain) 82%, var(--surface-panel))',
-			'color-mix(in srgb, var(--gain) 72%, var(--surface-panel))'
+			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))',
+			workLeafColor('Bonus')
 		]);
 
 		const singleWork = makeReport({
@@ -396,8 +400,9 @@ describe('Cash Flow Sankey graph builder', () => {
 		const singleGraph = buildFlowGraph(singleWork, partColors(singleWork.parts));
 		expect(singleGraph.nodes.find((n) => n.id === 'Salary')).toBeUndefined();
 		expect(singleGraph.nodes.find((n) => n.id === 'RSU')?.fill).toBe(
-			'color-mix(in srgb, var(--gain) 100%, var(--surface-panel))'
+			'color-mix(in srgb, var(--gain) 82%, var(--surface-panel))'
 		);
+		expect(workLeafColor('Bonus')).toBe(workLeafColor('  bonus '));
 	});
 
 	it('adds a From savings node when spending exceeds income and omits Saved', () => {
@@ -1144,7 +1149,81 @@ describe('Cash Flow reactive component guards', () => {
 		expect(source).toContain("event.key === 'Escape'");
 		expect(source).toContain('<Amount value={activeDetail.amount} currency={report.currency}');
 		expect(source).toContain("t('cashflow.downloadFlowPngAria')");
+		expect(source).toContain('fitFlowNodeLabel(');
+		expect(source).toContain('flowNodeHitBoxes(');
+		expect(source).toContain('data-flow-scroll-cue="right"');
+		expect(source).toContain('data-flow-scroll-cue="left"');
+		expect(source).toContain('overscroll-x-contain');
+		expect(source).toContain('Math.max(16, link.width ?? 1)');
 		expect(source).not.toContain('role="img"');
+	});
+
+	it('fits long outer Sankey labels cleanly inside padding bounds without altering short labels', () => {
+		expect(fitFlowNodeLabel('Other', '74', 120)).toBe('Other');
+		expect(fitFlowNodeLabel('Home', '2.2k', 136)).toBe('Home');
+		expect(fitFlowNodeLabel('', '100', 120)).toBe('');
+
+		const longItLoss = fitFlowNodeLabel('Investimenti (perdita)', '2.1k', 136);
+		expect(longItLoss.endsWith('…')).toBe(true);
+		expect(longItLoss.length).toBeLessThan('Investimenti (perdita)'.length);
+		expect(longItLoss).not.toMatch(/\s…$/);
+
+		const longItRefund = fitFlowNodeLabel('Spese rimborsate', '1.2k', 120);
+		expect(longItRefund.endsWith('…')).toBe(true);
+		expect(longItRefund.length).toBeLessThan('Spese rimborsate'.length);
+
+		expect(fitFlowNodeLabel('Long label', '999.9k', 10)).toBe('…');
+	});
+
+	it('expands thin Sankey node hitboxes without overlapping adjacent nodes', () => {
+		const boxes = flowNodeHitBoxes(
+			[
+				{ id: 'Home', y0: 0, y1: 70 },
+				{ id: 'Eating out', y0: 82, y1: 85 },
+				{ id: 'Others', y0: 97, y1: 102 },
+				{ id: 'Saved', y0: 114, y1: 280 }
+			],
+			{ minY: 0, maxY: 312 }
+		);
+
+		expect(boxes.get('Home')).toEqual({ y: 0, height: 70 });
+		expect(boxes.get('Saved')).toEqual({ y: 114, height: 166 });
+
+		const eating = boxes.get('Eating out')!;
+		const others = boxes.get('Others')!;
+		expect(eating.height).toBeGreaterThan(3);
+		expect(others.height).toBeGreaterThan(5);
+		// Adjacent hitboxes never overlap or encroach on tall neighbors.
+		expect(eating.y).toBeGreaterThanOrEqual(76);
+		expect(eating.y + eating.height).toBeLessThanOrEqual(others.y);
+		expect(others.y + others.height).toBeLessThanOrEqual(108);
+
+		// Isolated thin node near the bottom expands up to the 44px touch target within bounds.
+		const sparse = flowNodeHitBoxes([{ id: 'Refunds', y0: 290, y1: 294 }], {
+			minY: 0,
+			maxY: 312
+		});
+		expect(sparse.get('Refunds')!.height).toBe(44);
+		expect(sparse.get('Refunds')!.y + sparse.get('Refunds')!.height).toBeLessThanOrEqual(312);
+	});
+
+	it('computes horizontal scroll cue visibility across desktop, mobile start, mid-scroll, and right end', () => {
+		expect(flowScrollCueState(0, 800, 800)).toEqual({
+			canScrollLeft: false,
+			canScrollRight: false
+		});
+		expect(flowScrollCueState(0, 358, 576)).toEqual({
+			canScrollLeft: false,
+			canScrollRight: true
+		});
+		expect(flowScrollCueState(80, 358, 576)).toEqual({
+			canScrollLeft: true,
+			canScrollRight: true
+		});
+		expect(flowScrollCueState(218, 358, 576)).toEqual({
+			canScrollLeft: true,
+			canScrollRight: false
+		});
 	});
 
 	it('resets local interaction state across owner, range, and currency switches', () => {

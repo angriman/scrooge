@@ -99,7 +99,12 @@ export interface FlowLabelPlacement {
 	dy: string;
 }
 
-const WORK_SHADES = [100, 82, 72] as const;
+const CANONICAL_WORK_SHADES: Readonly<Record<string, number>> = {
+	salary: 100,
+	stipendio: 100,
+	rsu: 82
+};
+const OTHER_WORK_SHADES = [72, 90, 76] as const;
 const BACK_FILL = 'color-mix(in srgb, var(--gain) 50%, var(--surface-panel))';
 
 /** One band of the diagram, on either side of the hub, with its exact amount. */
@@ -149,8 +154,20 @@ function only(names: readonly string[]): string | null {
 	return names.length === 1 ? names[0] : null;
 }
 
-function workLeafColor(index: number): string {
-	const strength = WORK_SHADES[Math.min(index, WORK_SHADES.length - 1)];
+function hashName(value: string): number {
+	let hash = 0;
+	for (let i = 0; i < value.length; i += 1) {
+		hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+	}
+	return hash;
+}
+
+/** Deterministic gain shade for a Work income leaf so Salary, RSU, and other work sources keep
+ * their colour regardless of rank order or whether Salary is present in the range. */
+export function workLeafColor(name: string): string {
+	const key = name.trim().toLowerCase();
+	const strength =
+		CANONICAL_WORK_SHADES[key] ?? OTHER_WORK_SHADES[hashName(key) % OTHER_WORK_SHADES.length];
 	return `color-mix(in srgb, var(--gain) ${strength}%, var(--surface-panel))`;
 }
 
@@ -173,10 +190,9 @@ function collectIncome(sources: CashFlowReport['sources']): {
 		const groupSources = sources.filter((s) => s.group === group);
 		if (!groupSources.length) continue;
 		if (group === 'Work') {
-			let workIndex = 0;
 			for (const source of groupSources) {
 				if (isPositive(source.total)) {
-					const fill = workLeafColor(workIndex++);
+					const fill = workLeafColor(source.name);
 					gains.push(part(source.name, source.name, fill, 'income', source.total, [], source.name));
 				} else if (isPositive(negate(source.total))) {
 					losses.push(loss(source.name, source.name, source.total, source.name));
@@ -401,4 +417,127 @@ export function placeFlowTooltip(
 	const maxTop = Math.max(margin, bounds.containerHeight - bounds.tooltipHeight - margin);
 	const top = Math.min(maxTop, Math.max(margin, rawTop));
 	return { left: Math.round(left), top: Math.round(top) };
+}
+
+export interface FlowScrollState {
+	canScrollLeft: boolean;
+	canScrollRight: boolean;
+}
+
+/** Determine whether horizontal scroll-fade cues should appear on the Flow diagram wrapper. */
+export function flowScrollCueState(
+	scrollLeft: number,
+	clientWidth: number,
+	scrollWidth: number,
+	threshold = 2
+): FlowScrollState {
+	if (scrollWidth <= clientWidth + threshold) {
+		return { canScrollLeft: false, canScrollRight: false };
+	}
+	return {
+		canScrollLeft: scrollLeft > threshold,
+		canScrollRight: scrollWidth - clientWidth - scrollLeft > threshold
+	};
+}
+
+const NARROW_CHARS = new Set([
+	' ',
+	'.',
+	',',
+	':',
+	';',
+	'!',
+	'i',
+	'l',
+	'I',
+	'j',
+	't',
+	'f',
+	'r',
+	'(',
+	')',
+	'-',
+	'’',
+	"'"
+]);
+const WIDE_CHARS = new Set(['m', 'w', 'M', 'W', '@', '%', '…']);
+
+function estimateCaptionCharWidth(ch: string): number {
+	if (NARROW_CHARS.has(ch)) return 4;
+	if (WIDE_CHARS.has(ch)) return 9.5;
+	if (ch >= '0' && ch <= '9') return 7.2;
+	if (ch !== ch.toLowerCase() && ch === ch.toUpperCase()) return 7.8;
+	return 6.3;
+}
+
+function estimateCaptionWidth(text: string): number {
+	let width = 0;
+	for (const ch of text) width += estimateCaptionCharWidth(ch);
+	return width;
+}
+
+/** Fit an outer Sankey node label alongside its compact amount inside `maxWidthPx`, truncating
+ * only the label prefix with `…` when the combined text would clip at the SVG edge. */
+export function fitFlowNodeLabel(label: string, amountText: string, maxWidthPx: number): string {
+	if (!label) return '';
+	const suffixWidth = amountText ? estimateCaptionWidth(` ${amountText}`) : 0;
+	const budget = maxWidthPx - suffixWidth;
+	if (budget <= 0) return '…';
+	if (estimateCaptionWidth(label) <= budget) return label;
+	const ellipsisWidth = estimateCaptionCharWidth('…');
+	const chars = Array.from(label);
+	let end = chars.length - 1;
+	while (end > 0) {
+		const candidate = chars.slice(0, end).join('').trimEnd();
+		if (candidate.length > 0 && estimateCaptionWidth(candidate) + ellipsisWidth <= budget) {
+			return `${candidate}…`;
+		}
+		end -= 1;
+	}
+	return '…';
+}
+
+export interface FlowNodeSpan {
+	id: string;
+	y0: number;
+	y1: number;
+}
+
+export interface FlowNodeHitBox {
+	y: number;
+	height: number;
+}
+
+/** Expand thin Sankey node hitboxes vertically up to `minHitHeight` within non-overlapping bounds
+ * between adjacent nodes in the same column, so thin bands are easy to tap without stealing hits
+ * from neighboring bands. */
+export function flowNodeHitBoxes(
+	columnNodes: readonly FlowNodeSpan[],
+	bounds: { minY: number; maxY: number },
+	minHitHeight = 44
+): Map<string, FlowNodeHitBox> {
+	const sorted = [...columnNodes].sort((a, b) => a.y0 - b.y0 || a.y1 - b.y1);
+	const result = new Map<string, FlowNodeHitBox>();
+	for (let i = 0; i < sorted.length; i += 1) {
+		const node = sorted[i];
+		const height = Math.max(1, node.y1 - node.y0);
+		if (height >= minHitHeight) {
+			result.set(node.id, { y: node.y0, height });
+			continue;
+		}
+		const prev = sorted[i - 1];
+		const next = sorted[i + 1];
+		const topBound = prev ? (prev.y1 + node.y0) / 2 : Math.min(node.y0, bounds.minY);
+		const bottomBound = next ? (node.y1 + next.y0) / 2 : Math.max(node.y1, bounds.maxY);
+		const available = Math.max(height, bottomBound - topBound);
+		const target = Math.min(minHitHeight, available);
+		const mid = (node.y0 + node.y1) / 2;
+		let y = mid - target / 2;
+		if (y < topBound) y = topBound;
+		if (y + target > bottomBound) y = Math.max(topBound, bottomBound - target);
+		const finalTop = Math.min(y, node.y0);
+		const finalBottom = Math.max(y + target, node.y1);
+		result.set(node.id, { y: finalTop, height: finalBottom - finalTop });
+	}
+	return result;
 }

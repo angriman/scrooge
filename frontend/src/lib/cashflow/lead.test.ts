@@ -512,12 +512,15 @@ describe('Lead.svelte contract', () => {
 		expect(source).not.toContain('ofSalaryAfter');
 	});
 
-	it('uses solid semantic bar tokens (bg-ink-muted, bg-gain, bg-loss) and shared YoY hover tooltips', () => {
+	it('uses solid semantic bar tokens (bg-ink-muted, bg-gain, bg-loss) and clickable ColumnHint popovers', () => {
 		expect(columnSource).toContain(
 			'mt-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1'
 		);
-		const titleMatches = columnSource.match(/title=\{t\('common\.yoyTitle'\)\}/g) ?? [];
-		expect(titleMatches).toHaveLength(2);
+		expect(columnSource).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
+		const hintMatches = columnSource.match(/hint=\{t\('common\.yoyTitle'\)\}/g) ?? [];
+		expect(hintMatches).toHaveLength(2);
+		expect(columnSource).toContain('hint={row.labelTitle}');
+		expect(columnSource).not.toContain('title=');
 
 		expect(source).toContain('bg-ink-muted');
 		expect(source).toContain('bg-gain');
@@ -528,7 +531,7 @@ describe('Lead.svelte contract', () => {
 });
 
 describe('Lead.svelte rendering', () => {
-	it('renders right-aligned range without visible Overview heading, unified labels, 3 headline YoY pills, and semantic bar colors', () => {
+	it('renders right-aligned range without visible Overview heading, unified labels, 3 headline YoY ColumnHint pills, and semantic bar colors', () => {
 		setLanguage('en');
 		const totals = makeSaved({
 			income: '12000.00',
@@ -562,7 +565,6 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain('Year to date · 1 Jan – 31 Dec 2026');
 		expect(body).not.toContain('Overview,');
 		expect(body).not.toContain('aria-pressed');
-		expect(body).not.toContain('<button');
 		expect(body).toContain('Salary');
 		expect(body).toContain('83%');
 		expect(body).not.toContain('Lower than salary');
@@ -573,7 +575,12 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain('−21.2 pts YoY');
 		expect(body).toContain('+15.0 pts YoY');
 		expect(body).toContain('+16.2 pts YoY');
-		expect(body.match(/title="Compared with the same dates a year earlier"/g)).toHaveLength(7);
+		// Clickable ColumnHint popovers (3 headline YoY + 4 share YoY + 1 Salary label = 8 triggers) with no hover-only title attrs.
+		expect(body).toContain('aria-label="Salary"');
+		expect(body).toContain('aria-label="+20% YoY"');
+		expect(body).toContain('aria-label="−15.0 pts YoY"');
+		expect(body).not.toContain('title="Compared with the same dates a year earlier"');
+		expect(body).not.toContain('title="Cash salary');
 
 		// Unified label and order: % of total income before % of salary in both Spent and Saved
 		const spentIdx = body.indexOf('>Spent<');
@@ -679,7 +686,9 @@ describe('Lead.svelte rendering', () => {
 		expect(body).toContain('+6.4 pt a/a');
 		expect(body).toContain('−10.9 pt a/a');
 		expect(body).toContain('−0.5 pt a/a');
-		expect(body.match(/title="Rispetto alle stesse date un anno prima"/g)).toHaveLength(7);
+		expect(body).toContain('aria-label="Stipendio"');
+		expect(body).toContain('aria-label="−8% a/a"');
+		expect(body).not.toContain('title="Rispetto alle stesse date un anno prima"');
 		setLanguage('en');
 	});
 
@@ -765,7 +774,7 @@ describe('Lead.svelte rendering', () => {
 		expect(extreme.body).toContain('+2’567% YoY');
 		expect(extreme.body).toContain('−136% YoY');
 		expect(extreme.body).toContain('+118.8 pts YoY');
-		expect(extreme.body).toContain('bg-loss-soft text-loss');
+		expect(extreme.body).toContain('[&amp;>span]:bg-loss-soft [&amp;>span]:text-loss');
 		expect(extreme.body).toContain('bg-loss');
 
 		const flat = render(Lead, {
@@ -796,6 +805,8 @@ describe('Lead.svelte rendering', () => {
 		});
 		expect(flat.body).toContain('0% YoY');
 		expect(flat.body).toContain('0.0 pts YoY');
-		expect(flat.body).toContain('bg-sunken text-ink-secondary dark:bg-raised');
+		expect(flat.body).toContain(
+			'[&amp;>span]:bg-sunken [&amp;>span]:text-ink-secondary dark:[&amp;>span]:bg-raised'
+		);
 	});
 });

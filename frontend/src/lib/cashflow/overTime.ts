@@ -1,8 +1,18 @@
 // Pure series-filtering, axis-scaling, breakdown, opacity, and detail-readout derivations for Cash Flow OverTime.
 
-import { approximate, difference, percentOf, sum } from '#lib/format/number.js';
+import {
+	approximate,
+	currencySymbol,
+	difference,
+	money,
+	percent,
+	percentOf,
+	sum
+} from '#lib/format/number.js';
+import { t } from '#lib/i18n/index.svelte.js';
 import type { Amount, CashFlowPeriod } from '#lib/types.js';
 import { PAID_BACK } from './names.js';
+import { periodName } from './table.js';
 
 export const INCOME_PREFIX = 'income:';
 export const SPENDING_PREFIX = 'spending:';
@@ -366,4 +376,47 @@ export function overTimeRateOpacity(
 	void activeColumn;
 	if (activeSeries === null || activeSeries === RATE_KEY) return 1;
 	return 0.25;
+}
+
+/** Format an aria-live announcement when keyboard-scrubbing a period on OverTime. */
+export function overTimePeriodStatus(
+	period: CashFlowPeriod,
+	groups: readonly string[],
+	parts: readonly string[],
+	hidden: ReadonlySet<string>,
+	currency: string,
+	salaryMetrics = true
+): string {
+	const name = periodName(period.name);
+	const detail = overTimeDetail(period, groups, parts, hidden, salaryMetrics);
+	const breakdown = overTimeBreakdown(period, groups, parts, hidden);
+	const hasAnyRate =
+		detail.rate !== null ||
+		detail.rate_salary !== null ||
+		detail.rate_12 !== null ||
+		detail.rate_salary_12 !== null;
+	if (breakdown.empty && !hasAnyRate) {
+		return `${name}: ${t('cashflow.overTimeEmptyPeriod')}`;
+	}
+	const unit = currencySymbol(currency);
+	const formatAmount = (value: Amount) => `${money(value, 0)} ${unit}`;
+	const segments: string[] = [];
+	if (detail.income !== null) {
+		segments.push(`${t('cashflow.cameIn')} ${formatAmount(detail.income)}`);
+	}
+	if (detail.spent !== null) {
+		segments.push(`${t('cashflow.wentOut')} ${formatAmount(detail.spent)}`);
+	}
+	if (detail.saved !== null) {
+		segments.push(`${t('cashflow.savedShort')} ${formatAmount(detail.saved)}`);
+	}
+	if (detail.rate !== null) {
+		segments.push(`${t('cashflow.savingsRate')} ${percent(detail.rate, 0)}`);
+	} else if (detail.rate_12 !== null) {
+		segments.push(`${t('cashflow.twelveMonthRate')} ${percent(detail.rate_12, 0)}`);
+	}
+	if (detail.rate_salary !== null) {
+		segments.push(`${t('cashflow.onSalaryShort')} ${percent(detail.rate_salary, 0)}`);
+	}
+	return `${name}: ${segments.join(', ')}`;
 }

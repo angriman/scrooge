@@ -6,7 +6,7 @@ import type { Amount } from '#lib/types.js';
 /** Fixed-width desktop grid shared by the column header and every row in Income & Spending:
  * name+count · bar · total · / month · vs usual · vs year before · chevron. */
 export const INSIGHT_GRID =
-	'md:grid-cols-[minmax(9.5rem,1.25fr)_minmax(4.5rem,1fr)_5.75rem_5.5rem_4.75rem_6rem_1rem] lg:grid-cols-[minmax(12rem,1.3fr)_minmax(8rem,1fr)_6.75rem_6.5rem_5.5rem_6.75rem_1rem]';
+	'md:grid-cols-[minmax(9rem,1.25fr)_minmax(3.5rem,1fr)_5.25rem_5.25rem_5.5rem_4.5rem_1rem] lg:grid-cols-[minmax(12rem,1.3fr)_minmax(8rem,1fr)_6.75rem_6.5rem_5.5rem_6.75rem_1rem]';
 
 /** Fixed-width desktop grid shared by the column header and every row in Top payees:
  * payee (+ recurring chip) · category · visits · total · chevron. */

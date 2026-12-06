@@ -31,6 +31,7 @@ pill), and optional explanatory footnotes.
 	import { percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Amount from '#lib/ui/Amount.svelte';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import type { DeltaTone, PercentDelta } from './lead.js';
 
@@ -56,10 +57,17 @@ pill), and optional explanatory footnotes.
 
 	const headlinePillTone = (tone: DeltaTone) =>
 		tone === 'text-gain'
-			? 'bg-gain-soft text-gain'
+			? 'hover:text-gain [&>span]:bg-gain-soft [&>span]:text-gain'
 			: tone === 'text-loss'
-				? 'bg-loss-soft text-loss'
-				: 'bg-sunken text-ink-secondary dark:bg-raised';
+				? 'hover:text-loss [&>span]:bg-loss-soft [&>span]:text-loss'
+				: '[&>span]:bg-sunken [&>span]:text-ink-secondary dark:[&>span]:bg-raised';
+
+	const sharePillTone = (tone: DeltaTone) =>
+		tone === 'text-gain'
+			? 'hover:text-gain [&>span]:text-gain'
+			: tone === 'text-loss'
+				? 'hover:text-loss [&>span]:text-loss'
+				: '[&>span]:text-ink-secondary';
 </script>
 
 <div class="py-4 first:pt-0 last:pb-0 md:px-5 md:py-0 md:first:pl-0 md:last:pr-0">
@@ -69,15 +77,15 @@ pill), and optional explanatory footnotes.
 			<Amount {value} {currency} places={0} />
 		</p>
 		{#if change !== null}
-			<span
+			<ColumnHint
+				label={t('common.yoyPct', { pct: change.formatted })}
+				hint={t('common.yoyTitle')}
+				align="end"
 				class={cn(
-					'inline-flex items-center rounded-control px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+					'text-caption font-medium whitespace-nowrap tabular-nums [&>span]:inline-flex [&>span]:items-center [&>span]:rounded-control [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:no-underline',
 					headlinePillTone(change.tone)
 				)}
-				title={t('common.yoyTitle')}
-			>
-				{t('common.yoyPct', { pct: change.formatted })}
-			</span>
+			/>
 		{/if}
 	</div>
 	{#if rows.length > 0 || notes}
@@ -92,19 +100,28 @@ pill), and optional explanatory footnotes.
 							<span>{row.label}</span>
 						</span>
 						{#if row.yoy !== null}
-							<span
+							<ColumnHint
+								label={t('common.yoyPoints', { points: row.yoy.formatted })}
+								hint={t('common.yoyTitle')}
+								align="end"
 								class={cn(
-									'inline-flex items-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums dark:bg-raised',
-									row.yoy.tone
+									'text-caption font-medium whitespace-nowrap tabular-nums [&>span]:inline-flex [&>span]:items-center [&>span]:rounded-control [&>span]:bg-sunken [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:no-underline dark:[&>span]:bg-raised',
+									sharePillTone(row.yoy.tone)
 								)}
-								title={t('common.yoyTitle')}
-							>
-								{t('common.yoyPoints', { points: row.yoy.formatted })}
-							</span>
+							/>
 						{/if}
 					{:else}
 						<span class="inline-flex items-baseline gap-1.5">
-							<span title={row.labelTitle}>{row.label}</span>
+							{#if row.labelTitle}
+								<ColumnHint
+									label={row.label}
+									hint={row.labelTitle}
+									align="start"
+									class="text-small text-ink-secondary"
+								/>
+							{:else}
+								<span>{row.label}</span>
+							{/if}
 							<Amount value={row.value} {currency} places={0} class="font-medium text-ink" />
 						</span>
 						{#if row.badge !== null}

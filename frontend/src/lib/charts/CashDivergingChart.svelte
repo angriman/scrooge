@@ -77,7 +77,10 @@ directly with the Allocation table below inside the same fixed `h-48` footprint 
 		{/if}
 	</div>
 
-	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto" bind:clientWidth={width}>
+	<div
+		class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+		bind:clientWidth={width}
+	>
 		<svg
 			width={layout.width}
 			height={layout.height}
