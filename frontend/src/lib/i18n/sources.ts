@@ -7,6 +7,7 @@ export const SOURCE_KEYS: Record<string, MessageKey> = {
 	migros: 'sources.migros',
 	revolut: 'sources.revolut',
 	revolut_savings: 'sources.revolut_savings',
+	wise: 'sources.wise',
 	swisscard: 'sources.swisscard',
 	finpension: 'sources.finpension',
 	tastytrade: 'sources.tastytrade',

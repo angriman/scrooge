@@ -1756,6 +1756,7 @@ export const en = {
 	'sources.migros': 'Migros Bank account statement',
 	'sources.revolut': 'Revolut account statement',
 	'sources.revolut_savings': 'Revolut Savings statement',
+	'sources.wise': 'Wise account statement',
 	'sources.swisscard': 'Swisscard invoice',
 	'sources.finpension': 'finpension pillar 3a transactions',
 	'sources.tastytrade': 'Tastytrade transactions',

@@ -15,6 +15,7 @@ from scrooge import (
     overview,
     portfolio,
     portfolio_performance,
+    query,
     staging,
 )
 from scrooge.storage import db
@@ -57,6 +58,8 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
         }
         uncategorized = conn.execute("SELECT 1 FROM transactions WHERE category_id IS NULL")
         assert not uncategorized.fetchall()
+        groups = query.service_groups(conn)
+    assert groups["Lukas", "Wise"] == ("Wise EUR", "Wise USD")
     assert files[:2] == ("2024-08-01", "2026-07-31")
     assert files[2] == files[3]
     assert {"EUR", "USD"} <= currencies
@@ -69,7 +72,7 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
         networth.STOCKS,
     }
     assert f"net worth {shown.total:,.2f} EUR on {shown.day}" in said
-    assert "11 unimported synthetic statements" in said
+    assert "15 unimported synthetic statements" in said
 
 
 def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
@@ -185,6 +188,10 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
         "Migros 2026-09.csv",
         "Revolut 2026-08.tsv",
         "Revolut 2026-09.tsv",
+        "Wise EUR 2026-08.csv",
+        "Wise EUR 2026-09.csv",
+        "Wise USD 2026-08.csv",
+        "Wise USD 2026-09.csv",
     ]
     assert [p.name for p in anna_files] == [
         "Migros 2026-08.csv",

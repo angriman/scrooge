@@ -1785,6 +1785,7 @@ export const it: Messages = {
 	'sources.migros': 'Estratto conto Banca Migros',
 	'sources.revolut': 'Estratto conto Revolut',
 	'sources.revolut_savings': 'Estratto Revolut Savings',
+	'sources.wise': 'Estratto conto Wise',
 	'sources.swisscard': 'Fattura Swisscard',
 	'sources.finpension': 'Movimenti finpension pilastro 3a',
 	'sources.tastytrade': 'Movimenti Tastytrade',

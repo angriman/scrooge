@@ -21,6 +21,7 @@ from scrooge.extractors import (
     servisa,
     swisscard,
     tastytrade,
+    wise,
 )
 from scrooge.extractors.source import CertificateSource, Reads, Source
 from scrooge.models import Extraction, PensionCertificate
@@ -31,6 +32,7 @@ SOURCES: tuple[Source, ...] = (
     tastytrade.SOURCE,
     revolut.SOURCE,
     revolut_savings.SOURCE,
+    wise.SOURCE,
     migros.SOURCE,
     schwab.SOURCE,
     finpension.SOURCE,
