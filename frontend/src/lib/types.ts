@@ -537,6 +537,51 @@ export interface Transaction {
 	category_context: boolean;
 }
 
+export type RuleDirection = '' | 'in' | 'out';
+export type RuleAction = 'none' | 'update' | 'add';
+
+export interface DirectionCounts {
+	out: number;
+	in: number;
+	both: number;
+}
+
+export interface MatchedRulePreview {
+	file: string;
+	owner: string | null;
+	position: number;
+	version: string;
+	match: string;
+	category: string;
+	direction: RuleDirection;
+	account: string;
+	fixed: string | null;
+	matches: number;
+	other_matches: DirectionCounts;
+}
+
+export interface CategoryPreview {
+	direction: 'in' | 'out';
+	counterparty: string;
+	can_remember: boolean;
+	matched_rule: MatchedRulePreview | null;
+	manual_matches: DirectionCounts;
+	rule_matches: DirectionCounts;
+	errors: string[];
+}
+
+export interface CategoryChangeRequest {
+	category: string;
+	rule_action: RuleAction;
+	apply_matching: boolean;
+	direction?: RuleDirection;
+	rule?: {
+		file: string;
+		position: number;
+		version: string;
+	};
+}
+
 export interface Total {
 	currency: string;
 	count: number;

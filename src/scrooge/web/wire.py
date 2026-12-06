@@ -671,6 +671,37 @@ def transaction(
     }
 
 
+def _direction_counts(counts: settings.DirectionCounts) -> JSON:
+    return {"out": counts.out, "in": counts.in_, "both": counts.both}
+
+
+def category_preview(preview: settings.CategoryPreview, label: categories.Labels) -> JSON:
+    """Preview of changing one transaction's category (`/api/transactions/category/preview`)."""
+    matched = preview.matched_rule
+    return {
+        "direction": preview.direction,
+        "counterparty": preview.counterparty,
+        "can_remember": preview.can_remember,
+        "matched_rule": None
+        if matched is None
+        else {
+            "file": matched.file.key,
+            "owner": matched.file.owner,
+            "position": matched.position,
+            "version": matched.version,
+            "match": matched.match,
+            "category": label(matched.category),
+            "direction": matched.direction,
+            "account": matched.account,
+            "fixed": matched.fixed or None,
+            "matches": matched.matches,
+            "other_matches": _direction_counts(matched.other_matches),
+        },
+        "manual_matches": _direction_counts(preview.manual_matches),
+        "rule_matches": _direction_counts(preview.rule_matches),
+    }
+
+
 def _headed(groups: Sequence[tuple[str, tuple[str, ...]]], label: categories.Labels) -> list[JSON]:
     return [
         {"heading": label(heading), "names": [label(name) for name in names]}

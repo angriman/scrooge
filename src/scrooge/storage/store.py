@@ -1480,6 +1480,24 @@ class RuleRow:
     committed: bool
 
 
+def _rule_row(row: sqlite3.Row, *, committed: bool) -> RuleRow:
+    return RuleRow(
+        id=str(row[0]),
+        owner=str(row[1]),
+        account=str(row[2]),
+        amount_nano=int(row[3]),
+        kind=str(row[4]),
+        description=str(row[5]),
+        counterparty=str(row[6]),
+        category_id=None if row[7] is None else int(row[7]),
+        category=None if row[8] is None else str(row[8]),
+        category_source=None if row[9] is None else str(row[9]),
+        counterparty_owner_id=None if row[10] is None else int(row[10]),
+        counterparty_paired=bool(row[11]),
+        committed=committed,
+    )
+
+
 def rule_rows(conn: sqlite3.Connection, owner: str | None = None) -> list[RuleRow]:
     """Every changeable non-manual row of `owner` (or everyone), in id order."""
     rows = conn.execute(
@@ -1499,24 +1517,42 @@ def rule_rows(conn: sqlite3.Connection, owner: str | None = None) -> list[RuleRo
         "ORDER BY t.id",
         (owner,),
     ).fetchall()
-    return [
-        RuleRow(
-            id=str(r[0]),
-            owner=str(r[1]),
-            account=str(r[2]),
-            amount_nano=int(r[3]),
-            kind=str(r[4]),
-            description=str(r[5]),
-            counterparty=str(r[6]),
-            category_id=None if r[7] is None else int(r[7]),
-            category=None if r[8] is None else str(r[8]),
-            category_source=None if r[9] is None else str(r[9]),
-            counterparty_owner_id=None if r[10] is None else int(r[10]),
-            counterparty_paired=bool(r[11]),
-            committed=bool(r[12]),
-        )
-        for r in rows
-    ]
+    return [_rule_row(r, committed=bool(r[12])) for r in rows]
+
+
+def committed_row(conn: sqlite3.Connection, owner: str, txn_id: str) -> tuple[RuleRow, bool] | None:
+    """The committed or typed row `(owner, txn_id)` and whether it is `CHANGEABLE`, or None."""
+    row = conn.execute(
+        "SELECT t.id, o.name, a.name, t.amount_nano, t.kind, t.description, t.counterparty, "  # noqa: S608  # only fixed SQL fragments are interpolated
+        "t.category_id, c.key, t.category_source, t.counterparty_owner_id, "
+        f"t.counterparty_paired, ({CHANGEABLE}) "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        f"WHERE o.name = ? AND t.id = ? AND {committed_or_typed('t.statement_file_id')}",
+        (owner, txn_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return _rule_row(row, committed=True), bool(row[12])
+
+
+def committed_changeable_rows(conn: sqlite3.Connection, owner: str) -> list[RuleRow]:
+    """Every committed or typed changeable row of `owner`, in id order."""
+    rows = conn.execute(
+        "SELECT t.id, o.name, a.name, t.amount_nano, t.kind, t.description, t.counterparty, "  # noqa: S608  # only fixed SQL fragments are interpolated
+        "t.category_id, c.key, t.category_source, t.counterparty_owner_id, "
+        "t.counterparty_paired "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        f"WHERE o.name = ? AND {CHANGEABLE} AND {committed_or_typed('t.statement_file_id')} "
+        "ORDER BY t.id",
+        (owner,),
+    ).fetchall()
+    return [_rule_row(r, committed=True) for r in rows]
 
 
 def apply_rule_category(  # noqa: PLR0913  # the row and its updated rule-assigned fields
@@ -1560,6 +1596,11 @@ def set_override(
         "created_at = excluded.created_at",
         (txn_id, category, kind, created_at),
     )
+
+
+def delete_override(conn: sqlite3.Connection, txn_id: str) -> bool:
+    """Remove any per-row manual override for `txn_id`; True when one existed."""
+    return conn.execute("DELETE FROM overrides WHERE transaction_id = ?", (txn_id,)).rowcount > 0
 
 
 @dataclass(frozen=True, slots=True)

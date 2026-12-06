@@ -17,6 +17,7 @@ from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
@@ -57,6 +58,7 @@ from scrooge import (
     recap,
     recurring,
     report,
+    settings,
     spending,
     staging,
     suggestions,
@@ -1124,23 +1126,207 @@ def _categorize_groups(sent: dict[str, object]) -> list[tuple[str, list[str]]] |
     return [(str(sent.get("owner", "")), [str(row) for row in listed])]
 
 
+_CATEGORY_RULE_ACTIONS = frozenset({"none", "update", "add"})
+
+
+def _rule_shared(state: State) -> list[Path]:
+    if state.rules is None:
+        return []
+    return list(state.imports.rules) if state.imports is not None else [state.rules.shared]
+
+
+def _rule_categories_file(state: State) -> Path | None:
+    return None if state.rules is None else state.rules.shared.with_name(categories.FILE)
+
+
+def _rule_context(state: State, conn: sqlite3.Connection) -> settings.RuleContext:
+    return settings.RuleContext(
+        conn=conn,
+        database=state.database,
+        shared=_rule_shared(state),
+        people={} if state.rules is None else state.rules.people,
+        now=state.clock(),
+        unmatched=state.unmatched,
+    )
+
+
+def _category_preview(request: Request) -> Response:
+    """Read-only preview of changing one committed transaction's category:
+    `GET /api/transactions/category/preview?id=<id>&owner=<owner>`."""
+    txn_id = request.query_params.get("id", "").strip()
+    owner = request.query_params.get("owner", "").strip()
+    if not txn_id or not owner:
+        return _refused(('Send "id" and "owner" query parameters.',))
+    state = request.app.state
+    shared = _rule_shared(state)
+    people = {} if state.rules is None else state.rules.people
+    editable = state.rules is not None and not state.read_only
+    with db.reading(state.database) as conn:
+        try:
+            preview = settings.preview_category_change(
+                conn,
+                owner=owner,
+                txn_id=txn_id,
+                shared=shared,
+                people=people,
+                categories_file=_rule_categories_file(state),
+                editable=editable,
+            )
+        except settings.SettingsError as exc:
+            return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+        if preview is None:
+            return JSONResponse({"errors": ["Transaction not found."]}, 404)
+        label = store.category_labels(conn, language=language_of(request))
+    return JSONResponse({**wire.category_preview(preview, label), "errors": []})
+
+
+def _parse_rule_seen(raw_rule: object, state: State) -> settings.Seen | tuple[int, str]:
+    if not isinstance(raw_rule, dict):
+        return 400, 'Send "rule" as {"file", "position", "version"}.'
+    file_key, position, version = (
+        raw_rule.get("file"),
+        raw_rule.get("position"),
+        raw_rule.get("version"),
+    )
+    if (
+        not isinstance(file_key, str)
+        or not file_key.strip()
+        or not isinstance(position, int)
+        or isinstance(position, bool)
+        or position < 1
+        or not isinstance(version, str)
+        or not version.strip()
+    ):
+        return 400, 'Send "rule" with text "file", positive integer "position", and text "version".'
+    if state.rules is None:
+        return 409, "No rules file is configured."
+    files = settings.rule_files(_rule_shared(state), list(state.rules.people), None)
+    found = next((file for file in files if file.key == file_key), None)
+    if found is None:
+        return 400, f"There is no rules file {file_key} here."
+    return settings.Seen(found.path, position, version)
+
+
+@dataclass(frozen=True, slots=True)
+class _CategorizeOptions:
+    apply_matching: bool
+    direction: str | None
+    raw_action: str | None
+    raw_rule: object
+
+
+def _parse_categorize_options(sent: dict[str, object]) -> _CategorizeOptions | str:
+    raw_apply = sent.get("apply_matching", False)
+    if not isinstance(raw_apply, bool):
+        return 'Send "apply_matching" as true or false.'
+    raw_dir = sent.get("direction")
+    if raw_dir is not None and (not isinstance(raw_dir, str) or raw_dir not in settings.DIRECTIONS):
+        return 'Send "direction" as "", "in" or "out".'
+    raw_action = sent.get("rule_action")
+    if raw_action is not None and (
+        not isinstance(raw_action, str) or raw_action not in _CATEGORY_RULE_ACTIONS
+    ):
+        return 'Send "rule_action" as "none", "update" or "add".'
+    return _CategorizeOptions(raw_apply, raw_dir, raw_action, sent.get("rule"))
+
+
+def _resolve_rule_for_action(
+    action: str, raw_rule: object, state: State
+) -> settings.Seen | tuple[int, str] | None:
+    if action == "update":
+        return _parse_rule_seen(raw_rule, state)
+    if raw_rule is not None:
+        return 400, 'Send "rule" only when "rule_action" is "update".'
+    if action == "add" and state.rules is None:
+        return 409, "No rules file is configured."
+    return None
+
+
+def _resolve_category_change(
+    sent: dict[str, object],
+    groups: list[tuple[str, list[str]]],
+    opts: _CategorizeOptions,
+    state: State,
+) -> settings.CategoryChange | tuple[int, str] | None:
+    """Return a single-row `CategoryChange` for extended/rule options, None for legacy/bulk
+    `staging.categorize_many`, or `(status, message)` on invalid input."""
+    if "items" in sent:
+        has_extra = (
+            opts.apply_matching
+            or opts.raw_action not in (None, "none")
+            or opts.direction is not None
+            or opts.raw_rule is not None
+        )
+        return (
+            (400, 'Bulk "items" cannot be combined with rule or matching options.')
+            if has_extra
+            else None
+        )
+    single_row = len(groups) == 1 and len(groups[0][1]) == 1
+    action = (
+        opts.raw_action
+        if opts.raw_action is not None
+        else "add"
+        if (sent.get("remember") is True and state.rules is not None and single_row)
+        else "none"
+    )
+    extended = (
+        opts.apply_matching
+        or opts.direction is not None
+        or opts.raw_rule is not None
+        or action != "none"
+    )
+    if not extended:
+        return None
+    if not single_row:
+        return 400, "Send a single transaction id when applying to matching rows or changing rules."
+    seen = _resolve_rule_for_action(action, opts.raw_rule, state)
+    if isinstance(seen, tuple):
+        return seen
+    owner, ids = groups[0]
+    return settings.CategoryChange(
+        owner=owner,
+        txn_id=ids[0],
+        category=str(sent.get("category", "")),
+        rule_action=action,
+        apply_matching=opts.apply_matching,
+        direction=opts.direction,
+        rule=seen,
+    )
+
+
 async def _categorize(request: Request) -> Response:
     """Give committed rows of one or more people another category: either
-    `{"owner", "ids", "category", "remember"}` or `{"items": [{"owner", "id"}], "category",
-    "remember"?}`. Remembered as a rule for the next imports when asked and when rules are kept."""
+    `{"owner", "ids", "category", "remember", "apply_matching"?, "direction"?, "rule_action"?,
+    "rule"?}` or `{"items": [{"owner", "id"}], "category", "remember"?}`."""
     sent = await _sent(request)
     if sent is None:
         return _refused(("Send the owner, the ids of the rows and the category as JSON.",))
     groups = _categorize_groups(sent)
     if isinstance(groups, str):
         return _refused((groups,))
+    opts = _parse_categorize_options(sent)
+    if isinstance(opts, str):
+        return _refused((opts,))
     state = request.app.state
+    resolved = _resolve_category_change(sent, groups, opts, state)
+    if isinstance(resolved, tuple):
+        status, message = resolved
+        body: wire.JSON = {"errors": [message]}
+        if status == 409:
+            body = {"changed": 0, **body}
+        return JSONResponse(body, status)
+
     category = str(sent.get("category", ""))
     remember = sent.get("remember") is True and state.rules is not None
 
     def change() -> int:
         conn = db.connect(state.database)
         try:
+            if resolved is not None:
+                return settings.apply_transaction_category(
+                    _rule_context(state, conn), resolved, _rule_categories_file(state)
+                )
             batches = [
                 (
                     owner,
@@ -1155,7 +1341,12 @@ async def _categorize(request: Request) -> Response:
 
     try:
         changed = await run_in_threadpool(change)
-    except (staging.StagingError, store.UnknownCategoryError) as exc:
+    except (
+        settings.SettingsError,
+        staging.StagingError,
+        store.UnknownCategoryError,
+        ConfigError,
+    ) as exc:
         return JSONResponse({"changed": 0, "errors": [wire.sentence(exc)]}, 409)
     return JSONResponse({"changed": changed, "errors": []})
 
@@ -2387,6 +2578,11 @@ routes = [
     Route("/logos/fetch", _fetch_logos, methods=["POST"], name="api_fetch_logos"),
     Route("/statements", _statements, name="api_statements"),
     Route("/transactions", _transactions, name="api_transactions"),
+    Route(
+        "/transactions/category/preview",
+        _category_preview,
+        name="api_category_preview",
+    ),
     Route("/transactions/category", _categorize, methods=["POST"], name="api_categorize"),
     Route("/transactions/context", _transactions_context, name="api_transactions_context"),
     Route("/transactions/merchants", _transactions_merchants, name="api_transactions_merchants"),

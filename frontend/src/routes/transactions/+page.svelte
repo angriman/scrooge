@@ -32,7 +32,12 @@
 		toggleRowSelection,
 		type SelectionState
 	} from '#lib/transactions/selection.js';
-	import type { KnownMerchants, Transaction, Transactions } from '#lib/types.js';
+	import type {
+		CategoryChangeRequest,
+		KnownMerchants,
+		Transaction,
+		Transactions
+	} from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -171,15 +176,41 @@
 		if (shown) await fetchMore(Math.min(shown, MOST));
 	}
 
-	async function recategorize(row: Transaction, category: string, remember: boolean) {
+	function recategorizeNotice(action: CategoryChangeRequest['rule_action'], changed: number) {
+		if (action === 'update') {
+			if (changed === 0) return t('transactions.ruleUpdatedNoticeNone');
+			return changed === 1
+				? t('transactions.ruleUpdatedNoticeOne')
+				: t('transactions.ruleUpdatedNoticeMany', { count: changed });
+		}
+		if (action === 'add') {
+			if (changed === 0) return t('transactions.ruleAddedNoticeNone');
+			return changed === 1
+				? t('transactions.ruleAddedNoticeOne')
+				: t('transactions.ruleAddedNoticeMany', { count: changed });
+		}
+		return changed > 1 ? t('transactions.bulkUpdatedMany', { count: changed }) : null;
+	}
+
+	async function recategorize(row: Transaction, request: CategoryChangeRequest) {
 		bulkNotice = null;
-		await post(
+		const payload: Record<string, unknown> = {
+			owner: row.owner,
+			ids: [row.id],
+			category: request.category,
+			rule_action: request.rule_action,
+			apply_matching: request.apply_matching
+		};
+		if (request.direction !== undefined) payload.direction = request.direction;
+		if (request.rule) payload.rule = request.rule;
+		const result = await post<{ changed: number }>(
 			'/api/transactions/category',
-			{ owner: row.owner, ids: [row.id], category, remember },
+			payload,
 			session.token
 		);
 		await refreshTransactions();
 		selection = pruneSelection(selection, rows);
+		bulkNotice = recategorizeNotice(request.rule_action, result.changed);
 	}
 
 	function toggleRow(id: string, shiftKey: boolean) {

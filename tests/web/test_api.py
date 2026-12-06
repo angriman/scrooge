@@ -2145,3 +2145,269 @@ def test_debt_api_returns_metrics_errors_and_refuses_invalid_params(tmp_path: Pa
         refused = api_client.get("/api/debt", params=bad)
         assert refused.status_code == 400
         assert refused.json()["errors"]
+
+
+def _category_api_fixture(tmp_path: Path) -> tuple[Path, Path, TestClient]:
+    path = tmp_path / "cat.db"
+    shared = tmp_path / "rules.yaml"
+    shared.write_text(
+        "rules:\n"
+        "  - {match: 'KONSUM', category: Groceries, direction: out}\n"
+        "  - {match: 'LOCKED',\n"
+        "     # comment blocks editing\n"
+        "     category: Gifts}\n",
+        encoding="utf-8",
+    )
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        account(
+            "migros",
+            "Migros",
+            "CHF",
+            "1000",
+            spent("-45", day(3), description="KONSUM"),
+            spent("-25", day(4), description="KONSUM"),
+            spent(
+                "12", day(5), kind=Kind.INCOME, category=categories.GROCERIES, description="KONSUM"
+            ),
+            spent("-20", day(6), description="LOCKED", category=categories.GIFTS),
+            spent("-35", day(7), description="NEWSHOP", category=categories.GIFTS),
+            spent("-15", day(8), description="NEWSHOP", category=categories.GIFTS),
+            spent("-300", day(9), kind=Kind.INTERNAL, category="", description="CARD"),
+        ),
+        owner=OWNER,
+    )
+    conn.close()
+    people = {
+        OWNER: [re.compile("LUKAS", re.IGNORECASE)],
+        PARTNER: [re.compile("ANNA", re.IGNORECASE)],
+    }
+    api_client = TestClient(
+        webapp.create_app(
+            path, rules=webapp.Rules(shared, people), clock=lambda: NOW, currency="CHF"
+        ),
+        base_url=SITE,
+    )
+    return path, shared, api_client
+
+
+def test_category_preview_and_extended_category_update_api(tmp_path: Path) -> None:
+    path, shared, api_client = _category_api_fixture(tmp_path)
+    token = {"X-Token": api_client.get("/api/session").json()["token"]}
+    rows: list[dict[str, object]] = api_client.get("/api/transactions").json()["rows"]
+    konsum_out = next(r for r in rows if r["description"] == "KONSUM" and r["amount"] == "-45")
+    newshop = next(r for r in rows if r["description"] == "NEWSHOP" and r["amount"] == "-35")
+
+    # Preview returns localized matched rule in EN and IT, plus accurate counts.
+    en_prev = api_client.get(
+        "/api/transactions/category/preview",
+        params={"id": str(konsum_out["id"]), "owner": OWNER},
+    )
+    assert en_prev.status_code == 200
+    body = en_prev.json()
+    assert (body["direction"], body["counterparty"], body["can_remember"]) == (
+        "out",
+        "KONSUM",
+        True,
+    )
+    assert body["manual_matches"] == {"out": 1, "in": 1, "both": 2}
+    assert body["rule_matches"] == {"out": 1, "in": 1, "both": 2}
+    assert body["matched_rule"]["file"] == "rules.yaml"
+    assert body["matched_rule"]["category"] == "Groceries"
+    assert body["matched_rule"]["direction"] == "out"
+    assert body["matched_rule"]["fixed"] is None
+    assert body["matched_rule"]["matches"] == 2
+    assert body["matched_rule"]["other_matches"] == {"out": 1, "in": 1, "both": 2}
+
+    it_prev = api_client.get(
+        "/api/transactions/category/preview",
+        params={"id": str(konsum_out["id"]), "owner": OWNER, "lang": "it"},
+    )
+    assert it_prev.status_code == 200
+    assert it_prev.json()["matched_rule"]["category"] == "Spesa"
+
+    # Update matched rule in place across both directions with apply_matching=True.
+    rule_ref = {
+        "file": body["matched_rule"]["file"],
+        "position": body["matched_rule"]["position"],
+        "version": body["matched_rule"]["version"],
+    }
+    res_update = api_client.post(
+        "/api/transactions/category",
+        json={
+            "owner": OWNER,
+            "ids": [konsum_out["id"]],
+            "category": "Eating out",
+            "rule_action": "update",
+            "apply_matching": True,
+            "direction": "",
+            "rule": rule_ref,
+        },
+        headers=token,
+    )
+    assert res_update.status_code == 200
+    assert res_update.json() == {"changed": 3, "errors": []}
+    refreshed = api_client.get("/api/transactions").json()["rows"]
+    assert all(r["category"] == "Eating out" for r in refreshed if r["description"] == "KONSUM")
+
+    # Add new rule with apply_matching=True updates both NEWSHOP rows and leaves no override.
+    res_add = api_client.post(
+        "/api/transactions/category",
+        json={
+            "owner": OWNER,
+            "ids": [newshop["id"]],
+            "category": "Groceries",
+            "rule_action": "add",
+            "apply_matching": True,
+            "direction": "out",
+        },
+        headers=token,
+    )
+    assert res_add.status_code == 200
+    assert res_add.json() == {"changed": 2, "errors": []}
+    with db.reading(path) as ro:
+        assert ro.execute("SELECT count(*) FROM overrides").fetchone()[0] == 0
+
+    # `none` mode with apply_matching=True updates matching rows manually without touching YAML.
+    yaml_before = shared.read_text(encoding="utf-8")
+    res_none = api_client.post(
+        "/api/transactions/category",
+        json={
+            "owner": OWNER,
+            "ids": [newshop["id"]],
+            "category": "Gifts",
+            "rule_action": "none",
+            "apply_matching": True,
+            "direction": "out",
+        },
+        headers=token,
+    )
+    assert res_none.status_code == 200
+    assert res_none.json() == {"changed": 2, "errors": []}
+    assert shared.read_text(encoding="utf-8") == yaml_before
+
+
+def test_category_preview_and_extended_update_validation_errors(tmp_path: Path) -> None:
+    path, _, api_client = _category_api_fixture(tmp_path)
+    token = {"X-Token": api_client.get("/api/session").json()["token"]}
+    rows: list[dict[str, object]] = api_client.get("/api/transactions").json()["rows"]
+    konsum_out = next(r for r in rows if r["description"] == "KONSUM" and r["amount"] == "-45")
+    locked = next(r for r in rows if r["description"] == "LOCKED")
+    newshop = next(r for r in rows if r["description"] == "NEWSHOP" and r["amount"] == "-35")
+    internal = next(r for r in rows if not r["changeable"])
+
+    # Preview validation & error status codes (400 / 404 / 409).
+    assert api_client.get("/api/transactions/category/preview").status_code == 400
+    assert (
+        api_client.get(
+            "/api/transactions/category/preview", params={"id": "missing", "owner": OWNER}
+        ).status_code
+        == 404
+    )
+    assert (
+        api_client.get(
+            "/api/transactions/category/preview",
+            params={"id": str(internal["id"]), "owner": OWNER},
+        ).status_code
+        == 409
+    )
+
+    # Stale version and fixed rule return 409.
+    stale_ref = {"file": "rules.yaml", "position": 1, "version": "staleversion0000"}
+    stale = api_client.post(
+        "/api/transactions/category",
+        json={
+            "owner": OWNER,
+            "ids": [konsum_out["id"]],
+            "category": "Gifts",
+            "rule_action": "update",
+            "apply_matching": False,
+            "direction": "out",
+            "rule": stale_ref,
+        },
+        headers=token,
+    )
+    assert stale.status_code == 409
+
+    locked_prev = api_client.get(
+        "/api/transactions/category/preview", params={"id": str(locked["id"]), "owner": OWNER}
+    ).json()
+    assert locked_prev["matched_rule"]["fixed"]
+    fixed_res = api_client.post(
+        "/api/transactions/category",
+        json={
+            "owner": OWNER,
+            "ids": [locked["id"]],
+            "category": "Groceries",
+            "rule_action": "update",
+            "apply_matching": False,
+            "direction": "out",
+            "rule": {
+                "file": locked_prev["matched_rule"]["file"],
+                "position": locked_prev["matched_rule"]["position"],
+                "version": locked_prev["matched_rule"]["version"],
+            },
+        },
+        headers=token,
+    )
+    assert fixed_res.status_code == 409
+
+    # Malformed extended fields or conflicting `items` return 400.
+    bad_bodies: list[dict[str, object]] = [
+        {"owner": OWNER, "ids": [newshop["id"]], "category": "Gifts", "apply_matching": "yes"},
+        {"owner": OWNER, "ids": [newshop["id"]], "category": "Gifts", "direction": "sideways"},
+        {"owner": OWNER, "ids": [newshop["id"]], "category": "Gifts", "rule_action": "delete"},
+        {"owner": OWNER, "ids": [newshop["id"]], "category": "Gifts", "rule_action": "update"},
+        {
+            "owner": OWNER,
+            "ids": [newshop["id"]],
+            "category": "Gifts",
+            "rule_action": "update",
+            "rule": {"file": "missing.yaml", "position": 1, "version": "abc"},
+        },
+        {
+            "owner": OWNER,
+            "ids": [newshop["id"]],
+            "category": "Gifts",
+            "rule_action": "add",
+            "rule": stale_ref,
+        },
+        {
+            "owner": OWNER,
+            "ids": [newshop["id"], locked["id"]],
+            "category": "Gifts",
+            "apply_matching": True,
+        },
+        {
+            "items": [{"owner": OWNER, "id": newshop["id"]}],
+            "category": "Gifts",
+            "apply_matching": True,
+        },
+        {
+            "items": [{"owner": OWNER, "id": newshop["id"]}],
+            "category": "Gifts",
+            "rule_action": "add",
+        },
+    ]
+    for bad in bad_bodies:
+        resp = api_client.post("/api/transactions/category", json=bad, headers=token)
+        assert resp.status_code == 400, bad
+        assert resp.json()["errors"]
+
+    # Without rules configured, explicit rule_action="add"/"update" returns 409.
+    no_rules = TestClient(webapp.create_app(path, clock=lambda: NOW, currency="CHF"), base_url=SITE)
+    nr_token = {"X-Token": no_rules.get("/api/session").json()["token"]}
+    for payload in (
+        {"owner": OWNER, "ids": [newshop["id"]], "category": "Gifts", "rule_action": "add"},
+        {
+            "owner": OWNER,
+            "ids": [newshop["id"]],
+            "category": "Gifts",
+            "rule_action": "update",
+            "rule": stale_ref,
+        },
+    ):
+        resp = no_rules.post("/api/transactions/category", json=payload, headers=nr_token)
+        assert resp.status_code == 409

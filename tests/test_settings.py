@@ -1835,3 +1835,459 @@ def test_reapply_rolls_back_db_yaml_and_backup_on_failure(
     (copy,) = (places.database.parent / "backups").iterdir()
     assert str(copy) in str(raised.value)
     assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.GROCERIES, "expense")
+
+
+def _row_id(
+    conn: sqlite3.Connection, owner: str, description: str, amount: str | None = None
+) -> str:
+    rows = query.run(conn, query.Filter(owner=owner)).rows
+    return next(
+        row.id
+        for row in rows
+        if row.description == description and (amount is None or str(row.amount) == amount)
+    )
+
+
+def test_preview_category_change_detects_matched_rule_counts_and_edge_cases(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "scrooge.db"
+    shared = tmp_path / "rules.yaml"
+    personal = tmp_path / "rules.lukas.yaml"
+    cats = tmp_path / categories.FILE
+    cats.write_text(CATEGORIES, encoding="utf-8")
+    shared.write_text(
+        "rules:\n"
+        "  - {match: '(', category: Groceries}\n"
+        "  - {match: 'KONSUM', category: Groceries, direction: out}\n"
+        "  - {match: 'Anna Meier', category: Own transfer}\n"
+        "  - {match: 'LOCKED',\n"
+        "     # inline comment makes editing fixed\n"
+        "     category: Gifts}\n"
+        "  - {match: 'CARDONLY', category: Dining, account: Card}\n",
+        encoding="utf-8",
+    )
+    personal.write_text("rules:\n  - {match: 'Anna Meier', category: Gifts}\n", encoding="utf-8")
+
+    conn = db.connect(db_path)
+    db.migrate(conn, NOW)
+    day = date(2026, 8, 10)
+    long_name = "X" * 210
+    lukas_rows = [
+        txn("-45", date=day, source_ref="1", description="KONSUM"),
+        txn("-30", date=day, source_ref="2", description="KONSUM"),
+        txn("15", date=day, source_ref="3", description="KONSUM", kind=Kind.INCOME),
+        txn("-99", date=day, source_ref="4", description="KONSUM", category=categories.INVESTMENTS),
+        txn("-200", date=day, source_ref="5", description="Anna Meier", category=categories.GIFTS),
+        txn("-25", date=day, source_ref="6", description="LOCKED", category=categories.GIFTS),
+        txn("-10", date=day, source_ref="7", description=long_name, category=categories.GIFTS),
+        txn(
+            "-12",
+            date=day,
+            source_ref="8",
+            description="   ",
+            counterparty="",
+            category=categories.GIFTS,
+        ),
+        txn(
+            "-50", date=day, source_ref="9", description="INTERNAL", kind=Kind.INTERNAL, category=""
+        ),
+    ]
+    helpers.close(conn, OWNER, AUGUST, AUGUST[1], ("migros", lukas_rows))
+    anna_rows = [
+        txn("-20", date=day, source_ref="1", description="KONSUM"),
+        txn("10", date=day, source_ref="2", description="KONSUM", kind=Kind.INCOME),
+    ]
+    helpers.close(conn, PARTNER, AUGUST, AUGUST[1], ("migros", anna_rows))
+
+    # Give Lukas's second KONSUM row a manual override (excluded from rule counts, kept in manual).
+    manual_id = _row_id(conn, OWNER, "KONSUM", "-30")
+    staging.categorize_all(
+        conn,
+        owner=OWNER,
+        choices=[staging.Choice([manual_id], categories.EATING_OUT, change=True)],
+        now=NOW,
+        remember=None,
+    )
+
+    target_id = _row_id(conn, OWNER, "KONSUM", "-45")
+    preview = settings.preview_category_change(
+        conn,
+        owner=OWNER,
+        txn_id=target_id,
+        shared=[shared],
+        people=PEOPLE,
+        categories_file=cats,
+    )
+    assert preview is not None
+    assert (preview.direction, preview.counterparty, preview.can_remember) == (
+        "out",
+        "KONSUM",
+        True,
+    )
+    # Lukas has 3 other changeable KONSUM rows: -30 (manual), -99 (Investments), +15 (in).
+    assert preview.manual_matches == settings.DirectionCounts(out=2, in_=1, both=3)
+    # New shared rule skips manual (-30) and protected (-99), keeps Lukas +15 and Anna -20, +10.
+    assert preview.rule_matches == settings.DirectionCounts(out=1, in_=2, both=3)
+    assert preview.matched_rule is not None
+    assert (
+        preview.matched_rule.file.key,
+        preview.matched_rule.position,
+        preview.matched_rule.match,
+        preview.matched_rule.category,
+        preview.matched_rule.direction,
+        preview.matched_rule.fixed,
+    ) == ("rules.yaml", 2, "KONSUM", categories.GROCERIES, "out", "")
+    # Matched rule excludes manual (-30) and protected (-99), keeping Lukas +15 and Anna -20, +10.
+    assert preview.matched_rule.other_matches == settings.DirectionCounts(out=1, in_=2, both=3)
+    assert preview.matched_rule.matches == 2  # direction=out: target (-45) + Anna (-20)
+
+    # Personal rule wins over shared transfer rule for Anna Meier.
+    anna_row = _row_id(conn, OWNER, "Anna Meier")
+    anna_preview = settings.preview_category_change(
+        conn,
+        owner=OWNER,
+        txn_id=anna_row,
+        shared=[shared],
+        people=PEOPLE,
+        categories_file=cats,
+    )
+    assert anna_preview is not None
+    assert anna_preview.matched_rule is not None
+    assert (anna_preview.matched_rule.file.key, anna_preview.matched_rule.file.owner) == (
+        "rules.lukas.yaml",
+        OWNER,
+    )
+
+    # Fixed rule (comments among keys) exposes `fixed` reason.
+    locked_preview = settings.preview_category_change(
+        conn,
+        owner=OWNER,
+        txn_id=_row_id(conn, OWNER, "LOCKED"),
+        shared=[shared],
+        people=PEOPLE,
+        categories_file=cats,
+    )
+    assert locked_preview is not None
+    assert locked_preview.matched_rule is not None
+    assert "comments" in locked_preview.matched_rule.fixed
+
+    # Long/empty counterparty, unconfigured rules, or read-only -> can_remember=False.
+    for row_desc, extra_kwargs in (
+        (long_name, {"shared": [shared], "editable": True}),
+        ("   ", {"shared": [shared], "editable": True}),
+        ("KONSUM", {"shared": [], "editable": True}),
+        ("KONSUM", {"shared": [shared], "editable": False}),
+    ):
+        row_id = _row_id(conn, OWNER, row_desc, "-45" if row_desc == "KONSUM" else None)
+        p = settings.preview_category_change(
+            conn,
+            owner=OWNER,
+            txn_id=row_id,
+            shared=extra_kwargs["shared"],  # type: ignore[arg-type]  # test tuple values
+            people=PEOPLE,
+            categories_file=cats,
+            editable=bool(extra_kwargs["editable"]),
+        )
+        assert p is not None
+        assert p.can_remember is False
+
+    # Broken YAML file is skipped cleanly without crashing preview.
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("rules: [unterminated", encoding="utf-8")
+    p_broken = settings.preview_category_change(
+        conn,
+        owner=OWNER,
+        txn_id=target_id,
+        shared=[broken],
+        people=PEOPLE,
+        categories_file=cats,
+    )
+    assert p_broken is not None
+    assert p_broken.matched_rule is None
+
+    # Non-changeable row raises SettingsError; missing row returns None.
+    internal_id = _row_id(conn, OWNER, "INTERNAL")
+    with pytest.raises(settings.SettingsError, match="cannot be given another category"):
+        settings.preview_category_change(
+            conn,
+            owner=OWNER,
+            txn_id=internal_id,
+            shared=[shared],
+            people=PEOPLE,
+            categories_file=cats,
+        )
+    assert (
+        settings.preview_category_change(
+            conn,
+            owner=OWNER,
+            txn_id="missing",
+            shared=[shared],
+            people=PEOPLE,
+            categories_file=cats,
+        )
+        is None
+    )
+    conn.close()
+
+
+def _category_change_fixture(
+    tmp_path: Path,
+) -> tuple[sqlite3.Connection, Path, Path, Path, Path]:
+    db_path = tmp_path / "scrooge.db"
+    shared = tmp_path / "rules.yaml"
+    personal = tmp_path / "rules.lukas.yaml"
+    cats = tmp_path / categories.FILE
+    cats.write_text(CATEGORIES, encoding="utf-8")
+    shared.write_text(
+        "rules:\n"
+        "  - {match: 'KONSUM', category: Groceries, direction: out}\n"
+        "  - {match: 'SHOP', category: Groceries}\n",
+        encoding="utf-8",
+    )
+    personal.write_text("rules:\n  - {match: 'PERSONALSHOP', category: Gifts}\n", encoding="utf-8")
+
+    conn = db.connect(db_path)
+    db.migrate(conn, NOW)
+    day = date(2026, 8, 10)
+    lukas_rows = [
+        txn("-45", date=day, source_ref="1", description="KONSUM"),
+        txn("-30", date=day, source_ref="2", description="KONSUM"),
+        txn("15", date=day, source_ref="3", description="KONSUM", kind=Kind.INCOME),
+        txn("-25", date=day, source_ref="4", description="SHOP"),
+        txn("10", date=day, source_ref="5", description="SHOP", kind=Kind.INCOME),
+        txn("-18", date=day, source_ref="6", description="PERSONALSHOP", category=categories.GIFTS),
+        txn("-200", date=day, source_ref="7", description="Anna Meier", category=categories.GIFTS),
+    ]
+    helpers.close(conn, OWNER, AUGUST, AUGUST[1], ("migros", lukas_rows))
+    anna_rows = [
+        txn("-20", date=day, source_ref="1", description="KONSUM"),
+        txn("5", date=day, source_ref="2", description="KONSUM", kind=Kind.INCOME),
+    ]
+    helpers.close(conn, PARTNER, AUGUST, AUGUST[1], ("migros", anna_rows))
+    return conn, db_path, shared, personal, cats
+
+
+def test_apply_transaction_category_none_and_update_modes(tmp_path: Path) -> None:
+    conn, db_path, shared, _, cats = _category_change_fixture(tmp_path)
+    ctx = settings.RuleContext(conn, db_path, [shared], PEOPLE, NOW)
+
+    # 1. `none` mode with apply_matching=True updates matching rows across both directions.
+    shop_out = _row_id(conn, OWNER, "SHOP", "-25")
+    shop_in = _row_id(conn, OWNER, "SHOP", "10")
+    changed = settings.apply_transaction_category(
+        ctx,
+        settings.CategoryChange(
+            OWNER, shop_out, categories.FEES, rule_action="none", apply_matching=True, direction=""
+        ),
+        cats,
+    )
+    assert changed == 2
+    shop_states = {
+        r.id: (r.category, r.kind)
+        for r in query.run(conn, query.Filter(owner=OWNER)).rows
+        if r.description == "SHOP"
+    }
+    assert shop_states == {
+        shop_out: (categories.FEES, Kind.EXPENSE),
+        shop_in: (categories.FEES, Kind.INCOME),
+    }
+
+    # 2. `update` mode edits matched rule in place, deletes target override (even keeping same
+    # category), and applies to other matching non-manual rows when apply_matching=True.
+    konsum_target = _row_id(conn, OWNER, "KONSUM", "-45")
+    staging.categorize_all(
+        conn,
+        owner=OWNER,
+        choices=[staging.Choice([konsum_target], categories.EATING_OUT, change=True)],
+        now=NOW,
+        remember=None,
+    )
+    assert conn.execute(
+        "SELECT 1 FROM overrides WHERE transaction_id = ?", (konsum_target,)
+    ).fetchone()
+    preview = settings.preview_category_change(
+        conn,
+        owner=OWNER,
+        txn_id=konsum_target,
+        shared=[shared],
+        people=PEOPLE,
+        categories_file=cats,
+    )
+    assert preview is not None
+    assert preview.matched_rule is not None
+    seen = settings.Seen(shared, preview.matched_rule.position, preview.matched_rule.version)
+
+    updated = settings.apply_transaction_category(
+        ctx,
+        settings.CategoryChange(
+            OWNER,
+            konsum_target,
+            categories.EATING_OUT,
+            rule_action="update",
+            apply_matching=True,
+            direction="",
+            rule=seen,
+        ),
+        cats,
+    )
+    assert updated == 5
+    assert (
+        conn.execute(
+            "SELECT 1 FROM overrides WHERE transaction_id = ?", (konsum_target,)
+        ).fetchone()
+        is None
+    )
+    assert (
+        conn.execute(
+            "SELECT category_source FROM transactions WHERE id = ?", (konsum_target,)
+        ).fetchone()[0]
+        == "rule"
+    )
+    assert "direction:" not in shared.read_text(encoding="utf-8").splitlines()[1]
+    assert all(
+        r.category == categories.EATING_OUT
+        for r in query.run(conn, query.Filter()).rows
+        if r.description == "KONSUM"
+    )
+
+    # 3. Stale rule version is refused without modifying YAML or DB.
+    with pytest.raises(settings.SettingsError, match="changed since"):
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                OWNER,
+                konsum_target,
+                categories.GIFTS,
+                rule_action="update",
+                apply_matching=True,
+                direction="out",
+                rule=seen,
+            ),
+            cats,
+        )
+
+    # 4. Opposite direction in `update` keeps target as manual override while updating matches.
+    fresh_entries = rulesfile.read(shared)[1]
+    fresh_seen = settings.Seen(shared, 1, fresh_entries[0].version)
+    opp = settings.apply_transaction_category(
+        ctx,
+        settings.CategoryChange(
+            OWNER,
+            konsum_target,
+            categories.GIFTS,
+            rule_action="update",
+            apply_matching=True,
+            direction="in",
+            rule=fresh_seen,
+        ),
+        cats,
+    )
+    assert opp == 3
+    assert (
+        conn.execute(
+            "SELECT category_source FROM transactions WHERE id = ?", (konsum_target,)
+        ).fetchone()[0]
+        == "manual"
+    )
+    assert conn.execute(
+        "SELECT 1 FROM overrides WHERE transaction_id = ?", (konsum_target,)
+    ).fetchone()
+    conn.close()
+
+
+def test_apply_transaction_category_add_routing_d14_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn, db_path, shared, personal, cats = _category_change_fixture(tmp_path)
+    ctx = settings.RuleContext(conn, db_path, [shared], PEOPLE, NOW)
+
+    # 1. `add` mode on a row matched in personal rules routes new rule to rules.<owner>.yaml.
+    personal_row = _row_id(conn, OWNER, "PERSONALSHOP")
+    added = settings.apply_transaction_category(
+        ctx,
+        settings.CategoryChange(
+            OWNER,
+            personal_row,
+            categories.GROCERIES,
+            rule_action="add",
+            apply_matching=True,
+            direction="out",
+        ),
+        cats,
+    )
+    assert added == 1
+    personal_entries = rulesfile.read(personal)[1]
+    assert personal_entries[0].match == r"(?m)^PERSONALSHOP$"
+    assert personal_entries[0].category == categories.GROCERIES
+
+    # 2. Single-person setup routes `add` to shared rules.yaml and never creates personal file.
+    single_shared = tmp_path / "single" / "rules.yaml"
+    single_shared.parent.mkdir()
+    single_shared.write_text("rules: []\n", encoding="utf-8")
+    single_ctx = settings.RuleContext(
+        conn, db_path, [single_shared], {OWNER: [re.compile("PERSONALSHOP", re.IGNORECASE)]}, NOW
+    )
+    settings.apply_transaction_category(
+        single_ctx,
+        settings.CategoryChange(
+            OWNER, personal_row, categories.GIFTS, rule_action="add", apply_matching=False
+        ),
+        cats,
+    )
+    assert not (single_shared.parent / "rules.lukas.yaml").exists()
+    assert "PERSONALSHOP" in single_shared.read_text(encoding="utf-8")
+
+    # 3. D14: transfer category on row naming another person is refused in both `add` and `update`.
+    anna_row = _row_id(conn, OWNER, "Anna Meier")
+    with pytest.raises(settings.SettingsError, match="another person"):
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                OWNER, anna_row, categories.OWN_TRANSFER, rule_action="add", apply_matching=False
+            ),
+            cats,
+        )
+    latest_entries = rulesfile.read(shared)[1]
+    with pytest.raises(settings.SettingsError, match="another person"):
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                OWNER,
+                anna_row,
+                categories.OWN_TRANSFER,
+                rule_action="update",
+                apply_matching=False,
+                rule=settings.Seen(shared, 1, latest_entries[0].version),
+            ),
+            cats,
+        )
+
+    # 4. Mid-operation failure in `update` rolls back YAML + DB + backup cleanly.
+    konsum_target = _row_id(conn, OWNER, "KONSUM", "-45")
+    before_yaml = shared.read_text(encoding="utf-8")
+    before_backups = list((db_path.parent / "backups").iterdir())
+
+    def boom(*_: object, **__: object) -> int:
+        msg = "simulated failure"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr(settings, "_reapply_for_owners", boom)
+    with pytest.raises(sqlite3.OperationalError, match="simulated failure"):
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                OWNER,
+                konsum_target,
+                categories.RENT,
+                rule_action="update",
+                apply_matching=True,
+                direction="out",
+                rule=settings.Seen(shared, 1, latest_entries[0].version),
+            ),
+            cats,
+        )
+    monkeypatch.undo()
+    assert shared.read_text(encoding="utf-8") == before_yaml
+    assert list((db_path.parent / "backups").iterdir()) == before_backups
+    conn.close()

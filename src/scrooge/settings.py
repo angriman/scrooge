@@ -29,7 +29,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import overload
@@ -599,6 +599,19 @@ def _update_row(  # noqa: PLR0913  # row context plus target category and kind
     return 1
 
 
+def _make_reapply_env(reapply: RuleContext, extras: Sequence[categories.Extra]) -> _ReapplyEnv:
+    known = frozenset(categories.names(extras))
+    transfers = frozenset(categories.transfers(extras))
+    return _ReapplyEnv(
+        conn=reapply.conn,
+        leaves=store.leaf_categories(reapply.conn),
+        known=known,
+        transfers=transfers,
+        people=reapply.people,
+        unmatched=_resolve_unmatched(reapply.unmatched, known),
+    )
+
+
 def _reapply_for_owners(
     reapply: RuleContext,
     extras: Sequence[categories.Extra],
@@ -613,16 +626,7 @@ def _reapply_for_owners(
     by_owner: dict[str, list[store.RuleRow]] = defaultdict(list)
     for row in rows:
         by_owner[row.owner].append(row)
-    known = frozenset(categories.names(extras))
-    transfers = frozenset(categories.transfers(extras))
-    env = _ReapplyEnv(
-        conn=reapply.conn,
-        leaves=store.leaf_categories(reapply.conn),
-        known=known,
-        transfers=transfers,
-        people=reapply.people,
-        unmatched=_resolve_unmatched(reapply.unmatched, known),
-    )
+    env = _make_reapply_env(reapply, extras)
     relevant = {path.resolve() for path in touched_paths}
     updated = 0
     for owner, owner_rows in by_owner.items():
@@ -630,17 +634,22 @@ def _reapply_for_owners(
         if not any(path.resolve() in relevant for path in paths):
             continue
         others = _others_for(owner, reapply.people)
-        after_rules = _tagged_rules(paths, others, known, transfers)
+        after_rules = _tagged_rules(paths, others, env.known, env.transfers)
         updated += evaluate(_OwnerState(owner, paths, others, after_rules, owner_rows), env)
     return updated
 
 
 def _apply_added(
-    state: _OwnerState, env: _ReapplyEnv, target_resolved: Path, added_pos: int
+    state: _OwnerState,
+    env: _ReapplyEnv,
+    target_resolved: Path,
+    added_pos: int,
+    *,
+    skip_ids: Collection[str] = (),
 ) -> int:
     updated = 0
     for row in state.rows:
-        if row.category in _PROTECTED_RULE_CATEGORIES:
+        if row.id in skip_ids or row.category in _PROTECTED_RULE_CATEGORIES:
             continue
         txn = _row_txn(row)
         winner = _winner(state.after_rules, txn)
@@ -675,16 +684,20 @@ def _apply_edit_fallback(
     return 0
 
 
-def _apply_edited(
+def _apply_edited(  # noqa: PLR0913  # owner state, env, edited rule position, old entry, and skip set
     state: _OwnerState,
     env: _ReapplyEnv,
     seen_resolved: Path,
     position: int,
     old_entry: rulesfile.Entry,
+    *,
+    skip_ids: Collection[str] = (),
 ) -> int:
     old_rule = _entry_rule(old_entry, state.others, env.transfers)
     updated = 0
     for row in state.rows:
+        if row.id in skip_ids:
+            continue
         txn = _row_txn(row)
         matched_old = (
             old_rule is not None and old_rule.matches(txn) and row.category == old_rule.category
@@ -1163,6 +1176,504 @@ def consolidate_rules(personal: Path, shared: Path, categories_file: Path | None
                 msg = f"the rules files were left as they were: {exc}"
                 raise SettingsError(msg) from None
         return len(entries)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionCounts:
+    """Counts of other matching committed transactions split by direction."""
+
+    out: int
+    in_: int
+    both: int
+
+
+@dataclass(frozen=True, slots=True)
+class MatchedRule:
+    """The currently winning rule for a transaction, with edit metadata and match counts."""
+
+    file: RulesFile
+    position: int
+    version: str
+    match: str
+    category: str  # key
+    direction: str
+    account: str
+    fixed: str  # "" when editable
+    matches: int  # committed rows currently matching (including target)
+    other_matches: DirectionCounts
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryPreview:
+    """Read-only preview of changing one committed transaction's category."""
+
+    direction: str  # "in" | "out"
+    counterparty: str
+    can_remember: bool
+    matched_rule: MatchedRule | None
+    manual_matches: DirectionCounts
+    rule_matches: DirectionCounts
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryChange:
+    """Parameters for changing one committed transaction's category and optional rule."""
+
+    owner: str
+    txn_id: str
+    category: str
+    rule_action: str = "none"  # "none" | "update" | "add"
+    apply_matching: bool = False
+    direction: str | None = None  # None -> target row's direction; else "" | "in" | "out"
+    rule: Seen | None = None  # required when rule_action == "update"
+
+
+_RULE_ACTIONS = frozenset({"none", "update", "add"})
+_ZERO_COUNTS = DirectionCounts(0, 0, 0)
+
+
+def _row_direction(row: store.RuleRow) -> str:
+    return "in" if row.amount_nano > 0 else "out"
+
+
+def _counterparty_of(row: store.RuleRow) -> str:
+    return (row.counterparty or row.description).strip()
+
+
+def _matches_exact(row: store.RuleRow, pattern: re.Pattern[str]) -> bool:
+    return bool(pattern.search(f"{row.description.strip()}\n{row.counterparty.strip()}"))
+
+
+def _count_directions(rows: Iterable[store.RuleRow]) -> DirectionCounts:
+    out_count = 0
+    in_count = 0
+    for row in rows:
+        if row.amount_nano > 0:
+            in_count += 1
+        else:
+            out_count += 1
+    return DirectionCounts(out=out_count, in_=in_count, both=out_count + in_count)
+
+
+def _safe_file_entries(path: Path) -> tuple[rulesfile.Entry, ...]:
+    try:
+        _, entries = rulesfile.read(path)
+    except ConfigError:
+        return ()
+    return entries
+
+
+def _safe_rules_before(
+    paths: Sequence[Path],
+    stop: tuple[Path, int] | None,
+    others: classification.Patterns,
+    transfers: Collection[str],
+) -> tuple[classification.Rule, ...]:
+    collected: list[classification.Rule] = []
+    for path in paths:
+        resolved = path.resolve()
+        for position, entry in enumerate(_safe_file_entries(path), start=1):
+            if stop is not None and (resolved, position) == stop:
+                return tuple(collected)
+            rule = _entry_rule(entry, others, transfers)
+            if rule is not None:
+                collected.append(rule)
+    return tuple(collected)
+
+
+def _find_winning_rule(
+    files: Sequence[RulesFile],
+    target_txn: Transaction,
+    others: classification.Patterns,
+    transfers: Collection[str],
+) -> tuple[RulesFile, int, rulesfile.Entry] | None:
+    for file in files:
+        for position, entry in enumerate(_safe_file_entries(file.path), start=1):
+            rule = _entry_rule(entry, others, transfers)
+            if rule is not None and rule.matches(target_txn):
+                return file, position, entry
+    return None
+
+
+def _choose_add_path(
+    shared: Sequence[Path],
+    people: Mapping[str, classification.Patterns],
+    owner: str,
+    target_txn: Transaction,
+    transfers: Collection[str],
+) -> Path:
+    """Pick personal vs shared rules file for adding a rule for `(owner, target_txn)`."""
+    if len(people) <= 1:
+        return shared[0]
+    personal = classification.personal_file(shared[0], owner)
+    everyone = tuple(p for pats in people.values() for p in pats)
+    if classification.names(target_txn, everyone):
+        return personal
+    others = _others_for(owner, people)
+    personal_rules = _safe_rules_before([personal], None, others, transfers)
+    if any(rule.matches(target_txn) for rule in personal_rules):
+        return personal
+    return shared[0]
+
+
+@dataclass(frozen=True, slots=True)
+class _PreviewScope:
+    """Shared read-only context for previewing rule matches."""
+
+    conn: sqlite3.Connection
+    shared: Sequence[Path]
+    people: Mapping[str, classification.Patterns]
+    transfers: frozenset[str]
+
+
+def _matched_rule_preview(
+    scope: _PreviewScope,
+    target: store.RuleRow,
+    matched: tuple[RulesFile, int, rulesfile.Entry],
+) -> MatchedRule:
+    file, position, entry = matched
+    stop = (file.path.resolve(), position)
+    by_owner: dict[str, list[store.RuleRow]] = defaultdict(list)
+    for row in store.rule_rows(scope.conn, owner=file.owner):
+        if row.committed and row.id != target.id:
+            by_owner[row.owner].append(row)
+    hits: list[store.RuleRow] = []
+    for row_owner, owner_rows in by_owner.items():
+        row_others = _others_for(row_owner, scope.people)
+        before_rules = _safe_rules_before(
+            _owner_rule_paths(scope.shared, row_owner), stop, row_others, scope.transfers
+        )
+        old_rule = _entry_rule(entry, row_others, scope.transfers)
+        dir_free = _entry_rule(replace(entry, direction=""), row_others, scope.transfers)
+        if dir_free is None:
+            continue
+        for row in owner_rows:
+            txn = _row_txn(row)
+            matched_old = (
+                old_rule is not None and old_rule.matches(txn) and row.category == old_rule.category
+            )
+            if row.category in _PROTECTED_RULE_CATEGORIES and not matched_old:
+                continue
+            if any(rule.matches(txn) for rule in before_rules):
+                continue
+            if dir_free.matches(txn):
+                hits.append(row)
+    other_counts = _count_directions(hits)
+    same_dir = (
+        other_counts.out
+        if entry.direction == "out"
+        else other_counts.in_
+        if entry.direction == "in"
+        else other_counts.both
+    )
+    return MatchedRule(
+        file=file,
+        position=position,
+        version=entry.version,
+        match=entry.match,
+        category=entry.category,
+        direction=entry.direction,
+        account=entry.account,
+        fixed=entry.refusal(editing=True),
+        matches=same_dir + 1,
+        other_matches=other_counts,
+    )
+
+
+def _add_rule_matches(
+    scope: _PreviewScope,
+    target: store.RuleRow,
+    target_txn: Transaction,
+    exact_re: re.Pattern[str],
+) -> DirectionCounts:
+    target_path = _choose_add_path(
+        scope.shared, scope.people, target.owner, target_txn, scope.transfers
+    )
+    owner_scope = _file_owner(target_path, scope.shared, scope.people)
+    by_owner: dict[str, list[store.RuleRow]] = defaultdict(list)
+    for row in store.rule_rows(scope.conn, owner=owner_scope):
+        if row.committed and row.id != target.id and row.category not in _PROTECTED_RULE_CATEGORIES:
+            by_owner[row.owner].append(row)
+    hits: list[store.RuleRow] = []
+    for row_owner, owner_rows in by_owner.items():
+        before_rules: tuple[classification.Rule, ...] = ()
+        if owner_scope is None:
+            personal = classification.personal_file(scope.shared[0], row_owner)
+            before_rules = _safe_rules_before(
+                [personal], None, _others_for(row_owner, scope.people), scope.transfers
+            )
+        for row in owner_rows:
+            if not _matches_exact(row, exact_re):
+                continue
+            if before_rules and any(rule.matches(_row_txn(row)) for rule in before_rules):
+                continue
+            hits.append(row)
+    return _count_directions(hits)
+
+
+def preview_category_change(  # noqa: PLR0913  # db, target identity, and rule configuration
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    txn_id: str,
+    shared: Sequence[Path],
+    people: Mapping[str, classification.Patterns],
+    categories_file: Path | None,
+    editable: bool = True,
+) -> CategoryPreview | None:
+    """Preview rule matching and bulk match counts for changing one committed transaction."""
+    found = store.committed_row(conn, owner, txn_id)
+    if found is None:
+        return None
+    target, changeable = found
+    if not changeable:
+        msg = "that transaction cannot be given another category"
+        raise SettingsError(msg)
+    row_dir = _row_direction(target)
+    counterparty = _counterparty_of(target)
+    exact_pattern = classification.exact_match(counterparty) if counterparty else ""
+    can_remember = (
+        editable and bool(shared) and bool(counterparty) and len(exact_pattern) <= LONGEST
+    )
+    exact_re = re.compile(exact_pattern, re.IGNORECASE) if counterparty else None
+    manual_matches = (
+        _count_directions(
+            row
+            for row in store.committed_changeable_rows(conn, owner)
+            if row.id != target.id and _matches_exact(row, exact_re)
+        )
+        if exact_re is not None
+        else _ZERO_COUNTS
+    )
+    if not shared:
+        return CategoryPreview(row_dir, counterparty, False, None, manual_matches, _ZERO_COUNTS)
+    extras = _extras(categories_file)
+    scope = _PreviewScope(conn, shared, people, frozenset(categories.transfers(extras)))
+    target_txn = _row_txn(target)
+    files = rule_files(shared, people, owner)
+    winning = _find_winning_rule(files, target_txn, _others_for(owner, people), scope.transfers)
+    matched = _matched_rule_preview(scope, target, winning) if winning is not None else None
+    rule_matches = (
+        _add_rule_matches(scope, target, target_txn, exact_re)
+        if can_remember and exact_re is not None
+        else _ZERO_COUNTS
+    )
+    return CategoryPreview(
+        row_dir, counterparty, can_remember, matched, manual_matches, rule_matches
+    )
+
+
+def _target_for_category_change(conn: sqlite3.Connection, owner: str, txn_id: str) -> store.RuleRow:
+    found = store.committed_row(conn, owner, txn_id)
+    if found is None or not found[1]:
+        msg = "that transaction cannot be given another category: load the page again"
+        raise SettingsError(msg)
+    return found[0]
+
+
+def _set_manual_override(
+    conn: sqlite3.Connection,
+    env: _ReapplyEnv,
+    row: store.RuleRow,
+    category_key: str,
+    now: datetime,
+) -> None:
+    chosen = store.category_id_for(env.leaves, category_key, from_nano(row.amount_nano))
+    kind = _target_kind(row, category_key, None, env.transfers)
+    store.set_category(conn, row.id, chosen, "manual", kind)
+    changed_kind = kind if kind != row.kind else None
+    store.set_override(conn, row.id, chosen, changed_kind, db.timestamp(now))
+
+
+def _apply_target_row(  # noqa: PLR0913  # context, env, target row, category, and coverage flag
+    ctx: RuleContext,
+    env: _ReapplyEnv,
+    target: store.RuleRow,
+    target_txn: Transaction,
+    *,
+    category_key: str,
+    covers: bool,
+    explicit_kind: Kind | None = None,
+) -> int:
+    if not covers:
+        _set_manual_override(ctx.conn, env, target, category_key, ctx.now)
+        return 1
+    removed_override = store.delete_override(ctx.conn, target.id)
+    updated = _update_row(
+        env, target, target_txn, category_key=category_key, explicit_kind=explicit_kind
+    )
+    return 1 if (updated or removed_override) else 0
+
+
+def _apply_none_mode(ctx: RuleContext, change: CategoryChange) -> int:
+    target = _target_for_category_change(ctx.conn, change.owner, change.txn_id)
+    chosen_dir = _row_direction(target) if change.direction is None else change.direction
+    ids = [target.id]
+    if change.apply_matching:
+        counterparty = _counterparty_of(target)
+        if counterparty:
+            exact_re = re.compile(classification.exact_match(counterparty), re.IGNORECASE)
+            ids.extend(
+                row.id
+                for row in store.committed_changeable_rows(ctx.conn, change.owner)
+                if row.id != target.id
+                and (not chosen_dir or _row_direction(row) == chosen_dir)
+                and _matches_exact(row, exact_re)
+            )
+    choice = staging.Choice(ids, change.category, rule=False, change=True)
+    return staging.categorize_many(ctx.conn, [(change.owner, [choice], None)], now=ctx.now)
+
+
+def _apply_update_mode(
+    ctx: RuleContext, change: CategoryChange, categories_file: Path | None
+) -> int:
+    seen = change.rule
+    if seen is None:
+        msg = "choose which rule to update"
+        raise SettingsError(msg)
+    with yamlfiles.LOCK:
+        extras = _extras(categories_file)
+        known = categories.names(extras)
+        transfers = frozenset(categories.transfers(extras))
+        cat_key = store.category_key(ctx.conn, change.category)
+        if cat_key not in known:
+            msg = f"there is no category {change.category!r}"
+            raise SettingsError(msg)
+        target = _target_for_category_change(ctx.conn, change.owner, change.txn_id)
+        chosen_dir = _row_direction(target) if change.direction is None else change.direction
+        target_txn = _row_txn(target)
+        others = _others_for(change.owner, ctx.people)
+        if cat_key in transfers and classification.names(target_txn, others):
+            name = _counterparty_of(target) or target.id
+            msg = f"a rule cannot make money to or from another person a transfer ({name})"
+            raise SettingsError(msg)
+        text, _, entry = _find_editable(seen, editing=True)
+        written = categories.Labels.of(extras).written(cat_key)
+        updated_text = rulesfile.rewritten(
+            text, entry, {"category": written, "direction": chosen_dir}
+        )
+        edited_rule = _entry_rule(
+            replace(entry, category=cat_key, direction=chosen_dir), others, transfers
+        )
+        covers = edited_rule is not None and edited_rule.matches(target_txn)
+        seen_resolved = seen.file.resolve()
+
+        def act() -> int:
+            _write_and_validate([(seen.file, updated_text)], known)
+            env = _make_reapply_env(ctx, extras)
+            changed = _apply_target_row(
+                ctx,
+                env,
+                target,
+                target_txn,
+                category_key=cat_key,
+                covers=covers,
+                explicit_kind=edited_rule.kind if edited_rule is not None else None,
+            )
+            if change.apply_matching:
+                changed += _reapply_for_owners(
+                    ctx,
+                    extras,
+                    [seen.file],
+                    owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
+                    evaluate=lambda state, env_: _apply_edited(
+                        state, env_, seen_resolved, seen.position, entry, skip_ids={target.id}
+                    ),
+                )
+            return changed
+
+        return _with_copy_files(
+            ctx.conn,
+            ctx.database,
+            ctx.now,
+            categories_file=categories_file,
+            files=[seen.file],
+            change=act,
+        )
+
+
+def _apply_add_mode(ctx: RuleContext, change: CategoryChange, categories_file: Path | None) -> int:
+    with yamlfiles.LOCK:
+        if not ctx.shared:
+            msg = "no rules file is configured"
+            raise SettingsError(msg)
+        extras = _extras(categories_file)
+        known = categories.names(extras)
+        transfers = frozenset(categories.transfers(extras))
+        cat_key = store.category_key(ctx.conn, change.category)
+        if cat_key not in known:
+            msg = f"there is no category {change.category!r}"
+            raise SettingsError(msg)
+        target = _target_for_category_change(ctx.conn, change.owner, change.txn_id)
+        counterparty = _counterparty_of(target)
+        if not counterparty:
+            msg = "a row without any text cannot become a rule"
+            raise SettingsError(msg)
+        pattern = classification.exact_match(counterparty)
+        if len(pattern) > LONGEST:
+            msg = f"that text is too long to become a rule (at most {LONGEST} characters)"
+            raise SettingsError(msg)
+        row_dir = _row_direction(target)
+        chosen_dir = row_dir if change.direction is None else change.direction
+        target_txn = _row_txn(target)
+        others = _others_for(change.owner, ctx.people)
+        if cat_key in transfers and classification.names(target_txn, others):
+            msg = f"a rule cannot make money to or from another person a transfer ({counterparty})"
+            raise SettingsError(msg)
+        target_path = _choose_add_path(ctx.shared, ctx.people, change.owner, target_txn, transfers)
+        written = categories.Labels.of(extras).written(cat_key)
+        block = rulesfile.formatted_rule(pattern, written, direction=chosen_dir)
+        try:
+            text, _ = rulesfile.read(target_path)
+            updated_text = rulesfile.inserted(text, target_path, block, first=True)
+        except ConfigError as exc:
+            raise SettingsError(str(exc)) from None
+        covers = chosen_dir in ("", row_dir)
+        target_resolved = target_path.resolve()
+
+        def act() -> int:
+            _write_and_validate([(target_path, updated_text)], known)
+            env = _make_reapply_env(ctx, extras)
+            changed = _apply_target_row(
+                ctx, env, target, target_txn, category_key=cat_key, covers=covers
+            )
+            if change.apply_matching:
+                changed += _reapply_for_owners(
+                    ctx,
+                    extras,
+                    [target_path],
+                    owner_filter=_file_owner(target_path, ctx.shared, ctx.people),
+                    evaluate=lambda state, env_: _apply_added(
+                        state, env_, target_resolved, 1, skip_ids={target.id}
+                    ),
+                )
+            return changed
+
+        return _with_copy_files(
+            ctx.conn,
+            ctx.database,
+            ctx.now,
+            categories_file=categories_file,
+            files=[target_path],
+            change=act,
+        )
+
+
+def apply_transaction_category(
+    ctx: RuleContext, change: CategoryChange, categories_file: Path | None
+) -> int:
+    """Change a committed transaction's category, optionally updating/adding a rule and
+    applying to matching rows atomically. Returns how many transactions changed."""
+    if change.rule_action not in _RULE_ACTIONS:
+        msg = f"unknown rule action {change.rule_action!r}"
+        raise SettingsError(msg)
+    if change.direction is not None:
+        _direction(change.direction)
+    if change.rule_action == "none":
+        return _apply_none_mode(ctx, change)
+    if change.rule_action == "update":
+        return _apply_update_mode(ctx, change, categories_file)
+    return _apply_add_mode(ctx, change, categories_file)
 
 
 def _taxonomy(extras: Sequence[categories.Extra]) -> list[tuple[str, str, str | None, bool]]:
