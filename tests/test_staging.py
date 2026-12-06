@@ -308,7 +308,7 @@ def test_the_taxonomy_is_seeded_once(conn: sqlite3.Connection) -> None:
         "WHERE c.key IN ('gifts', 'flights') ORDER BY 1",
     )
     assert tree == [
-        (categories.FLIGHTS, categories.GROUP_TRANSPORT),
+        (categories.FLIGHTS, categories.GROUP_TRAVEL),
         (categories.GIFTS, categories.GROUP_GIFTS),
     ]
 

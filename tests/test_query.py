@@ -356,6 +356,7 @@ def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
         categories.RENT,
         categories.UTILITIES,
         categories.HOUSEHOLD,
+        categories.CLEANING,
     )
     # The leaf named like its parent: once.
     assert groups[categories.GROUP_GIFTS] == (categories.GROUP_GIFTS, categories.DONATIONS)
@@ -366,6 +367,7 @@ def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
         categories.RENT,
         categories.UTILITIES,
         categories.HOUSEHOLD,
+        categories.CLEANING,
     )
     assert leaves[categories.GIFTS] == (categories.GIFTS, categories.DONATIONS)
     assert leaves["Income"] == groups["Income"]

@@ -824,8 +824,8 @@ def test_seeded_expense_and_transfer_categories_can_be_renamed_moved_merged_and_
         == 0
     )
     assert "revolut_funding" not in categories.transfers(categories.load(places.categories_file))
-    settings.remove_category(conn, places, name=categories.BARBER)
-    assert categories.BARBER not in categories.names(categories.load(places.categories_file))
+    settings.remove_category(conn, places, name=categories.CLEANING)
+    assert categories.CLEANING not in categories.names(categories.load(places.categories_file))
 
 
 @pytest.mark.parametrize(
@@ -1156,7 +1156,7 @@ def test_rename_group_updates_yaml_and_db_atomically_and_permits_own_leaf_name(
         allow_new_group=True,
     )
     # Renaming a seeded group (including via Italian label) keeps leaf names and rules intact.
-    assert settings.rename_group(conn, places, name="Casa", to="Housing", now=NOW) == 3
+    assert settings.rename_group(conn, places, name="Casa", to="Housing", now=NOW) == 4
     assert len(list((places.database.parent / "backups").iterdir())) == 1
     assert _shared(places).read_text(encoding="utf-8") == SHARED
     assert _own(places).read_text(encoding="utf-8") == OWN
@@ -1204,7 +1204,7 @@ def test_rename_group_initializes_missing_categories_yaml_and_rolls_back_on_erro
     ).fetchone()
 
     monkeypatch.undo()
-    assert settings.rename_group(conn, places, name="Home", to="Housing", now=NOW) == 3
+    assert settings.rename_group(conn, places, name="Home", to="Housing", now=NOW) == 4
     assert places.categories_file.exists()
     assert categories.Extra("Rent", "expenses", "Housing") in categories.load(
         places.categories_file
@@ -1240,11 +1240,12 @@ def test_rename_group_refuses_invalid_targets(
 def test_merge_group_moves_leaves_including_into_system_groups_and_refuses_invalid(
     conn: sqlite3.Connection, places: settings.Places
 ) -> None:
-    # Merging Clothing into Shopping moves its leaf and drops Clothing; rules stay intact.
-    assert settings.merge_group(conn, places, name="Clothing", into="Shopping", now=NOW) == 1
+    # Merging Education into Shopping moves its leaves and drops Education; rules stay intact.
+    assert settings.merge_group(conn, places, name="Education", into="Shopping", now=NOW) == 2
     loaded = categories.load(places.categories_file)
-    assert categories.GROUP_CLOTHING not in categories.groups(loaded)
-    assert categories.Extra("Clothes", "expenses", "Shopping") in loaded
+    assert categories.GROUP_EDUCATION not in categories.groups(loaded)
+    assert categories.Extra("Books", "expenses", "Shopping") in loaded
+    assert categories.Extra("Language lessons", "expenses", "Shopping") in loaded
     assert _shared(places).read_text(encoding="utf-8") == SHARED
 
     # Merging an editable group (even one holding `unmatched`) into Banking succeeds.

@@ -110,7 +110,7 @@ def test_a_month_is_income_and_expenses_by_top_level_category(conn: sqlite3.Conn
         line("2025-05 CHF income", categories.SALARY, 1, "6000"),
         line("2025-05 CHF expenses", categories.GROUP_FOOD, 2, "-25.2"),  # the refund lowers it
         line(
-            "2025-05 CHF expenses", categories.GROUP_EATING_OUT, 1, "-80"
+            "2025-05 CHF expenses", categories.GROUP_DINING, 1, "-80"
         ),  # the taxonomy's order, not by name
     )
     assert may.balances == (balance("2025-05", "CHF", "6000", "-105.2"),)
@@ -122,7 +122,7 @@ def test_transfers_exchanges_and_internal_rows_are_never_counted(conn: sqlite3.C
     assert his.lines == (
         line("2026-07 CHF income", categories.SALARY, 1, "6100"),
         line("2026-07 CHF expenses", categories.GROUP_GIFTS, 1, "-200"),
-        line("2026-07 EUR expenses", categories.GROUP_EATING_OUT, 1, "-30"),
+        line("2026-07 EUR expenses", categories.GROUP_DINING, 1, "-30"),
     )
     assert his.balances == (
         balance("2026-07", "CHF", "6100", "-200"),
@@ -139,7 +139,7 @@ def test_what_the_two_pay_each_other_counts_for_one_and_not_for_both(
     assert both.lines == (
         line("2026-07 CHF income", categories.SALARY, 1, "6100"),
         line("2026-07 CHF expenses", categories.GROUP_FOOD, 1, "-60"),
-        line("2026-07 EUR expenses", categories.GROUP_EATING_OUT, 1, "-30"),
+        line("2026-07 EUR expenses", categories.GROUP_DINING, 1, "-30"),
     )
 
 
@@ -163,7 +163,7 @@ def test_the_whole_range_is_added_up_per_category(conn: sqlite3.Connection) -> N
         line(" CHF income", categories.SALARY, 1, "6000"),
         line(" CHF expenses", categories.GROUP_HOME, 1, "-1850"),
         line(" CHF expenses", categories.GROUP_FOOD, 2, "-25.2"),
-        line(" CHF expenses", categories.GROUP_EATING_OUT, 1, "-80"),
+        line(" CHF expenses", categories.GROUP_DINING, 1, "-80"),
     )
 
 

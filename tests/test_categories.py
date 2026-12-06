@@ -74,15 +74,17 @@ def test_seeded_categories_can_be_renamed_moved_and_dropped_in_file(tmp_path: Pa
     categories.rename(path, categories.GROCERIES, "Supermarket")
     categories.rename(path, categories.REVOLUT_TOP_UP, "Revolut funding")
     categories.move(path, "supermarket", "Home")
-    categories.drop(path, categories.BARBER)
+    categories.drop(path, categories.FLIGHTS)
+    categories.drop(path, categories.ACCOMMODATION)
     categories.drop(path, categories.IBKR_TOP_UP)
     loaded = categories.load(path)
     assert Extra("Supermarket", "expenses", "Home") in loaded
     assert Extra("Revolut funding", "transfer") in loaded
     assert categories.GROCERIES not in categories.names(loaded)
     assert categories.GROUP_FOOD not in categories.groups(loaded)
-    assert categories.BARBER not in categories.names(loaded)
-    assert categories.GROUP_PERSONAL_CARE not in categories.groups(loaded)
+    assert categories.FLIGHTS not in categories.names(loaded)
+    assert categories.ACCOMMODATION not in categories.names(loaded)
+    assert categories.GROUP_TRAVEL not in categories.groups(loaded)
     assert categories.IBKR_TOP_UP not in categories.transfers(loaded)
     assert "revolut_funding" in categories.transfers(loaded)
 
@@ -286,7 +288,10 @@ def test_a_category_is_named_by_its_key_its_english_label_or_its_italian_name() 
 @pytest.mark.parametrize("language", sorted(categories.LABELS))
 def test_every_key_has_a_label_in_every_language(language: str) -> None:
     table = categories.LABELS[language]
-    shown = categories.ALL | categories.GROUPS | {categories.INTEREST_CHARGED}
+    assert categories.LEGACY_KEYS.isdisjoint(categories.ALL | categories.GROUPS)
+    shown = (
+        categories.ALL | categories.GROUPS | categories.LEGACY_KEYS | {categories.INTEREST_CHARGED}
+    )
     assert set(table) == shown
     assert all(label.strip() for label in table.values())
     for key in shown:
@@ -384,9 +389,9 @@ def test_rename_group_and_merge_group_preserve_order_comments_and_leaves(tmp_pat
     categories.add(path, Extra("Pet food", "expenses", "Pets"))
 
     # Renaming a group preserves its order, leading comments, and untouched leaf names
-    # (including self-named groups like Eating out).
+    # (including self-named groups like Gifts).
     categories.rename_group(path, categories.GROUP_HOME, "Housing")
-    categories.rename_group(path, categories.GROUP_EATING_OUT, "Dining")
+    categories.rename_group(path, categories.GROUP_GIFTS, "Generosity")
     # System groups are ignored.
     categories.rename_group(path, categories.GROUP_BANKING, "Banks")
 
@@ -397,16 +402,22 @@ def test_rename_group_and_merge_group_preserve_order_comments_and_leaves(tmp_pat
     assert groups[0] == "housing"
     assert categories.GROUP_HOME not in groups
     assert Extra("Rent", "expenses", "Housing") in loaded
-    assert Extra("Eating out", "expenses", "Dining") in loaded
+    assert Extra("Gifts", "expenses", "Generosity") in loaded
     assert categories.GROUP_BANKING in groups
 
     # Merging appends leaves onto target, drops source, and deduplicates by key.
-    categories.add(path, Extra("Clothes", "expenses", "Shopping"))
-    categories.merge_group(path, categories.GROUP_CLOTHING, categories.GROUP_SHOPPING)
+    categories.add(path, Extra("Books", "expenses", "Shopping"))
+    categories.merge_group(path, categories.GROUP_EDUCATION, categories.GROUP_SHOPPING)
     loaded_after = categories.load(path)
-    assert categories.GROUP_CLOTHING not in categories.groups(loaded_after)
+    assert categories.GROUP_EDUCATION not in categories.groups(loaded_after)
     shopping_leaves = [e.name for e in loaded_after if e.group_key == categories.GROUP_SHOPPING]
-    assert shopping_leaves == ["Electronics", "Other shopping", "Clothes"]
+    assert shopping_leaves == [
+        "Clothes",
+        "Electronics",
+        "Other shopping",
+        "Books",
+        "Language lessons",
+    ]
 
     # Merging into Banking when absent from YAML creates the canonical English "Banking" key.
     categories.merge_group(path, "Pets", categories.LABELS_IT[categories.GROUP_BANKING])

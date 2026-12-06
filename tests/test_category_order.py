@@ -64,7 +64,7 @@ def test_cash_flow_lines_follow_the_taxonomy(conn: sqlite3.Connection) -> None:
         ("investing", categories.INVESTMENTS),
         ("expenses", categories.GROUP_HOME),
         ("expenses", categories.GROUP_FOOD),
-        ("expenses", categories.GROUP_EATING_OUT),
+        ("expenses", categories.GROUP_DINING),
     ]
     expenses = [name for side, name in _january_lines(conn) if side == "expenses"]
     assert expenses == [name for name in categories.EXPENSE_GROUPS if name in expenses]
@@ -82,7 +82,7 @@ def test_labels_in_another_language_change_no_line_and_no_stored_row() -> None:
     assert _january_lines(connection) == english  # the lines name keys, in the same order
     assert [tuple(row) for row in connection.execute(stored)] == rows
     label = categories.Labels(language="it")  # what the pages would show in Italian
-    assert [label(name) for _, name in english[-3:]] == ["Casa", "Alimentari", "Ristoranti e bar"]
+    assert [label(name) for _, name in english[-3:]] == ["Casa", "Alimentari", "Ristorazione"]
     connection.close()
 
 
@@ -91,7 +91,7 @@ def test_spending_ties_follow_the_taxonomy(conn: sqlite3.Connection) -> None:
     assert [category.name for category in shown.categories] == [
         categories.GROUP_HOME,
         categories.GROUP_FOOD,
-        categories.EATING_OUT,
+        categories.GROUP_DINING,
     ]
     home = shown.categories[0]
     assert [leaf.name for leaf in home.leaves] == [categories.UTILITIES, categories.HOUSEHOLD]
@@ -103,7 +103,7 @@ def test_who_paid_ties_follow_the_taxonomy(conn: sqlite3.Connection) -> None:
     assert [split.name for split in shown.categories] == [
         categories.GROUP_HOME,
         categories.GROUP_FOOD,
-        categories.EATING_OUT,
+        categories.GROUP_DINING,
     ]
 
 
@@ -129,7 +129,7 @@ def test_transaction_totals_by_category_tie_in_the_taxonomy_order(
         categories.STOCK_VESTING,
         categories.GROUP_HOME,
         categories.GROUP_FOOD,
-        categories.EATING_OUT,
+        categories.GROUP_DINING,
         categories.INVESTMENTS,  # what was traded and bought, both under it
         categories.REFUNDS,
         categories.GIFTS_RECEIVED,

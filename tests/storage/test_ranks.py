@@ -27,7 +27,7 @@ def test_the_taxonomy_ranks_as_categories_py_lists_it(conn: sqlite3.Connection) 
     assert _leaves(ranks, "transfer") == list(categories.TRANSFERS)
     # Not by name.
     assert ranks.top(categories.GROUP_FOOD, "expenses") < ranks.top(
-        categories.GROUP_EATING_OUT, "expenses"
+        categories.GROUP_DINING, "expenses"
     )
     assert ranks.top(categories.UNSORTED, "expenses") < ranks.top(categories.SALARY, "income")
 
@@ -74,14 +74,19 @@ def test_what_categories_yaml_adds_comes_after_the_taxonomy_it_joins(
     )
     ranks = store.category_ranks(conn)
     leaves = _leaves(ranks, "expenses")
-    assert leaves[:8] == [
+    assert leaves[:5] == [
         categories.RENT,
         categories.UTILITIES,
         categories.HOUSEHOLD,
+        categories.CLEANING,
         "loans",
+    ]
+    health_start = leaves.index(categories.HEALTH_INSURANCE)
+    assert leaves[health_start : health_start + 5] == [
         categories.HEALTH_INSURANCE,
         categories.DENTIST,
         categories.DOCTOR,
+        categories.PERSONAL_CARE,
         "vet",  # last of its group, though its sort_order was given before Groceries had one
     ]
     assert leaves[-1] == "pets_food"
@@ -105,8 +110,8 @@ def test_a_group_made_by_moving_a_category_is_the_last_of_the_expenses(
 def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None:
     store.seed_categories(conn, (*categories.seed(), Extra("Pet food", "expenses", "Pets")))
     # Renaming an editable group updates only the top-level expense row, not child leaves.
-    assert taxonomy.rename_group(conn, categories.GROUP_EATING_OUT, "Dining") == 1
-    assert taxonomy.rename_group(conn, categories.GROUP_HOME, "Housing") == 3
+    assert taxonomy.rename_group(conn, categories.GROUP_GIFTS, "Generosity") == 2
+    assert taxonomy.rename_group(conn, categories.GROUP_HOME, "Housing") == 4
     # System groups are untouched and report 0.
     assert taxonomy.rename_group(conn, categories.GROUP_BANKING, "Banks") == 0
 
@@ -116,26 +121,26 @@ def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None
             "SELECT key, name FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
         )
     }
-    assert tops["dining"] == "Dining"
+    assert tops["generosity"] == "Generosity"
     assert tops["housing"] == "Housing"
     assert categories.GROUP_HOME not in tops
-    assert categories.GROUP_EATING_OUT not in tops
+    assert categories.GROUP_GIFTS not in tops
     assert tops[categories.GROUP_BANKING] == "Banking"
-    # Self-named leaf Eating out stays intact under its renamed parent Dining.
+    # Self-named leaf Gifts stays intact under its renamed parent Generosity.
     leaf_row = conn.execute(
         "SELECT c.key, c.name, p.key AS parent_key FROM categories c "
         "JOIN categories p ON p.id = c.parent_id "
         "WHERE c.side = 'expenses' AND c.key = ?",
-        (categories.EATING_OUT,),
+        (categories.GIFTS,),
     ).fetchone()
     assert (leaf_row["key"], leaf_row["name"], leaf_row["parent_key"]) == (
-        categories.EATING_OUT,
-        "Eating out",
-        "dining",
+        categories.GIFTS,
+        "Gifts",
+        "generosity",
     )
 
     # Merging reparents child leaves and drops the empty source group (including into Banking).
-    assert taxonomy.merge_group(conn, categories.GROUP_CLOTHING, categories.GROUP_SHOPPING) == 1
+    assert taxonomy.merge_group(conn, categories.GROUP_EDUCATION, categories.GROUP_SHOPPING) == 2
     assert taxonomy.merge_group(conn, "pets", categories.GROUP_BANKING) == 1
     # No-op branches: system source, unknown source/target, self-merge.
     assert taxonomy.merge_group(conn, categories.GROUP_BANKING, "housing") == 0
@@ -150,7 +155,8 @@ def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None
             "JOIN categories p ON p.id = c.parent_id WHERE c.side = 'expenses'"
         )
     }
-    assert parents[categories.CLOTHES] == categories.GROUP_SHOPPING
+    assert parents[categories.BOOKS] == categories.GROUP_SHOPPING
+    assert parents[categories.LANGUAGE_LESSONS] == categories.GROUP_SHOPPING
     assert parents["pet_food"] == categories.GROUP_BANKING
     assert parents[categories.FEES] == categories.GROUP_BANKING
     remaining_groups = {
@@ -159,5 +165,42 @@ def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None
             "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
         )
     }
-    assert categories.GROUP_CLOTHING not in remaining_groups
+    assert categories.GROUP_EDUCATION not in remaining_groups
     assert "pets" not in remaining_groups
+
+
+def test_seed_categories_preserves_existing_leaf_parents_and_skips_empty_groups(
+    conn: sqlite3.Connection,
+) -> None:
+    # A database seeded with an older layout keeps each existing leaf under its current parent
+    # and does not create empty groups when every leaf of a new group already exists elsewhere.
+    legacy = (
+        Extra("Flights", "expenses", "Transport"),
+        Extra("Accommodation", "expenses", "Travel and leisure"),
+        Extra("Eating out", "expenses", "Eating out"),
+    )
+    store.seed_categories(conn, legacy)
+    store.seed_categories(conn)
+    parents = {
+        row["key"]: row["parent_key"]
+        for row in conn.execute(
+            "SELECT c.key, p.key AS parent_key FROM categories c "
+            "JOIN categories p ON p.id = c.parent_id WHERE c.side = 'expenses'"
+        )
+    }
+    assert parents[categories.FLIGHTS] == categories.GROUP_TRANSPORT
+    assert parents[categories.ACCOMMODATION] == categories.GROUP_TRAVEL_LEISURE
+    assert parents[categories.EATING_OUT] == categories.GROUP_EATING_OUT
+    assert parents[categories.TAKEOUT_DELIVERY] == categories.GROUP_DINING
+    tops = {
+        row["key"]
+        for row in conn.execute(
+            "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
+        )
+    }
+    assert categories.GROUP_TRAVEL not in tops
+    dupes = conn.execute(
+        "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NOT NULL "
+        "GROUP BY key HAVING count(*) > 1"
+    ).fetchall()
+    assert dupes == []

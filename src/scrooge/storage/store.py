@@ -197,8 +197,18 @@ def seed_categories(
         names.setdefault(extra.key, extra.name)
         if extra.side == "expenses":
             names.setdefault(extra.group_key, extra.group)
+    existing = {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NOT NULL"
+        )
+    }
     order = 0
     for parent, leaves in tax.expenses.items():
+        missing = [leaf for leaf in leaves if leaf not in existing]
+        if not missing and parent not in categories.SYSTEM_GROUPS:
+            order += len(leaves) + 1
+            continue
         conn.execute(insert, (parent, names[parent], None, "expenses", order))
         parent_id = conn.execute(
             "SELECT id FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = ?",
@@ -206,7 +216,9 @@ def seed_categories(
         ).fetchone()[0]
         for leaf in leaves:
             order += 1
-            conn.execute(insert, (leaf, names[leaf], parent_id, "expenses", order))
+            if leaf not in existing:
+                conn.execute(insert, (leaf, names[leaf], parent_id, "expenses", order))
+                existing.add(leaf)
         order += 1
     for side, keys in (("income", tax.income), ("transfer", tax.transfer)):
         for key in keys:

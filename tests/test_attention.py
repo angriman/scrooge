@@ -58,7 +58,7 @@ def _hers() -> list[Transaction]:
         "Phonio",
         [(2026, m, "-20" if m < 6 else "-23") for m in range(2, 8)],
         "p",
-        category=categories.SIM,
+        category=categories.PHONE,
     )
     waiting = txn("-5", date=date(2026, 7, 7), category=UNSORTED, source_ref="a1")
     return [*phone, waiting]
@@ -182,8 +182,8 @@ def _recurrence(amounts: list[str], *, through: date) -> query.Recurrence:
             description="",
             counterparty="Streamio",
             kind=Kind.EXPENSE,
-            category=categories.SIM,
-            category_parent=categories.GROUP_PHONE,
+            category=categories.PHONE,
+            category_parent=categories.GROUP_SUBSCRIPTIONS_PHONE,
             counterparty_owner=None,
         )
         for n, (m, amount) in enumerate(zip(range(4, 4 + len(amounts)), amounts, strict=True))

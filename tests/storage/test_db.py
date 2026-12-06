@@ -516,6 +516,39 @@ def test_migration_0009_moves_printed_rates_to_their_statement_and_drops_the_res
     conn.close()
 
 
+# Historical pre-0010 expense taxonomy migrated by 0010_english_categories.sql and
+# 0011_category_keys.py (frozen here so migration tests stay true to those migrations).
+_PRE_0010_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
+    categories.GROUP_HOME: (categories.RENT, categories.UTILITIES, categories.HOUSEHOLD),
+    categories.GROUP_HEALTH: (categories.HEALTH_INSURANCE, categories.DENTIST, categories.DOCTOR),
+    categories.GROUP_FOOD: (categories.GROCERIES,),
+    categories.GROUP_EATING_OUT: (categories.EATING_OUT,),
+    categories.GROUP_TRANSPORT: (
+        categories.TRAINS,
+        categories.FUEL,
+        categories.LOCAL_TRANSPORT,
+        categories.FLIGHTS,
+        categories.PARKING,
+    ),
+    categories.GROUP_PHONE: (categories.SIM,),
+    categories.GROUP_SUBSCRIPTIONS: (categories.DIGITAL_SUBSCRIPTIONS, categories.REVOLUT_METAL),
+    categories.GROUP_PERSONAL_CARE: (categories.BARBER,),
+    categories.GROUP_CLOTHING: (categories.CLOTHES,),
+    categories.GROUP_SHOPPING: (categories.ELECTRONICS, categories.OTHER_SHOPPING),
+    categories.GROUP_TRAVEL_LEISURE: (
+        categories.ACCOMMODATION,
+        categories.ACTIVITIES,
+        categories.SPORT,
+    ),
+    categories.GROUP_EDUCATION: (categories.LANGUAGE_LESSONS, categories.BOOKS),
+    categories.GROUP_GIFTS: (categories.GIFTS, categories.DONATIONS),
+    categories.GROUP_TAXES: (categories.TAXES, categories.PAPERWORK),
+    categories.GROUP_BANKING: (categories.FEES, categories.WITHHOLDING_TAX),
+    categories.GROUP_INVESTMENTS: (categories.TRADING, categories.INVESTMENTS),
+    categories.UNSORTED: (categories.UNSORTED,),
+}
+
+
 def test_migration_0010_gives_the_taxonomy_its_english_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -532,8 +565,8 @@ def test_migration_0010_gives_the_taxonomy_its_english_names(
         assert row is not None
         return row
 
-    groups = {group: add(group, "uscite") for group in categories.EXPENSE_GROUPS}
-    for group, leaves in categories.EXPENSE_GROUPS.items():
+    groups = {group: add(group, "uscite") for group in _PRE_0010_EXPENSE_GROUPS}
+    for group, leaves in _PRE_0010_EXPENSE_GROUPS.items():
         for leaf in leaves:
             add(leaf, "uscite", groups[group], group)
     pre_0017_income = tuple(
@@ -566,7 +599,7 @@ def _italian_taxonomy(conn: sqlite3.Connection) -> dict[str, int]:
     a top-level category of the expenses under `group:` and its key."""
     insert = "INSERT INTO categories (name, parent_id, side) VALUES (?, ?, ?)"
     ids: dict[str, int] = {}
-    for group, leaves in categories.EXPENSE_GROUPS.items():
+    for group, leaves in _PRE_0010_EXPENSE_GROUPS.items():
         top = conn.execute(insert, (categories.LABELS_IT[group], None, "uscite")).lastrowid
         assert top is not None
         ids[f"group:{group}"] = top
@@ -662,10 +695,16 @@ def test_migration_0011_gives_each_category_a_key_and_the_rows_their_keys(
         )
     monkeypatch.undo()
     db.migrate(conn, NOW)
+    store.seed_categories(conn)  # reseeding adds new defaults without duplicating existing leaves
+    dupes = conn.execute(
+        "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NOT NULL "
+        "GROUP BY key HAVING count(*) > 1"
+    ).fetchall()
+    assert dupes == []
     count = "SELECT count(*) FROM categories"
-    before = conn.execute(count).fetchone()[0]
-    store.seed_categories(conn)  # the taxonomy of today finds every key it has
-    assert conn.execute(count).fetchone()[0] == before
+    after_seed = conn.execute(count).fetchone()[0]
+    store.seed_categories(conn)  # a second seed is a no-op
+    assert conn.execute(count).fetchone()[0] == after_seed
     conn.close()
 
 
@@ -786,10 +825,16 @@ def test_migration_0012_keeps_every_reference_of_a_database_at_schema_6(
         conn.execute(add, ("y", "Y", 999, "expenses"))
     monkeypatch.undo()
     assert db.migrate(conn, NOW) == list(range(13, db.latest() + 1))  # those after it
+    store.seed_categories(conn)  # reseeding adds new defaults without duplicating existing leaves
+    dupes = conn.execute(
+        "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NOT NULL "
+        "GROUP BY key HAVING count(*) > 1"
+    ).fetchall()
+    assert dupes == []
     count = "SELECT count(*) FROM categories"
-    before_seed = conn.execute(count).fetchone()[0]
-    store.seed_categories(conn)  # the taxonomy of today finds every category on its side
-    assert conn.execute(count).fetchone()[0] == before_seed
+    after_seed = conn.execute(count).fetchone()[0]
+    store.seed_categories(conn)  # a second seed is a no-op
+    assert conn.execute(count).fetchone()[0] == after_seed
     conn.close()
 
 

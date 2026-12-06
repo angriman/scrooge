@@ -648,11 +648,13 @@ _YEARLY_TIGHT = range(358, 374)
 _DISCRETIONARY = frozenset(
     {
         categories.EATING_OUT,
+        categories.TAKEOUT_DELIVERY,
         categories.GROCERIES,
         categories.CLOTHES,
         categories.ELECTRONICS,
         categories.OTHER_SHOPPING,
         categories.BARBER,
+        categories.PERSONAL_CARE,
         categories.ACCOMMODATION,
         categories.ACTIVITIES,
         categories.BOOKS,
@@ -661,6 +663,8 @@ _DISCRETIONARY = frozenset(
         categories.PARKING,
         categories.LOCAL_TRANSPORT,
         categories.TRAINS,
+        categories.PUBLIC_TRANSPORT,
+        categories.TAXI_RIDESHARE,
         categories.FLIGHTS,
         categories.DOCTOR,
         categories.DENTIST,

@@ -95,12 +95,12 @@ RULES = """rules:
   - {match: 'ACME SWITZERLAND|BEISPIEL PHARMA', category: Salary}
   - {match: 'KONSUM|FRISCHMARKT', category: Groceries}
   - {match: 'RAMEN|OSTERIA', category: Eating out}
-  - {match: 'TELCO MOBILE', category: SIM}
+  - {match: 'TELCO MOBILE', category: Phone}
   - {match: 'LISTENLY|VIDORA', category: Digital subscriptions}
   - {match: 'MODARIO', category: Clothes}
   - {match: 'FITPARK', category: Sport}
-  - {match: 'ALPENBAHN', category: Trains}
-  - {match: 'VELOSHARE', category: Local transport}
+  - {match: 'ALPENBAHN', category: Public transport}
+  - {match: 'VELOSHARE', category: Public transport}
   - {match: 'AEROSUR', category: Flights}
   - {match: 'MOBILHAUS', category: Household}
   - {match: 'TECHNIKUM', category: Electronics}
