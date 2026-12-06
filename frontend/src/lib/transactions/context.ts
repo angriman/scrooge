@@ -79,6 +79,14 @@ export function flow(amount: Amount): { said: string; amount: Amount } {
 		: { said: t('transactions.contextPutAside'), amount };
 }
 
+/** Index of the bar under horizontal offset `x` in a chart of `width` with `count` bars, clamped
+ * to `[0, count - 1]`, or null when there are no bars or no measurable width. */
+export function barIndexAt(x: number, width: number, count: number): number | null {
+	if (count <= 0 || width <= 0 || !Number.isFinite(x)) return null;
+	const index = Math.floor((x / width) * count);
+	return Math.max(0, Math.min(count - 1, index));
+}
+
 /** Accessible `aria-valuetext` for one month bar on the context chart, matching the rounded whole
  * amount and currency unit shown beneath the chart. */
 export function contextValueText(monthKey: string, amount: Amount, currency: string): string {

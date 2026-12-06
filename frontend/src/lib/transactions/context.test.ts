@@ -1,10 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { TransactionsContext } from '#lib/types.js';
 import Context from './Context.svelte';
-import { contextValueText, draw, flow } from './context.js';
+import { barIndexAt, contextValueText, draw, flow } from './context.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => {
 	setLanguage('en');
@@ -174,5 +179,47 @@ describe('contextValueText and Context component', () => {
 		expect(embedded).toContain('role="img"');
 		expect(embedded).not.toContain('aria-valuetext=');
 		expect(embedded).toContain('dark:hover:bg-raised');
+		expect(embedded).toContain('h-24');
+		expect(embedded).toContain('viewBox="0 0 480 96"');
+		expect(embedded).toContain('border-t border-line pt-4');
+		expect(embedded).toContain('text-small font-medium text-ink-secondary');
+		expect(embedded).toContain('-mx-1.5');
+		expect(embedded).toContain('w-[calc(100%+0.75rem)]');
+		expect(embedded).toContain('inline-flex items-center gap-1.5');
+		expect(embedded).toContain('select-none');
+	});
+
+	it('maps pointer offsets to clamped bar indices and guards empty or invalid charts', () => {
+		expect(barIndexAt(0, 240, 24)).toBe(0);
+		expect(barIndexAt(9.9, 240, 24)).toBe(0);
+		expect(barIndexAt(10, 240, 24)).toBe(1);
+		expect(barIndexAt(239.9, 240, 24)).toBe(23);
+		expect(barIndexAt(-20, 240, 24)).toBe(0);
+		expect(barIndexAt(300, 240, 24)).toBe(23);
+		expect(barIndexAt(50, 240, 0)).toBeNull();
+		expect(barIndexAt(50, 0, 24)).toBeNull();
+		expect(barIndexAt(50, -10, 24)).toBeNull();
+		expect(barIndexAt(Number.NaN, 240, 24)).toBeNull();
+		expect(barIndexAt(Number.POSITIVE_INFINITY, 240, 24)).toBeNull();
+	});
+
+	it('keeps standalone chart at h-16, wires pointer scrubbing, and resets selection on subject switch', () => {
+		const standalone = render(Context, {
+			props: {
+				context: makeContext(),
+				merchant: (name) => `/transactions?merchant=${encodeURIComponent(name)}`
+			}
+		}).body;
+		expect(standalone).toContain('h-16');
+		expect(standalone).toContain('viewBox="0 0 480 64"');
+		expect(standalone).not.toContain('border-t border-line pt-4');
+		expect(standalone).toContain('-mx-1.5');
+		expect(standalone).toContain('inline-flex items-center gap-1.5');
+
+		const source = readFileSync(resolve(here, 'Context.svelte'), 'utf8');
+		expect(source).toContain('onpointerdown={inspect}');
+		expect(source).toContain('onpointermove={inspect}');
+		expect(source).toContain('onpointercancel={() => (shown = null)}');
+		expect(source).toContain('$effect.pre(() => {\n\t\tvoid context;\n\t\tshown = null;\n\t});');
 	});
 });

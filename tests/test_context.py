@@ -329,7 +329,102 @@ def test_nothing_committed_has_no_months() -> None:
     connection = db.connect(":memory:")
     db.migrate(connection, CLOSED_AT)
     found = context.run(connection, "merchant", "Coop", currency="CHF")
-    assert (found.months, found.usual, found.this_month, found.partial) == ((), None, None, False)
+    assert (found.months, found.usual, found.this_month, found.partial, found.earned) == (
+        (),
+        None,
+        None,
+        False,
+        False,
+    )
+    as_income = context.run(connection, "merchant", "Coop", currency="CHF", side="income")
+    assert (as_income.months, as_income.usual, as_income.earned) == ((), None, True)
+    connection.close()
+
+
+def test_income_payer_merchant_context_and_dual_side_disambiguation() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    span = (date(2025, 7, 1), date(2026, 8, 31))
+    rows = [
+        *(
+            txn(
+                "4200",
+                date=date(2025 + (6 + n) // 12, (6 + n) % 12 + 1, 25),
+                source_ref=f"sal{n}",
+                kind=Kind.INCOME,
+                category=categories.SALARY,
+                counterparty="ACME SWITZERLAND GMBH" if n == 13 else "Acme Switzerland GmbH",
+            )
+            for n in range(14)
+        ),
+        # A counterparty with both an expense and an income row.
+        txn(
+            "-85",
+            date=date(2026, 8, 5),
+            source_ref="dual_exp",
+            kind=Kind.EXPENSE,
+            category=categories.GROCERIES,
+            counterparty="Hybrid Co",
+        ),
+        txn(
+            "300",
+            date=date(2026, 8, 12),
+            source_ref="dual_inc",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+            counterparty="Hybrid Co",
+        ),
+    ]
+    close(connection, OWNER, span, span[1], ("migros", rows))
+
+    # Income-only payer defaults to earned=True and folds whitespace/case, keeping last name.
+    payer = context.run(
+        connection, "merchant", "acme   switzerland  gmbh", owner=OWNER, currency="CHF"
+    )
+    assert (payer.earned, payer.name, payer.this_month, payer.usual, payer.merchants) == (
+        True,
+        "ACME SWITZERLAND GMBH",
+        Decimal("4200.00"),
+        Decimal("4200.00"),
+        None,
+    )
+    assert amounts(payer)[-14:] == [Decimal("4200.00")] * 14
+
+    # Explicit side="expenses" on an income-only payer forces spending view (0).
+    payer_exp = context.run(
+        connection,
+        "merchant",
+        "ACME SWITZERLAND GMBH",
+        owner=OWNER,
+        currency="CHF",
+        side="expenses",
+    )
+    assert (payer_exp.earned, payer_exp.this_month) == (False, Decimal("0.00"))
+
+    # Dual-side merchant keeps spending default when side is omitted, and respects explicit side.
+    dual_default = context.run(connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF")
+    assert (dual_default.earned, dual_default.this_month) == (False, Decimal("85.00"))
+
+    dual_income = context.run(
+        connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF", side="income"
+    )
+    assert (dual_income.earned, dual_income.this_month) == (True, Decimal("300.00"))
+
+    dual_expense = context.run(
+        connection, "merchant", "Hybrid Co", owner=OWNER, currency="CHF", side="expenses"
+    )
+    assert (dual_expense.earned, dual_expense.this_month) == (False, Decimal("85.00"))
+
+    # Unknown merchant with explicit side="income" returns earned=True and zero months.
+    nobody = context.run(
+        connection, "merchant", "Nowhere", owner=OWNER, currency="CHF", side="income"
+    )
+    assert (nobody.earned, nobody.name, set(amounts(nobody))) == (
+        True,
+        "Nowhere",
+        {Decimal("0.00")},
+    )
+    connection.close()
 
 
 def test_side_disambiguates_a_dual_side_category() -> None:

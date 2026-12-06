@@ -108,7 +108,8 @@ describe('i18n', () => {
 		expect(t('common.yoyTitle')).toBe('Compared with the same dates a year earlier');
 		expect(t('cashflow.tabTopPayees')).toBe('Top payees');
 		expect(t('cashflow.colPayee')).toBe('Payee');
-		expect(t('cashflow.viewMerchantTransactions')).toBe('See transactions for this payee');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('See transactions for this merchant');
+		expect(t('transactions.backToCategory', { category: 'Salary' })).toBe('Back to Salary');
 
 		setLanguage('it');
 		expect(t('cashflow.colPerMonth')).toBe('Al mese');
@@ -124,7 +125,8 @@ describe('i18n', () => {
 		expect(t('common.yoyTitle')).toBe('Rispetto alle stesse date un anno prima');
 		expect(t('cashflow.tabTopPayees')).toBe('Beneficiari');
 		expect(t('cashflow.colPayee')).toBe('Beneficiario');
-		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo beneficiario');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo esercente');
+		expect(t('transactions.backToCategory', { category: 'Stipendio' })).toBe('Torna a Stipendio');
 
 		setLanguage('en');
 	});
