@@ -944,6 +944,11 @@ def test_transactions_are_sent_newest_first_with_what_they_add_up_to(client: Tes
     assert dates == sorted(dates, reverse=True)
     assert sent["count"] == len(sent["rows"])
     assert sum(t["count"] for t in sent["totals"]) == sent["count"]
+    for item in sent["totals"]:
+        assert {"currency", "count", "total", "money_in", "money_out"} <= set(item)
+        assert Decimal(item["money_in"]) >= 0
+        assert Decimal(item["money_out"]) <= 0
+        assert Decimal(item["money_in"]) + Decimal(item["money_out"]) == Decimal(item["total"])
     assert sum(c["count"] for c in sent["by_category"]) == sent["count"]
     assert all("key" in c for c in sent["by_category"])
     assert sent["choices"]["leaves"]
@@ -965,6 +970,24 @@ def test_transactions_follow_the_filter_and_refuse_one_that_cannot_be_read(
     refused = client.get("/api/transactions", params={"from": "yesterday"})
     assert refused.status_code == 400
     assert refused.json()["errors"]
+
+    inflows = client.get("/api/transactions", params={"direction": "in"}).json()
+    assert inflows["rows"]
+    assert all(Decimal(row["amount"]) > 0 for row in inflows["rows"])
+    assert sum(t["count"] for t in inflows["totals"]) == inflows["count"]
+    assert sum(c["count"] for c in inflows["by_category"]) == inflows["count"]
+    assert all(Decimal(t["money_out"]) == 0 for t in inflows["totals"])
+
+    outflows = client.get("/api/transactions", params={"direction": "out"}).json()
+    assert outflows["rows"]
+    assert all(Decimal(row["amount"]) < 0 for row in outflows["rows"])
+    assert sum(t["count"] for t in outflows["totals"]) == outflows["count"]
+    assert sum(c["count"] for c in outflows["by_category"]) == outflows["count"]
+    assert all(Decimal(t["money_in"]) == 0 for t in outflows["totals"])
+
+    bad_direction = client.get("/api/transactions", params={"direction": "nope"})
+    assert bad_direction.status_code == 400
+    assert bad_direction.json()["errors"] == ["'nope' is not in or out."]
 
 
 @pytest.fixture

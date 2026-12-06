@@ -543,6 +543,14 @@ export interface Total {
 	total: Amount;
 }
 
+/** Per-currency totals for the transactions list, including inflows and outflows apart. */
+export interface CurrencyTotal extends Total {
+	/** Sum of positive amounts (`>= 0`). */
+	money_in: Amount;
+	/** Sum of negative amounts (`<= 0`). */
+	money_out: Amount;
+}
+
 /** What the rows of one top-level category add up to, in one currency. */
 export interface CategoryTotal extends Total {
 	key: string;
@@ -559,7 +567,7 @@ export interface Transactions {
 	/** How many rows match, of which `rows` are those from `offset` on. */
 	count: number;
 	offset: number;
-	totals: Total[];
+	totals: CurrencyTotal[];
 	by_category: CategoryTotal[];
 	rows: Transaction[];
 	choices: {

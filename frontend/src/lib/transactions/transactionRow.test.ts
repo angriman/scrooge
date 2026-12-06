@@ -150,6 +150,7 @@ describe('Transactions filter targets and route structure', () => {
 			new URL('../../routes/transactions/+page.svelte', import.meta.url),
 			'utf8'
 		);
+		const summarySource = readFileSync(new URL('./Summary.svelte', import.meta.url), 'utf8');
 
 		const h1Index = pageSource.indexOf('<h1 class="sr-only">{t(\'transactions.heading\')}</h1>');
 		const emptyCheckIndex = pageSource.indexOf('{#if !listed.count && !cut}');
@@ -159,7 +160,8 @@ describe('Transactions filter targets and route structure', () => {
 		expect(pageSource).toContain(
 			'<h2 class="text-title font-medium text-ink">{t(\'transactions.noMatchHeading\')}</h2>'
 		);
-		expect(pageSource).toContain("listed.count === 1 ? 'transactions.addUpToOne'");
+		expect(pageSource).toContain('<Summary count={listed.count} totals={listed.totals} />');
+		expect(summarySource).toContain("count === 1 ? 'transactions.addUpToOne'");
 		expect(pageSource.indexOf('<ContextPanel')).toBeLessThan(pageSource.indexOf('<CategoryDialog'));
 	});
 });

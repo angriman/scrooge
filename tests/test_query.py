@@ -218,21 +218,54 @@ def test_a_name_the_database_does_not_have_is_refused(
     days=st.integers(0, 700),
     booking=st.booleans(),
     owner=st.sampled_from([None, OWNER, PARTNER]),
+    direction=st.sampled_from(["", *query.DIRECTIONS]),
 )
 def test_subtotals_add_up_to_the_totals_and_to_the_rows(
-    conn: sqlite3.Connection, first: date, days: int, booking: bool, owner: str | None
+    conn: sqlite3.Connection,
+    *,
+    first: date,
+    days: int,
+    booking: bool,
+    owner: str | None,
+    direction: str,
 ) -> None:
     last = date.fromordinal(first.toordinal() + days)
-    result = query.run(conn, Filter(first=first, last=last, booking=booking, owner=owner))
+    result = query.run(
+        conn, Filter(first=first, last=last, booking=booking, owner=owner, direction=direction)
+    )
 
-    def per_currency(found: Sequence[query.Sum]) -> dict[str, tuple[int, Decimal]]:
-        added: dict[str, tuple[int, Decimal]] = {}
+    def per_currency(
+        found: Sequence[query.Sum],
+    ) -> dict[str, tuple[int, Decimal, Decimal, Decimal]]:
+        added: dict[str, tuple[int, Decimal, Decimal, Decimal]] = {}
         for item in found:
-            count, total = added.get(item.currency, (0, Decimal(0)))
-            added[item.currency] = (count + item.count, total + item.total)
+            assert item.money_in >= 0
+            assert item.money_out <= 0
+            assert item.money_in + item.money_out == item.total
+            count, total, money_in, money_out = added.get(
+                item.currency, (0, Decimal(0), Decimal(0), Decimal(0))
+            )
+            added[item.currency] = (
+                count + item.count,
+                total + item.total,
+                money_in + item.money_in,
+                money_out + item.money_out,
+            )
         return added
 
-    from_rows = per_currency([query.Sum("", r.currency, 1, r.amount) for r in result.rows])
+    from_rows = per_currency(
+        [
+            query.Sum(
+                "",
+                r.currency,
+                1,
+                r.amount,
+                r.amount if r.amount > 0 else Decimal(0),
+                r.amount if r.amount < 0 else Decimal(0),
+            )
+            for r in result.rows
+        ]
+    )
     assert per_currency(result.totals) == from_rows
     assert per_currency(result.by_year) == from_rows
     assert per_currency(result.by_month) == from_rows
@@ -406,4 +439,79 @@ def test_multi_currency_service_account_groups_and_parent_filtering() -> None:
     # Anna has only Revolut GBP (not grouped), so filtering Anna by "Revolut" is refused.
     with pytest.raises(query.QueryError, match="no account named 'Revolut' of Anna"):
         query.run(conn, Filter(owner=PARTNER, account="Revolut"))
+    conn.close()
+
+
+def test_direction_filter_and_money_in_out_sums(conn: sqlite3.Connection) -> None:
+    all_rows = query.run(conn, Filter())
+    chf, eur = all_rows.totals
+    assert (chf.currency, chf.money_in, chf.money_out, chf.total) == (
+        "CHF",
+        Decimal(12300),
+        Decimal("-1400.20"),
+        Decimal("10899.80"),
+    )
+    assert (eur.currency, eur.money_in, eur.money_out, eur.total) == (
+        "EUR",
+        Decimal(0),
+        Decimal(-30),
+        Decimal(-30),
+    )
+
+    inflows = query.run(conn, Filter(direction="in"))
+    assert amounts(inflows) == ["6000", "6100", "200"]
+    assert [(s.currency, s.money_in, s.money_out, s.total) for s in inflows.totals] == [
+        ("CHF", Decimal(12300), Decimal(0), Decimal(12300))
+    ]
+
+    outflows = query.run(conn, Filter(direction="out"))
+    assert all(row.amount < 0 for row in outflows.rows)
+    assert [(s.currency, s.money_in, s.money_out, s.total) for s in outflows.totals] == [
+        ("CHF", Decimal(0), Decimal("-1400.20"), Decimal("-1400.20")),
+        ("EUR", Decimal(0), Decimal(-30), Decimal(-30)),
+    ]
+
+    # Combines cleanly with account, amount bounds, category, and kind.
+    combined = query.run(
+        conn,
+        Filter(account="Migros", at_least=Decimal(200), at_most=Decimal(1000), direction="out"),
+    )
+    assert sorted(amounts(combined)) == ["-1000", "-200"]
+    assert amounts(query.run(conn, Filter(account="Migros", direction="in", owner=PARTNER))) == [
+        "200"
+    ]
+    assert amounts(query.run(conn, Filter(category=categories.EATING_OUT, direction="in"))) == []
+    assert amounts(query.run(conn, Filter(kind=Kind.INCOME, direction="out"))) == []
+
+    with pytest.raises(ValueError, match="direction"):
+        Filter(direction="bad")
+
+
+def test_zero_amount_rows_are_excluded_by_direction_and_counted_without_flow() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "100",
+            date=date(2026, 8, 2),
+            source_ref="z1",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+        ),
+        txn("0", date=date(2026, 8, 3), source_ref="z2"),
+        txn("-40", date=date(2026, 8, 4), source_ref="z3"),
+    ]
+    close(conn, OWNER, span, span[1], ("migros", rows))
+
+    both = query.run(conn, Filter())
+    (total,) = both.totals
+    assert (total.count, total.money_in, total.money_out, total.total) == (
+        3,
+        Decimal(100),
+        Decimal(-40),
+        Decimal(60),
+    )
+    assert amounts(query.run(conn, Filter(direction="in"))) == ["100"]
+    assert amounts(query.run(conn, Filter(direction="out"))) == ["-40"]
     conn.close()

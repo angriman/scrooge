@@ -16,6 +16,7 @@ export const FIELDS = [
 	'category',
 	'merchant',
 	'kind',
+	'direction',
 	'min',
 	'max'
 ] as const;
@@ -68,6 +69,30 @@ export function accountsName(value: string): string {
 	return value in ACCOUNT_KIND_KEYS
 		? t(ACCOUNT_KIND_KEYS[value as keyof typeof ACCOUNT_KIND_KEYS])
 		: value;
+}
+
+/** Money direction choices (`direction`), as `/api/transactions` reads them. */
+export const DIRECTIONS = [
+	{ value: 'in', label: 'Money in' },
+	{ value: 'out', label: 'Money out' }
+] as const;
+
+const DIRECTION_KEYS: Readonly<Record<(typeof DIRECTIONS)[number]['value'], MessageKey>> = {
+	in: 'transactions.directionIn',
+	out: 'transactions.directionOut'
+};
+
+/** The direction filter choices in the active language. */
+export function directionOptions(): { value: string; label: string }[] {
+	return DIRECTIONS.map((dir) => ({
+		value: dir.value,
+		label: t(DIRECTION_KEYS[dir.value])
+	}));
+}
+
+export function directionName(value: string): string {
+	const key = value.toLowerCase();
+	return key in DIRECTION_KEYS ? t(DIRECTION_KEYS[key as keyof typeof DIRECTION_KEYS]) : value;
 }
 
 /** What the transactions can be cut to that a context is shown for, above the list. */

@@ -129,13 +129,25 @@ def analysis_view(params: Mapping[str, str]) -> AnalysisView:
     )
 
 
+def _direction(params: Mapping[str, str], errors: list[str]) -> str:
+    value = _text(params, "direction")
+    if value is None:
+        return ""
+    direction = value.lower()
+    if direction not in query.DIRECTIONS:
+        errors.append(f"'{direction}' is not {' or '.join(query.DIRECTIONS)}.")
+        return ""
+    return direction
+
+
 def transactions_filter(params: Mapping[str, str]) -> Parsed:
     """`from`, `to`, `booking`, `owner`, `account`, `accounts`, `category`, `kind`, `min`,
-    `max`, `text`, `merchant`.
+    `max`, `text`, `merchant`, `direction`.
 
     `from` and `to` are a day, a month or a year, as for `scrooge query`. `accounts` is a kind
     of account, as `query.ACCOUNTS` names them (`broker`). `kind` may name several kinds,
-    separated by commas. An empty field is the same as a missing one.
+    separated by commas. `direction` is `in` or `out`. An empty field is the same as a missing
+    one.
     """
     errors: list[str] = []
 
@@ -178,6 +190,7 @@ def transactions_filter(params: Mapping[str, str]) -> Parsed:
         text=text("text") or "",
         merchant=text("merchant"),
         account_kinds=query.ACCOUNTS[group] if group else (),
+        direction=_direction(params, errors),
     )
     return Parsed(wanted, tuple(errors))
 

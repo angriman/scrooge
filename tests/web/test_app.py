@@ -4,6 +4,7 @@ import re
 import sqlite3
 import struct
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -220,6 +221,23 @@ def test_the_csv_refuses_a_filter_it_cannot_read(client: TestClient) -> None:
     response = client.get("/transactions.csv", params={"from": "May"})
     assert response.status_code == 400
     assert response.text.startswith("'May' is not a day")
+    bad_dir = client.get("/transactions.csv", params={"direction": "nope"})
+    assert bad_dir.status_code == 400
+    assert bad_dir.text == "'nope' is not in or out.\n"
     missing = client.get("/transactions.csv", params={"category": "Nope"})
     assert missing.status_code == 404
     assert missing.headers["content-type"].startswith("text/plain")
+
+
+def test_the_csv_filters_by_direction(client: TestClient) -> None:
+    in_resp = client.get("/transactions.csv", params={"direction": "in"})
+    assert in_resp.status_code == 200
+    _, *in_lines = csv.reader(io.StringIO(in_resp.text))
+    assert in_lines
+    assert all(Decimal(line[4]) > 0 for line in in_lines)
+
+    out_resp = client.get("/transactions.csv", params={"direction": "out"})
+    assert out_resp.status_code == 200
+    _, *out_lines = csv.reader(io.StringIO(out_resp.text))
+    assert out_lines
+    assert all(Decimal(line[4]) < 0 for line in out_lines)

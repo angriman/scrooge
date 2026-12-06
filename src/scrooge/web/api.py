@@ -1017,10 +1017,7 @@ def _transactions(request: Request) -> Response:
         {
             "count": len(result.rows),
             "offset": offset,
-            "totals": [
-                {"currency": s.currency, "count": s.count, "total": wire.number(s.total)}
-                for s in result.totals
-            ],
+            "totals": [wire.transaction_total(s) for s in result.totals],
             "by_category": [
                 {
                     "key": c.name,
