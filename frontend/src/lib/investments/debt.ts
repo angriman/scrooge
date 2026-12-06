@@ -120,7 +120,7 @@ export function debtChartGeometry(
 	const interestMax = niceCeiling(rawInterestMax);
 
 	const plotLeft = 48;
-	const plotRight = safeWidth - (hasInterest ? 46 : 12);
+	const plotRight = safeWidth - (hasInterest ? 64 : 12);
 	const plotTop = 14;
 	const plotBottom = height - 24;
 	const plotWidth = Math.max(1, plotRight - plotLeft);

@@ -281,7 +281,7 @@ describe('what needs a look', () => {
 		setLanguage('it');
 		const itMany = noticeLines({ ...nothing, unknown_cost: 2 }, onePerson, links);
 		expect(itMany[0]).toMatchObject({
-			text: 'A 2 posizioni manca il prezzo di carico.',
+			text: 'A 2 posizioni manca il costo di carico.',
 			action: { label: 'Imposta costo di carico', href: '/investments' }
 		});
 	});

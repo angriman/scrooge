@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount, PortfolioPerformanceReport } from '#lib/types.js';
+import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
 import PerformanceHero from './PerformanceHero.svelte';
+import PerformancePending from './PerformancePending.svelte';
 import {
 	absolutePlot,
 	benchmarkDelta,
@@ -583,7 +585,15 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain('twrPlot(series, frame)');
 		expect(heroSource).toContain('absolutePlot(series, frame)');
 		expect(heroSource).not.toContain('dualPlot');
-		expect(heroSource).toContain('right: 12');
+		expect(heroSource).toContain('right: 64');
+		expect(heroSource).toContain('left: 12');
+		expect(heroSource).toContain('x={width - 8}');
+		expect(heroSource).toContain('attributionOverlayColors(baselines, attrColors)');
+		expect(heroSource).toContain('money(active.value, 0)');
+		expect(heroSource).toContain('signed(cumulativeGain(active), 0)');
+		expect(heroSource).toContain('({mwrPer(totals)})');
+		expect(heroSource).not.toContain('title={mwrPer(totals)}');
+		expect(heroSource).toContain('transition-opacity motion-reduce:transition-none');
 		expect(heroSource).toContain("disabled={mode === 'absolute'}");
 		expect(heroSource).toContain('data-saved-benchmarks-notice');
 		expect(heroSource).toContain("t('investments.switchToTwr')");
@@ -610,6 +620,8 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			"aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}"
 		);
 		expect(accountsPickerSource).toContain("t('investments.perfAccountOnly')");
+		expect(accountsPickerSource).toContain('min-h-11 min-w-11');
+		expect(pickerSource).toContain('min-h-11 min-w-11');
 		expect(perfChartSource).toContain("t('investments.viewPerformance')");
 		expect(perfChartSource).not.toContain("t('overview.viewPerformance')");
 		expect(perfChartSource).toContain('<LineChart');
@@ -620,6 +632,9 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(perfChartSource).toContain('y0={() => 0}');
 		expect(perfChartSource).toContain('strokeWidth={14}');
 		expect(perfChartSource).toContain('data-chart-slice={s.key}');
+		expect(perfChartSource).toContain('resolvePointIndex(event.key, scrubbedIndex, days.length)');
+		expect(perfChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
+		expect(perfChartSource).toContain('dx: 56');
 	});
 
 	it('renders PerformanceHero with unified HeroHeader, TWR info trigger, and clean TWR footer across edge states', () => {
@@ -691,6 +706,16 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(normal).toContain('+25.0%');
 		expect(normal).toContain('Time-weighted return, this year');
 		expect(normal).toContain('About time-weighted return and benchmarks');
+		// Single aria-live="polite" region across all three chart modes (no HeroHeader live conflict).
+		expect(normal.match(/aria-live="polite"/g)).toHaveLength(1);
+		const absolute = render(PerformanceHero, {
+			props: { ...commonProps, mode: 'absolute', report: baseReport }
+		}).body;
+		expect(absolute.match(/aria-live="polite"/g)).toHaveLength(1);
+		const attribution = render(PerformanceHero, {
+			props: { ...commonProps, mode: 'attribution', report: baseReport }
+		}).body;
+		expect(attribution.match(/aria-live="polite"/g)).toHaveLength(1);
 		// Footer contains legend swatch without dense TWR explanation prose.
 		expect(normal).not.toContain('independently of deposits and withdrawals');
 
@@ -727,5 +752,35 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(opposing).toContain('−500');
 		expect(opposing).toContain('bg-gain-soft text-gain');
 		expect(opposing).toContain('+4.2%');
+	});
+
+	it('renders PerformancePending hero skeleton matching HeroHeader and PerformanceChart keyboard scrubber', () => {
+		const skeleton = render(PerformancePending, { props: { kind: 'hero' } }).body;
+		expect(skeleton).toContain('sm:h-[7.75rem]');
+		expect(skeleton).toContain('[grid-area:title]');
+		expect(skeleton).toContain('[grid-area:figure]');
+		expect(skeleton).toContain('[grid-area:when]');
+		expect(skeleton).not.toContain('grid-cols-3');
+
+		const chartHtml = render(PerformanceChart, {
+			props: {
+				series: {
+					currency: 'CHF',
+					first: '2026-01-01',
+					total: ['0.00', '150.00', '300.00'],
+					arrived: {},
+					parts: [{ name: 'a', values: ['0.00', '150.00', '300.00'], arrived: {} }],
+					notes: []
+				},
+				colors: new Map([['a', 'var(--data-1)']]),
+				currency: 'CHF',
+				label: 'Portfolio attribution'
+			}
+		}).body;
+		expect(chartHtml).toContain('role="slider"');
+		expect(chartHtml).toContain('aria-valuemin="0"');
+		expect(chartHtml).toContain('aria-valuemax="2"');
+		expect(chartHtml).toContain('aria-label="Portfolio attribution"');
+		expect(chartHtml.match(/aria-live="polite"/g)).toHaveLength(1);
 	});
 });

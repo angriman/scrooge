@@ -79,6 +79,18 @@ function contrastRatio(hexA: string, hexB: string): number {
 	return (hi + 0.05) / (lo + 0.05);
 }
 
+/** Match CSS `color-mix(in srgb, fgHex weight%, bgHex)` channel by channel. */
+function mixSrgb(fgHex: string, bgHex: string, weight: number): string {
+	const mixChannel = (offset: number) => {
+		const fg = Number.parseInt(fgHex.slice(offset, offset + 2), 16);
+		const bg = Number.parseInt(bgHex.slice(offset, offset + 2), 16);
+		return Math.round(fg * weight + bg * (1 - weight))
+			.toString(16)
+			.padStart(2, '0');
+	};
+	return `#${mixChannel(1)}${mixChannel(3)}${mixChannel(5)}`;
+}
+
 const paletteVars = parseVars(paletteCss);
 const THEMES = [
 	{ name: 'Night', vars: parseVars(nightCss) },
@@ -239,4 +251,40 @@ describe('selectable asset colour palettes in palettes.css', () => {
 			});
 		}
 	}
+
+	it('keeps HoldingsMap treemap tile text (>= 4.5:1 WCAG AA) across all 6 palettes and both themes', () => {
+		const mapSource = readFileSync(
+			new URL('../holdings/HoldingsMap.svelte', import.meta.url),
+			'utf8'
+		);
+		const mixMatch = /color-mix\(in srgb,\s*\{color\}\s*(\d+)%,\s*var\(--surface-panel\)\)/.exec(
+			mapSource
+		);
+		expect(mixMatch).not.toBeNull();
+		const weight = Number(mixMatch![1]) / 100;
+		expect(weight).toBeLessThanOrEqual(0.1);
+		expect(mapSource).not.toContain('hover:brightness-');
+
+		const tileTextTokens = ['--ink', '--ink-secondary', '--gain', '--loss'] as const;
+		const tileColorTokens = [...PALETTE_TOKENS, ...LIQUIDITY_TOKENS, '--loss'] as const;
+
+		for (const paletteId of ASSET_PALETTES) {
+			for (const theme of THEMES) {
+				const block = parsePaletteBlock(palettesCss, paletteId, theme.name === 'Alpine');
+				const merged = new Map([...theme.vars, ...block]);
+				const hex = (token: string) => resolveHex(token, merged, paletteVars);
+				const panelHex = hex('--surface-panel');
+
+				for (const tileToken of tileColorTokens) {
+					const tileBg = mixSrgb(hex(tileToken), panelHex, weight);
+					for (const textToken of tileTextTokens) {
+						expect(
+							contrastRatio(hex(textToken), tileBg),
+							`${paletteId} ${theme.name} ${textToken} on ${tileToken} (${Math.round(weight * 100)}% mix)`
+						).toBeGreaterThanOrEqual(4.5);
+					}
+				}
+			}
+		}
+	});
 });

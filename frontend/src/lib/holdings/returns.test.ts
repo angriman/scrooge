@@ -3,7 +3,8 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { money } from '#lib/format/number.js';
 import { setLanguage, t } from '#lib/i18n/index.svelte.js';
-import type { HeldInstrument, HoldingReturns, Portfolio, Position } from '#lib/types.js';
+import type { HeldInstrument, HoldingReturns, Portfolio, Position, Rung } from '#lib/types.js';
+import Bills from './Bills.svelte';
 import HoldingsList from './HoldingsList.svelte';
 import {
 	HOLDINGS_GRID,
@@ -17,6 +18,7 @@ import {
 	returnHeaderKey,
 	sortHoldings,
 	sortOptions,
+	tileReturnTone,
 	visibleSecurities,
 	withheldNote,
 	yearOf,
@@ -413,6 +415,128 @@ describe('HoldingsList rendering and Investments page section ordering', () => {
 		expect(billsIdx).toBeGreaterThan(spreadIdx);
 		expect(accountsIdx).toBeGreaterThan(billsIdx);
 		expect(pageSource).toContain('pensions={hasPensions ? pensions : null}');
+		expect(pageSource).toContain('role="alert"');
+		expect(pageSource).toContain('loading="lazy"');
+		expect(pageSource).toContain('returnFocus={returnCostFocus}');
+		expect(pageSource).toContain("heroShown ? 'mt-6 rounded-panel p-4 sm:p-5'");
+		// Every EmptyState on the route uses level="h2" so there is no duplicate <h1>.
+		const emptyStates = [...pageSource.matchAll(/<EmptyState[\s\S]*?\/>/g)];
+		expect(emptyStates.length).toBeGreaterThanOrEqual(4);
+		for (const match of emptyStates) {
+			expect(match[0]).toContain('level="h2"');
+		}
+	});
+
+	it('uses neutral tone for 0.0% treemap returns and accessible HoldingsMap styling', () => {
+		expect(tileReturnTone(null)).toBe('text-ink-secondary');
+		expect(tileReturnTone('0.00')).toBe('text-ink-secondary');
+		expect(tileReturnTone('-0.01')).toBe('text-ink-secondary');
+		expect(tileReturnTone('0.04')).toBe('text-ink-secondary');
+		expect(tileReturnTone('0.05')).toBe('text-gain');
+		expect(tileReturnTone('-0.05')).toBe('text-loss');
+		expect(tileReturnTone('12.3')).toBe('text-gain');
+		expect(tileReturnTone('-7.1')).toBe('text-loss');
+
+		const mapSource = readFileSync(new URL('./HoldingsMap.svelte', import.meta.url), 'utf8');
+		expect(mapSource).toContain('tileReturnTone(holding.return_percent)');
+		expect(mapSource).toContain('motion-reduce:transition-none');
+		expect(mapSource).toContain('10%, var(--surface-panel)');
+		expect(mapSource).not.toContain('startsWith');
+	});
+
+	it('renders HoldingsList with sr-only column labels, content-visibility, and clickable badge popovers', () => {
+		const list = [
+			holding('ACME', { price_is_trade: true, cost_source: 'unknown' }),
+			holding('WIDG', { cost_source: 'manual' })
+		];
+		const { body } = render(HoldingsList, {
+			props: {
+				holdings: list,
+				logos: {},
+				currency: 'EUR',
+				onchoose: () => {},
+				oneditcost: () => {}
+			}
+		});
+
+		expect(body).toContain('[content-visibility:auto]');
+		expect(body).toContain('<span class="sr-only">Share: </span>');
+		expect(body).toContain('<span class="sr-only">Value: </span>');
+		expect(body).toContain('<span class="sr-only">Gain / Return: </span>');
+		expect(body).toContain('min-h-11');
+		expect(body).not.toContain('title="No stored close');
+		expect(body).not.toContain('title="Cost basis could not');
+		expect(body).not.toContain('title="Cost basis entered manually.');
+		expect(body).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s);
+	});
+
+	it('renders Bills with horizontal scroll wrapper, column padding, scope="col", and accurate interest tone', () => {
+		const ladder: Rung[] = [
+			{
+				symbol: 'BILL1',
+				name: 'T-bill',
+				maturity: '2026-12-24',
+				days: 18,
+				owner: 'Anna',
+				account: 'Tastytrade',
+				currency: 'USD',
+				face: '10000.00',
+				value_native: '9972.63',
+				value: '9100.00',
+				interest: '149.00'
+			},
+			{
+				symbol: 'BILL2',
+				name: 'T-bill no cost',
+				maturity: '2027-01-15',
+				days: 40,
+				owner: 'Lukas',
+				account: 'IBKR USD',
+				currency: 'USD',
+				face: '5000.00',
+				value_native: '4990.00',
+				value: '4550.00',
+				interest: null
+			},
+			{
+				symbol: 'BILL3',
+				name: 'T-bill flat',
+				maturity: '2027-02-01',
+				days: 57,
+				owner: 'Lukas',
+				account: 'IBKR USD',
+				currency: 'USD',
+				face: '5000.00',
+				value_native: '5000.00',
+				value: '4560.00',
+				interest: '0.00'
+			},
+			{
+				symbol: 'BILL4',
+				name: 'T-bill neg',
+				maturity: '2027-03-01',
+				days: 85,
+				owner: 'Lukas',
+				account: 'IBKR USD',
+				currency: 'USD',
+				face: '5000.00',
+				value_native: '5010.00',
+				value: '4570.00',
+				interest: '-10.00'
+			}
+		];
+		const { body } = render(Bills, {
+			props: { ladder, from: '2026-12-06', people: true }
+		});
+		expect(body).toContain('overflow-x-auto');
+		expect(body.match(/scope="col"/g)).toHaveLength(4);
+		expect(body).toContain('pl-3 text-right');
+		// Positive interest gets text-gain; null gets text-ink-muted; flat gets text-ink-secondary; negative gets text-loss.
+		expect(body).toMatch(/text-gain[^>]*>\s*\+149\.00\s*</);
+		expect(body).toMatch(/text-ink-muted[^>]*>\s*–\s*</);
+		expect(body).toMatch(/text-ink-secondary[^>]*>\s*\+0\.00\s*</);
+		expect(body).toMatch(/text-loss[^>]*>\s*−10\.00\s*</);
+		expect(body).not.toMatch(/text-gain[^>]*>\s*–\s*</);
 	});
 });
 

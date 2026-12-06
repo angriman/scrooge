@@ -1,6 +1,9 @@
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { Pension, PensionChange } from '#lib/types.js';
+import type { MeasuredAccount, Pension, PensionChange, PensionsReport } from '#lib/types.js';
+import AccountsBreakdown from './AccountsBreakdown.svelte';
 import { changeOf, described, overLabel, rangeChoices, shownRange, totals } from './pensions.js';
 
 const NOTHING: PensionChange = {
@@ -111,6 +114,14 @@ describe('a pension', () => {
 			'Pillar 2 · typed for 20 Sep 2026'
 		);
 		expect(described(THREE_A, false)).toBe('Pillar 3a · 145 of it cash');
+		expect(described(THREE_A, false, 'CHF')).toBe('Pillar 3a · 145 Fr. of it cash');
+		expect(described(THREE_A, true, 'EUR')).toBe('Lukas · Pillar 3a · 145 € of it cash');
+		try {
+			setCurrencyDisplay('code');
+			expect(described(THREE_A, false, 'CHF')).toBe('Pillar 3a · 145 CHF of it cash');
+		} finally {
+			setCurrencyDisplay('symbol');
+		}
 	});
 });
 
@@ -144,8 +155,51 @@ describe('the group', () => {
 		try {
 			expect(described(FUND, true)).toBe('Anna · 2º pilastro · certificato del 30 Giu 2026');
 			expect(described(THREE_A, false)).toBe('Pilastro 3a · di cui 145 in liquidità');
+			expect(described(THREE_A, false, 'CHF')).toBe('Pilastro 3a · di cui 145 Fr. in liquidità');
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('renders AccountsBreakdown with aligned mobile pension rows, currency on cash, text-caption headings, and sr-only labels', () => {
+		const broker: MeasuredAccount = {
+			owner: 'Lukas',
+			name: 'IBKR',
+			accounts: ['IBKR USD'],
+			start: '10000.00',
+			end: '12500.00',
+			net_flows: '1000.00',
+			gain: '1500.00',
+			twr: '14.50',
+			mwr: null,
+			mwr_a_year: false,
+			twr_since: null
+		};
+		const pensionsReport: PensionsReport = {
+			currency: 'CHF',
+			day: '2026-09-30',
+			pensions: [THREE_A]
+		};
+		const { body } = render(AccountsBreakdown, {
+			props: {
+				accounts: [broker],
+				currency: 'CHF',
+				people: true,
+				since: null,
+				pensions: pensionsReport,
+				range: 'ytd'
+			}
+		});
+
+		expect(body).toContain('Lukas · Pillar 3a · 145 Fr. of it cash');
+		expect(body).not.toContain('text-[11px]');
+		expect(body).toContain('motion-reduce:transition-none');
+		expect(body).toContain('<span class="sr-only">Now: </span>');
+		expect(body).toContain('<span class="sr-only">Put in: </span>');
+		expect(body).toContain('<span class="sr-only">Gain: </span>');
+		expect(body).toContain('<span class="sr-only">Time-weighted: </span>');
+		// Mobile pension row stacks colored return % over balance instead of repeating returnInline in prose.
+		expect(body).not.toContain('return +11.7%');
+		expect(body).toMatch(/text-right sm:hidden[\s\S]*?\+11\.7%[\s\S]*?2’345/);
 	});
 });

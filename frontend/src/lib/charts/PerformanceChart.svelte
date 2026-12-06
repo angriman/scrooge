@@ -20,6 +20,7 @@ pins it together with its legend item.
 	} from '#lib/format/number.js';
 	import { addDays, day, dayOf, monthTickOf, toDate } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { resolvePointIndex } from '#lib/investments/performance.js';
 	import type { Series } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import type { Day, Overlay } from './NetWorthChart.svelte';
@@ -92,6 +93,7 @@ pins it together with its legend item.
 	let rootRef = $state<HTMLDivElement>();
 	let hoveredSlice = $state<string | null>(null);
 	let focusedSlice = $state<string | null>(null);
+	let scrubbedIndex = $state<number | null>(null);
 	let statusAnnouncement = $state('');
 	let readoutWidth = $state(168);
 	let readoutHeight = $state(96);
@@ -151,12 +153,27 @@ pins it together with its legend item.
 
 	let context = $state<ChartState<Day>>();
 
-	const activeDay = $derived.by((): Day | null => {
+	$effect.pre(() => {
+		void series;
+		void firstIndex;
+		void lastIndex;
+		scrubbedIndex = null;
+	});
+
+	const pointerDay = $derived.by((): Day | null => {
 		const data = context?.tooltip.data;
 		if (!data || !days.length) return null;
 		const found = days[data.index - days[0].index];
 		return found && found.day === data.day ? found : null;
 	});
+
+	const scrubDay = $derived(
+		scrubbedIndex !== null && scrubbedIndex >= 0 && scrubbedIndex < days.length
+			? days[scrubbedIndex]
+			: null
+	);
+
+	const activeDay = $derived(pointerDay ?? scrubDay);
 
 	$effect(() => {
 		hovered = activeDay;
@@ -318,6 +335,41 @@ pins it together with its legend item.
 		};
 	});
 
+	const scrubAnnouncement = $derived.by(() => {
+		if (!scrubDay) return '';
+		const index = scrubDay.index;
+		const totalRaw = hidden.size
+			? sum(parts.map((part) => part.rawValues[index] ?? '0'))
+			: (series.total[index] ?? '0');
+		const totalReturn = totalReturns[index] ?? null;
+		const pieces = [
+			day(scrubDay.day),
+			`${totalLabel} ${formatTotalValue(totalRaw)}${totalReturn !== null ? ` (${signedPercent(totalReturn)})` : ''}`
+		];
+		if (resolvedSlice) {
+			const part = parts.find((item) => item.name === resolvedSlice);
+			if (part) {
+				const raw = part.rawValues[index] ?? '0';
+				const ret = sliceReturns?.get(part.name)?.[index] ?? null;
+				pieces.push(
+					`${nameOf(part.name)} ${formatTotalValue(raw)}${ret !== null ? ` (${signedPercent(ret)})` : ''}`
+				);
+			}
+		}
+		return pieces.join(', ');
+	});
+
+	const liveStatus = $derived(statusAnnouncement || scrubAnnouncement);
+
+	function handleScrubKeydown(event: KeyboardEvent) {
+		if (days.length <= 1) return;
+		const next = resolvePointIndex(event.key, scrubbedIndex, days.length);
+		if (next === undefined) return;
+		event.preventDefault();
+		statusAnnouncement = '';
+		scrubbedIndex = next;
+	}
+
 	function togglePin(key: string) {
 		const next = togglePinnedSlice(visibleKeys, pinned, key);
 		if (next === pinned) return;
@@ -349,11 +401,14 @@ pins it together with its legend item.
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && (pinned !== null || focusedSlice !== null)) {
-			const hadPin = pinned !== null;
-			pinned = null;
-			focusedSlice = null;
-			if (hadPin) statusAnnouncement = t('chart.sliceUnpinnedStatus');
+		if (event.key === 'Escape') {
+			if (scrubbedIndex !== null) scrubbedIndex = null;
+			if (pinned !== null || focusedSlice !== null) {
+				const hadPin = pinned !== null;
+				pinned = null;
+				focusedSlice = null;
+				if (hadPin) statusAnnouncement = t('chart.sliceUnpinnedStatus');
+			}
 		}
 	}
 
@@ -370,15 +425,36 @@ pins it together with its legend item.
 		const clearHover = () => {
 			hoveredSlice = null;
 		};
+		const clearScrub = () => {
+			if (scrubbedIndex !== null) scrubbedIndex = null;
+		};
 		node.addEventListener('pointerleave', clearHover);
-		return () => node.removeEventListener('pointerleave', clearHover);
+		node.addEventListener('pointermove', clearScrub);
+		return () => {
+			node.removeEventListener('pointerleave', clearHover);
+			node.removeEventListener('pointermove', clearScrub);
+		};
 	});
 </script>
 
 <svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
-<div bind:this={rootRef} class={className}>
-	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
+<div bind:this={rootRef} class={cn('relative', className)}>
+	<span class="sr-only" role="status" aria-live="polite">{liveStatus}</span>
+	{#if days.length > 1}
+		<div
+			role="slider"
+			tabindex="0"
+			aria-label={label}
+			aria-valuemin={0}
+			aria-valuemax={days.length - 1}
+			aria-valuenow={scrubbedIndex ?? days.length - 1}
+			aria-valuetext={scrubAnnouncement || undefined}
+			onkeydown={handleScrubKeydown}
+			onblur={() => (scrubbedIndex = null)}
+			class="pointer-events-none absolute inset-0 z-10 rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+		></div>
+	{/if}
 	<LineChart
 		bind:context
 		data={days}
@@ -386,7 +462,7 @@ pins it together with its legend item.
 		series={drawn}
 		tooltipContext={{ mode: 'bisect-x' }}
 		{yDomain}
-		padding={{ left: 28, right: 60, bottom: 24, top: 8 }}
+		padding={{ left: 28, right: 64, bottom: 24, top: 8 }}
 		motion="none"
 		grid={{ x: false, y: true }}
 		rule={false}
@@ -402,7 +478,7 @@ pins it together with its legend item.
 				placement: 'right',
 				format: formatY,
 				tickLength: 0,
-				tickLabelProps: { textAnchor: 'end', dx: 48 }
+				tickLabelProps: { textAnchor: 'end', dx: 56 }
 			},
 			grid: { class: '[&_line]:stroke-chart-grid' }
 		}}
