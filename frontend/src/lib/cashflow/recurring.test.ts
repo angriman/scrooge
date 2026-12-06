@@ -431,4 +431,17 @@ describe('Recurring.svelte rendering and layout', () => {
 		expect(pageSource).toContain('showOwner={data.session.people.length > 1 && !owner}');
 		expect(whoPaidSource).toContain('class="flex flex-col"');
 	});
+
+	it('includes category in the transactions link when present and omits it when null', () => {
+		const { body } = render(RecurringCard, {
+			props: { recurring: makeList(), transactions }
+		});
+
+		expect(body).toContain(
+			'href="/transactions?merchant=Streamio&amp;account=Migros&amp;owner=Anna&amp;category=Digital+subscriptions"'
+		);
+		expect(body).toContain(
+			'href="/transactions?merchant=Cloud+Vault&amp;account=Migros&amp;owner=Anna"'
+		);
+	});
 });

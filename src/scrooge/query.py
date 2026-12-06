@@ -789,27 +789,30 @@ def recurrences(rows: Iterable[Row]) -> tuple[Recurrence, ...]:
     """The groups of rows that come back at a steady pace.
 
     Rows go together when they are of the same person and account, the same counterparty (or
-    description, without one) and the same direction; such groups of different accounts are then
-    one when together they keep the pace (`_joined`). Most visits must stay close to the middle
-    amount with consistent spacing across the full visit history — tighter still for
-    discretionary categories (restaurants, groceries, retail) and two-visit yearly candidates —
-    so irregular visits with a cherry-picked subset are never flagged. Only money in and out
-    (`_PAID`) is a payment: trades, fees, dividends and moves between one's own accounts are
-    never recurring.
+    description, without one), the same category and the same direction; such groups of different
+    accounts are then one when together they keep the pace (`_joined`). Most visits must stay
+    close to the middle amount with consistent spacing across the full visit history — tighter
+    still for discretionary categories (restaurants, groceries, retail) and two-visit yearly
+    candidates — so irregular visits with a cherry-picked subset are never flagged. Grouping by
+    category keeps a steady subscription or insurance premium separate from irregular one-off
+    bills to the same payee (e.g. health insurance premiums vs. doctor deductibles). Only money
+    in and out (`_PAID`) is a payment: trades, fees, dividends and moves between one's own
+    accounts are never recurring.
     """
-    groups: dict[tuple[str, str, str, bool], list[Row]] = {}
+    groups: dict[tuple[str, str, str, str | None, bool], list[Row]] = {}
     through: dict[tuple[str, str], date] = {}
     for row in rows:
         whose = (row.owner, row.account)
         through[whose] = max(through.get(whose, row.date), row.date)
         name = (row.counterparty or row.description).strip().casefold()
         if name and row.kind in _PAID:
-            groups.setdefault((row.owner, row.account, name, row.amount > 0), []).append(row)
-    by_payee: dict[tuple[str, str, bool], list[Recurrence]] = {}
-    for (owner, account, payee, incoming), listed in groups.items():
+            key = (row.owner, row.account, name, row.category, row.amount > 0)
+            groups.setdefault(key, []).append(row)
+    by_payee: dict[tuple[str, str, str | None, bool], list[Recurrence]] = {}
+    for (owner, account, payee, category, incoming), listed in groups.items():
         group = _group(owner, account, listed, through[owner, account])
         if group is not None:
-            by_payee.setdefault((owner, payee, incoming), []).append(group)
+            by_payee.setdefault((owner, payee, category, incoming), []).append(group)
     return tuple(each for found in by_payee.values() for each in _joined(found))
 
 
