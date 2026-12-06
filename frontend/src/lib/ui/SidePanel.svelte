@@ -28,8 +28,8 @@ phone. Controlled by the caller (typically from a URL query parameter via `lib/v
 		meta?: Snippet;
 		/** Called when the user closes the panel (Escape or the close button). */
 		onclose: () => void;
-		/** Element to return focus to when the panel closes (e.g. the active row). */
-		returnFocus?: () => HTMLElement | null | undefined;
+		/** Element to return focus to when the panel closes (e.g. the active row or chart node). */
+		returnFocus?: () => HTMLElement | SVGElement | null | undefined;
 		children: Snippet;
 		class?: string;
 	}

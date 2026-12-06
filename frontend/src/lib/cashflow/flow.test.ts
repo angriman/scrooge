@@ -16,6 +16,7 @@ import {
 	flowLabelPlacement,
 	flowLinkFocusId,
 	flowNodeHitBoxes,
+	flowNodeTarget,
 	flowScrollCueState,
 	placeFlowTooltip,
 	resolveFlowHighlight,
@@ -1132,7 +1133,33 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 });
 
 describe('Cash Flow reactive component guards', () => {
-	it('re-keys LayerChart Sankey on graph changes and keeps interactive a11y & export contracts', () => {
+	it('maps single-category Sankey nodes to their SidePanel target side and ignores merged nodes', () => {
+		expect(flowNodeTarget({ category: 'Salary', role: 'income' })).toEqual({
+			category: 'Salary',
+			side: 'income'
+		});
+		expect(flowNodeTarget({ category: 'Trading', role: 'loss' })).toEqual({
+			category: 'Trading',
+			side: 'income'
+		});
+		expect(flowNodeTarget({ category: 'Home', role: 'expense' })).toEqual({
+			category: 'Home',
+			side: 'expenses'
+		});
+		expect(flowNodeTarget({ category: 'Gifts', role: 'refunds' })).toEqual({
+			category: 'Gifts',
+			side: 'expenses'
+		});
+		expect(flowNodeTarget({ category: null, role: 'expense' })).toBeNull();
+		expect(flowNodeTarget({ category: null, role: 'saved' })).toBeNull();
+		expect(flowNodeTarget({ category: null, role: 'drawn' })).toBeNull();
+		expect(flowNodeTarget({ category: null, role: 'paidBack' })).toBeNull();
+		expect(flowNodeTarget({ category: null, role: 'hub' })).toBeNull();
+		expect(flowNodeTarget(null)).toBeNull();
+		expect(flowNodeTarget(undefined)).toBeNull();
+	});
+
+	it('re-keys LayerChart Sankey on graph changes and keeps SidePanel, a11y & export contracts', () => {
 		const source = readFileSync(new URL('./Flow.svelte', import.meta.url), 'utf8');
 		expect(source).toContain('{#key graph}');
 		expect(source).toContain('`${link.source.id}->${link.target.id}`');
@@ -1142,9 +1169,16 @@ describe('Cash Flow reactive component guards', () => {
 		expect(source).toContain('pinnedId = null;');
 		expect(source).toContain('focusedId = null;');
 		expect(source).toContain('sankeyLayout = null;');
-		expect(source).toContain('aria-pressed={href ? undefined : pinnedId === node.id}');
-		expect(source).toContain("this={href ? 'a' : 'g'}");
+		expect(source).toContain('role="button"');
+		expect(source).toContain("aria-haspopup={target ? 'dialog' : undefined}");
+		expect(source).toContain('aria-expanded={target ? isExpanded : undefined}');
+		expect(source).toContain('aria-pressed={target ? undefined : pinnedId === node.id}');
+		expect(source).toContain("data-sidepanel-trigger={target ? 'true' : undefined}");
+		expect(source).toContain("data-sidepanel-trigger={bandTarget ? 'true' : undefined}");
+		expect(source).toContain('use:registerNode={node.id}');
 		expect(source).toContain('onclick={() => activateBand(focusId)}');
+		expect(source).toContain('openTarget(id)');
+		expect(source).not.toContain('goto(');
 		expect(source).toContain('aria-live="polite"');
 		expect(source).toContain("event.key === 'Escape'");
 		expect(source).toContain('<Amount value={activeDetail.amount} currency={report.currency}');

@@ -214,11 +214,15 @@ class ContextView:
     name: str
     errors: tuple[str, ...]
     side: str | None = None  # optional `expenses` or `income` for dual-side categories
+    first: date | None = None
+    last: date | None = None
+    sort: str = context.DEFAULT_SORT
 
 
 def context_view(params: Mapping[str, str]) -> ContextView:
-    """`owner`, `currency` (euros when left out), optional `side` (`expenses` or `income`), and
-    exactly one of `category`, `merchant` and `account`, which says what the context is of."""
+    """`owner`, `currency` (euros when left out), optional `side` (`expenses` or `income`),
+    optional `from`/`to` range bounds, optional `sort` (`latest` or `largest`), and exactly one
+    of `category`, `merchant` and `account`, which says what the context is of."""
     errors: list[str] = []
     currency = _currency(params, errors)
     given = [(kind, name) for kind in context.KINDS if (name := _text(params, kind))]
@@ -231,7 +235,21 @@ def context_view(params: Mapping[str, str]) -> ContextView:
         if side not in categories.SIDES:
             errors.append(f"'{side}' is not {' or '.join(categories.SIDES)}.")
             side = None
-    return ContextView(_text(params, "owner"), currency, kind, name, tuple(errors), side)
+    first = _day(params, "from", 0, errors)
+    last = _day(params, "to", 1, errors)
+    if first is not None and last is not None and first > last:
+        errors.append("'from' must not be after 'to'.")
+        first, last = None, None
+    sort = context.DEFAULT_SORT
+    sort_raw = _text(params, "sort")
+    if sort_raw is not None:
+        sort = sort_raw.lower()
+        if sort not in context.SORTS:
+            errors.append(f"'{sort}' is not {' or '.join(context.SORTS)}.")
+            sort = context.DEFAULT_SORT
+    return ContextView(
+        _text(params, "owner"), currency, kind, name, tuple(errors), side, first, last, sort
+    )
 
 
 def _currency(params: Mapping[str, str], errors: list[str]) -> str:

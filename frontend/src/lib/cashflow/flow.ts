@@ -4,6 +4,7 @@
 import { incomeGroupName } from '#lib/design/data.js';
 import { approximate, difference, negate, percentOf, sum } from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
+import type { DetailSide } from '#lib/transactions/detail.js';
 import type { Amount, CashFlowReport } from '#lib/types.js';
 import { GROUPS, incomeColor, OTHERS, PAID_BACK, spendingPartName } from './names.js';
 
@@ -377,6 +378,23 @@ export function flowLabelPlacement(node: {
 /** Map a Sankey link to the outer node ID it represents (left source or right target). */
 export function flowLinkFocusId(sourceId: string, targetId: string): string {
 	return targetId === FLOW_IN ? sourceId : targetId;
+}
+
+export interface FlowNodeTarget {
+	category: string;
+	side: DetailSide;
+}
+
+/** Resolve the SidePanel category and side for a single-category Sankey node, or null for
+ * merged/non-category nodes (`Others` with multiple categories, `Saved`, `From savings`,
+ * `Paid back`, `Came in`). */
+export function flowNodeTarget(
+	detail: Pick<FlowNodeDetail, 'category' | 'role'> | null | undefined
+): FlowNodeTarget | null {
+	if (!detail?.category) return null;
+	const side: DetailSide =
+		detail.role === 'income' || detail.role === 'loss' ? 'income' : 'expenses';
+	return { category: detail.category, side };
 }
 
 /** Resolve which nodes and links stay highlighted for a given active node ID. */

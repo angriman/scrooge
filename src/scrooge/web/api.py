@@ -2410,6 +2410,9 @@ def _transactions_context(request: Request) -> Response:
                     owner=asked.owner,
                     currency=asked.currency,
                     side=asked.side,
+                    first=asked.first,
+                    last=asked.last,
+                    sort=asked.sort,
                 ),
                 empty,
             )

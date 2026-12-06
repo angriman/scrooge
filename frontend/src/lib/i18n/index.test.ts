@@ -655,6 +655,38 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes range-scoped SidePanel subcategories, sort switcher, and Sankey detail hints in EN and IT', () => {
+		setLanguage('en');
+		expect(t('cashflow.flowClickToOpen')).toBe('Click to see details');
+		expect(t('cashflow.flowTapToOpen')).toBe('Tap again to see details');
+		expect(t('transactions.subcategoriesTitle')).toBe('Subcategories');
+		expect(t('transactions.periodTransactionsTitle', { period: '2025' })).toBe(
+			'Transactions · 2025'
+		);
+		expect(t('transactions.periodTransactionsEmpty')).toBe('No transactions in this period.');
+		expect(t('transactions.sortLargest')).toBe('Largest');
+		expect(t('transactions.sortLatest')).toBe('Latest');
+		expect(t('transactions.seeAllInTransactions')).toBe('See all in Transactions');
+		expect(t('transactions.seeAllInTransactionsCount', { count: 25 })).toBe(
+			'See all 25 in Transactions'
+		);
+
+		setLanguage('it');
+		expect(t('cashflow.flowClickToOpen')).toBe('Clicca per vedere i dettagli');
+		expect(t('cashflow.flowTapToOpen')).toBe('Tocca di nuovo per vedere i dettagli');
+		expect(t('transactions.subcategoriesTitle')).toBe('Sottocategorie');
+		expect(t('transactions.periodTransactionsTitle', { period: '2025' })).toBe('Movimenti · 2025');
+		expect(t('transactions.periodTransactionsEmpty')).toBe('Nessun movimento in questo periodo.');
+		expect(t('transactions.sortLargest')).toBe('Maggiori');
+		expect(t('transactions.sortLatest')).toBe('Recenti');
+		expect(t('transactions.seeAllInTransactions')).toBe('Vedi tutti in Movimenti');
+		expect(t('transactions.seeAllInTransactionsCount', { count: 25 })).toBe(
+			'Vedi tutti i 25 in Movimenti'
+		);
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

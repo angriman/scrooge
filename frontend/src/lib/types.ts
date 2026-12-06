@@ -1215,9 +1215,34 @@ export interface Recurring {
 	errors: string[];
 }
 
-/** One category, merchant or account over the last two years (`/api/transactions/context`). */
+export type ContextSort = 'latest' | 'largest';
+
+/** Period totals and comparisons for a range-scoped `/api/transactions/context` response. */
+export interface ContextPeriod {
+	first: Day;
+	last: Day;
+	total: Amount;
+	count: number;
+	monthly: Amount;
+	/** Median of the 12 months preceding `first`; null when not all known. */
+	usual: Amount | null;
+	/** Same date span a year earlier; null when not all known. */
+	year_before: Amount | null;
+}
+
+/** One subcategory (leaf) breakdown entry inside a range-scoped parent category context. */
+export interface ContextLeaf {
+	key: string;
+	name: string;
+	count: number;
+	amount: Amount;
+}
+
+/** One category, merchant or account over time (`/api/transactions/context`). */
 export interface TransactionsContext {
 	kind: 'category' | 'merchant' | 'account';
+	/** Canonical category key when `kind === 'category'`; null otherwise. */
+	key?: string | null;
 	name: string;
 	currency: string;
 	/** The amounts are money earned (a category of income), not money spent. */
@@ -1225,22 +1250,31 @@ export interface TransactionsContext {
 	/** The amounts are an account's net flow: money moved in less money moved out, not what
 	 * the money earned or cost (dividends, interest, fees); above nothing, money put aside. */
 	net: boolean;
-	/** Two years of months up to the one of `through`, oldest first; none when nothing is
-	 * committed or a rate is missing. */
+	/** True when this category key exists on both expenses and income (excluding investing). */
+	dual_side?: boolean;
+	/** Resolved active period bounds when range-scoped; null when unscoped. */
+	range_first?: Day | null;
+	range_last?: Day | null;
+	/** Period summary when range-scoped for a category or merchant; null when unscoped. */
+	period?: ContextPeriod | null;
+	/** Period-scoped subcategories for a parent category; null when empty or self-leaf only. */
+	leaves?: ContextLeaf[] | null;
+	/** Monthly history bars (24 months, or covering the selected span), oldest first; none when
+	 * nothing is committed or a rate is missing. */
 	months: { month: string; amount: Amount }[];
 	/** The median of the twelve months before the last; null when they are not all known. */
 	usual: Amount | null;
 	this_month: Amount | null;
 	through: Day | null;
-	/** The last month is not over in the statements committed. */
+	/** The last month shown is not over in the statements committed. */
 	partial: boolean;
-	/** For a category: where most was spent (or earned from) over those months. */
+	/** For a category: where most was spent (or earned from) over the chart window or period. */
 	merchants: { name: string; amount: Amount; count: number }[] | null;
 	/** For an account: what it holds now. */
 	balance: Amount | null;
-	/** For a merchant: latest committed transactions matching the active scope, newest first. */
+	/** Matching committed transactions for a merchant, or for a range-scoped category. */
 	transactions?: Transaction[] | null;
-	/** For a merchant: total committed transactions matching the active scope. */
+	/** Total matching committed transactions in the active scope. */
 	total_transactions?: number | null;
 	errors: string[];
 }

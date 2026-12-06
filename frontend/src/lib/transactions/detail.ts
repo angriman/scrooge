@@ -9,19 +9,33 @@ export interface DetailTarget {
 	name: string;
 }
 
-export interface OriginCategory {
+export interface DrillOrigin {
 	raw: string;
 	name: string;
 	side: DetailSide | null;
 }
 
 export interface DrillState {
-	origin: OriginCategory | null;
-	merchantRaw: string | null;
+	/** Ancestor categories stacked oldest-first so multi-level drill (`Parent -> Leaf -> Merchant`)
+	 * steps back cleanly one level at a time. */
+	trail: readonly DrillOrigin[];
+	/** Raw detail being transitioned away from while async `goto` settles. */
+	fromRaw: string | null;
+	/** Raw detail we are navigating to or currently viewing. */
+	targetRaw: string | null;
+	/** Side associated with `targetRaw`. */
+	targetSide: DetailSide | null;
+	/** True once URL `raw` has caught up to `targetRaw`. */
 	entered: boolean;
 }
 
-export const EMPTY_DRILL: DrillState = { origin: null, merchantRaw: null, entered: false };
+export const EMPTY_DRILL: DrillState = {
+	trail: [],
+	fromRaw: null,
+	targetRaw: null,
+	targetSide: null,
+	entered: false
+};
 
 /** Encode a category or merchant target for the `detail` query parameter. */
 export function formatDetail(kind: DetailKind, name: string): string {
@@ -39,36 +53,60 @@ export function parseDetail(raw: string | null): DetailTarget | null {
 	return { kind, name };
 }
 
-/** Record the originating category when drilling from a Category SidePanel into one of its top
- * merchants so the panel can offer a one-click back link. */
-export function drillIntoMerchant(
-	categoryRaw: string,
-	categoryName: string,
-	merchantName: string,
-	side: DetailSide | null
+/** Push the current category onto the drill stack before switching to a subcategory leaf or
+ * top merchant inside the SidePanel. */
+export function drillDown(
+	state: DrillState,
+	origin: DrillOrigin,
+	nextKind: DetailKind,
+	nextName: string,
+	nextSide: DetailSide | null
 ): DrillState {
 	return {
-		origin: { raw: categoryRaw, name: categoryName, side },
-		merchantRaw: formatDetail('merchant', merchantName),
+		trail: [...state.trail, origin],
+		fromRaw: origin.raw,
+		targetRaw: formatDetail(nextKind, nextName),
+		targetSide: nextSide,
 		entered: false
 	};
 }
 
-/** Synchronize drill-down origin with the active `raw` URL parameter and `side`: keeps the origin
- * while navigating into and viewing the drilled merchant, and clears it on close or any external
- * switch. */
+/** Pop one level from the drill stack when returning to the parent category. */
+export function popDrill(
+	state: DrillState,
+	currentRaw: string | null
+): { origin: DrillOrigin | null; next: DrillState } {
+	if (!state.trail.length) return { origin: null, next: EMPTY_DRILL };
+	const origin = state.trail[state.trail.length - 1];
+	const remaining = state.trail.slice(0, -1);
+	if (!remaining.length) return { origin, next: EMPTY_DRILL };
+	return {
+		origin,
+		next: {
+			trail: remaining,
+			fromRaw: currentRaw,
+			targetRaw: origin.raw,
+			targetSide: origin.side,
+			entered: false
+		}
+	};
+}
+
+/** Synchronize drill stack with the active `raw` URL parameter and `side`: keeps the stack while
+ * navigating to and viewing the drilled target, and clears it on close, side mismatch, or any
+ * external open. */
 export function syncDrillState(
 	state: DrillState,
 	raw: string | null,
 	side: DetailSide | null
 ): DrillState {
-	if (!state.origin || !raw) return EMPTY_DRILL;
-	if (raw === state.merchantRaw) {
-		if (side !== null && state.origin.side !== null && side !== state.origin.side) {
+	if (!state.trail.length || !raw) return EMPTY_DRILL;
+	if (raw === state.targetRaw) {
+		if (side !== null && state.targetSide !== null && side !== state.targetSide) {
 			return EMPTY_DRILL;
 		}
-		return state.entered ? state : { ...state, entered: true };
+		return state.entered ? state : { ...state, fromRaw: null, entered: true };
 	}
-	if (!state.entered && raw === state.origin.raw) return state;
+	if (!state.entered && state.fromRaw !== null && raw === state.fromRaw) return state;
 	return EMPTY_DRILL;
 }

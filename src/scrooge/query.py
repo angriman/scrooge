@@ -530,7 +530,7 @@ def run(conn: sqlite3.Connection, wanted: Filter) -> Result:
     found = _fetch_rows(conn, wanted, resolved_accounts, column)
     rows = _hydrate_rows(found, wanted.text.casefold())
     if wanted.merchant is not None:
-        rows = _spent_at(conn, wanted.merchant, wanted.owner, rows)
+        rows = _spent_at(conn, wanted.merchant, wanted.owner, rows, direction=wanted.direction)
     totals, by_year, by_month = _all_sums(rows, wanted.booking)
     return Result(rows, totals=totals, by_year=by_year, by_month=by_month)
 
@@ -557,15 +557,29 @@ def check_names(conn: sqlite3.Connection, wanted: Filter) -> None:
 
 
 def _spent_at(
-    conn: sqlite3.Connection, name: str, owner: str | None, rows: tuple[Row, ...]
+    conn: sqlite3.Connection,
+    name: str,
+    owner: str | None,
+    rows: tuple[Row, ...],
+    *,
+    direction: str = "",
 ) -> tuple[Row, ...]:
-    """The `rows` the cash flow counts as money spent at the merchant `name`, of `owner` or of
-    everyone: their total is then the figure the cash flow shows for it."""
-    from scrooge import cashflow, spending  # noqa: PLC0415  # cashflow imports query
+    """The `rows` the cash flow counts as money spent at (or, when `direction == 'in'`, earned
+    from) the merchant `name`, of `owner` or of everyone."""
+    from scrooge import cashflow, income, spending  # noqa: PLC0415  # cashflow imports query
 
     at = spending.spent_at(name)
-    spent = {row.id for row in cashflow.counted(conn, owner) if at(row)}
-    return tuple(row for row in rows if row.id in spent)
+    folded = " ".join(name.split()).casefold()
+
+    def matches(row: cashflow.Counted) -> bool:
+        if at(row):
+            return True
+        return direction == "in" and (
+            income.is_income(row) and spending.merchant(row).casefold() == folded
+        )
+
+    matched = {row.id for row in cashflow.counted(conn, owner) if matches(row)}
+    return tuple(row for row in rows if row.id in matched)
 
 
 _SumAcc = tuple[int, Decimal, Decimal, Decimal, Decimal, Decimal, int]
