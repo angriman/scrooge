@@ -626,6 +626,17 @@ def _has_category_context(row: query.Row) -> bool:
     return top != categories.GROUP_INVESTMENTS or row.category == categories.TRADING
 
 
+def transaction_total(found: query.Sum) -> JSON:
+    """One currency's total for the transactions list, with inflows and outflows apart."""
+    return {
+        "currency": found.currency,
+        "count": found.count,
+        "total": number(found.total),
+        "money_in": number(found.money_in),
+        "money_out": number(found.money_out),
+    }
+
+
 def transaction(
     row: query.Row,
     every: str | None,

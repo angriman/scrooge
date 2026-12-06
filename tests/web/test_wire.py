@@ -115,3 +115,21 @@ def test_position_and_holding_wire_include_cost_source_date_and_note() -> None:
     assert wired_pos["cost_source"] == "manual"
     assert wired_pos["cost_date"] == "2025-06-01"
     assert wired_pos["cost_note"] == "opening lot"
+
+
+def test_transaction_total_serializes_exact_in_out_and_net() -> None:
+    found = query.Sum(
+        "",
+        "CHF",
+        5,
+        Decimal("20.05"),
+        money_in=Decimal("1500.25"),
+        money_out=Decimal("-1480.20"),
+    )
+    assert wire.transaction_total(found) == {
+        "currency": "CHF",
+        "count": 5,
+        "total": "20.05",
+        "money_in": "1500.25",
+        "money_out": "-1480.20",
+    }

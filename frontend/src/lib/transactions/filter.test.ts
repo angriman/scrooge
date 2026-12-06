@@ -1,14 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
+import Filters from './Filters.svelte';
 import {
 	FIELDS,
 	accountsName,
 	dimension,
+	directionName,
+	directionOptions,
 	filtered,
 	kindName,
 	periodName,
 	periods
 } from './filter.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const at = (search: string) => {
 	const url = new URL(`http://x/transactions${search}`);
@@ -78,13 +86,72 @@ describe('the filter of the transactions page', () => {
 
 	it('translates period, kind and account labels into Italian', () => {
 		setLanguage('it');
-		try {
-			expect(periodName('2026-10', '2026-10', '2026-11-23')).toBe('Mese scorso');
-			expect(kindName('internal')).toBe('Tra propri conti');
-			expect(kindName('dividend,interest,tax')).toBe('Dividendi, Interessi, Ritenute');
-			expect(accountsName('broker')).toBe('Conti broker');
-		} finally {
-			setLanguage('en');
-		}
+		expect(periodName('2026-10', '2026-10', '2026-11-23')).toBe('Mese scorso');
+		expect(kindName('internal')).toBe('Tra propri conti');
+		expect(kindName('dividend,interest,tax')).toBe('Dividendi, Interessi, Ritenute');
+		expect(accountsName('broker')).toBe('Conti broker');
+	});
+
+	it('includes direction in FIELDS, filtered(), options, and localized chip rendering', () => {
+		expect(FIELDS).toContain('direction');
+		expect(filtered(at('?direction=in'))).toBe(true);
+		expect(filtered(at('?direction=out'))).toBe(true);
+		// Dimension context stays intact when direction is combined with an account filter.
+		expect(dimension(at('?account=Swisscard&direction=out'))).toEqual({
+			name: 'account',
+			value: 'Swisscard'
+		});
+
+		expect(directionOptions()).toEqual([
+			{ value: 'in', label: 'Money in' },
+			{ value: 'out', label: 'Money out' }
+		]);
+		expect(directionName('in')).toBe('Money in');
+		expect(directionName('OUT')).toBe('Money out');
+		expect(directionName('other')).toBe('other');
+
+		const baseProps = {
+			accounts: ['Swisscard'],
+			categories: [],
+			kinds: ['expense', 'income'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		// Unset chip renders Money even in single-account workspaces (where Account chip hides).
+		const unsetEn = render(Filters, { props: { ...baseProps, values: {} } }).body;
+		expect(unsetEn).toContain('Money');
+		expect(unsetEn).not.toContain('>Account<');
+
+		const activeEn = render(Filters, {
+			props: { ...baseProps, values: { direction: 'out' } }
+		}).body;
+		expect(activeEn).toContain('Money out');
+		expect(activeEn).toContain('Clear money');
+
+		setLanguage('it');
+		expect(directionOptions()).toEqual([
+			{ value: 'in', label: 'In entrata' },
+			{ value: 'out', label: 'In uscita' }
+		]);
+		expect(directionName('in')).toBe('In entrata');
+		expect(directionName('out')).toBe('In uscita');
+
+		const unsetIt = render(Filters, { props: { ...baseProps, values: {} } }).body;
+		expect(unsetIt).toContain('Direzione');
+
+		const activeIt = render(Filters, {
+			props: { ...baseProps, values: { direction: 'in' } }
+		}).body;
+		expect(activeIt).toContain('In entrata');
+		expect(activeIt).toContain('Cancella filtro direzione');
 	});
 });

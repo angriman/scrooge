@@ -14,7 +14,9 @@ NOT_A_DAY = "is not a day, a month or a year like 2025-05-17 or 2025-05."
 
 def test_nothing_asked_is_the_empty_filter() -> None:
     assert forms.transactions_filter({}) == forms.Parsed(Filter(), ())
-    blank = dict.fromkeys(["from", "to", "owner", "account", "category", "kind", "min"], " ")
+    blank = dict.fromkeys(
+        ["from", "to", "owner", "account", "category", "kind", "direction", "min"], " "
+    )
     assert forms.transactions_filter(blank) == forms.Parsed(Filter(), ())
 
 
@@ -27,6 +29,7 @@ def test_every_field_is_read() -> None:
         "account": "Migros",
         "category": categories.EATING_OUT,
         "kind": "expense",
+        "direction": "out",
         "min": "10",
         "max": "1'250.50",
         "text": " konsum ",
@@ -45,9 +48,24 @@ def test_every_field_is_read() -> None:
             at_most=Decimal("1250.50"),
             text="konsum",
             merchant="Trattoria Ölberg",
+            direction="out",
         ),
         (),
     )
+
+
+def test_direction_is_normalized_and_validated() -> None:
+    assert forms.transactions_filter({"direction": "in"}) == forms.Parsed(
+        Filter(direction="in"), ()
+    )
+    assert forms.transactions_filter({"direction": " IN "}) == forms.Parsed(
+        Filter(direction="in"), ()
+    )
+    assert forms.transactions_filter({"direction": "out"}) == forms.Parsed(
+        Filter(direction="out"), ()
+    )
+    refused = forms.transactions_filter({"direction": "both"})
+    assert refused == forms.Parsed(Filter(), ("'both' is not in or out.",))
 
 
 def test_several_kinds_are_read_apart_by_commas() -> None:

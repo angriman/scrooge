@@ -30,6 +30,10 @@ class QueryError(Exception):
     """A filter names an owner, an account or a category the database does not have."""
 
 
+# The directions a filter can narrow to: inflows (`amount > 0`) or outflows (`amount < 0`).
+DIRECTIONS: tuple[str, ...] = ("in", "out")
+
+
 @dataclass(frozen=True, slots=True)
 class Filter:
     """What to look for; every field left alone matches everything.
@@ -42,7 +46,8 @@ class Filter:
     them in groups). `text` is looked for in the counterparty and the description, ignoring case.
     `merchant` is who was paid as the cash flow names them (`merchant`), ignoring case, and
     keeps only what the cash flow counts as spent there: no income, transfer, trade or money
-    paid back.
+    paid back. `direction` keeps only inflows (`"in"`, `amount > 0`) or outflows (`"out"`,
+    `amount < 0`).
     """
 
     first: date | None = None
@@ -58,6 +63,12 @@ class Filter:
     text: str = ""
     merchant: str | None = None
     account_kinds: tuple[str, ...] = ()
+    direction: str = ""
+
+    def __post_init__(self) -> None:
+        if self.direction not in ("", *DIRECTIONS):
+            msg = f"direction must be one of {DIRECTIONS} or ''"
+            raise ValueError(msg)
 
 
 # The kinds of account a filter can be cut to, by the name the address gives them: a broker's
@@ -113,6 +124,8 @@ class Sum:
     currency: str
     count: int
     total: Decimal
+    money_in: Decimal = Decimal(0)
+    money_out: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +407,8 @@ def _fetch_rows(
         ),
         ("abs(t.amount_nano) >= ?", None if wanted.at_least is None else to_nano(wanted.at_least)),
         ("abs(t.amount_nano) <= ?", None if wanted.at_most is None else to_nano(wanted.at_most)),
+        ("t.amount_nano > ?", 0 if wanted.direction == "in" else None),
+        ("t.amount_nano < ?", 0 if wanted.direction == "out" else None),
     ]
     used = [(sql, value) for sql, value in conditions if value is not None]
     where = " AND ".join(
@@ -514,24 +529,35 @@ def _spent_at(
     return tuple(row for row in rows if row.id in spent)
 
 
+_SumAcc = tuple[int, Decimal, Decimal, Decimal]
+_ZERO_SUM: _SumAcc = (0, Decimal(0), Decimal(0), Decimal(0))
+
+
+def _add_sum(acc: _SumAcc, amt: Decimal) -> _SumAcc:
+    count, total, money_in, money_out = acc
+    return (
+        count + 1,
+        total + amt,
+        money_in + amt if amt > 0 else money_in,
+        money_out + amt if amt < 0 else money_out,
+    )
+
+
 def _all_sums(
     rows: Sequence[Row], booking: bool
 ) -> tuple[tuple[Sum, ...], tuple[Sum, ...], tuple[Sum, ...]]:
     """Compute `(totals, by_year, by_month)` in a single pass."""
-    totals: dict[str, tuple[int, Decimal]] = {}
-    years: dict[tuple[int, str], tuple[int, Decimal]] = {}
-    months: dict[tuple[int, int, str], tuple[int, Decimal]] = {}
+    totals: dict[str, _SumAcc] = {}
+    years: dict[tuple[int, str], _SumAcc] = {}
+    months: dict[tuple[int, int, str], _SumAcc] = {}
     for row in rows:
         on = row.booking_date if booking else row.date
         ccy, amt = row.currency, row.amount
-        tc, tt = totals.get(ccy, (0, Decimal(0)))
-        totals[ccy] = (tc + 1, tt + amt)
+        totals[ccy] = _add_sum(totals.get(ccy, _ZERO_SUM), amt)
         yk = (on.year, ccy)
-        yc, yt = years.get(yk, (0, Decimal(0)))
-        years[yk] = (yc + 1, yt + amt)
+        years[yk] = _add_sum(years.get(yk, _ZERO_SUM), amt)
         mk = (on.year, on.month, ccy)
-        mc, mt = months.get(mk, (0, Decimal(0)))
-        months[mk] = (mc + 1, mt + amt)
+        months[mk] = _add_sum(months.get(mk, _ZERO_SUM), amt)
     return (
         tuple(Sum("", ccy, *totals[ccy]) for ccy in sorted(totals)),
         tuple(Sum(f"{y:04d}", ccy, *years[y, ccy]) for y, ccy in sorted(years)),

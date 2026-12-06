@@ -12,7 +12,15 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	import { cn } from '#lib/ui/cn.js';
 	import FilterChip from './FilterChip.svelte';
 	import MerchantPicker from './MerchantPicker.svelte';
-	import { accountKindOptions, accountsName, kindName, periodName, periods } from './filter.js';
+	import {
+		accountKindOptions,
+		accountsName,
+		directionName,
+		directionOptions,
+		kindName,
+		periodName,
+		periods
+	} from './filter.js';
 
 	type Changes = Record<string, string | null>;
 
@@ -92,6 +100,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		return high ? t('transactions.amountUpTo', { high }) : null;
 	});
 	const accountKinds = $derived(accountKindOptions());
+	const directions = $derived(directionOptions());
 
 	const option =
 		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink hover:bg-brand-soft sm:min-h-0 sm:py-1.5';
@@ -364,6 +373,16 @@ for each other field. Every change goes in the address, so a filter can be kept 
 					'kind',
 					close
 				)}
+			{/snippet}
+		</FilterChip>
+
+		<FilterChip
+			label={t('transactions.chipDirection')}
+			value={values.direction ? directionName(values.direction) : null}
+			onclear={() => onchange({ direction: null })}
+		>
+			{#snippet children(close)}
+				{@render list(directions, values.direction?.toLowerCase(), 'direction', close)}
 			{/snippet}
 		</FilterChip>
 

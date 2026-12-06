@@ -447,6 +447,26 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions direction filter and summary In / Out / Net copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.chipDirection')).toBe('Money');
+		expect(t('transactions.directionIn')).toBe('Money in');
+		expect(t('transactions.directionOut')).toBe('Money out');
+		expect(t('transactions.summaryIn')).toBe('In');
+		expect(t('transactions.summaryOut')).toBe('Out');
+		expect(t('transactions.summaryNet')).toBe('Net');
+
+		setLanguage('it');
+		expect(t('transactions.chipDirection')).toBe('Direzione');
+		expect(t('transactions.directionIn')).toBe('In entrata');
+		expect(t('transactions.directionOut')).toBe('In uscita');
+		expect(t('transactions.summaryIn')).toBe('Entrate');
+		expect(t('transactions.summaryOut')).toBe('Uscite');
+		expect(t('transactions.summaryNet')).toBe('Netto');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
