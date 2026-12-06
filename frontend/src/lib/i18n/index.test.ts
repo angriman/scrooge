@@ -291,6 +291,22 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('provides closed-account metadata and all-closed lead copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('accounts.closedOn', { date: '31 Dec 2025' })).toBe('Closed on 31 Dec 2025.');
+		expect(t('accounts.closedOnMeta', { date: '31 Dec 2025' })).toBe('Closed on 31 Dec 2025');
+		expect(t('accounts.allClosedOne')).toBe('1 closed account, none open.');
+		expect(t('accounts.allClosedMany', { count: 2 })).toBe('2 closed accounts, none open.');
+
+		setLanguage('it');
+		expect(t('accounts.closedOn', { date: '31 Dic 2025' })).toBe('Chiuso il 31 Dic 2025.');
+		expect(t('accounts.closedOnMeta', { date: '31 Dic 2025' })).toBe('Chiuso il 31 Dic 2025');
+		expect(t('accounts.allClosedOne')).toBe('1 conto chiuso, nessuno aperto.');
+		expect(t('accounts.allClosedMany', { count: 2 })).toBe('2 conti chiusi, nessuno aperto.');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

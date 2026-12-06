@@ -135,7 +135,11 @@ closing/reopening.
 					<tr class="border-t border-line">
 						<th scope="row" class="py-1.5 pr-4 text-left align-top font-normal text-ink-secondary">
 							{#if line.securities}
-								<a href={securitiesHref} class="text-brand hover:text-brand-hover">{line.label}</a>
+								<a
+									href={securitiesHref}
+									class="-my-1.5 inline-flex min-h-11 min-w-11 items-center text-brand hover:text-brand-hover sm:my-0 sm:min-h-0 sm:min-w-0"
+									>{line.label}</a
+								>
 							{:else}
 								{line.label}
 							{/if}

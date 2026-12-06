@@ -286,6 +286,8 @@ export const en = {
 	'accounts.unknownMany': '{count} accounts are not in it: their balances are not known.',
 	'accounts.closedOne': '1 closed account',
 	'accounts.closedMany': '{count} closed accounts',
+	'accounts.allClosedOne': '1 closed account, none open.',
+	'accounts.allClosedMany': '{count} closed accounts, none open.',
 	'accounts.confirmUncommit':
 		'Take back {filename}? It is staged again, and not counted until it is committed again.',
 	'accounts.confirmDiscardOne': 'Remove {filename}? Its 1 row goes with it.',
@@ -337,6 +339,7 @@ export const en = {
 	'accounts.takeBackAria': 'Take back {filename}',
 	'accounts.removeAria': 'Remove {filename}',
 	'accounts.closedOn': 'Closed on {date}.',
+	'accounts.closedOnMeta': 'Closed on {date}',
 	'accounts.reopen': 'Reopen',
 	'accounts.closedOnLabel': 'Closed on',
 	'accounts.closing': 'Closing…',
