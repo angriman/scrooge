@@ -241,3 +241,42 @@ def test_the_csv_filters_by_direction(client: TestClient) -> None:
     _, *out_lines = csv.reader(io.StringIO(out_resp.text))
     assert out_lines
     assert all(Decimal(line[4]) < 0 for line in out_lines)
+
+
+def test_the_csv_excludes_transfers_when_requested(tmp_path: Path) -> None:
+    rows = [
+        txn("-45.20", date=date(2026, 9, 2), source_ref="1"),
+        txn(
+            "-500",
+            date=date(2026, 9, 3),
+            source_ref="2",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn("-100", date=date(2026, 9, 4), source_ref="3", kind=Kind.INTERNAL, category=None),
+        txn(
+            "200",
+            date=date(2026, 9, 5),
+            source_ref="4",
+            kind=Kind.FX,
+            category=categories.OWN_TRANSFER,
+        ),
+    ]
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    close(conn, OWNER, (date(2026, 9, 1), date(2026, 9, 30)), ("migros", rows))
+    conn.close()
+    app_client = TestClient(webapp.create_app(path), base_url="http://127.0.0.1:8765")
+
+    all_resp = app_client.get("/transactions.csv", params={"exclude_transfers": "0"})
+    assert all_resp.status_code == 200
+    _, *all_lines = csv.reader(io.StringIO(all_resp.text))
+    assert len(all_lines) == 4
+
+    excl_resp = app_client.get("/transactions.csv", params={"exclude_transfers": "1"})
+    assert excl_resp.status_code == 200
+    header, *excl_lines = csv.reader(io.StringIO(excl_resp.text))
+    assert len(excl_lines) == 1
+    named = dict(zip(header, excl_lines[0], strict=True))
+    assert (named["amount"], named["kind"]) == ("-45.2", "expense")

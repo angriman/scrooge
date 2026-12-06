@@ -32,6 +32,12 @@ class QueryError(Exception):
 
 # The directions a filter can narrow to: inflows (`amount > 0`) or outflows (`amount < 0`).
 DIRECTIONS: tuple[str, ...] = ("in", "out")
+# Kinds that represent moves between accounts, FX exchanges, or internal settlements
+# (kept in lockstep with `cashflow._NOT_COUNTED`).
+TRANSFER_KINDS: tuple[Kind, ...] = (Kind.TRANSFER, Kind.FX, Kind.INTERNAL)
+_TRANSFER_KINDS = frozenset(TRANSFER_KINDS)
+_TRANSFER_KIND_JSON = json.dumps([kind.value for kind in TRANSFER_KINDS])
+_TRANSFER_SIDE = "transfer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +53,8 @@ class Filter:
     `merchant` is who was paid as the cash flow names them (`merchant`), ignoring case, and
     keeps only what the cash flow counts as spent there: no income, transfer, trade or money
     paid back. `direction` keeps only inflows (`"in"`, `amount > 0`) or outflows (`"out"`,
-    `amount < 0`).
+    `amount < 0`). `exclude_transfers` leaves out moves between accounts, FX exchanges,
+    internal settlements, and rows whose category has side `"transfer"`.
     """
 
     first: date | None = None
@@ -64,6 +71,7 @@ class Filter:
     merchant: str | None = None
     account_kinds: tuple[str, ...] = ()
     direction: str = ""
+    exclude_transfers: bool = False
 
     def __post_init__(self) -> None:
         if self.direction not in ("", *DIRECTIONS):
@@ -116,6 +124,11 @@ class Row:
     category_side: str | None = None
 
 
+def is_transfer(row: Row) -> bool:
+    """Whether `row` is a move between accounts, FX exchange, or internal settlement."""
+    return row.kind in _TRANSFER_KINDS or row.category_side == _TRANSFER_SIDE
+
+
 @dataclass(frozen=True, slots=True)
 class Sum:
     """What the rows of one period and one currency add up to."""
@@ -126,6 +139,24 @@ class Sum:
     total: Decimal
     money_in: Decimal = Decimal(0)
     money_out: Decimal = Decimal(0)
+    transfer_in: Decimal = Decimal(0)
+    transfer_out: Decimal = Decimal(0)
+    transfer_count: int = 0
+
+    @property
+    def cashflow_in(self) -> Decimal:
+        """Non-transfer positive inflows (`>= 0`)."""
+        return self.money_in - self.transfer_in
+
+    @property
+    def cashflow_out(self) -> Decimal:
+        """Non-transfer negative outflows (`<= 0`)."""
+        return self.money_out - self.transfer_out
+
+    @property
+    def transfers(self) -> Decimal:
+        """Signed net of transfer, FX, and internal rows (`transfer_in + transfer_out`)."""
+        return self.transfer_in + self.transfer_out
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +440,14 @@ def _fetch_rows(
         ("abs(t.amount_nano) <= ?", None if wanted.at_most is None else to_nano(wanted.at_most)),
         ("t.amount_nano > ?", 0 if wanted.direction == "in" else None),
         ("t.amount_nano < ?", 0 if wanted.direction == "out" else None),
+        (
+            "t.kind NOT IN (SELECT value FROM json_each(?))",
+            _TRANSFER_KIND_JSON if wanted.exclude_transfers else None,
+        ),
+        (
+            "coalesce(c.side, '') <> ?",
+            _TRANSFER_SIDE if wanted.exclude_transfers else None,
+        ),
     ]
     used = [(sql, value) for sql, value in conditions if value is not None]
     where = " AND ".join(
@@ -529,17 +568,22 @@ def _spent_at(
     return tuple(row for row in rows if row.id in spent)
 
 
-_SumAcc = tuple[int, Decimal, Decimal, Decimal]
-_ZERO_SUM: _SumAcc = (0, Decimal(0), Decimal(0), Decimal(0))
+_SumAcc = tuple[int, Decimal, Decimal, Decimal, Decimal, Decimal, int]
+_ZERO_SUM: _SumAcc = (0, Decimal(0), Decimal(0), Decimal(0), Decimal(0), Decimal(0), 0)
 
 
-def _add_sum(acc: _SumAcc, amt: Decimal) -> _SumAcc:
-    count, total, money_in, money_out = acc
+def _add_sum(acc: _SumAcc, amt: Decimal, *, transfer: bool) -> _SumAcc:
+    count, total, money_in, money_out, transfer_in, transfer_out, transfer_count = acc
+    pos = amt if amt > 0 else Decimal(0)
+    neg = amt if amt < 0 else Decimal(0)
     return (
         count + 1,
         total + amt,
-        money_in + amt if amt > 0 else money_in,
-        money_out + amt if amt < 0 else money_out,
+        money_in + pos,
+        money_out + neg,
+        transfer_in + pos if transfer else transfer_in,
+        transfer_out + neg if transfer else transfer_out,
+        transfer_count + (1 if transfer else 0),
     )
 
 
@@ -552,12 +596,12 @@ def _all_sums(
     months: dict[tuple[int, int, str], _SumAcc] = {}
     for row in rows:
         on = row.booking_date if booking else row.date
-        ccy, amt = row.currency, row.amount
-        totals[ccy] = _add_sum(totals.get(ccy, _ZERO_SUM), amt)
+        ccy, amt, transfer = row.currency, row.amount, is_transfer(row)
+        totals[ccy] = _add_sum(totals.get(ccy, _ZERO_SUM), amt, transfer=transfer)
         yk = (on.year, ccy)
-        years[yk] = _add_sum(years.get(yk, _ZERO_SUM), amt)
+        years[yk] = _add_sum(years.get(yk, _ZERO_SUM), amt, transfer=transfer)
         mk = (on.year, on.month, ccy)
-        months[mk] = _add_sum(months.get(mk, _ZERO_SUM), amt)
+        months[mk] = _add_sum(months.get(mk, _ZERO_SUM), amt, transfer=transfer)
     return (
         tuple(Sum("", ccy, *totals[ccy]) for ccy in sorted(totals)),
         tuple(Sum(f"{y:04d}", ccy, *years[y, ccy]) for y, ccy in sorted(years)),

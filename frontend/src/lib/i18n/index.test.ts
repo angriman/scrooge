@@ -454,7 +454,9 @@ describe('i18n', () => {
 		expect(t('transactions.directionOut')).toBe('Money out');
 		expect(t('transactions.summaryIn')).toBe('In');
 		expect(t('transactions.summaryOut')).toBe('Out');
+		expect(t('transactions.summaryTransfers')).toBe('Transfers');
 		expect(t('transactions.summaryNet')).toBe('Net');
+		expect(t('transactions.excludeTransfers')).toBe('Exclude transfers');
 		expect(t('transactions.colCurrency')).toBe('Currency');
 		expect(t('transactions.latestTitle')).toBe('Latest transactions');
 		expect(t('transactions.latestEmpty')).toBe('No transactions yet.');
@@ -467,7 +469,9 @@ describe('i18n', () => {
 		expect(t('transactions.directionOut')).toBe('In uscita');
 		expect(t('transactions.summaryIn')).toBe('Entrate');
 		expect(t('transactions.summaryOut')).toBe('Uscite');
+		expect(t('transactions.summaryTransfers')).toBe('Trasferimenti');
 		expect(t('transactions.summaryNet')).toBe('Netto');
+		expect(t('transactions.excludeTransfers')).toBe('Escludi trasferimenti');
 		expect(t('transactions.colCurrency')).toBe('Valuta');
 		expect(t('transactions.latestTitle')).toBe('Ultimi movimenti');
 		expect(t('transactions.latestEmpty')).toBe('Nessun movimento.');

@@ -18,8 +18,18 @@ export const FIELDS = [
 	'kind',
 	'direction',
 	'min',
-	'max'
+	'max',
+	'exclude_transfers'
 ] as const;
+
+const FALSY_FLAGS = new Set(['0', 'false', 'no', 'off']);
+
+/** Whether a boolean URL query flag (`exclude_transfers`) is enabled: absent, blank, or
+ * explicitly falsy (`0`, `false`, `no`, `off`) is false; any other non-empty value is true. */
+export function isFlagEnabled(value: string | null | undefined): boolean {
+	const trimmed = value?.trim();
+	return Boolean(trimmed) && !FALSY_FLAGS.has(trimmed!.toLowerCase());
+}
 
 /** What a kind of row is called where it is chosen. */
 const KIND_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -109,7 +119,10 @@ export function dimension(
 
 /** Whether any of the filter's fields is set: the page shows everything otherwise. */
 export function filtered(url: Address): boolean {
-	return FIELDS.some((name) => url.searchParams.get(name));
+	return FIELDS.some((name) => {
+		const value = url.searchParams.get(name);
+		return name === 'exclude_transfers' ? isFlagEnabled(value) : Boolean(value);
+	});
 }
 
 export interface Period {
