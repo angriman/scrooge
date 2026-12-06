@@ -48,6 +48,7 @@ page-level dialogs.
 		onremove
 	}: Props = $props();
 
+	let matchBtn = $state<HTMLButtonElement | null>(null);
 	let tryBtn = $state<HTMLButtonElement | null>(null);
 	let editBtn = $state<HTMLButtonElement | null>(null);
 	let moveFileBtn = $state<HTMLButtonElement | null>(null);
@@ -57,6 +58,8 @@ page-level dialogs.
 
 	const key = $derived(ruleKey(rule));
 	const canEdit = $derived(editable && !rule.fixed);
+	const matchesLabel = $derived(matchesName(rule.matches, rule.counted));
+	const canPreviewMatches = $derived(rule.matches !== null && rule.matches > 0);
 </script>
 
 <SettingsRow
@@ -76,13 +79,32 @@ page-level dialogs.
 		<span class="text-ink-muted" aria-hidden="true">→</span>
 		<span class="text-ink">{rule.category}</span>
 	</p>
-	<p class="text-caption text-ink-muted">
-		{directionName(rule.direction)}{rule.account
-			? ` ${t('settings.accountOnly', { account: rule.account })}`
-			: ''} ·
-		<span class={rule.matches === null ? 'text-caution' : ''}>
-			{matchesName(rule.matches, rule.counted)}
+	<p class="flex flex-wrap items-baseline gap-x-1 text-caption text-ink-muted">
+		<span>
+			{directionName(rule.direction)}{rule.account
+				? ` ${t('settings.accountOnly', { account: rule.account })}`
+				: ''} ·
 		</span>
+		{#if canPreviewMatches}
+			<button
+				bind:this={matchBtn}
+				type="button"
+				aria-haspopup="dialog"
+				aria-label={t('settings.showMatchesAria', {
+					match: rule.match,
+					matches: matchesLabel
+				})}
+				title={t('settings.showMatchesTitle')}
+				class="-my-2 inline-flex min-h-11 cursor-pointer items-center rounded-mark text-left text-ink-secondary underline decoration-line-strong underline-offset-2 transition-colors motion-reduce:transition-none hover:text-brand hover:decoration-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
+				onclick={() => ontry(matchBtn)}
+			>
+				{matchesLabel}
+			</button>
+		{:else}
+			<span class={rule.matches === null ? 'text-caution' : ''}>
+				{matchesLabel}
+			</span>
+		{/if}
 	</p>
 	{#if editable && rule.fixed}
 		<p class="text-caption text-caution">

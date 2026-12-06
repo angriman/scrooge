@@ -13,6 +13,7 @@ look bills up on TreasuryDirect) and import the same files again.
 	import { assetName } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { sourceLabel } from '#lib/i18n/sources.js';
 	import {
 		RESOLUTION_TABS,
 		showManualMaturities,
@@ -274,9 +275,9 @@ look bills up on TreasuryDirect) and import the same files again.
 							{:else if file.label === 'not read'}
 								{t('import.notRead')}
 							{:else if file.staged}
-								{t('import.fileStaged', { label: file.label })}
+								{t('import.fileStaged', { label: sourceLabel(file.source, file.label) })}
 							{:else}
-								{t('import.fileAlreadyCommitted', { label: file.label })}
+								{t('import.fileAlreadyCommitted', { label: sourceLabel(file.source, file.label) })}
 							{/if}
 						</span>
 					</span>

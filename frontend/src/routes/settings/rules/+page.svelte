@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import { tick } from 'svelte';
@@ -18,12 +19,14 @@
 		draftOf,
 		edited,
 		fileNote,
+		fileOwner,
 		fileTitle,
 		isFlatSingleRules,
 		moveTargets,
 		moved,
 		movedTo,
 		ruleKey,
+		ruleScope,
 		seen,
 		visibleRuleGroups,
 		type Draft,
@@ -60,7 +63,7 @@
 		| { kind: 'add' }
 		| { kind: 'edit'; rule: Rule }
 		| { kind: 'move-file'; rule: Rule }
-		| { kind: 'test'; autoRun: boolean }
+		| { kind: 'test'; autoRun: boolean; owner: string; account: string; rule: Rule | null }
 		| { kind: 'confirm-remove'; rule: Rule };
 
 	let modal = $state<RuleModal | null>(null);
@@ -105,12 +108,18 @@
 		modal = { kind: 'add' };
 	}
 
-	function openTest(pattern = '', way: Rule['direction'] = '', trigger?: HTMLElement | null) {
+	function openTest(rule: Rule | null = null, trigger?: HTMLElement | null) {
 		triggerRef = trigger ?? testButtonRef;
-		testMatch = pattern;
-		testDirection = way;
+		testMatch = rule?.match ?? '';
+		testDirection = rule?.direction ?? '';
 		problem = null;
-		modal = { kind: 'test', autoRun: Boolean(pattern.trim()) };
+		modal = {
+			kind: 'test',
+			autoRun: Boolean(rule?.match.trim()),
+			owner: rule?.owner ?? '',
+			account: rule?.account ?? '',
+			rule
+		};
 	}
 
 	function openEdit(rule: Rule, trigger: HTMLElement | null) {
@@ -271,7 +280,7 @@
 				last={index === group.rules.length - 1}
 				moving={movingKey !== null || consolidating}
 				error={moveError?.key === key ? moveError.message : null}
-				ontry={(el) => openTest(rule.match, rule.direction, el)}
+				ontry={(el) => openTest(rule, el)}
 				onedit={(el) => openEdit(rule, el)}
 				onmoveto={(el) => openMoveFile(rule, el)}
 				onmove={(by, el) => void moveInFile(rule, by, group.rules[index + by], el)}
@@ -367,7 +376,7 @@
 	dismissible={!busy}
 	onclose={closeModal}
 	{returnFocus}
-	class="sm:max-w-lg"
+	class="sm:max-w-xl"
 >
 	{#if modal?.kind === 'add'}
 		<form onsubmit={submitAdd} class="flex flex-col gap-4">
@@ -437,6 +446,8 @@
 				mode="rule"
 				embedded
 				{token}
+				owner={fileOwner(rules.files, addDraft.file)}
+				showOwner={!singlePerson}
 				bind:match={addDraft.match}
 				bind:direction={addDraft.direction}
 			/>
@@ -476,10 +487,13 @@
 <Dialog
 	open={modal?.kind === 'edit'}
 	title={t('settings.editRuleDialogTitle')}
+	description={modal?.kind === 'edit'
+		? (ruleScope(modal.rule.owner, modal.rule.account) ?? undefined)
+		: undefined}
 	dismissible={!busy}
 	onclose={closeModal}
 	{returnFocus}
-	class="sm:max-w-lg"
+	class="sm:max-w-xl"
 >
 	{#if modal?.kind === 'edit'}
 		<form onsubmit={submitEdit} class="flex flex-col gap-4">
@@ -521,7 +535,11 @@
 			<PatternTest
 				mode="rule"
 				embedded
+				autoRun
 				{token}
+				owner={modal.rule.owner ?? ''}
+				account={modal.rule.account}
+				showOwner={!singlePerson}
 				bind:match={editDraft.match}
 				bind:direction={editDraft.direction}
 			/>
@@ -598,14 +616,29 @@
 <Dialog
 	open={modal?.kind === 'test'}
 	title={t('settings.testPatternDialogTitle')}
+	description={modal?.kind === 'test'
+		? (ruleScope(modal.owner || null, modal.account) ?? undefined)
+		: undefined}
 	onclose={closeModal}
 	{returnFocus}
-	class="sm:max-w-lg"
+	class="sm:max-w-xl"
 >
+	{#snippet actions()}
+		{#if modal?.kind === 'test' && modal.rule && rules.editable && !modal.rule.fixed}
+			{@const targetRule = modal.rule}
+			<Button variant="secondary" size="sm" onclick={() => openEdit(targetRule, triggerRef)}>
+				<Pencil class="size-3.5" aria-hidden="true" />
+				{t('settings.editRuleButton')}
+			</Button>
+		{/if}
+	{/snippet}
 	{#if modal?.kind === 'test'}
 		<PatternTest
 			mode="rule"
 			{token}
+			owner={modal.owner}
+			account={modal.account}
+			showOwner={!singlePerson}
 			bind:match={testMatch}
 			bind:direction={testDirection}
 			autoRun={modal.autoRun}

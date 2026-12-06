@@ -125,6 +125,12 @@ export const en = {
 	'notices.behind': '{account} statements end on {date}, over a month before the others.',
 	'notices.behindOwner':
 		'{owner}’s {account} statements end on {date}, over a month before the others.',
+	'notices.behindQuiet': '{account} statements end on {date}, over half a year before the others.',
+	'notices.behindQuietOwner':
+		'{owner}’s {account} statements end on {date}, over half a year before the others.',
+	'notices.behindSlower': '{account} statements end on {date}, well before the others.',
+	'notices.behindSlowerOwner':
+		'{owner}’s {account} statements end on {date}, well before the others.',
 	'notices.import': 'Import',
 	'notices.differOne': '1 balance differs from what the statements say.',
 	'notices.differMany': '{count} balances differ from what the statements say.',
@@ -945,6 +951,10 @@ export const en = {
 	'transactions.contextUsual': 'Usual month',
 	'transactions.mostCameFrom': 'Most came from',
 	'transactions.mostSpentAt': 'Most was spent at',
+	'transactions.latestTitle': 'Latest transactions',
+	'transactions.latestEmpty': 'No transactions yet.',
+	'transactions.latestAll': 'See all transactions',
+	'transactions.latestAllCount': 'See all {count} transactions',
 	'transactions.contextEmpty': 'Nothing is committed yet to show it over time.',
 	'transactions.clearFilterAria': 'Clear {label}',
 	'transactions.amountBetween': '{low} to {high}',
@@ -1594,7 +1604,11 @@ export const en = {
 	'settings.changeInFile': 'Change it in the file: {file}.',
 	'settings.tryRuleAria': 'Try {match}',
 	'settings.tryPatternTitle': 'Try its pattern',
+	'settings.showMatchesAria': '{matches} — show matching transactions for {match}',
+	'settings.showMatchesTitle': 'Show matching transactions',
 	'settings.editRuleAria': 'Edit the rule {match}',
+	'settings.editRuleButton': 'Edit rule',
+	'settings.ruleScope': 'Scoped to {scope}',
 	'settings.edit': 'Edit',
 	'settings.moveRuleAria': 'Move {match} to another rules list',
 	'settings.moveRuleTitle': 'Move between personal and shared rules',
@@ -1640,7 +1654,7 @@ export const en = {
 	'settings.rulePlaceFirst': 'At the top (tried first)',
 	'settings.rulePlaceLast': 'At the end (tried last)',
 	'settings.rulePatternPlaceholder': 'e.g. KONSUM|FRISCHMARKT',
-	'settings.embeddedTestHint': 'Test this pattern against committed transactions before saving.',
+	'settings.embeddedTestHint': 'Matching committed transactions update automatically as you edit.',
 	'settings.peopleAddDialogTitle': 'Add person',
 	'settings.peopleEditPatternsTitle': 'Edit patterns for {name}',
 	'settings.peopleEditPatternsAria': 'Edit counterparty patterns for {name}',
@@ -1736,7 +1750,19 @@ export const en = {
 	'investments.optionsHiddenOnly':
 		'Only option contracts are held. Show options in Settings → Appearance to list them here.',
 	'overview.loadingHoldingDetails': 'Loading holding details…',
-	'overview.seePensionsOnInvestments': 'View pensions on Investments'
+	'overview.seePensionsOnInvestments': 'View pensions on Investments',
+
+	'sources.ibkr': 'IBKR activity statement',
+	'sources.migros': 'Migros Bank account statement',
+	'sources.revolut': 'Revolut account statement',
+	'sources.revolut_savings': 'Revolut Savings statement',
+	'sources.swisscard': 'Swisscard invoice',
+	'sources.finpension': 'finpension pillar 3a transactions',
+	'sources.tastytrade': 'Tastytrade transactions',
+	'sources.schwab': 'Schwab Equity Awards transactions',
+	'sources.morganstanley': 'Morgan Stanley stock plan statement',
+	'sources.axa': 'AXA pension certificate',
+	'sources.servisa': 'Servisa pension certificate'
 } as const;
 
 export type MessageKey = keyof typeof en;

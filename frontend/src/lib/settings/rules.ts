@@ -173,9 +173,117 @@ export function appliedStatus(rows: number | undefined): string | null {
 }
 
 /** The query of `/api/settings/rules/test` for a pattern. */
-export function testQuery(match: string, direction: string, owner: string): URLSearchParams {
+export function testQuery(
+	match: string,
+	direction: string,
+	owner: string,
+	account = ''
+): URLSearchParams {
 	const query = new URLSearchParams({ match });
 	if (direction) query.set('direction', direction);
 	if (owner) query.set('owner', owner);
+	if (account) query.set('account', account);
 	return query;
+}
+
+/** Owner name for a rules file key, or empty string for shared/unknown files. */
+export function fileOwner(files: readonly RulesFile[], key: string): string {
+	return files.find((file) => file.key === key)?.owner ?? '';
+}
+
+/** Secondary description line when both counterparty and description are present and differ. */
+export function distinctDescription(counterparty: string, description: string): string | null {
+	const cp = counterparty.trim();
+	const desc = description.trim();
+	return cp && desc && cp !== desc ? desc : null;
+}
+
+/** Metadata suffix for a PatternTest result row without stray separators. */
+export function patternRowMeta(
+	owner: string,
+	category: string | null,
+	showOwner: boolean,
+	mode: 'rule' | 'person'
+): string {
+	const parts: string[] = [];
+	if (showOwner && owner) parts.push(owner);
+	if (mode === 'rule') parts.push(category ?? t('settings.noCategoryTag'));
+	return parts.join(' · ');
+}
+
+/** Localized scope subtitle for a personal and/or account-restricted rule, or null when unscoped. */
+export function ruleScope(owner: string | null, account: string): string | null {
+	const parts = [owner?.trim() ?? '', account.trim()].filter(Boolean);
+	return parts.length ? t('settings.ruleScope', { scope: parts.join(' · ') }) : null;
+}
+
+/** Default debounce delay for live pattern preview in embedded rule dialogs. */
+export const LIVE_TEST_DEBOUNCE_MS = 300;
+
+export interface LatestRunner<T> {
+	/** Run immediately, cancelling any pending timer and superseding earlier requests. */
+	run: (task: () => Promise<T>) => Promise<void>;
+	/** Schedule `task` after `delayMs`, superseding any previous timer or in-flight request. */
+	schedule: (task: () => Promise<T>, delayMs?: number) => void;
+	/** Cancel any pending timer and ignore any in-flight responses. */
+	cancel: () => void;
+}
+
+/** Debounced async runner that guarantees out-of-order responses never overwrite newer results. */
+export function createLatestRunner<T>(callbacks: {
+	onStart: () => void;
+	onResult: (value: T) => void;
+	onFinish: () => void;
+}): LatestRunner<T> {
+	let seq = 0;
+	let active = false;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+
+	function clearTimer() {
+		if (timer !== null) {
+			clearTimeout(timer);
+			timer = null;
+		}
+	}
+
+	function cancel() {
+		clearTimer();
+		seq += 1;
+		if (active) {
+			active = false;
+			callbacks.onFinish();
+		}
+	}
+
+	async function run(task: () => Promise<T>) {
+		clearTimer();
+		const id = ++seq;
+		active = true;
+		callbacks.onStart();
+		try {
+			const value = await task();
+			if (id !== seq) return;
+			callbacks.onResult(value);
+		} finally {
+			if (id === seq) {
+				active = false;
+				callbacks.onFinish();
+			}
+		}
+	}
+
+	function schedule(task: () => Promise<T>, delayMs = LIVE_TEST_DEBOUNCE_MS) {
+		clearTimer();
+		if (active) {
+			seq += 1;
+			active = false;
+			callbacks.onFinish();
+		}
+		timer = setTimeout(() => {
+			timer = null;
+			void run(task);
+		}, delayMs);
+	}
+
+	return { run, schedule, cancel };
 }

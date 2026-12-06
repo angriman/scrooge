@@ -129,6 +129,13 @@ export const it: Messages = {
 		'Gli estratti di {account} terminano il {date}, oltre un mese prima degli altri.',
 	'notices.behindOwner':
 		'Gli estratti di {account} di {owner} terminano il {date}, oltre un mese prima degli altri.',
+	'notices.behindQuiet':
+		'Gli estratti di {account} terminano il {date}, oltre sei mesi prima degli altri.',
+	'notices.behindQuietOwner':
+		'Gli estratti di {account} di {owner} terminano il {date}, oltre sei mesi prima degli altri.',
+	'notices.behindSlower': 'Gli estratti di {account} terminano il {date}, molto prima degli altri.',
+	'notices.behindSlowerOwner':
+		'Gli estratti di {account} di {owner} terminano il {date}, molto prima degli altri.',
 	'notices.import': 'Importa',
 	'notices.differOne': '1 saldo differisce da quanto indicato negli estratti.',
 	'notices.differMany': '{count} saldi differiscono da quanto indicato negli estratti.',
@@ -962,6 +969,10 @@ export const it: Messages = {
 	'transactions.contextUsual': 'Mese abituale',
 	'transactions.mostCameFrom': 'Principali fonti',
 	'transactions.mostSpentAt': 'Principali esercenti',
+	'transactions.latestTitle': 'Ultimi movimenti',
+	'transactions.latestEmpty': 'Nessun movimento.',
+	'transactions.latestAll': 'Vedi tutti i movimenti',
+	'transactions.latestAllCount': 'Vedi tutti i {count} movimenti',
 	'transactions.contextEmpty': 'Nessun estratto confermato per mostrare lo storico.',
 	'transactions.clearFilterAria': 'Cancella filtro {label}',
 	'transactions.amountBetween': '{low} – {high}',
@@ -1620,7 +1631,11 @@ export const it: Messages = {
 	'settings.changeInFile': 'Modificabile nel file: {file}.',
 	'settings.tryRuleAria': 'Prova {match}',
 	'settings.tryPatternTitle': 'Prova il pattern',
+	'settings.showMatchesAria': '{matches} — mostra movimenti corrispondenti per {match}',
+	'settings.showMatchesTitle': 'Mostra movimenti corrispondenti',
 	'settings.editRuleAria': 'Modifica la regola {match}',
+	'settings.editRuleButton': 'Modifica regola',
+	'settings.ruleScope': 'Limitato a {scope}',
 	'settings.edit': 'Modifica',
 	'settings.moveRuleAria': 'Sposta {match} in un altro elenco di regole',
 	'settings.moveRuleTitle': 'Sposta tra regole personali e condivise',
@@ -1666,7 +1681,8 @@ export const it: Messages = {
 	'settings.rulePlaceFirst': 'In cima (valutata per prima)',
 	'settings.rulePlaceLast': 'In fondo (valutata per ultima)',
 	'settings.rulePatternPlaceholder': 'es. KONSUM|FRISCHMARKT',
-	'settings.embeddedTestHint': 'Prova questo pattern sui movimenti confermati prima di salvare.',
+	'settings.embeddedTestHint':
+		'I movimenti confermati corrispondenti si aggiornano automaticamente mentre modifichi.',
 	'settings.peopleAddDialogTitle': 'Aggiungi persona',
 	'settings.peopleEditPatternsTitle': 'Modifica pattern per {name}',
 	'settings.peopleEditPatternsAria': 'Modifica i pattern controparte per {name}',
@@ -1763,5 +1779,17 @@ export const it: Messages = {
 	'investments.optionsHiddenOnly':
 		'Sono presenti solo contratti d’opzione. Attivali in Impostazioni → Aspetto per mostrarli qui.',
 	'overview.loadingHoldingDetails': 'Caricamento dettagli titolo…',
-	'overview.seePensionsOnInvestments': 'Vedi previdenza in Investimenti'
+	'overview.seePensionsOnInvestments': 'Vedi previdenza in Investimenti',
+
+	'sources.ibkr': 'Rendiconto attività IBKR',
+	'sources.migros': 'Estratto conto Banca Migros',
+	'sources.revolut': 'Estratto conto Revolut',
+	'sources.revolut_savings': 'Estratto Revolut Savings',
+	'sources.swisscard': 'Fattura Swisscard',
+	'sources.finpension': 'Movimenti finpension pilastro 3a',
+	'sources.tastytrade': 'Movimenti Tastytrade',
+	'sources.schwab': 'Movimenti Schwab Equity Awards',
+	'sources.morganstanley': 'Estratto piano azionario Morgan Stanley',
+	'sources.axa': 'Certificato previdenziale AXA',
+	'sources.servisa': 'Certificato previdenziale Servisa'
 };

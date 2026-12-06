@@ -18,6 +18,7 @@
 	import TypedFigure from '#lib/coverage/TypedFigure.svelte';
 	import { day, todayIso } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { sourceLabel } from '#lib/i18n/sources.js';
 	import Notices from '#lib/overview/Notices.svelte';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -310,7 +311,9 @@
 						<span class="text-ink-secondary">{panelAccount.owner}</span>
 						<span aria-hidden="true">·</span>
 					{/if}
-					<span>{panelAccount.label || t('accounts.typedOnly')}</span>
+					<span
+						>{sourceLabel(panelAccount.source, panelAccount.label) || t('accounts.typedOnly')}</span
+					>
 					{#if panelAccount.closed}
 						<span aria-hidden="true">·</span>
 						<span>{t('accounts.closedOnMeta', { date: day(panelAccount.closed) })}</span>

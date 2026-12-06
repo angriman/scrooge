@@ -1,14 +1,17 @@
 """`/api/attention`: the rows to categorise and the recurring payments that changed, besides
 what the statements wait for."""
 
+from datetime import date
 from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from scrooge import categories, importing
+from scrooge import categories, closing, importing
+from scrooge.storage import db
 from scrooge.web import app as webapp
-from tests.storage.helpers import OWNER, PARTNER
+from tests.storage.helpers import OWNER, PARTNER, txn
 from tests.test_attention import build
+from tests.web.builders import BUILT, close
 
 SITE = "http://127.0.0.1:8765"
 ASKED = {"recurring": "1"}
@@ -119,3 +122,58 @@ def test_dismissing_a_recurring_payment_suppresses_its_attention_notice(tmp_path
     )
     restored = client.get("/api/attention", params={"owner": OWNER, **ASKED}).json()["recurring"]
     assert [p["name"] for p in restored] == ["Cloudy", "Gymly"]
+
+
+def test_behind_accounts_expose_quiet_and_monthly_cadence(tmp_path: Path) -> None:
+    database = tmp_path / "behind.db"
+    conn = db.connect(database)
+    db.migrate(conn, BUILT)
+    # Newest committed day for OWNER is 2026-10-31.
+    close(
+        conn,
+        OWNER,
+        (date(2026, 10, 1), date(2026, 10, 31)),
+        ("migros", [txn("-10", account="Migros", date=date(2026, 10, 5), source_ref="m1")]),
+        now=BUILT,
+    )
+    # Monthly source >35 days behind -> quiet=False, monthly=True.
+    close(
+        conn,
+        OWNER,
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        ("swisscard", [txn("-20", account="Swisscard", date=date(2026, 8, 12), source_ref="c1")]),
+        now=BUILT,
+    )
+    # Quiet account >200 days behind -> quiet=True, monthly=False.
+    close(
+        conn,
+        OWNER,
+        (date(2026, 2, 1), date(2026, 2, 28)),
+        ("revolut", [txn("-15", account="Revolut", date=date(2026, 2, 10), source_ref="r1")]),
+        now=BUILT,
+    )
+    closing.quiet(conn, owner=OWNER, accounts=("Revolut",), on=True)
+    # Slower non-monthly source (schwab threshold 100 days) >100 days behind -> quiet=False,
+    # monthly=False.
+    close(
+        conn,
+        OWNER,
+        (date(2026, 5, 1), date(2026, 5, 31)),
+        (
+            "schwab",
+            [txn("-5", account="Schwab", currency="USD", date=date(2026, 5, 15), source_ref="s1")],
+        ),
+        now=BUILT,
+    )
+    conn.commit()
+    conn.close()
+
+    setup = importing.Setup([tmp_path / "rules.yaml"], tmp_path / "instruments.yaml", {}, {})
+    client = TestClient(webapp.create_app(database, imports=setup, currency="CHF"), base_url=SITE)
+    sent = client.get("/api/attention", params={"owner": OWNER}).json()
+    by_account = {entry["account"]: entry for entry in sent["behind"]}
+
+    assert set(by_account) == {"Swisscard", "Revolut", "Schwab"}
+    assert (by_account["Swisscard"]["quiet"], by_account["Swisscard"]["monthly"]) == (False, True)
+    assert (by_account["Revolut"]["quiet"], by_account["Revolut"]["monthly"]) == (True, False)
+    assert (by_account["Schwab"]["quiet"], by_account["Schwab"]["monthly"]) == (False, False)

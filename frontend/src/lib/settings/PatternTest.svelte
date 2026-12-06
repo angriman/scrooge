@@ -5,7 +5,7 @@ counterparty matching (`mode="person"`). Supports standalone usage inside a dial
 usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved.
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { errorMessage, getWithToken } from '#lib/api.js';
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -15,13 +15,17 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	import Field from '#lib/ui/Field.svelte';
 	import { controlClass } from '#lib/ui/field.js';
 	import { peopleTestQuery } from './people.js';
-	import { testQuery } from './rules.js';
+	import { createLatestRunner, distinctDescription, patternRowMeta, testQuery } from './rules.js';
 
 	interface Props {
 		/** Which endpoint & result format to use. */
 		mode?: 'rule' | 'person';
 		/** Whose rows in `rule` mode: everyone's when empty. */
 		owner?: string;
+		/** Exact account name in `rule` mode: all accounts when empty. */
+		account?: string;
+		/** Whether to display `· {row.owner}` in result rows (false for single-person setups). */
+		showOwner?: boolean;
 		/** The token of these pages, which a pattern tried needs. */
 		token: string;
 		match?: string;
@@ -37,6 +41,8 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	let {
 		mode = 'rule',
 		owner = '',
+		account = '',
+		showOwner = true,
 		token,
 		match = $bindable(''),
 		direction = $bindable(''),
@@ -47,11 +53,90 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 
 	let found = $state<CounterpartyPatternTest | null>(null);
 	let trying = $state(false);
+	let initialized = false;
 
-	onMount(() => {
-		if (autoRun && match.trim()) {
-			void run();
+	const runner = createLatestRunner<CounterpartyPatternTest>({
+		onStart: () => {
+			trying = true;
+		},
+		onResult: (result) => {
+			found = result;
+		},
+		onFinish: () => {
+			trying = false;
 		}
+	});
+
+	async function fetchMatches(
+		pattern: string,
+		targetDirection: Rule['direction'],
+		targetOwner: string,
+		targetAccount: string,
+		targetSample: string
+	): Promise<CounterpartyPatternTest> {
+		if (mode === 'person') {
+			const answer = await getWithToken<CounterpartyPatternTest>(
+				`/api/settings/people/test?${peopleTestQuery(pattern, targetSample)}`,
+				token
+			);
+			return answer.ok
+				? answer.sent
+				: {
+						count: 0,
+						rows: [],
+						sample_matched: null,
+						errors: [errorMessage(answer) ?? t('api.changeRefused')]
+					};
+		}
+		const answer = await getWithToken<PatternTest>(
+			`/api/settings/rules/test?${testQuery(pattern, targetDirection, targetOwner, targetAccount)}`,
+			token
+		);
+		return answer.ok
+			? { ...answer.sent, sample_matched: null }
+			: {
+					count: 0,
+					rows: [],
+					sample_matched: null,
+					errors: [errorMessage(answer) ?? t('api.changeRefused')]
+				};
+	}
+
+	$effect(() => {
+		const currentMatch = match;
+		const currentDirection = direction;
+		const currentOwner = owner;
+		const currentAccount = account;
+		const live = embedded && mode === 'rule';
+		const shouldAutoRun = autoRun;
+
+		untrack(() => {
+			if (!initialized) {
+				initialized = true;
+				if (shouldAutoRun && currentMatch.trim()) {
+					void runner.run(() =>
+						fetchMatches(currentMatch, currentDirection, currentOwner, currentAccount, sample)
+					);
+				}
+				return;
+			}
+
+			if (!live) return;
+
+			if (!currentMatch.trim()) {
+				runner.cancel();
+				found = null;
+				return;
+			}
+
+			runner.schedule(() =>
+				fetchMatches(currentMatch, currentDirection, currentOwner, currentAccount, sample)
+			);
+		});
+	});
+
+	onDestroy(() => {
+		runner.cancel();
 	});
 
 	async function submit(event: SubmitEvent) {
@@ -60,6 +145,7 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	}
 
 	export function reset() {
+		runner.cancel();
 		found = null;
 	}
 
@@ -67,38 +153,7 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	export async function run(overrideMatch?: string) {
 		const pattern = overrideMatch ?? match;
 		if (!pattern.trim()) return;
-		trying = true;
-		try {
-			if (mode === 'person') {
-				const answer = await getWithToken<CounterpartyPatternTest>(
-					`/api/settings/people/test?${peopleTestQuery(pattern, sample)}`,
-					token
-				);
-				found = answer.ok
-					? answer.sent
-					: {
-							count: 0,
-							rows: [],
-							sample_matched: null,
-							errors: [errorMessage(answer) ?? t('api.changeRefused')]
-						};
-			} else {
-				const answer = await getWithToken<PatternTest>(
-					`/api/settings/rules/test?${testQuery(pattern, direction, owner)}`,
-					token
-				);
-				found = answer.ok
-					? { ...answer.sent, sample_matched: null }
-					: {
-							count: 0,
-							rows: [],
-							sample_matched: null,
-							errors: [errorMessage(answer) ?? t('api.changeRefused')]
-						};
-			}
-		} finally {
-			trying = false;
-		}
+		await runner.run(() => fetchMatches(pattern, direction, owner, account, sample));
 	}
 
 	const rows = (count: number) =>
@@ -216,17 +271,25 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 			{#if result.rows.length}
 				<ul class="mt-2 max-h-56 divide-y divide-line overflow-y-auto overscroll-contain">
 					{#each result.rows as row (row.id)}
+						{@const secondary = distinctDescription(row.counterparty, row.description)}
+						{@const meta = patternRowMeta(row.owner, row.category, showOwner, mode)}
 						<li
 							class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small"
 						>
 							<span class="text-ink-muted tabular-nums">{day(row.date)}</span>
-							<span class="min-w-0 truncate text-ink" title={row.description}>
-								{row.counterparty || row.description}
-								<span class="text-ink-muted">
-									· {row.owner}{#if mode === 'rule'}
-										· {row.category ?? t('settings.noCategoryTag')}{/if}
-								</span>
-							</span>
+							<div class="min-w-0">
+								<p class="truncate text-ink" title={row.counterparty || row.description}>
+									{row.counterparty || row.description}
+									{#if meta}
+										<span class="text-ink-muted"> · {meta}</span>
+									{/if}
+								</p>
+								{#if secondary}
+									<p class="truncate text-caption text-ink-muted" title={secondary}>
+										{secondary}
+									</p>
+								{/if}
+							</div>
 							<Amount value={row.amount} currency={row.currency} class="text-ink" />
 						</li>
 					{/each}

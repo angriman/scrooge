@@ -1,24 +1,30 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Rule, RulesFile } from '#lib/types.js';
 import {
+	LIVE_TEST_DEBOUNCE_MS,
 	addRuleTargets,
 	addedRulePayload,
 	appliedStatus,
 	byFile,
 	changes,
+	createLatestRunner,
 	defaultRuleFile,
 	directionName,
+	distinctDescription,
 	draftOf,
 	edited,
 	fileNote,
+	fileOwner,
 	fileTitle,
 	isFlatSingleRules,
 	matchesName,
 	moveTargets,
 	moved,
 	movedTo,
+	patternRowMeta,
 	ruleKey,
+	ruleScope,
 	testQuery,
 	visibleRuleGroups
 } from './rules.js';
@@ -216,9 +222,232 @@ describe('moveTargets and movedTo', () => {
 });
 
 describe('testQuery', () => {
-	it('leaves out what is not set', () => {
+	it('leaves out what is not set and serializes account when given', () => {
 		expect(testQuery('acme', '', '').toString()).toBe('match=acme');
+		expect(testQuery('acme', '', '', '').toString()).toBe('match=acme');
 		expect(testQuery('a b', 'in', 'Anna').toString()).toBe('match=a+b&direction=in&owner=Anna');
+		expect(testQuery('konsum', 'out', 'Lukas', 'Revolut CHF').toString()).toBe(
+			'match=konsum&direction=out&owner=Lukas&account=Revolut+CHF'
+		);
+	});
+});
+
+describe('pattern preview helpers', () => {
+	it('resolves fileOwner for personal, shared, and unknown rule files', () => {
+		const files = [own, anna, shared];
+		expect(fileOwner(files, 'rules.lukas.yaml')).toBe('Lukas');
+		expect(fileOwner(files, 'rules.anna.yaml')).toBe('Anna');
+		expect(fileOwner(files, 'rules.yaml')).toBe('');
+		expect(fileOwner(files, 'missing.yaml')).toBe('');
+	});
+
+	it('returns distinctDescription only when both counterparty and description are non-empty and differ', () => {
+		expect(distinctDescription('KONSUM', 'KONSUM ZURICH #42')).toBe('KONSUM ZURICH #42');
+		expect(distinctDescription('KONSUM', ' KONSUM ZURICH ')).toBe('KONSUM ZURICH');
+		expect(distinctDescription('KONSUM', 'KONSUM')).toBeNull();
+		expect(distinctDescription(' KONSUM ', 'KONSUM')).toBeNull();
+		expect(distinctDescription('', 'KONSUM ZURICH')).toBeNull();
+		expect(distinctDescription('KONSUM', '')).toBeNull();
+		expect(distinctDescription('   ', '   ')).toBeNull();
+	});
+
+	it('formats patternRowMeta without stray separators in rule and person modes', () => {
+		expect(patternRowMeta('Lukas', 'Groceries', true, 'rule')).toBe('Lukas · Groceries');
+		expect(patternRowMeta('Lukas', null, true, 'rule')).toBe('Lukas · no category');
+		expect(patternRowMeta('Lukas', 'Groceries', false, 'rule')).toBe('Groceries');
+		expect(patternRowMeta('Lukas', null, false, 'rule')).toBe('no category');
+		expect(patternRowMeta('Lukas', 'Groceries', true, 'person')).toBe('Lukas');
+		expect(patternRowMeta('Lukas', 'Groceries', false, 'person')).toBe('');
+	});
+
+	it('formats ruleScope in English and Italian when scoped by owner and/or account', () => {
+		expect(ruleScope(null, '')).toBeNull();
+		expect(ruleScope('Lukas', '')).toBe('Scoped to Lukas');
+		expect(ruleScope(null, 'Revolut CHF')).toBe('Scoped to Revolut CHF');
+		expect(ruleScope('Lukas', 'Revolut CHF')).toBe('Scoped to Lukas · Revolut CHF');
+
+		setLanguage('it');
+		try {
+			expect(ruleScope('Lukas', 'Revolut CHF')).toBe('Limitato a Lukas · Revolut CHF');
+			expect(ruleScope(null, '')).toBeNull();
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((res) => {
+		resolve = res;
+	});
+	return { promise, resolve };
+}
+
+describe('createLatestRunner', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('debounces rapid schedule calls by 300ms and runs only the latest', async () => {
+		vi.useFakeTimers();
+		const started: number[] = [];
+		const results: string[] = [];
+		let active = false;
+
+		const runner = createLatestRunner<string>({
+			onStart: () => {
+				active = true;
+				started.push(1);
+			},
+			onResult: (value) => results.push(value),
+			onFinish: () => {
+				active = false;
+			}
+		});
+
+		const first = vi.fn(async () => 'first');
+		const second = vi.fn(async () => 'second');
+
+		runner.schedule(first);
+		await vi.advanceTimersByTimeAsync(LIVE_TEST_DEBOUNCE_MS - 50);
+		runner.schedule(second);
+		await vi.advanceTimersByTimeAsync(LIVE_TEST_DEBOUNCE_MS - 1);
+		expect(first).not.toHaveBeenCalled();
+		expect(second).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(first).not.toHaveBeenCalled();
+		expect(second).toHaveBeenCalledTimes(1);
+		expect(started).toHaveLength(1);
+		expect(results).toEqual(['second']);
+		expect(active).toBe(false);
+	});
+
+	it('ignores out-of-order responses and keeps active state until the newest request settles', async () => {
+		const results: string[] = [];
+		let active = false;
+		const runner = createLatestRunner<string>({
+			onStart: () => {
+				active = true;
+			},
+			onResult: (value) => results.push(value),
+			onFinish: () => {
+				active = false;
+			}
+		});
+
+		const slow = deferred<string>();
+		const fast = deferred<string>();
+
+		const p1 = runner.run(() => slow.promise);
+		const p2 = runner.run(() => fast.promise);
+		expect(active).toBe(true);
+
+		// Newer request finishes first.
+		fast.resolve('new');
+		await p2;
+		expect(results).toEqual(['new']);
+		expect(active).toBe(false);
+
+		// Stale older request finishes later and must be ignored.
+		slow.resolve('stale');
+		await p1;
+		expect(results).toEqual(['new']);
+		expect(active).toBe(false);
+	});
+
+	it('ignores stale responses when an older request resolves while a newer one is still in flight', async () => {
+		const results: string[] = [];
+		let active = false;
+		const runner = createLatestRunner<string>({
+			onStart: () => {
+				active = true;
+			},
+			onResult: (value) => results.push(value),
+			onFinish: () => {
+				active = false;
+			}
+		});
+
+		const first = deferred<string>();
+		const second = deferred<string>();
+
+		const p1 = runner.run(() => first.promise);
+		const p2 = runner.run(() => second.promise);
+
+		first.resolve('old');
+		await p1;
+		// Active must remain true while `second` is still pending.
+		expect(results).toEqual([]);
+		expect(active).toBe(true);
+
+		second.resolve('latest');
+		await p2;
+		expect(results).toEqual(['latest']);
+		expect(active).toBe(false);
+	});
+
+	it('cancels pending timers and invalidates in-flight requests on cancel()', async () => {
+		vi.useFakeTimers();
+		const results: string[] = [];
+		let active = false;
+		const runner = createLatestRunner<string>({
+			onStart: () => {
+				active = true;
+			},
+			onResult: (value) => results.push(value),
+			onFinish: () => {
+				active = false;
+			}
+		});
+
+		const inflight = deferred<string>();
+		const p = runner.run(() => inflight.promise);
+		expect(active).toBe(true);
+
+		runner.cancel();
+		expect(active).toBe(false);
+
+		inflight.resolve('late');
+		await p;
+		expect(results).toEqual([]);
+
+		const scheduled = vi.fn(async () => 'never');
+		runner.schedule(scheduled);
+		runner.cancel();
+		await vi.advanceTimersByTimeAsync(LIVE_TEST_DEBOUNCE_MS * 2);
+		expect(scheduled).not.toHaveBeenCalled();
+	});
+
+	it('supersedes an in-flight request when schedule() is called for a newer edit', async () => {
+		vi.useFakeTimers();
+		const results: string[] = [];
+		let active = false;
+		const runner = createLatestRunner<string>({
+			onStart: () => {
+				active = true;
+			},
+			onResult: (value) => results.push(value),
+			onFinish: () => {
+				active = false;
+			}
+		});
+
+		const stale = deferred<string>();
+		const p = runner.run(() => stale.promise);
+		expect(active).toBe(true);
+
+		runner.schedule(async () => 'fresh');
+		expect(active).toBe(false);
+
+		stale.resolve('stale');
+		await p;
+		expect(results).toEqual([]);
+
+		await vi.advanceTimersByTimeAsync(LIVE_TEST_DEBOUNCE_MS);
+		expect(results).toEqual(['fresh']);
+		expect(active).toBe(false);
 	});
 });
 

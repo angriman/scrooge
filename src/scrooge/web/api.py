@@ -2429,7 +2429,12 @@ def _transactions_context(request: Request) -> Response:
                 None,
             )
         label = store.category_labels(conn, language=language_of(request))
-    return JSONResponse({**wire.transactions_context(shown, held, label), "errors": errors})
+        kept = (
+            _originals(request, conn, (row.file for row in shown.transactions))
+            if shown.transactions
+            else {}
+        )
+    return JSONResponse({**wire.transactions_context(shown, held, label, kept), "errors": errors})
 
 
 def _transactions_merchants(request: Request) -> Response:

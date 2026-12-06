@@ -21,9 +21,10 @@ shown has rows from the first of them on.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -35,10 +36,12 @@ from scrooge.cashflow import _INVESTING, Counted
 from scrooge.extractors.common import month_end
 from scrooge.models import Kind
 from scrooge.networth import DEFAULT_CURRENCY
+from scrooge.storage.money import from_nano
 
 KINDS = ("category", "merchant", "account")  # what the transactions can be cut to
 MONTHS = 24  # shown, the last one included
 MERCHANTS = 5  # listed for a category, the largest first
+TRANSACTIONS = 8  # latest committed rows listed for a merchant
 _EARNED = "income"  # the side of the taxonomy whose categories are money earned
 # Rows of an account that are no money moved in or out: what its money earned or cost, and
 # securities bought and sold. Its net flow leaves them out.
@@ -77,6 +80,8 @@ class Context:
     usual: Decimal | None  # the median of the twelve months before the last; None: not known
     through: date | None  # the last day committed for everyone shown; None: nothing is
     merchants: tuple[Merchant, ...] | None  # for a category only: the largest over the months
+    transactions: tuple[query.Row, ...] | None = None  # for a merchant only: newest first
+    total_transactions: int | None = None  # for a merchant only: all matching committed rows
 
     @property
     def net(self) -> bool:
@@ -129,11 +134,24 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
     found = analysis.rows(conn, owner, currency, lambda _: True)
     earned = _earned_for(conn, found, kind, name, side)
     if found.through is None:
-        return Context(kind, name, currency, earned, (), None, None, None)
+        return Context(
+            kind,
+            name,
+            currency,
+            earned,
+            (),
+            None,
+            None,
+            None,
+            transactions=() if kind == "merchant" else None,
+            total_transactions=0 if kind == "merchant" else None,
+        )
     last = found.through.replace(day=1)
     starts = [analysis.add_months(last, n) for n in range(1 - MONTHS, 1)]
     written: str = name
     merchants: tuple[Merchant, ...] | None = None
+    transactions: tuple[query.Row, ...] | None = None
+    total_transactions: int | None = None
     if kind == "account":
         flows = _flows(conn, name, owner, currency, (starts[0], found.through))
     else:
@@ -142,10 +160,15 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
         def value(each: Converted) -> Decimal:
             return each.amount if earned else -each.amount
 
+        matched = [each for each in found.rows if counts(each.row)]
         inside = [each for each in found.between(starts[0], found.through) if counts(each.row)]
-        flows = [(each.day, value(each)) for each in found.rows if counts(each.row)]
+        flows = [(each.day, value(each)) for each in matched]
         if kind == "merchant":
             written = _written(inside, name)
+            total_transactions = len(matched)
+            transactions = _merchant_transactions(
+                conn, [each.row.id for each in matched], TRANSACTIONS
+            )
         if kind == "category":
             merchants = _merchants(inside, value)
     sums: dict[date, Decimal] = defaultdict(Decimal)
@@ -164,6 +187,8 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
         median(sums[start] for start in before).quantize(CENT) if known else None,
         found.through,
         merchants,
+        transactions,
+        total_transactions,
     )
 
 
@@ -301,3 +326,43 @@ def _merchants(
         key=lambda merchant: (-merchant.amount, merchant.name),
     )
     return tuple(found[:MERCHANTS])
+
+
+def _merchant_transactions(
+    conn: sqlite3.Connection, ids: Sequence[str], limit: int
+) -> tuple[query.Row, ...]:
+    """The newest `limit` committed transactions among `ids`."""
+    if not ids:
+        return ()
+    rows = conn.execute(
+        "SELECT ct.id, ct.owner, ct.account, ct.date, ct.booking_date, ct.amount_nano, "
+        "ct.currency, ct.description, ct.counterparty, ct.kind, ct.category, "
+        "ct.category_parent, ct.category_side, ct.counterparty_owner, "
+        "t.statement_file_id AS file "
+        "FROM committed_transactions ct "
+        "JOIN transactions t ON t.id = ct.id "
+        "WHERE ct.id IN (SELECT value FROM json_each(?)) "
+        "ORDER BY ct.date DESC, ct.booking_date DESC, ct.id DESC "
+        "LIMIT ?",
+        (json.dumps(list(ids)), limit),
+    ).fetchall()
+    return tuple(
+        query.Row(
+            id=r["id"],
+            owner=r["owner"],
+            account=r["account"],
+            date=date.fromisoformat(r["date"]),
+            booking_date=date.fromisoformat(r["booking_date"]),
+            amount=from_nano(r["amount_nano"]),
+            currency=r["currency"],
+            description=r["description"],
+            counterparty=r["counterparty"],
+            kind=Kind(r["kind"]),
+            category=r["category"],
+            category_parent=r["category_parent"],
+            counterparty_owner=r["counterparty_owner"],
+            file=r["file"],
+            category_side=r["category_side"],
+        )
+        for r in rows
+    )

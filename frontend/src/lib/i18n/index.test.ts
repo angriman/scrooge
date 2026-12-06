@@ -455,6 +455,10 @@ describe('i18n', () => {
 		expect(t('transactions.summaryIn')).toBe('In');
 		expect(t('transactions.summaryOut')).toBe('Out');
 		expect(t('transactions.summaryNet')).toBe('Net');
+		expect(t('transactions.latestTitle')).toBe('Latest transactions');
+		expect(t('transactions.latestEmpty')).toBe('No transactions yet.');
+		expect(t('transactions.latestAll')).toBe('See all transactions');
+		expect(t('transactions.latestAllCount', { count: 14 })).toBe('See all 14 transactions');
 
 		setLanguage('it');
 		expect(t('transactions.chipDirection')).toBe('Direzione');
@@ -463,6 +467,10 @@ describe('i18n', () => {
 		expect(t('transactions.summaryIn')).toBe('Entrate');
 		expect(t('transactions.summaryOut')).toBe('Uscite');
 		expect(t('transactions.summaryNet')).toBe('Netto');
+		expect(t('transactions.latestTitle')).toBe('Ultimi movimenti');
+		expect(t('transactions.latestEmpty')).toBe('Nessun movimento.');
+		expect(t('transactions.latestAll')).toBe('Vedi tutti i movimenti');
+		expect(t('transactions.latestAllCount', { count: 14 })).toBe('Vedi tutti i 14 movimenti');
 
 		setLanguage('en');
 	});
@@ -551,6 +559,34 @@ describe('i18n', () => {
 			'Regola aggiornata e 3 movimenti modificati.'
 		);
 		expect(t('transactions.ruleAddedNoticeOne')).toBe('Regola aggiunta e 1 movimento modificato.');
+
+		setLanguage('en');
+	});
+
+	test('localizes live rule preview, clickable match count, and preview Edit action in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.editRuleButton')).toBe('Edit rule');
+		expect(t('settings.showMatchesTitle')).toBe('Show matching transactions');
+		expect(t('settings.ruleScope', { scope: 'Lukas · Revolut CHF' })).toBe(
+			'Scoped to Lukas · Revolut CHF'
+		);
+		expect(t('settings.embeddedTestHint')).toContain('automatically');
+		const enMatches = t('settings.matchesMany', { count: 4 });
+		expect(t('settings.showMatchesAria', { match: 'KONSUM', matches: enMatches })).toContain(
+			enMatches
+		);
+
+		setLanguage('it');
+		expect(t('settings.editRuleButton')).toBe('Modifica regola');
+		expect(t('settings.showMatchesTitle')).toBe('Mostra movimenti corrispondenti');
+		expect(t('settings.ruleScope', { scope: 'Lukas · Revolut CHF' })).toBe(
+			'Limitato a Lukas · Revolut CHF'
+		);
+		expect(t('settings.embeddedTestHint')).toContain('automaticamente');
+		const itMatches = t('settings.matchesMany', { count: 4 });
+		expect(t('settings.showMatchesAria', { match: 'KONSUM', matches: itMatches })).toContain(
+			itMatches
+		);
 
 		setLanguage('en');
 	});

@@ -287,6 +287,7 @@
 	<ContextPanel
 		raw={rawDetail}
 		{owner}
+		people={data.session.people.length > 1 && !owner}
 		currency={detailCurrency}
 		language={data.session.language}
 		side={detailSide}

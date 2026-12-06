@@ -291,25 +291,28 @@ class Tried:
     complete: bool  # False when time ran out before the oldest
 
 
-def try_pattern(
+def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
     conn: sqlite3.Connection,
     match: str,
     *,
     direction: str = "",
     owner: str | None = None,
+    account: str = "",
     budget: float = BUDGET,
 ) -> Tried:
     """The committed rows of `owner` (of everyone without one) that the pattern `match`
-    matches in `direction`, newest first. Nothing is saved. The pattern runs away from the
-    server for `budget` seconds at most; when time is up the newest rows it decided are
-    those counted (`Tried.tried`)."""
+    matches in `direction` (and `account`, when given), newest first. Nothing is saved. The
+    pattern runs away from the server for `budget` seconds at most; when time is up the newest
+    rows it decided are those counted (`Tried.tried`)."""
     _compiled(match)
     _direction(direction)
     rows = query.run(conn, query.Filter(owner=owner)).rows[::-1]
     order: dict[patterns.Text, int] = {}  # each text once, in the order of its newest row
     for row in rows:
         order.setdefault(_text(row), len(order))
-    batches, _ = patterns.bounded(patterns.matching, (match, direction, list(order)), budget)
+    batches, _ = patterns.bounded(
+        patterns.matching, (match, direction, list(order), account), budget
+    )
     decided = max((upto for upto, _ in batches), default=0)
     matched = {n for _, found in batches for n in found}
     reached = next((n for n, row in enumerate(rows) if order[_text(row)] >= decided), len(rows))
