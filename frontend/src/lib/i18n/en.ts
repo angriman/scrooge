@@ -1004,6 +1004,7 @@ export const en = {
 	'transactions.colCategory': 'Category',
 	'transactions.colAccount': 'Account',
 	'transactions.colAmount': 'Amount',
+	'transactions.colCurrency': 'Currency',
 	'transactions.detailLoading': 'Loading details…',
 	'transactions.detailLoadError': 'The details could not be loaded. Try again.',
 	'transactions.backToCategory': 'Back to {category}',

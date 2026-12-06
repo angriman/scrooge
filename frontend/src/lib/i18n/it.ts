@@ -1023,6 +1023,7 @@ export const it: Messages = {
 	'transactions.colCategory': 'Categoria',
 	'transactions.colAccount': 'Conto',
 	'transactions.colAmount': 'Importo',
+	'transactions.colCurrency': 'Valuta',
 	'transactions.detailLoading': 'Caricamento dettagli…',
 	'transactions.detailLoadError': 'Impossibile caricare i dettagli. Riprova.',
 	'transactions.backToCategory': 'Torna a {category}',

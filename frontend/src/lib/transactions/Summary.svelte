@@ -2,15 +2,15 @@
 @component
 Summary bar for the Transactions page: shows the matching row count and per-currency totals.
 When all matching currencies are one-sided (or a single row), keeps concise "adds up to" prose;
-when any currency has both inflows and outflows, displays per-currency In, Out, and Net totals
-without redundant zero placeholders.
+when a single currency has both inflows and outflows, keeps In / Out / Net inline beside the count;
+when multiple currencies are shown in detailed mode, stacks one currency per row in an aligned table
+underneath the count without zero placeholders.
 -->
 <script lang="ts">
-	import { money } from '#lib/format/number.js';
+	import { currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CurrencyTotal } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
-	import { cn } from '#lib/ui/cn.js';
 	import { summarizeTotals } from './summary.js';
 
 	interface Props {
@@ -28,57 +28,88 @@ without redundant zero placeholders.
 	);
 </script>
 
-{#if summary.detailed}
+{#if summary.detailed && summary.items.length > 1}
+	<div class="min-w-0 text-small text-ink-secondary" aria-live="polite">
+		<p class="font-medium whitespace-nowrap text-ink sm:flex sm:min-h-8 sm:items-center">
+			{countLabel}
+		</p>
+		<div class="mt-1.5 max-w-full overflow-x-auto">
+			<table class="border-collapse text-small tabular-nums">
+				<thead>
+					<tr class="border-b border-line text-caption text-ink-muted">
+						<th scope="col" class="pb-1 text-left font-normal">
+							<span class="sr-only">{t('transactions.colCurrency')}</span>
+						</th>
+						<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
+							{t('transactions.summaryIn')}
+						</th>
+						<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
+							{t('transactions.summaryOut')}
+						</th>
+						<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
+							{t('transactions.summaryNet')}
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each summary.items as item, index (item.currency)}
+						{@const pad = index === 0 ? 'pt-1.5 pb-0.5' : 'py-0.5'}
+						<tr>
+							<th
+								scope="row"
+								class="{pad} text-left text-caption font-medium whitespace-nowrap text-ink-secondary"
+							>
+								{currencySymbol(item.currency)}
+							</th>
+							<td class="{pad} pl-4 text-right whitespace-nowrap sm:pl-6">
+								{#if item.moneyIn}
+									<Amount value={item.moneyIn} class="text-gain" />
+								{/if}
+							</td>
+							<td class="{pad} pl-4 text-right whitespace-nowrap sm:pl-6">
+								{#if item.moneyOut}
+									<Amount value={item.moneyOut} class="text-ink" />
+								{/if}
+							</td>
+							<td class="{pad} pl-4 text-right whitespace-nowrap sm:pl-6">
+								{#if item.twoSided || (!item.moneyIn && !item.moneyOut)}
+									<Amount value={item.net} class="text-ink" />
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	</div>
+{:else if summary.detailed}
+	{@const item = summary.items[0]}
 	<div
-		class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1.5 text-small text-ink-secondary"
+		class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1.5 text-small text-ink-secondary sm:min-h-8 sm:py-[7px]"
 		aria-live="polite"
 	>
 		<span class="font-medium whitespace-nowrap text-ink">{countLabel}</span>
-		<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-			{#each summary.items as item (item.currency)}
-				<span
-					class={cn(
-						'inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5',
-						summary.items.length > 1 && 'rounded-control border border-line bg-sunken px-2 py-0.5'
-					)}
-				>
-					{#if item.twoSided && item.moneyIn && item.moneyOut}
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryIn')}{' '}
-							<Amount value={item.moneyIn} currency={item.currency} class="text-gain" />
-						</span>
-						<span class="text-ink-muted" aria-hidden="true">·</span>
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryOut')}{' '}
-							<Amount value={item.moneyOut} currency={item.currency} class="text-ink" />
-						</span>
-						<span class="text-ink-muted" aria-hidden="true">·</span>
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryNet')}{' '}
-							<Amount value={item.net} currency={item.currency} class="text-ink" />
-						</span>
-					{:else if item.moneyIn}
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryIn')}{' '}
-							<Amount value={item.moneyIn} currency={item.currency} class="text-gain" />
-						</span>
-					{:else if item.moneyOut}
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryOut')}{' '}
-							<Amount value={item.moneyOut} currency={item.currency} class="text-ink" />
-						</span>
-					{:else}
-						<span class="whitespace-nowrap">
-							{t('transactions.summaryNet')}{' '}
-							<Amount value={item.net} currency={item.currency} class="text-ink" />
-						</span>
-					{/if}
+		{#if item?.twoSided && item.moneyIn && item.moneyOut}
+			<span class="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+				<span class="whitespace-nowrap">
+					{t('transactions.summaryIn')}{' '}
+					<Amount value={item.moneyIn} currency={item.currency} class="text-gain" />
 				</span>
-			{/each}
-		</div>
+				<span class="text-ink-muted" aria-hidden="true">·</span>
+				<span class="whitespace-nowrap">
+					{t('transactions.summaryOut')}{' '}
+					<Amount value={item.moneyOut} currency={item.currency} class="text-ink" />
+				</span>
+				<span class="text-ink-muted" aria-hidden="true">·</span>
+				<span class="whitespace-nowrap">
+					{t('transactions.summaryNet')}{' '}
+					<Amount value={item.net} currency={item.currency} class="text-ink" />
+				</span>
+			</span>
+		{/if}
 	</div>
 {:else}
-	<p class="min-w-0 text-small text-ink-secondary" aria-live="polite">
+	<p class="min-w-0 text-small text-ink-secondary sm:min-h-8 sm:py-[7px]" aria-live="polite">
 		<span class="font-medium text-ink">{countLabel}</span>
 		{#if totals.length}
 			<span class="ml-1">{t(count === 1 ? 'transactions.addUpToOne' : 'transactions.addUpTo')}</span
