@@ -1,4 +1,11 @@
-import { assetColor, stableColorMap } from '#lib/design/data.js';
+import {
+	assetColor,
+	BENCHMARK_SLOTS,
+	benchmarkColor,
+	color,
+	stableColorMap,
+	type Slot
+} from '#lib/design/data.js';
 import { signed, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
@@ -8,6 +15,7 @@ import type {
 	Day,
 	PortfolioAccountChoice,
 	PortfolioAccountKind,
+	PortfolioBaseline,
 	PortfolioPerformanceReport,
 	PortfolioPerformanceResponse,
 	PortfolioSlice,
@@ -205,6 +213,17 @@ export function topSlices(slices: readonly PortfolioSlice[], top: number): Portf
 	return [...kept, others];
 }
 
+const COMPACT_ISIN_MAX = 22;
+
+/** Append a disambiguating ISIN tail (`(…1234)`), shortening a long prefix first so `SeriesLegend`’s
+ * `max-w-44` truncation never clips the distinguishing suffix. */
+export function compactIsinLabel(base: string, isin: string, maxLength = COMPACT_ISIN_MAX): string {
+	const suffix = ` (…${isin.slice(-4)})`;
+	if (base.length + suffix.length <= maxLength) return `${base}${suffix}`;
+	const headLength = Math.max(1, maxLength - suffix.length - 1);
+	return `${base.slice(0, headLength).trimEnd()}…${suffix}`;
+}
+
 function baseHoldingLabel(slice: PortfolioSlice): string {
 	// Every option on one underlying is a single slice, kept apart from its shares.
 	if (slice.asset === 'Options' && slice.symbol) {
@@ -249,12 +268,12 @@ export function sliceLabel(
 				const sameCurrency = sameBase.filter((other) => other.currency === slice.currency);
 				if (sameCurrency.length === 1 && slice.currency) return `${base} (${slice.currency})`;
 				if (slice.symbol && ISIN.test(slice.symbol)) {
-					return `${base} (…${slice.symbol.slice(-4)})`;
+					return compactIsinLabel(base, slice.symbol);
 				}
 				return slice.currency ? `${base} (${slice.currency})` : base;
 			}
 			// Two long fund names sharing the same 20+ character prefix truncate identically in
-			// compact legends; shorten to the distinguishing suffix when an ISIN is present.
+			// compact legends; shorten the prefix before appending the distinguishing ISIN tail.
 			if (base.length > 26 && slice.symbol && ISIN.test(slice.symbol)) {
 				const prefix = base.slice(0, 22);
 				const colliding = allSlices.some(
@@ -264,7 +283,7 @@ export function sliceLabel(
 						baseHoldingLabel(other).startsWith(prefix)
 				);
 				if (colliding) {
-					return `${base} (…${slice.symbol.slice(-4)})`;
+					return compactIsinLabel(base, slice.symbol);
 				}
 			}
 			return base;
@@ -288,6 +307,45 @@ export function sliceColors(slices: readonly PortfolioSlice[]): Map<string, stri
 	for (const slice of slices) {
 		if (slice.kind === 'others') assigned.set(slice.key, 'var(--data-other)');
 	}
+	return assigned;
+}
+
+/** Semantic tokens that share a palette hue with a categorical `--data-*` slot in both themes. */
+const SEMANTIC_COLLISIONS: Readonly<Record<string, Slot>> = {
+	'var(--asset-pillar-3a)': 2,
+	'var(--asset-cash)': 3,
+	'var(--liquidity-frozen)': 7,
+	'var(--asset-options)': 8
+};
+
+/** Assign dashed benchmark overlay colours in Attribution mode without colliding with any slice’s
+ * colour (including semantic `--asset-*` / `--liquidity-*` tokens that share a `--data-*` hue). */
+export function attributionOverlayColors(
+	baselines: readonly Pick<PortfolioBaseline, 'key'>[],
+	usedSliceColors: ReadonlyMap<string, string>
+): Map<string, string> {
+	const reserved = new Set<string>();
+	for (const token of usedSliceColors.values()) {
+		if (token === 'var(--data-other)') continue;
+		reserved.add(token);
+		const colliding = SEMANTIC_COLLISIONS[token];
+		if (colliding) reserved.add(color(colliding));
+	}
+
+	const candidates: readonly Slot[] = [...BENCHMARK_SLOTS, 1];
+	const assigned = new Map<string, string>();
+	baselines.forEach((baseline, index) => {
+		const preferred = benchmarkColor(index);
+		if (!reserved.has(preferred)) {
+			assigned.set(baseline.key, preferred);
+			reserved.add(preferred);
+			return;
+		}
+		const free = candidates.map((slot) => color(slot)).find((token) => !reserved.has(token));
+		const chosen = free ?? preferred;
+		assigned.set(baseline.key, chosen);
+		reserved.add(chosen);
+	});
 	return assigned;
 }
 

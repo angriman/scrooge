@@ -93,90 +93,88 @@ fallbacks for a single month-end.
 			</p>
 		</div>
 
-		<div class="rounded-control border border-line bg-raised/40 px-3 pt-2 pb-2">
-			<div class="mb-1 flex items-center justify-between text-caption text-ink-muted tabular-nums">
-				<span>{money(extremes.max, 0)} {currencySymbol(currency)}</span>
-				{#if extremes.min !== extremes.max}
-					<span>{money(extremes.min, 0)} {currencySymbol(currency)}</span>
-				{/if}
-			</div>
-			<svg
-				bind:this={svgEl}
-				viewBox="0 0 {WIDTH} {HEIGHT}"
-				class="h-32 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-				role="slider"
-				tabindex="0"
-				aria-label={ariaLabel}
-				aria-valuemin={0}
-				aria-valuemax={Math.max(0, plot.points.length - 1)}
-				aria-valuenow={hovered ?? Math.max(0, plot.points.length - 1)}
-				aria-valuetext={`${day(active.day)}: ${money(active.balance, 0)} ${currencySymbol(currency)}`}
-				onpointermove={inspect}
-				onpointerdown={inspect}
-				onpointerleave={() => (hovered = null)}
-				onkeydown={handleKeydown}
-				onblur={() => (hovered = null)}
-			>
+		<div class="mb-1 flex items-center justify-between text-caption text-ink-muted tabular-nums">
+			<span>{money(extremes.max, 0)} {currencySymbol(currency)}</span>
+			{#if extremes.min !== extremes.max}
+				<span>{money(extremes.min, 0)} {currencySymbol(currency)}</span>
+			{/if}
+		</div>
+		<svg
+			bind:this={svgEl}
+			viewBox="0 0 {WIDTH} {HEIGHT}"
+			class="h-32 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+			role="slider"
+			tabindex="0"
+			aria-label={ariaLabel}
+			aria-valuemin={0}
+			aria-valuemax={Math.max(0, plot.points.length - 1)}
+			aria-valuenow={hovered ?? Math.max(0, plot.points.length - 1)}
+			aria-valuetext={`${day(active.day)}: ${money(active.balance, 0)} ${currencySymbol(currency)}`}
+			onpointermove={inspect}
+			onpointerdown={inspect}
+			onpointerleave={() => (hovered = null)}
+			onkeydown={handleKeydown}
+			onblur={() => (hovered = null)}
+		>
+			<line
+				x1={plot.pad.left}
+				x2={WIDTH - plot.pad.right}
+				y1={plot.pad.top}
+				y2={plot.pad.top}
+				class="stroke-line/60"
+				stroke-width="1"
+			/>
+			<line
+				x1={plot.pad.left}
+				x2={WIDTH - plot.pad.right}
+				y1={HEIGHT - plot.pad.bottom}
+				y2={HEIGHT - plot.pad.bottom}
+				class="stroke-line/60"
+				stroke-width="1"
+			/>
+			{#if plot.zeroY !== null}
 				<line
 					x1={plot.pad.left}
 					x2={WIDTH - plot.pad.right}
+					y1={plot.zeroY}
+					y2={plot.zeroY}
+					class="stroke-line-strong"
+					stroke-width="1"
+					stroke-dasharray="3 3"
+				/>
+			{/if}
+			<path d={plot.area} fill="var(--brand)" fill-opacity="0.1" />
+			<polyline
+				points={plot.line}
+				fill="none"
+				stroke="var(--brand)"
+				stroke-width="2"
+				stroke-linejoin="round"
+				stroke-linecap="round"
+			/>
+			{#if hovered !== null}
+				<line
+					x1={active.x}
+					x2={active.x}
 					y1={plot.pad.top}
-					y2={plot.pad.top}
-					class="stroke-line/60"
-					stroke-width="1"
-				/>
-				<line
-					x1={plot.pad.left}
-					x2={WIDTH - plot.pad.right}
-					y1={HEIGHT - plot.pad.bottom}
 					y2={HEIGHT - plot.pad.bottom}
-					class="stroke-line/60"
+					class="stroke-line-strong"
 					stroke-width="1"
+					stroke-dasharray="2 2"
 				/>
-				{#if plot.zeroY !== null}
-					<line
-						x1={plot.pad.left}
-						x2={WIDTH - plot.pad.right}
-						y1={plot.zeroY}
-						y2={plot.zeroY}
-						class="stroke-line-strong"
-						stroke-width="1"
-						stroke-dasharray="3 3"
-					/>
-				{/if}
-				<path d={plot.area} fill="var(--brand)" fill-opacity="0.1" />
-				<polyline
-					points={plot.line}
-					fill="none"
-					stroke="var(--brand)"
-					stroke-width="2"
-					stroke-linejoin="round"
-					stroke-linecap="round"
-				/>
-				{#if hovered !== null}
-					<line
-						x1={active.x}
-						x2={active.x}
-						y1={plot.pad.top}
-						y2={HEIGHT - plot.pad.bottom}
-						class="stroke-line-strong"
-						stroke-width="1"
-						stroke-dasharray="2 2"
-					/>
-				{/if}
-				<circle
-					cx={active.x}
-					cy={active.y}
-					r="3.5"
-					fill="var(--brand)"
-					stroke="var(--panel)"
-					stroke-width="1.5"
-				/>
-			</svg>
-			<div class="mt-1 flex items-center justify-between text-caption text-ink-muted">
-				<span>{month(months[0].day)}</span>
-				<span>{month(months[months.length - 1].day)}</span>
-			</div>
+			{/if}
+			<circle
+				cx={active.x}
+				cy={active.y}
+				r="3.5"
+				fill="var(--brand)"
+				stroke="var(--surface-panel)"
+				stroke-width="1.5"
+			/>
+		</svg>
+		<div class="mt-1 flex items-center justify-between text-caption text-ink-muted">
+			<span>{month(months[0].day)}</span>
+			<span>{month(months[months.length - 1].day)}</span>
 		</div>
 	</section>
 {:else if months.length === 1}

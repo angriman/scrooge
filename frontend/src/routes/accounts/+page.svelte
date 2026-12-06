@@ -6,7 +6,12 @@
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import AccountDetails from '#lib/coverage/AccountDetails.svelte';
-	import { accountKey, accountParam, findAccount } from '#lib/coverage/accounts.js';
+	import {
+		accountKey,
+		accountParam,
+		allClosedSummary,
+		findAccount
+	} from '#lib/coverage/accounts.js';
 	import Checks from '#lib/coverage/Checks.svelte';
 	import Coverage from '#lib/coverage/Coverage.svelte';
 	import { heldTogether } from '#lib/coverage/held.js';
@@ -155,6 +160,7 @@
 	}
 
 	const behind = $derived(opened.filter((account) => account.behind).length);
+	const closedSummary = $derived(allClosedSummary(opened.length, closed.length));
 	const held = $derived(heldTogether(listed.accounts, listed.total));
 	const title = $derived(
 		single
@@ -232,16 +238,20 @@
 			{/if}
 		</div>
 		<p class="mt-1 text-small text-ink-muted">
-			{opened.length === 1
-				? t('accounts.countOne')
-				: t('accounts.countMany', { count: opened.length })}, {#if listed.covered}{t(
-					'accounts.allInUpTo',
-					{ date: day(listed.covered) }
-				)}{:else}{t('accounts.nothingCommitted')}{/if}{#if behind},
-				<span class="text-caution">{t('accounts.behindCount', { count: behind })}</span
-				>{/if}{#if staged},
-				<span class="text-brand">{t('accounts.stagedCount', { count: staged })}</span
-				>{/if}{#if !behind && !staged}, {t('accounts.noneBehind')}{/if}.
+			{#if closedSummary}
+				{closedSummary}
+			{:else}
+				{opened.length === 1
+					? t('accounts.countOne')
+					: t('accounts.countMany', { count: opened.length })}, {#if listed.covered}{t(
+						'accounts.allInUpTo',
+						{ date: day(listed.covered) }
+					)}{:else}{t('accounts.nothingCommitted')}{/if}{#if behind},
+					<span class="text-caution">{t('accounts.behindCount', { count: behind })}</span
+					>{/if}{#if staged},
+					<span class="text-brand">{t('accounts.stagedCount', { count: staged })}</span
+					>{/if}{#if !behind && !staged}, {t('accounts.noneBehind')}{/if}.
+			{/if}
 		</p>
 		{#if held.total !== null && held.unknown}
 			<p class="mt-1 text-small text-ink-muted">
@@ -297,7 +307,7 @@
 					<span>{panelAccount.label || t('accounts.typedOnly')}</span>
 					{#if panelAccount.closed}
 						<span aria-hidden="true">·</span>
-						<span>{t('accounts.closedOn', { date: day(panelAccount.closed) })}</span>
+						<span>{t('accounts.closedOnMeta', { date: day(panelAccount.closed) })}</span>
 					{/if}
 				</span>
 			{/if}
@@ -322,8 +332,12 @@
 	</SidePanel>
 
 	{#if listed.checks.length}
-		<div class="mt-10">
-			<Checks checks={listed.checks} open={page.url.hash === '#checks'} {single} />
+		<div class="mt-6">
+			<Checks
+				checks={listed.checks}
+				open={page.url.hash === '#checks'}
+				single={single || owner !== null}
+			/>
 		</div>
 	{/if}
 {/if}

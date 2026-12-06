@@ -96,4 +96,20 @@ describe('header navigation', () => {
 		]);
 		setLanguage('en');
 	});
+
+	it('marks /import active with aria-current, prevents mobile top-bar overflow, and guards transitions for reduced motion', () => {
+		expect(layoutSource).toContain("const importNav = $derived(ours('/import'));");
+		expect(layoutSource).toContain("aria-current={importNav.current ? 'page' : undefined}");
+		expect(layoutSource).toContain('bg-brand-soft text-brand ring-1 ring-brand/40 ring-inset');
+		expect(layoutSource).toContain('class="h-11 max-w-[min(7rem,100%)] px-2.5 text-small"');
+		expect(layoutSource).toContain('class="min-w-0 md:hidden"');
+		// Both Currency and Language selectors stay hidden on < sm to avoid 390px mobile overflow.
+		const hiddenSelectors = layoutSource.match(/class="hidden shrink-0 sm:inline-flex"/g) ?? [];
+		expect(hiddenSelectors).toHaveLength(2);
+		// Every transition-colors class in the layout pairs with motion-reduce:transition-none.
+		const transitions = layoutSource.match(/transition-colors/g) ?? [];
+		const reduced = layoutSource.match(/motion-reduce:transition-none/g) ?? [];
+		expect(transitions.length).toBeGreaterThanOrEqual(6);
+		expect(reduced).toHaveLength(transitions.length);
+	});
 });

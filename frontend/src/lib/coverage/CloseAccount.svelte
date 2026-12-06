@@ -62,7 +62,9 @@ can also be marked quiet: used now and then, so it is behind only after half a y
 
 <div class="mb-3">
 	{#if onquiet && account.source && !account.closed}
-		<label class="mb-3 flex items-center gap-2 text-small text-ink-secondary">
+		<label
+			class="mb-3 flex min-h-11 cursor-pointer items-center gap-2 text-small text-ink-secondary sm:min-h-0"
+		>
 			<input
 				type="checkbox"
 				checked={account.quiet}

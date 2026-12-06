@@ -223,6 +223,12 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		expect(enWritable).toContain('Set cost basis');
 		expect(enWritable).toContain('Manual cost');
 		expect(enWritable).toContain('Edit');
+		// Manual cost note renders visibly instead of hover-only title, headers have scope="col", and inline actions have >= 44px mobile targets.
+		expect(enWritable).toContain('>opening<');
+		expect(enWritable).not.toContain('title="opening"');
+		expect(enWritable.match(/scope="col"/g)).toHaveLength(6);
+		expect(enWritable).toContain('min-h-11');
+		expect(enWritable).toContain('sm:min-h-0');
 
 		const enReadOnly = render(HoldingDetails, {
 			props: {

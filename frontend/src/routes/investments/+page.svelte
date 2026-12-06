@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { Popover } from 'bits-ui';
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -441,10 +442,28 @@
 	const editToken = $derived(data.session.read_only ? null : data.session.token);
 	const missingCosts = $derived(shownHeld ? missingCostPositions(shownHeld.holdings) : []);
 	let costTarget = $state<CostBasisTarget | null>(null);
+	let costReturnTarget: HTMLElement | null = null;
+	let costReturnKey: string | null = null;
 
 	function openCostBasis(holding: HeldInstrument, position: Position) {
 		if (!editToken) return;
+		costReturnTarget =
+			typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		costReturnKey = holdingKey(holding);
 		costTarget = { holding, position };
+	}
+
+	function returnCostFocus(): HTMLElement | null {
+		if (costReturnTarget?.isConnected) return costReturnTarget;
+		if (costReturnKey) {
+			const rowButton = document
+				.getElementById(`holding-${costReturnKey}`)
+				?.querySelector<HTMLElement>('button');
+			if (rowButton) return rowButton;
+		}
+		return returnHoldingFocus();
 	}
 
 	async function handleCostSaved() {
@@ -497,7 +516,7 @@
 </div>
 
 {#each errors as error (error)}
-	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
+	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>
 {/each}
 
 {#if data.income}
@@ -592,8 +611,8 @@
 	{#if hasSecurities && held && shownHeld}
 		<section
 			class={cn(
-				heroShown ? 'mt-6 rounded-panel' : 'rounded-lead',
-				'border border-line bg-panel px-5 pt-5 pb-4'
+				heroShown ? 'mt-6 rounded-panel p-4 sm:p-5' : 'rounded-lead px-5 pt-5 pb-4',
+				'border border-line bg-panel'
 			)}
 			aria-labelledby="securities"
 		>
@@ -616,12 +635,27 @@
 			>
 				{#snippet deltaExtra()}
 					{#if coverageLabel}
-						<span
-							class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption text-ink-muted"
-							title={t('investments.gainCoverageTitle')}
-						>
-							{coverageLabel}
-						</span>
+						<Popover.Root>
+							<Popover.Trigger
+								type="button"
+								class="-my-2 inline-flex min-h-11 cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
+							>
+								<span
+									class="rounded-mark bg-sunken px-1.5 py-0.5 text-caption text-ink-muted underline decoration-line-strong decoration-dotted underline-offset-2 transition-colors motion-reduce:transition-none hover:text-ink"
+								>
+									{coverageLabel}<span class="sr-only">: {t('investments.gainCoverageTitle')}</span>
+								</span>
+							</Popover.Trigger>
+							<Popover.Portal>
+								<Popover.Content
+									sideOffset={6}
+									align="start"
+									class="z-50 max-w-72 rounded-panel border border-line bg-raised p-3 text-left text-caption leading-relaxed font-normal text-ink-secondary shadow-float"
+								>
+									{t('investments.gainCoverageTitle')}
+								</Popover.Content>
+							</Popover.Portal>
+						</Popover.Root>
 					{/if}
 				{/snippet}
 			</HeroHeader>
@@ -658,7 +692,7 @@
 							<button
 								type="button"
 								onclick={() => openCostBasis(missingCosts[0].holding, missingCosts[0].position)}
-								class="shrink-0 text-small font-medium text-brand hover:text-brand-hover"
+								class="-my-2 inline-flex min-h-11 shrink-0 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 							>
 								{t('holdings.setCostBasis')}
 							</button>
@@ -693,6 +727,7 @@
 							alt=""
 							width="32"
 							height="32"
+							loading="lazy"
 							class="size-8 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
 						/>
 					{:else}
@@ -748,6 +783,7 @@
 			target={costTarget}
 			token={editToken}
 			{people}
+			returnFocus={returnCostFocus}
 			onclose={() => (costTarget = null)}
 			onsaved={handleCostSaved}
 		/>
@@ -759,6 +795,7 @@
 			</section>
 		{:else}
 			<EmptyState
+				level="h2"
 				heading={t('investments.noSecuritiesHeading')}
 				body={t('investments.noSecuritiesBody')}
 			/>

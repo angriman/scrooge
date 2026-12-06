@@ -75,6 +75,8 @@ direct scroll anchor.
 			? day(pensionUntil)
 			: t('investments.now')
 	);
+	const putInHeading = $derived(hasBrokers ? t('investments.putIn') : t('pensions.colPaidIn'));
+	const gainHeading = $derived(hasBrokers ? t('overview.gain') : t('monthEnds.colChange'));
 	const withFund = $derived(pensionRows.some((pension) => pension.pillar === 'Pillar 2'));
 
 	const panelTitle = $derived(
@@ -135,17 +137,19 @@ direct scroll anchor.
 		>
 			<span>{t('investments.colAccount')}</span>
 			<span class="text-right">{worthHeading}</span>
-			<span class="text-right">{hasBrokers ? t('investments.putIn') : t('pensions.colPaidIn')}</span
-			>
-			<span class="text-right">{hasBrokers ? t('overview.gain') : t('monthEnds.colChange')}</span>
+			<span class="text-right">{putInHeading}</span>
+			<span class="text-right">{gainHeading}</span>
 			<span class="text-right">{t('investments.colTwr')}</span>
 		</div>
 
 		{#if hasBrokers}
-			<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+			<div
+				aria-busy={loading}
+				class={cn('transition-opacity motion-reduce:transition-none', loading && 'opacity-60')}
+			>
 				{#if hasPensions}
 					<h3
-						class="border-t border-line px-1 pt-3 pb-1 text-[11px] font-medium tracking-wider text-ink-muted uppercase"
+						class="border-t border-line px-1 pt-3 pb-1 text-caption font-medium tracking-wider text-ink-muted uppercase"
 					>
 						{t('investments.investmentAccountsGroup')}
 					</h3>
@@ -173,26 +177,36 @@ direct scroll anchor.
 							</span>
 							<span class="text-right sm:hidden">
 								<span class={cn('block font-medium tabular-nums', tone(row.twr))}>
-									{row.twr === null ? '–' : signedPercent(row.twr)}
+									<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{row.twr === null
+										? '–'
+										: signedPercent(row.twr)}
 								</span>
-								<Amount
+								<span class="block">
+									<span class="sr-only">{worthHeading}:{' '}</span><Amount
+										value={row.end}
+										{currency}
+										places={0}
+										class="text-small text-ink-secondary"
+									/>
+								</span>
+							</span>
+							<span class="hidden text-right sm:block">
+								<span class="sr-only">{worthHeading}:{' '}</span><Amount
 									value={row.end}
 									{currency}
 									places={0}
-									class="text-small text-ink-secondary"
 								/>
 							</span>
-							<span class="hidden text-right sm:block">
-								<Amount value={row.end} {currency} places={0} />
-							</span>
 							<span class="hidden text-right text-ink-secondary tabular-nums sm:block">
-								{signed(row.net_flows, 0)}
+								<span class="sr-only">{putInHeading}:{' '}</span>{signed(row.net_flows, 0)}
 							</span>
 							<span class={cn('hidden text-right tabular-nums sm:block', tone(row.gain))}>
-								{signed(row.gain, 0)}
+								<span class="sr-only">{gainHeading}:{' '}</span>{signed(row.gain, 0)}
 							</span>
 							<span class={cn('hidden text-right tabular-nums sm:block', tone(row.twr))}>
-								{row.twr === null ? '–' : signedPercent(row.twr)}
+								<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{row.twr === null
+									? '–'
+									: signedPercent(row.twr)}
 							</span>
 						</li>
 					{/each}
@@ -204,7 +218,7 @@ direct scroll anchor.
 			<div id={hasBrokers ? 'pensions' : undefined} class={cn(hasBrokers && 'scroll-mt-20')}>
 				{#if hasBrokers}
 					<h3
-						class="border-t border-line px-1 pt-4 pb-1 text-[11px] font-medium tracking-wider text-ink-muted uppercase"
+						class="border-t border-line px-1 pt-4 pb-1 text-caption font-medium tracking-wider text-ink-muted uppercase"
 					>
 						{t('pensions.title')}
 					</h3>
@@ -223,29 +237,52 @@ direct scroll anchor.
 							<span class="min-w-0">
 								<span class="block truncate font-medium text-ink">{pension.account}</span>
 								<span class="block truncate text-small text-ink-muted"
-									>{describedPension(pension, people)}</span
+									>{describedPension(pension, people, pensions.currency)}</span
 								>
-								<span class="block text-small text-ink-muted sm:hidden">
+								<span class="block text-caption text-ink-muted sm:hidden">
 									{change === null
 										? t('pensions.changeNotKnown')
 										: `${signed(change, 0)} ${pensionOverLabel}`}{measured.paid_in !== null
 										? ` · ${t('pensions.paidInInline', { amount: signed(measured.paid_in, 0) })}`
-										: ''}{measured.twr !== null
-										? ` · ${t('pensions.returnInline', { pct: signedPercent(measured.twr) })}`
 										: ''}
 								</span>
 							</span>
-							<span class="text-right">
-								<Amount value={measured.end} currency={pensions.currency} places={0} />
+							<span class="text-right sm:hidden">
+								<span class={cn('block font-medium tabular-nums', tone(measured.twr, 1))}>
+									<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{measured.twr === null
+										? '–'
+										: signedPercent(measured.twr)}
+								</span>
+								<span class="block">
+									<span class="sr-only">{worthHeading}:{' '}</span><Amount
+										value={measured.end}
+										currency={pensions.currency}
+										places={0}
+										class="text-small text-ink-secondary"
+									/>
+								</span>
+							</span>
+							<span class="hidden text-right sm:block">
+								<span class="sr-only">{worthHeading}:{' '}</span><Amount
+									value={measured.end}
+									currency={pensions.currency}
+									places={0}
+								/>
 							</span>
 							<span class="hidden text-right text-ink-secondary tabular-nums sm:block">
-								{measured.paid_in === null ? '–' : signed(measured.paid_in, 0)}
+								<span class="sr-only">{putInHeading}:{' '}</span>{measured.paid_in === null
+									? '–'
+									: signed(measured.paid_in, 0)}
 							</span>
 							<span class={cn('hidden text-right tabular-nums sm:block', tone(change, 0))}>
-								{change === null ? '–' : signed(change, 0)}
+								<span class="sr-only">{gainHeading}:{' '}</span>{change === null
+									? '–'
+									: signed(change, 0)}
 							</span>
 							<span class={cn('hidden text-right tabular-nums sm:block', tone(measured.twr, 1))}>
-								{measured.twr === null ? '–' : signedPercent(measured.twr)}
+								<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{measured.twr === null
+									? '–'
+									: signedPercent(measured.twr)}
 							</span>
 						</li>
 					{/each}
@@ -268,17 +305,23 @@ direct scroll anchor.
 								</span>
 							</span>
 							<span class="text-right font-medium">
-								<Amount value={allPensions.value} currency={pensions.currency} places={0} />
+								<span class="sr-only">{worthHeading}:{' '}</span><Amount
+									value={allPensions.value}
+									currency={pensions.currency}
+									places={0}
+								/>
 							</span>
 							<span class="hidden text-right text-ink-secondary tabular-nums sm:block">
-								{allPensions.paidIn === null
+								<span class="sr-only">{putInHeading}:{' '}</span>{allPensions.paidIn === null
 									? '–'
 									: signed(allPensions.paidIn, 0)}{allPensions.paidInPartly ? ' *' : ''}
 							</span>
 							<span
 								class={cn('hidden text-right tabular-nums sm:block', tone(allPensions.change, 0))}
 							>
-								{allPensions.change === null ? '–' : signed(allPensions.change, 0)}
+								<span class="sr-only">{gainHeading}:{' '}</span>{allPensions.change === null
+									? '–'
+									: signed(allPensions.change, 0)}
 							</span>
 							<span class="hidden sm:block"></span>
 						</li>

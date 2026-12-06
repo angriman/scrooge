@@ -5,16 +5,30 @@
 // overview's chart and on the investments page's map.
 
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
+import {
+	ASSET_CSS_VAR,
+	ASSET_ORDER,
+	effectiveAssetSlot,
+	getActiveAssetColors,
+	getActiveAssetPalette,
+	LIQUIDITY_DATA_COLLISIONS,
+	PALETTE_SLOT_DATA_COLLISIONS,
+	paletteSlotColor,
+	type AssetPalette,
+	type AssignableAsset
+} from './palettes.js';
 
 export type Slot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
-/** The asset types of `networth.ASSETS` plus `Funds` (for instrument listings such as Settings →
- * Logos), grouped into three visual families: cool blues for cash & short-term reserves, warm
- * earth/gold for retirement pensions, and stepped violet-to-plum for equities. A card is only
- * ever owed: it wears the colour of a loss (`assetColor`), not an asset token. */
+/** The asset types of `networth.ASSETS` plus `Funds` (instrument listings such as Settings →
+ * Logos) and `Bonds` (`classification.ASSET_TABS`, sharing `--asset-bills`). Grouped into cool
+ * blues for cash & short-term reserves, warm earth/gold for retirement pensions, stepped
+ * violet-to-plum for equities, and coral for options in the Classic default palette. A card is
+ * only ever owed: it wears the colour of a loss (`assetColor`), not an asset token. */
 export const ASSET_COLORS: Readonly<Record<string, string>> = {
 	Cash: 'var(--asset-cash)',
 	Bills: 'var(--asset-bills)',
+	Bonds: 'var(--asset-bills)',
 	'Pillar 3a': 'var(--asset-pillar-3a)',
 	'Pillar 2': 'var(--asset-pillar-2)',
 	ETFs: 'var(--asset-etfs)',
@@ -67,6 +81,7 @@ const ASSET_KEYS: Readonly<Record<string, MessageKey>> = {
 	ETFs: 'asset.ETFs',
 	Stocks: 'asset.Stocks',
 	Bills: 'asset.Bills',
+	Bonds: 'asset.Bonds',
 	Options: 'asset.Options',
 	Funds: 'asset.Funds',
 	'Pillar 2': 'asset.Pillar2',
@@ -125,15 +140,39 @@ export function personColorMap(
 	);
 }
 
-/** Semantic tokens that share a palette hue with a categorical `--data-*` slot in both themes.
- * Reserving the colliding slot alongside the semantic token keeps Pass 2 from assigning an
- * identical hue to another slice in the same chart. */
-const SEMANTIC_SLOT_COLLISIONS: Readonly<Record<string, Slot>> = {
-	'var(--asset-pillar-3a)': 2,
-	'var(--asset-cash)': 3,
-	'var(--liquidity-frozen)': 7,
-	'var(--asset-options)': 8
-};
+export interface PaletteColorContext {
+	palette?: AssetPalette;
+	assetColors?: Readonly<Record<string, number>> | null;
+}
+
+const ASSET_VAR_TO_NAME: Readonly<Record<string, AssignableAsset>> = Object.fromEntries(
+	ASSET_ORDER.map((asset) => [`var(${ASSET_CSS_VAR[asset]})`, asset])
+) as Record<string, AssignableAsset>;
+
+/** Semantic tokens (`var(--asset-*)` / `var(--liquidity-*)`) that share a hue with a categorical
+ * `--data-*` slot under the given `palette` and `assetColors` overrides. Reserving the colliding
+ * slot alongside the semantic token keeps Pass 2 from assigning an identical hue to another slice
+ * in the same chart. */
+export function semanticSlotCollisions(
+	palette: AssetPalette = getActiveAssetPalette(),
+	assetColors: Readonly<Record<string, number>> | null | undefined = getActiveAssetColors()
+): Readonly<Record<string, Slot>> {
+	const collisions: Record<string, Slot> = {};
+	const slotCollisions = PALETTE_SLOT_DATA_COLLISIONS[palette];
+	for (const asset of ASSET_ORDER) {
+		const colliding = slotCollisions[effectiveAssetSlot(asset, assetColors)];
+		if (colliding) {
+			collisions[`var(${ASSET_CSS_VAR[asset]})`] = colliding;
+		}
+	}
+	const liquidityCollisions = LIQUIDITY_DATA_COLLISIONS[palette];
+	for (const [token, colliding] of Object.entries(liquidityCollisions)) {
+		if (colliding) {
+			collisions[`var(${token})`] = colliding;
+		}
+	}
+	return collisions;
+}
 
 /** Deterministic, rank-independent colour map for named series (instruments, accounts,
  * currencies). When a `preferred` semantic colour (such as `assetColor`) is supplied and has
@@ -142,8 +181,13 @@ const SEMANTIC_SLOT_COLLISIONS: Readonly<Record<string, Slot>> = {
  * slots in canonical key order so switching date ranges never scrambles colours. */
 export function stableColorMap(
 	keys: readonly string[],
-	preferred?: ReadonlyMap<string, string>
+	preferred?: ReadonlyMap<string, string>,
+	context?: PaletteColorContext
 ): Map<string, string> {
+	const palette = context?.palette ?? getActiveAssetPalette();
+	const assetColors =
+		context?.assetColors !== undefined ? context.assetColors : getActiveAssetColors();
+	const collisions = semanticSlotCollisions(palette, assetColors);
 	const assigned = new Map<string, string>();
 	const used = new Set<string>();
 	const sorted = [...new Set(keys)].sort((a, b) => a.localeCompare(b));
@@ -153,11 +197,20 @@ export function stableColorMap(
 		for (const key of sorted) {
 			const pref = preferred.get(key);
 			if (!pref || pref === 'var(--data-other)') continue;
-			const collidingSlot = SEMANTIC_SLOT_COLLISIONS[pref];
+			const collidingSlot = collisions[pref];
 			const collidingColor = collidingSlot ? color(collidingSlot) : undefined;
-			if (!used.has(pref) && (!collidingColor || !used.has(collidingColor))) {
+			const asset = ASSET_VAR_TO_NAME[pref];
+			const resolvedSlotColor = asset
+				? paletteSlotColor(effectiveAssetSlot(asset, assetColors))
+				: undefined;
+			if (
+				!used.has(pref) &&
+				(!resolvedSlotColor || !used.has(resolvedSlotColor)) &&
+				(!collidingColor || !used.has(collidingColor))
+			) {
 				assigned.set(key, pref);
 				used.add(pref);
+				if (resolvedSlotColor) used.add(resolvedSlotColor);
 				if (collidingColor) used.add(collidingColor);
 			}
 		}

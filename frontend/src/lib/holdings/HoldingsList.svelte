@@ -6,6 +6,7 @@ year. Choosing a row opens its details in the side panel.
 -->
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { Popover } from 'bits-ui';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { HeldInstrument, Position } from '#lib/types.js';
@@ -63,6 +64,33 @@ year. Choosing a row opens its details in the side panel.
 	const sorted = $derived(sortHoldings(holdings, sort));
 	const sorts = $derived(sortOptions());
 </script>
+
+{#snippet badgeHint(label: string, hint: string, badgeClass: string)}
+	<Popover.Root>
+		<Popover.Trigger
+			type="button"
+			class="relative z-10 -my-3 inline-flex min-h-11 shrink-0 cursor-pointer items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
+		>
+			<span
+				class={cn(
+					'rounded-mark px-1.5 py-0.25 text-caption underline decoration-current/45 decoration-dotted underline-offset-2 transition-colors motion-reduce:transition-none',
+					badgeClass
+				)}
+			>
+				{label}<span class="sr-only">: {hint}</span>
+			</span>
+		</Popover.Trigger>
+		<Popover.Portal>
+			<Popover.Content
+				sideOffset={6}
+				align="start"
+				class="z-50 max-w-72 rounded-panel border border-line bg-raised p-3 text-left text-caption leading-relaxed font-normal text-ink-secondary shadow-float"
+			>
+				{hint}
+			</Popover.Content>
+		</Popover.Portal>
+	</Popover.Root>
+{/snippet}
 
 <section
 	class={embedded ? 'mt-5 border-t border-line pt-4' : 'mt-10'}
@@ -129,14 +157,13 @@ year. Choosing a row opens its details in the side panel.
 			{@const optDir = optionDirection(holding)}
 			{@const optExp = optionExpiry(holding)}
 			{@const optMult = optionMultiplier(holding)}
-			<li id="holding-{key}" class="scroll-mt-20 border-t border-line first:border-t-0">
-				<button
-					type="button"
-					aria-haspopup="dialog"
-					aria-expanded={active}
-					onclick={() => onchoose(holding)}
+			<li
+				id="holding-{key}"
+				class="scroll-mt-20 border-t border-line first:border-t-0 [content-visibility:auto] [contain-intrinsic-size:auto_64px]"
+			>
+				<div
 					class={cn(
-						'grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 py-3 text-left transition-colors',
+						'relative grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 py-3 text-left transition-colors motion-reduce:transition-none',
 						embedded ? 'rounded-control px-2' : 'px-4',
 						HOLDINGS_GRID,
 						active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
@@ -156,7 +183,15 @@ year. Choosing a row opens its details in the side panel.
 							<LogoBadge symbol={holding.symbol} name={display} asset={holding.asset} />
 						{/if}
 						<span class="min-w-0">
-							<span class="block truncate font-medium text-ink">{display}</span>
+							<button
+								type="button"
+								aria-haspopup="dialog"
+								aria-expanded={active}
+								onclick={() => onchoose(holding)}
+								class="-my-3 block min-w-11 max-w-full cursor-pointer truncate py-3 text-left font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:ring-2 focus-visible:after:ring-focus focus-visible:after:ring-inset sm:my-0 sm:min-w-0 sm:py-0"
+							>
+								{display}
+							</button>
 							<span
 								class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-ink-muted"
 							>
@@ -175,31 +210,33 @@ year. Choosing a row opens its details in the side panel.
 								{#if holding.positions.length > 1}<span class="shrink-0"
 										>{t('holdings.inAccounts', { count: holding.positions.length })}</span
 									>{/if}
-								{#if holding.price_is_trade}<span
-										class="shrink-0 rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
-										title={t('holdings.lastTradePriceTitle')}
-										>{t('holdings.lastTradePriceBadge')}</span
-									>{/if}
-								{#if holding.cost_source === 'unknown'}<span
-										class="shrink-0 rounded-mark bg-caution-soft px-1.5 py-0.25 text-caption text-caution"
-										title={t('holdings.missingCostTitle')}>{t('holdings.missingCostBadge')}</span
-									>{:else if holding.cost_source === 'manual' || holding.cost_source === 'mixed'}<span
-										class="shrink-0 rounded-mark bg-sunken px-1.5 py-0.25 text-caption text-ink-secondary"
-										title={t('holdings.manualCostTitle')}>{t('holdings.manualCostBadge')}</span
-									>{/if}
+								{#if holding.price_is_trade}{@render badgeHint(
+										t('holdings.lastTradePriceBadge'),
+										t('holdings.lastTradePriceTitle'),
+										'bg-sunken text-ink-secondary hover:text-ink'
+									)}{/if}
+								{#if holding.cost_source === 'unknown'}{@render badgeHint(
+										t('holdings.missingCostBadge'),
+										t('holdings.missingCostTitle'),
+										'bg-caution-soft text-caution'
+									)}{:else if holding.cost_source === 'manual' || holding.cost_source === 'mixed'}{@render badgeHint(
+										t('holdings.manualCostBadge'),
+										t('holdings.manualCostTitle'),
+										'bg-sunken text-ink-secondary hover:text-ink'
+									)}{/if}
 							</span>
 						</span>
 					</span>
-					<Share
-						share={holding.share}
-						{color}
-						showLabel
-						class="hidden justify-end sm:inline-flex"
-					/>
+					<span class="hidden justify-end sm:inline-flex">
+						<span class="sr-only">{t('holdings.colShare')}:{' '}</span>
+						<Share share={holding.share} {color} showLabel />
+					</span>
 					<span class="flex items-center justify-end text-right">
+						<span class="sr-only">{t('holdings.colValue')}:{' '}</span>
 						<Amount value={holding.value} {currency} places={0} />
 					</span>
 					<span class="hidden items-center justify-end text-right text-small leading-tight sm:flex">
+						<span class="sr-only">{t(returnHeaderKey(sort))}:{' '}</span>
 						{#if sort === 'year'}
 							{@const year = yearOf(holding.returns)}
 							{#if year === null}
@@ -217,7 +254,7 @@ year. Choosing a row opens its details in the side panel.
 						class={cn('size-4', active ? 'text-brand' : 'text-ink-muted')}
 						aria-hidden="true"
 					/>
-				</button>
+				</div>
 				{#if holding.cost_source === 'unknown' && oneditcost}
 					<div
 						class="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 bg-caution-soft/50 px-4 py-1.5 text-caption"
@@ -229,7 +266,7 @@ year. Choosing a row opens its details in the side panel.
 								const target = defaultCostTarget(holding);
 								oneditcost(target.holding, target.position);
 							}}
-							class="font-medium text-brand hover:text-brand-hover"
+							class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 						>
 							{t('holdings.setCostBasis')}
 						</button>

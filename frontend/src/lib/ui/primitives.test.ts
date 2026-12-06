@@ -1,0 +1,165 @@
+import { readFileSync } from 'node:fs';
+import { createRawSnippet } from 'svelte';
+import { render } from 'svelte/server';
+import { describe, expect, it } from 'vitest';
+import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
+import Choice from './Choice.svelte';
+import ColumnHint from './ColumnHint.svelte';
+import EmptyState from './EmptyState.svelte';
+import Panel from './Panel.svelte';
+
+const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
+
+describe('Panel.svelte rendering', () => {
+	const children = createRawSnippet(() => ({
+		render: () => '<p>Body</p>'
+	}));
+	const actions = createRawSnippet(() => ({
+		render: () => '<button type="button">Add entry</button>'
+	}));
+
+	it('keeps title/note flexible and actions non-shrinking top-aligned when note is present', () => {
+		const { body } = render(Panel, {
+			props: {
+				title: 'Instruments',
+				note: 'Custom overrides in instruments.yaml for asset tabs, display tickers, and T-bill maturities.',
+				info: 'Additional details',
+				infoLabel: 'Instruments info',
+				actions,
+				children
+			}
+		});
+		expect(body).toContain('items-start');
+		expect(body).toContain('min-w-[min(12rem,100%)] flex-1');
+		expect(body).toContain('max-w-full shrink-0');
+		expect(body).toContain('dark:hover:bg-raised');
+		expect(body).toContain('motion-reduce:transition-none');
+		expect(body).toContain('aria-label="Instruments info"');
+	});
+
+	it('centers single-line headers without note and right-aligns actions when title and note are omitted', () => {
+		const withTitleOnly = render(Panel, {
+			props: { title: 'Allocation', actions, children }
+		}).body;
+		expect(withTitleOnly).toContain('items-center');
+		expect(withTitleOnly).not.toContain('ml-auto');
+
+		const withActionsOnly = render(Panel, {
+			props: { actions, children }
+		}).body;
+		expect(withActionsOnly).toContain('ml-auto');
+		expect(withActionsOnly).not.toContain('min-w-[min(12rem,100%)] flex-1');
+	});
+});
+
+describe('Choice.svelte rendering', () => {
+	it('truncates long labels beside a non-shrinking chevron and bounds popover height', () => {
+		const defaultHtml = render(Choice, {
+			props: {
+				label: 'Whose figures',
+				value: 'Alexandria-Bartholomew',
+				options: ['Household', 'Alexandria-Bartholomew'],
+				onchange: () => {}
+			}
+		}).body;
+		expect(defaultHtml).toContain('max-w-full');
+		expect(defaultHtml).toContain('<span class="min-w-0 truncate">Alexandria-Bartholomew</span>');
+		expect(defaultHtml).toContain('shrink-0 text-ink-secondary');
+
+		const boundedHtml = render(Choice, {
+			props: {
+				label: 'Whose figures',
+				value: 'Alexandria-Bartholomew',
+				options: ['Household', 'Alexandria-Bartholomew'],
+				onchange: () => {},
+				class: 'max-w-28'
+			}
+		}).body;
+		expect(boundedHtml).toContain('max-w-28');
+		expect(choiceSource).toContain('max-h-72');
+		expect(choiceSource).toContain('overflow-y-auto overscroll-contain');
+	});
+});
+
+describe('ColumnHint.svelte rendering', () => {
+	it('uses concise aria-label without stuffing the multi-sentence hint and raises mobile hit target', () => {
+		const hint = 'Compared with the usual month (median of the 12 preceding months)';
+		const { body } = render(ColumnHint, {
+			props: {
+				label: 'vs usual',
+				hint,
+				class: 'justify-self-end text-right'
+			}
+		});
+		expect(body).toContain('aria-label="vs usual"');
+		expect(body).not.toContain(hint);
+		expect(body).toContain('-my-3.5');
+		expect(body).toContain('min-h-11');
+		expect(body).toContain('min-w-11');
+		expect(body).toContain('sm:my-0 sm:min-h-0 sm:min-w-0 sm:py-0');
+		expect(body).toContain('justify-end');
+		expect(body).toContain('motion-reduce:transition-none');
+		expect(body).toContain(
+			'<span class="underline decoration-line-strong decoration-dotted underline-offset-4">vs usual</span>'
+		);
+	});
+
+	it('supports custom infoLabel and start/center alignment', () => {
+		const startHtml = render(ColumnHint, {
+			props: {
+				label: 'YoY',
+				hint: 'Compared with the same dates a year earlier',
+				infoLabel: 'Year-over-year explanation',
+				align: 'start'
+			}
+		}).body;
+		expect(startHtml).toContain('aria-label="Year-over-year explanation"');
+		expect(startHtml).toContain('justify-start');
+
+		const centerHtml = render(ColumnHint, {
+			props: {
+				label: 'YoY',
+				hint: 'Compared with the same dates a year earlier',
+				align: 'center'
+			}
+		}).body;
+		expect(centerHtml).toContain('justify-center');
+	});
+});
+
+describe('EmptyState.svelte rendering', () => {
+	it('defaults heading level to h2 and still accepts explicit h1', () => {
+		const defaultHtml = render(EmptyState, {
+			props: { heading: 'Nothing here', body: 'Import a statement.' }
+		}).body;
+		expect(defaultHtml).toContain('<h2');
+		expect(defaultHtml).not.toContain('<h1');
+
+		const h1Html = render(EmptyState, {
+			props: { heading: 'Nothing here', body: 'Import a statement.', level: 'h1' }
+		}).body;
+		expect(h1Html).toContain('<h1');
+		expect(h1Html).not.toContain('<h2');
+	});
+});
+
+describe('SeriesLegend.svelte rendering', () => {
+	it('gives series toggle buttons and Show all >=44px mobile touch targets while keeping compact desktop sizing', () => {
+		const { body } = render(SeriesLegend, {
+			props: {
+				items: [
+					{ key: 'Cash', label: 'Cash', color: 'var(--asset-cash)' },
+					{ key: 'ETFs', label: 'ETFs', color: 'var(--asset-etfs)' }
+				],
+				hidden: new Set(['ETFs']),
+				onchange: () => {}
+			}
+		});
+		expect(body).toContain('data-legend-key="Cash"');
+		expect(body).toContain('min-h-11');
+		expect(body).toContain('sm:min-h-0');
+		expect(body).toMatch(
+			/class="flex min-h-11 items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover sm:min-h-0"[^>]*>\s*Show all\s*<\/button>/
+		);
+	});
+});

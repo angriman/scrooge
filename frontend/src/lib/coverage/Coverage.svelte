@@ -195,7 +195,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 			: t('accounts.countMany', { count: accounts.length }))}
 >
 	{#snippet actions()}
-		<span class="flex items-center gap-3 text-caption text-ink-muted" aria-hidden="true">
+		<span class="hidden items-center gap-3 text-caption text-ink-muted md:flex" aria-hidden="true">
 			<span class="flex items-center gap-1.5"
 				><span class="h-2 w-4 rounded-mark bg-data-7"></span>{t('accounts.legendCommitted')}</span
 			>
@@ -204,6 +204,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 			>
 		</span>
 		<Segmented
+			class="hidden md:flex"
 			label={t('accounts.timelineAria')}
 			value={selectedRange}
 			options={ranges}
@@ -254,7 +255,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 							)}
 						>
 							{#if hasAnySubs}
-								<span class="flex w-7 shrink-0 items-center justify-start">
+								<span class="flex w-9 shrink-0 items-center justify-start sm:w-7">
 									{#if hasSubs}
 										<button
 											type="button"
@@ -264,7 +265,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 												{ account: account.account }
 											)}
 											onclick={() => toggleExpanded(key)}
-											class="-ml-2 grid min-h-11 min-w-9 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
+											class="-ml-2 grid min-h-11 min-w-11 place-items-center rounded-control text-ink-muted hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
 										>
 											<ChevronDown
 												class={cn(
@@ -333,7 +334,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 												subActive ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 											)}
 										>
-											<span class="w-7 shrink-0" aria-hidden="true"></span>
+											<span class="w-9 shrink-0 sm:w-7" aria-hidden="true"></span>
 											<button
 												type="button"
 												use:trackButton={subKey}

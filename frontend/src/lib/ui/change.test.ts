@@ -162,6 +162,7 @@ describe('HeroHeader.svelte rendering', () => {
 		});
 		expect(body).toContain('data-hero-header');
 		expect(body).toContain('lg:h-9 lg:flex-nowrap');
+		expect(body).toContain('motion-reduce:transition-none');
 		expect(body).toContain('>Filter</button>');
 		expect(body).toContain('aria-label="TWR info"');
 		expect(body).toContain('+4’838');

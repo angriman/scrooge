@@ -9,7 +9,9 @@ import {
 	accountKindLabel,
 	accountsButtonLabel,
 	accountsParamFor,
+	attributionOverlayColors,
 	choiceState,
+	compactIsinLabel,
 	contributionAt,
 	isAllSelection,
 	isDefaultSelection,
@@ -442,5 +444,85 @@ describe('portfolioPerformance helpers', () => {
 		// Single slice without TWR returns (e.g. Trading) resolves to null.
 		expect(shownTwr(report, built.slices, new Set(['h1', 'h2'])).twr).toBeNull();
 		expect(shownTwrAt(report, built.slices, new Set(['h1', 'h2']), 1).twr).toBeNull();
+	});
+
+	it('shortens colliding long fund prefixes before appending the ISIN tail so compact legends never clip it', () => {
+		const fundA = makeSlice({
+			key: 'f1',
+			kind: 'holding',
+			symbol: 'CH0000001234',
+			name: 'CSIF (CH) Equity World ex CH Pension Fund Blue',
+			currency: 'CHF'
+		});
+		const fundB = makeSlice({
+			key: 'f2',
+			kind: 'holding',
+			symbol: 'CH0000005678',
+			name: 'CSIF (CH) Equity World ex CH Pension Fund Hedged',
+			currency: 'CHF'
+		});
+		const labelA = sliceLabel(fundA, [fundA, fundB], false);
+		const labelB = sliceLabel(fundB, [fundA, fundB], false);
+		expect(labelA).toBe('CSIF (CH) Equ… (…1234)');
+		expect(labelB).toBe('CSIF (CH) Equ… (…5678)');
+		expect(labelA.length).toBeLessThanOrEqual(22);
+		expect(labelB.length).toBeLessThanOrEqual(22);
+		expect(labelA).not.toBe(labelB);
+
+		// Identical long fund names with distinct ISINs also shorten the prefix.
+		const dupA = makeSlice({
+			key: 'd1',
+			kind: 'holding',
+			symbol: 'IE00B3RB1111',
+			name: 'Vanguard FTSE All-World UCITS ETF',
+			currency: 'USD'
+		});
+		const dupB = makeSlice({
+			key: 'd2',
+			kind: 'holding',
+			symbol: 'IE00B3RB2222',
+			name: 'Vanguard FTSE All-World UCITS ETF',
+			currency: 'USD'
+		});
+		expect(sliceLabel(dupA, [dupA, dupB], false)).toBe('Vanguard FTSE… (…1111)');
+		expect(sliceLabel(dupB, [dupA, dupB], false)).toBe('Vanguard FTSE… (…2222)');
+
+		// Short colliding base names keep full base without ellipsis.
+		expect(compactIsinLabel('Alpha World', 'CH0000000011')).toBe('Alpha World (…0011)');
+	});
+
+	it('assigns Attribution benchmark overlay colours without colliding with visible slices or semantic hues', () => {
+		// Cash slice wears --asset-cash (same hue as --data-3, default slot for first benchmark),
+		// Pillar 3a wears --asset-pillar-3a (same hue as --data-2, default slot for second benchmark).
+		const slices = [
+			makeSlice({ key: 'cash', kind: 'cash', name: 'Cash & FX' }),
+			makeSlice({ key: 'p3a', kind: 'holding', symbol: 'F3A', asset: 'Pillar 3a' }),
+			makeSlice({ key: 'opt', kind: 'holding', symbol: 'OPT', asset: 'Options' }),
+			makeSlice({ key: 's1', kind: 'holding', symbol: 'AAA' })
+		];
+		const used = sliceColors(slices);
+		const overlays = attributionOverlayColors([{ key: 'vt' }, { key: 'sp500' }], used);
+		const vtColor = overlays.get('vt')!;
+		const spColor = overlays.get('sp500')!;
+
+		expect(vtColor).not.toBe('var(--data-3)');
+		expect(vtColor).not.toBe('var(--data-2)');
+		expect(vtColor).not.toBe('var(--data-8)');
+		expect(vtColor).not.toBe(used.get('s1'));
+		expect(spColor).not.toBe(vtColor);
+		expect(spColor).not.toBe('var(--data-3)');
+		expect(spColor).not.toBe('var(--data-2)');
+		expect(spColor).not.toBe('var(--data-8)');
+		expect(spColor).not.toBe(used.get('s1'));
+
+		// With no slices (Total mode), benchmarks keep their canonical BENCHMARK_SLOTS order.
+		const totalOverlays = attributionOverlayColors([{ key: 'vt' }, { key: 'sp500' }], new Map());
+		expect(totalOverlays.get('vt')).toBe('var(--data-3)');
+		expect(totalOverlays.get('sp500')).toBe('var(--data-2)');
+
+		// When all 8 categorical slots are occupied, falls back cleanly without throwing.
+		const fullUsed = new Map([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`k${n}`, `var(--data-${n})`]));
+		const fallback = attributionOverlayColors([{ key: 'vt' }], fullUsed);
+		expect(fallback.get('vt')).toBe('var(--data-3)');
 	});
 });

@@ -201,7 +201,7 @@ over each range, its latest committed transactions, and its logo.
 						const target = defaultCostTarget(holding);
 						oneditcost(target.holding, target.position);
 					}}
-					class="mt-1 text-caption font-medium text-brand hover:text-brand-hover"
+					class="-my-2 mt-1 inline-flex min-h-11 items-center text-caption font-medium text-brand hover:text-brand-hover sm:my-0 sm:mt-1 sm:min-h-0"
 				>
 					{t('holdings.setCostBasis')}
 				</button>
@@ -351,12 +351,12 @@ over each range, its latest committed transactions, and its logo.
 	<table class="w-full text-small">
 		<thead class="text-caption text-ink-muted">
 			<tr>
-				<th class="pb-2 text-left font-normal">{t('investments.colAccount')}</th>
-				<th class="pb-2 pl-3 text-right font-normal">{t('holdings.colQuantity')}</th>
-				<th class="pb-2 pl-3 text-right font-normal">{t('holdings.colPrice')}</th>
-				<th class="pb-2 pl-3 text-right font-normal">{t('holdings.colValue')}</th>
-				<th class="pb-2 pl-3 text-right font-normal">{t('holdings.colCost')}</th>
-				<th class="pb-2 pl-3 text-right font-normal">{t('investments.sinceBought')}</th>
+				<th scope="col" class="pb-2 text-left font-normal">{t('investments.colAccount')}</th>
+				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colQuantity')}</th>
+				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colPrice')}</th>
+				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colValue')}</th>
+				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('holdings.colCost')}</th>
+				<th scope="col" class="pb-2 pl-3 text-right font-normal">{t('investments.sinceBought')}</th>
 			</tr>
 		</thead>
 		<tbody>
@@ -386,13 +386,15 @@ over each range, its latest committed transactions, and its logo.
 							{position.cost_native === null ? t('common.notKnown') : money(position.cost_native)}
 						</div>
 						{#if position.cost_source === 'manual'}
-							<span
-								class="block text-caption text-ink-muted"
-								title={position.cost_note || t('holdings.manualCostTitle')}
-							>
+							<span class="block text-caption text-ink-muted">
 								{t('holdings.manualCostBadge')}{#if position.cost_date}
 									· {day(position.cost_date)}{/if}
 							</span>
+							{#if position.cost_note}
+								<span class="block max-w-48 whitespace-normal text-caption text-ink-secondary">
+									{position.cost_note}
+								</span>
+							{/if}
 						{/if}
 						{#if oneditcost}
 							<button
@@ -405,7 +407,7 @@ over each range, its latest committed transactions, and its logo.
 									{ symbol: holding.symbol, account: position.account }
 								)}
 								class={cn(
-									'mt-0.5 text-caption font-medium',
+									'-my-2 mt-0.5 inline-flex min-h-11 items-center text-caption font-medium sm:my-0 sm:mt-0.5 sm:min-h-0',
 									position.cost_source === 'unknown'
 										? 'text-brand hover:text-brand-hover'
 										: 'text-ink-secondary hover:text-brand'
@@ -438,7 +440,7 @@ over each range, its latest committed transactions, and its logo.
 			{#if detail.total_transactions > 0}
 				<a
 					href={transactionsHref}
-					class="text-caption font-medium text-brand hover:text-brand-hover"
+					class="-my-2 inline-flex min-h-11 items-center text-caption font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 				>
 					{detail.total_transactions > detail.transactions.length
 						? t('holdings.transactionsAllCount', { count: detail.total_transactions })
