@@ -209,9 +209,10 @@ def test_a_currency_is_marked_quiet_alone_and_a_broker_with_all_of_them(site: Si
     assert _quiet(site) == [("ACME CHF", False), ("ACME USD", True)]
     [listed] = site.client.get("/api/statements").json()["accounts"]
     assert listed["quiet"] is False
-    assert [(sub["account"], sub["quiet"]) for sub in listed["sub_accounts"]] == [
-        ("ACME CHF", False),
-        ("ACME USD", True),
+    assert listed["can_quiet"] is True
+    assert [(sub["account"], sub["quiet"], sub["can_quiet"]) for sub in listed["sub_accounts"]] == [
+        ("ACME CHF", False, True),
+        ("ACME USD", True, True),
     ]
     broker = {"owner": OWNER, "account": "ACME"}
     assert _post(site, "quiet", **broker, quiet=True).json() == {**broker, "errors": []}
@@ -239,3 +240,27 @@ def test_a_quiet_without_an_owner_an_account_and_true_or_false_is_refused(
     refused = _post(site, "quiet", **sent)
     assert refused.status_code == 400
     assert "Send the owner, the account and quiet" in refused.json()["errors"][0]
+
+
+def test_finpension_reports_can_quiet_false_and_allows_unsetting_legacy_quiet_flag(
+    site: Site,
+) -> None:
+    conn = db.connect(site.database)
+    close(conn, account("finpension", "Finpension 3a", "CHF", "100", month=SEPTEMBER))
+    # Simulate a legacy database row previously marked quiet.
+    conn.execute("UPDATE accounts SET quiet = 1 WHERE name = 'Finpension 3a'")
+    conn.commit()
+    conn.close()
+
+    [fin] = site.client.get("/api/statements").json()["accounts"]
+    assert (fin["account"], fin["source"], fin["can_quiet"], fin["quiet"]) == (
+        "Finpension 3a",
+        "finpension",
+        False,
+        True,
+    )
+
+    cleared = _post(site, "quiet", owner=OWNER, account="Finpension 3a", quiet=False)
+    assert cleared.status_code == 200
+    [after] = site.client.get("/api/statements").json()["accounts"]
+    assert (after["can_quiet"], after["quiet"]) == (False, False)

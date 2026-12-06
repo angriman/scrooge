@@ -216,6 +216,7 @@ def test_typed_only_accounts_appear_in_statements_and_disappear_when_removed(sit
 
     kasse = accounts["Kasse"]
     assert kasse["source"] is None
+    assert kasse["can_quiet"] is False
     assert kasse["typable"] == "both"
     assert kasse["parts"] == ["Kasse"]
     assert kasse["statements"] == []
@@ -242,8 +243,10 @@ def test_typed_only_accounts_appear_in_statements_and_disappear_when_removed(sit
     ]
 
     assert accounts["Pillar 2 AXA"]["typable"] == "balance"
+    assert accounts["Pillar 2 AXA"]["can_quiet"] is False
     assert [f["day"] for f in accounts["Pillar 2 AXA"]["typed"]] == ["2026-02-28"]
     assert accounts["Schwab USD"]["typable"] == "both"
+    assert accounts["Schwab USD"]["can_quiet"] is True
     assert [f["account"] for f in accounts["Schwab USD"]["typed"]] == ["Schwab USD"]
 
     # Removing every typed figure from Kasse drops the typed-only account from /api/statements.

@@ -315,6 +315,26 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('provides quiet helper copy, scoped manual-balance notes, and Ritirare uncommit wording in EN and IT', () => {
+		setLanguage('en');
+		expect(t('accounts.quietHelp')).toContain('200 days');
+		expect(t('accounts.quietHelp')).toContain('“Up to”');
+		expect(t('accounts.typedNoteBoth')).not.toContain('Schwab');
+		expect(t('accounts.typedNoteBalance')).toContain('certificates');
+
+		setLanguage('it');
+		expect(t('accounts.quietHelp')).toContain('200 giorni');
+		expect(t('accounts.quietHelp')).toContain('“Fino al”');
+		expect(t('accounts.typedNoteBoth')).not.toContain('Schwab');
+		expect(t('accounts.typedNoteBalance')).toContain('certificato');
+		expect(t('accounts.confirmUncommit', { filename: 'Migros.csv' })).toMatch(
+			/^Ritirare Migros\.csv\?/
+		);
+		expect(t('accounts.confirmUncommit', { filename: 'Migros.csv' })).not.toContain('Ripristinare');
+
+		setLanguage('en');
+	});
+
 	test('fixes Transactions and Import grammar, median wording, CSV label, apostrophes, and spelling', () => {
 		setLanguage('en');
 		expect(t('transactions.addUpToOne')).toBe('adds up to');

@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { StatementsAccount } from '#lib/types.js';
+import BalanceChart from './BalanceChart.svelte';
+import CloseAccount from './CloseAccount.svelte';
+import TypedFigure from './TypedFigure.svelte';
 import {
 	accountKey,
 	accountParam,
@@ -29,6 +33,7 @@ function makeAccount(
 		behind: false,
 		closed: null,
 		quiet: false,
+		can_quiet: Boolean(source),
 		monthly: Boolean(source),
 		balance: '1000.00',
 		spans: [],
@@ -328,12 +333,33 @@ describe('Coverage timeframe presets', () => {
 		expect(checksSource).toContain('py-2 pl-3');
 	});
 
-	it('enforces 44px mobile touch targets in CloseAccount and AccountDetails', () => {
-		expect(closeAccountSource).toContain('min-h-11 cursor-pointer items-center');
-		expect(closeAccountSource).toContain('sm:min-h-0');
+	it('enforces 44px mobile touch targets and scopes the quiet toggle inside AccountDetails', () => {
+		expect(closeAccountSource).not.toContain('onquiet');
+		expect(closeAccountSource).not.toContain("t('accounts.quiet')");
+		expect(closeAccountSource).toContain("import Button from '#lib/ui/Button.svelte'");
+		expect(closeAccountSource).toContain('variant="danger"');
+		expect(accountDetailsSource).toContain(
+			'Boolean(onquiet && account.source && !account.closed && (account.can_quiet || account.quiet))'
+		);
+		expect(accountDetailsSource).toContain('min-h-11 cursor-pointer items-center');
+		expect(accountDetailsSource).toContain("t('accounts.quietHelp')");
+		expect(accountDetailsSource).toContain('aria-describedby="quiet-help-{uid}"');
+		expect(accountDetailsSource).toContain('if (error) box.checked = account.quiet;');
+		expect(accountDetailsSource).not.toContain('hover:bg-sunken/60');
+		expect(accountDetailsSource).toContain('text-ink-secondary hover:text-loss');
 		expect(accountDetailsSource).toContain(
 			'-my-1.5 inline-flex min-h-11 min-w-11 items-center text-brand hover:text-brand-hover sm:my-0 sm:min-h-0 sm:min-w-0'
 		);
+		expect(accountDetailsSource).toContain(
+			"t(account.typable === 'both' ? 'accounts.typedNoteBoth' : 'accounts.typedNoteBalance')"
+		);
+		expect(accountDetailsSource).not.toContain("t('typed.note')");
+	});
+
+	it('restores ConfirmDialog focus to the triggering statement action button', () => {
+		expect(accountsPageSource).toContain('removeReturnFocus');
+		expect(accountsPageSource).toContain('returnFocus={() => removeReturnFocus}');
+		expect(accountDetailsSource).toContain('onremove(statement, event.currentTarget)');
 	});
 
 	it('normalizes Checks spacing, single-person parity, closed metadata, and all-closed lead copy', () => {
@@ -342,5 +368,117 @@ describe('Coverage timeframe presets', () => {
 		expect(accountsPageSource).toContain('single={single || owner !== null}');
 		expect(accountsPageSource).toContain("t('accounts.closedOnMeta'");
 		expect(accountsPageSource).toContain('allClosedSummary(opened.length, closed.length)');
+	});
+});
+
+describe('Account SidePanel SSR components', () => {
+	it('renders BalanceChart with vertical Y-axis min/max, dot readout, and single-month heading', () => {
+		setLanguage('en');
+		const multi = render(BalanceChart, {
+			props: {
+				months: [
+					{ day: '2026-08-31', balance: '8562.00' },
+					{ day: '2026-12-05', balance: '9245.00' }
+				],
+				currency: 'EUR'
+			}
+		});
+		expect(multi.body).toContain('Balance over time');
+		expect(multi.body).toContain('justify-between');
+		expect(multi.body).toContain('·');
+		expect(multi.body).toContain('role="slider"');
+		expect(multi.body).toContain('border-b border-line pb-4 last:mb-0 last:border-b-0 last:pb-0');
+
+		const flat = render(BalanceChart, {
+			props: {
+				months: [
+					{ day: '2026-08-31', balance: '500.00' },
+					{ day: '2026-09-30', balance: '500.00' }
+				],
+				currency: 'CHF'
+			}
+		});
+		expect(flat.body).toContain('justify-center');
+		expect(flat.body.match(/500/g)?.length).toBeGreaterThanOrEqual(2);
+
+		const single = render(BalanceChart, {
+			props: {
+				months: [{ day: '2026-09-30', balance: '500.00' }],
+				currency: 'CHF'
+			}
+		});
+		expect(single.body).toContain('<h3');
+		expect(single.body).toContain('Balance over time');
+		expect(single.body).toContain('One month-end recorded: 30 Sep 2026.');
+
+		const empty = render(BalanceChart, {
+			props: { months: [], currency: 'CHF' }
+		});
+		expect(empty.body.replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('');
+	});
+
+	it('renders CloseAccount with shared Button primitives and no quiet checkbox', () => {
+		setLanguage('en');
+		const open = render(CloseAccount, {
+			props: {
+				account: makeAccount('Lukas', 'Migros', 'migros'),
+				onclose: async () => null,
+				onreopen: async () => null
+			}
+		});
+		expect(open.body).toContain('Close account');
+		expect(open.body).not.toContain('type="checkbox"');
+		expect(open.body).toContain('bg-sunken');
+
+		const closed = render(CloseAccount, {
+			props: {
+				account: { ...makeAccount('Lukas', 'Migros', 'migros'), closed: '2026-09-30' },
+				onclose: async () => null,
+				onreopen: async () => null
+			}
+		});
+		expect(closed.body).toContain('Closed on 30 Sep 2026.');
+		expect(closed.body).toContain('Reopen');
+	});
+
+	it('renders TypedFigure with responsive grid, crisp bg-panel inputs, and shared Buttons', () => {
+		setLanguage('en');
+		const scoped = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: ['Pillar 2 AXA'],
+				currencies: ['CHF'],
+				today: '2026-12-06',
+				token: 'tok',
+				fixedOwner: 'Lukas',
+				fixedAccounts: ['Pillar 2 AXA'],
+				allowPosition: false,
+				defaultCurrency: 'CHF',
+				showRemove: false,
+				ondone: () => {}
+			}
+		});
+		expect(scoped.body).toContain('grid grid-cols-1 gap-3 sm:grid-cols-2');
+		expect(scoped.body).toContain('bg-panel');
+		expect(scoped.body).toContain('bg-brand');
+		expect(scoped.body).toContain('Save');
+		expect(scoped.body).not.toContain('Remove entry');
+		expect(scoped.body).not.toContain('Position');
+
+		const dialog = render(TypedFigure, {
+			props: {
+				owners: ['Lukas', 'Anna'],
+				owner: 'Lukas',
+				accounts: ['Schwab USD'],
+				currencies: ['CHF', 'USD'],
+				today: '2026-12-06',
+				token: 'tok',
+				ondone: () => {}
+			}
+		});
+		expect(dialog.body).toContain('col-span-full');
+		expect(dialog.body).toContain('Position');
+		expect(dialog.body).toContain('Remove entry');
 	});
 });

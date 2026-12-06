@@ -540,6 +540,7 @@ def statements_account(
         "behind": late,
         "closed": day(line.closed),
         "quiet": line.quiet,
+        "can_quiet": months.can_quiet(line),
         "monthly": months.monthly(line),
         "balance": number(balance),
         "spans": [
@@ -600,6 +601,7 @@ def manual_account(
         "behind": False,
         "closed": day(found.closed),
         "quiet": False,
+        "can_quiet": False,
         "monthly": False,
         "balance": number(None if held is None else held.balance),
         "spans": [],
