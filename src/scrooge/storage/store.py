@@ -1461,6 +1461,89 @@ def set_category(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class RuleRow:
+    """A non-manual flow or transfer row eligible for rule re-application."""
+
+    id: str
+    owner: str
+    account: str
+    amount_nano: int
+    kind: str
+    description: str
+    counterparty: str
+    category_id: int | None
+    category: str | None  # the key, or None when uncategorized
+    category_source: str | None
+    counterparty_owner_id: int | None
+    counterparty_paired: bool
+    committed: bool
+
+
+def rule_rows(conn: sqlite3.Connection, owner: str | None = None) -> list[RuleRow]:
+    """Every changeable non-manual row of `owner` (or everyone), in id order."""
+    rows = conn.execute(
+        "SELECT t.id, o.name, a.name, t.amount_nano, t.kind, t.description, t.counterparty, "
+        "t.category_id, c.key, t.category_source, t.counterparty_owner_id, "
+        "t.counterparty_paired, (t.statement_file_id IS NULL OR f.committed_at IS NOT NULL) "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id "
+        "JOIN owners o ON o.id = a.owner_id "
+        "LEFT JOIN categories c ON c.id = t.category_id "
+        "LEFT JOIN statement_files f ON f.id = t.statement_file_id "
+        "WHERE o.name = coalesce(?, o.name) "
+        "AND t.kind IN ('income', 'expense', 'transfer') "
+        "AND t.split_of IS NULL "
+        "AND (t.category_source IS NULL OR t.category_source = 'rule') "
+        "AND NOT EXISTS (SELECT 1 FROM overrides ov WHERE ov.transaction_id = t.id) "
+        "ORDER BY t.id",
+        (owner,),
+    ).fetchall()
+    return [
+        RuleRow(
+            id=str(r[0]),
+            owner=str(r[1]),
+            account=str(r[2]),
+            amount_nano=int(r[3]),
+            kind=str(r[4]),
+            description=str(r[5]),
+            counterparty=str(r[6]),
+            category_id=None if r[7] is None else int(r[7]),
+            category=None if r[8] is None else str(r[8]),
+            category_source=None if r[9] is None else str(r[9]),
+            counterparty_owner_id=None if r[10] is None else int(r[10]),
+            counterparty_paired=bool(r[11]),
+            committed=bool(r[12]),
+        )
+        for r in rows
+    ]
+
+
+def apply_rule_category(  # noqa: PLR0913  # the row and its updated rule-assigned fields
+    conn: sqlite3.Connection,
+    txn_id: str,
+    category: int | None,
+    kind: str,
+    counterparty_owner: int | None,
+    *,
+    paired: bool = False,
+) -> None:
+    """Update a non-manual row's rule-assigned category, kind, and counterparty owner.
+
+    Only income/expense rows may carry a counterparty owner (D14); transfers clear both
+    `counterparty_owner_id` and `counterparty_paired`.
+    """
+    source = None if category is None else "rule"
+    conn.execute(
+        "UPDATE transactions SET category_id = ?1, category_source = ?2, kind = ?3, "
+        "counterparty_owner_id = CASE WHEN ?3 IN ('income', 'expense') THEN ?4 END, "
+        "counterparty_paired = CASE WHEN ?3 IN ('income', 'expense') AND ?4 IS NOT NULL "
+        "THEN ?5 ELSE 0 END "
+        "WHERE id = ?6",
+        (category, source, kind, counterparty_owner, int(paired), txn_id),
+    )
+
+
 def set_override(
     conn: sqlite3.Connection, txn_id: str, category: int, kind: str | None, created_at: str
 ) -> None:

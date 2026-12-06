@@ -1300,3 +1300,151 @@ def test_migration_0019_quiet_accounts_default_to_expected_every_month(
     assert found.quiet is True
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         conn.execute("UPDATE accounts SET quiet = 2 WHERE id = ?", (acct,))
+
+
+def test_rule_rows_and_apply_rule_category_filter_and_update_cleanly(
+    conn: sqlite3.Connection,
+) -> None:
+    store.seed_categories(conn)
+    leaves = store.leaf_categories(conn)
+    lukas = store.ensure_owner(conn, OWNER)
+    anna = store.ensure_owner(conn, "Anna")
+    lukas_acct = store.ensure_account(
+        conn, lukas, name="Migros", kind="bank", currency="CHF", source="migros"
+    )
+    anna_acct = store.ensure_account(
+        conn, anna, name="Migros", kind="bank", currency="CHF", source="migros"
+    )
+    committed_file = store.upsert_statement_file(
+        conn,
+        lukas,
+        source="migros",
+        filename="aug.csv",
+        sha256="sha-committed",
+        period=(date(2026, 8, 1), date(2026, 8, 31)),
+        reconciled="yes",
+        imported_at="2026-09-01T10:00:00+00:00",
+    )
+    store.commit_files(conn, [committed_file], "2026-09-01T10:05:00+00:00")
+    staged_file = store.upsert_statement_file(
+        conn,
+        lukas,
+        source="migros",
+        filename="sep.csv",
+        sha256="sha-staged",
+        period=(date(2026, 9, 1), date(2026, 9, 30)),
+        reconciled="yes",
+        imported_at="2026-10-01T10:00:00+00:00",
+    )
+
+    groceries = leaves["expenses", categories.GROCERIES]
+    eating_out = leaves["expenses", categories.EATING_OUT]
+    own_transfer = leaves["transfer", categories.OWN_TRANSFER]
+
+    # Eligible rows: committed rule row, staged uncategorized row, typed row, Anna's row.
+    conn.execute(
+        "INSERT INTO transactions (id, account_id, date, booking_date, amount_nano, currency, "
+        "description, counterparty, kind, category_id, category_source, counterparty_owner_id, "
+        "counterparty_paired, statement_file_id) VALUES "
+        "('t1', ?, '2026-08-10', '2026-08-10', -50000000000, 'CHF', 'KONSUM', 'Shop', "
+        "'expense', ?, 'rule', ?, 1, ?), "
+        "('t2', ?, '2026-09-10', '2026-09-10', -20000000000, 'CHF', 'CAFE', '', "
+        "'expense', NULL, NULL, NULL, 0, ?), "
+        "('t3', ?, '2026-08-11', '2026-08-11', -10000000000, 'CHF', 'CASH', '', "
+        "'expense', ?, 'rule', NULL, 0, NULL), "
+        "('t4', ?, '2026-08-12', '2026-08-12', -30000000000, 'CHF', 'ANNA SHOP', '', "
+        "'expense', ?, 'rule', NULL, 0, NULL), "
+        # Excluded: manual category_source, override row, non-flow kind, split_of child.
+        "('t_manual', ?, '2026-08-13', '2026-08-13', -10000000000, 'CHF', 'MAN', '', "
+        "'expense', ?, 'manual', NULL, 0, ?), "
+        "('t_ov', ?, '2026-08-14', '2026-08-14', -10000000000, 'CHF', 'OV', '', "
+        "'expense', ?, 'rule', NULL, 0, ?), "
+        "('t_div', ?, '2026-08-15', '2026-08-15', 10000000000, 'CHF', 'DIV', '', "
+        "'dividend', ?, 'rule', NULL, 0, ?), "
+        "('t_split', ?, '2026-08-16', '2026-08-16', 1000000000, 'CHF', 'SPLIT', '', "
+        "'income', ?, 'rule', NULL, 0, ?)",
+        (
+            lukas_acct,
+            groceries,
+            anna,
+            committed_file,
+            lukas_acct,
+            staged_file,
+            lukas_acct,
+            groceries,
+            anna_acct,
+            groceries,
+            lukas_acct,
+            groceries,
+            committed_file,
+            lukas_acct,
+            groceries,
+            committed_file,
+            lukas_acct,
+            leaves["income", categories.DIVIDENDS],
+            committed_file,
+            lukas_acct,
+            leaves["income", categories.INTEREST],
+            committed_file,
+        ),
+    )
+    conn.execute("UPDATE transactions SET split_of = 't1' WHERE id = 't_split'")
+    store.set_override(conn, "t_ov", groceries, None, "2026-09-01T10:00:00+00:00")
+
+    all_rows = store.rule_rows(conn)
+    assert [row.id for row in all_rows] == ["t1", "t2", "t3", "t4"]
+    assert all_rows[0] == store.RuleRow(
+        id="t1",
+        owner=OWNER,
+        account="Migros",
+        amount_nano=-50000000000,
+        kind="expense",
+        description="KONSUM",
+        counterparty="Shop",
+        category_id=groceries,
+        category=categories.GROCERIES,
+        category_source="rule",
+        counterparty_owner_id=anna,
+        counterparty_paired=True,
+        committed=True,
+    )
+    assert all_rows[1].category_id is None
+    assert all_rows[1].category is None
+    assert all_rows[1].category_source is None
+    assert all_rows[1].committed is False
+    assert all_rows[2].committed is True  # typed row (statement_file_id IS NULL)
+
+    assert [row.id for row in store.rule_rows(conn, OWNER)] == ["t1", "t2", "t3"]
+    assert [row.id for row in store.rule_rows(conn, "Anna")] == ["t4"]
+
+    # Switch to transfer: clears counterparty_owner_id and counterparty_paired.
+    store.apply_rule_category(conn, "t1", own_transfer, "transfer", anna, paired=True)
+    row = next(r for r in store.rule_rows(conn, OWNER) if r.id == "t1")
+    assert (row.category, row.category_source, row.kind, row.counterparty_owner_id) == (
+        categories.OWN_TRANSFER,
+        "rule",
+        "transfer",
+        None,
+    )
+    assert row.counterparty_paired is False
+
+    # Switch back to expense with counterparty_owner and paired=True.
+    store.apply_rule_category(conn, "t1", eating_out, "expense", anna, paired=True)
+    row = next(r for r in store.rule_rows(conn, OWNER) if r.id == "t1")
+    assert (row.category, row.kind, row.counterparty_owner_id, row.counterparty_paired) == (
+        categories.EATING_OUT,
+        "expense",
+        anna,
+        True,
+    )
+
+    # Clear staged row to NULL category/source and clear paired when counterparty_owner is None.
+    store.apply_rule_category(conn, "t1", None, "expense", None, paired=True)
+    row = next(r for r in store.rule_rows(conn, OWNER) if r.id == "t1")
+    assert (
+        row.category_id,
+        row.category,
+        row.category_source,
+        row.counterparty_owner_id,
+        row.counterparty_paired,
+    ) == (None, None, None, None, False)

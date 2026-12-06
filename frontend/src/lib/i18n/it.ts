@@ -1585,7 +1585,10 @@ export const it: Messages = {
 	'settings.matchesOne': 'abbinerebbe 1 movimento',
 	'settings.matchesMany': 'abbinerebbe {count} movimenti',
 	'settings.confirmRemoveRule':
-		'Rimuovere la regola {match} → {category}? I movimenti già confermati mantengono la categoria.',
+		'Rimuovere la regola {match} → {category}? I movimenti corrispondenti useranno un’altra regola valida o manterranno la categoria attuale.',
+	'settings.applyRuleToExisting': 'Aggiorna i movimenti esistenti corrispondenti',
+	'settings.ruleUpdatedOne': 'Aggiornato 1 movimento.',
+	'settings.ruleUpdatedMany': 'Aggiornati {count} movimenti.',
 	'settings.patternLabel': 'Pattern',
 	'settings.moneyLabel': 'Direzione',
 	'settings.moneyBoth': 'Entrata e uscita',

@@ -4,6 +4,7 @@ import type { Rule, RulesFile } from '#lib/types.js';
 import {
 	addRuleTargets,
 	addedRulePayload,
+	appliedStatus,
 	byFile,
 	changes,
 	defaultRuleFile,
@@ -147,7 +148,15 @@ describe('a change', () => {
 			file: 'rules.yaml',
 			position: 2,
 			version: 'v2',
-			...draft
+			...draft,
+			apply: true
+		});
+		expect(edited(rule(shared, 2), draft, false)).toEqual({
+			file: 'rules.yaml',
+			position: 2,
+			version: 'v2',
+			...draft,
+			apply: false
 		});
 	});
 });
@@ -234,20 +243,38 @@ describe('add rule helpers', () => {
 	});
 
 	it('builds the /api/settings/rules/add payload', () => {
-		expect(
-			addedRulePayload({
-				file: 'rules.yaml',
-				match: 'KONSUM',
-				category: 'Groceries',
-				direction: 'out',
-				first: true
-			})
-		).toEqual({
+		const draft = {
 			file: 'rules.yaml',
 			match: 'KONSUM',
 			category: 'Groceries',
-			direction: 'out',
+			direction: 'out' as const,
 			first: true
+		};
+		expect(addedRulePayload(draft)).toEqual({
+			...draft,
+			apply: true
 		});
+		expect(addedRulePayload(draft, false)).toEqual({
+			...draft,
+			apply: false
+		});
+	});
+});
+
+describe('appliedStatus', () => {
+	it('formats updated row counts in English and Italian and omits zero', () => {
+		expect(appliedStatus(undefined)).toBeNull();
+		expect(appliedStatus(0)).toBeNull();
+		expect(appliedStatus(1)).toBe('Updated 1 transaction.');
+		expect(appliedStatus(12)).toBe('Updated 12 transactions.');
+
+		setLanguage('it');
+		try {
+			expect(appliedStatus(0)).toBeNull();
+			expect(appliedStatus(1)).toBe('Aggiornato 1 movimento.');
+			expect(appliedStatus(12)).toBe('Aggiornati 12 movimenti.');
+		} finally {
+			setLanguage('en');
+		}
 	});
 });
