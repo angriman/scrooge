@@ -150,16 +150,27 @@ export function defaultRuleFile(files: readonly RulesFile[], owner: string): str
 }
 
 /** What `/api/settings/rules/add` takes. */
-export const addedRulePayload = (draft: NewRuleDraft) => ({
+export const addedRulePayload = (draft: NewRuleDraft, apply = true) => ({
 	file: draft.file,
 	match: draft.match,
 	category: draft.category,
 	direction: draft.direction,
-	first: draft.first
+	first: draft.first,
+	apply
 });
 
 /** What `/api/settings/rules/edit` takes. */
-export const edited = (rule: Rule, draft: Draft) => ({ ...seen(rule), ...draft });
+export const edited = (rule: Rule, draft: Draft, apply = true) => ({
+	...seen(rule),
+	...draft,
+	apply
+});
+
+/** Status sentence after a rule change updates existing transactions, or null when none changed. */
+export function appliedStatus(rows: number | undefined): string | null {
+	if (!rows) return null;
+	return rows === 1 ? t('settings.ruleUpdatedOne') : t('settings.ruleUpdatedMany', { count: rows });
+}
 
 /** The query of `/api/settings/rules/test` for a pattern. */
 export function testQuery(match: string, direction: string, owner: string): URLSearchParams {

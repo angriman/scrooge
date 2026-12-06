@@ -467,6 +467,26 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes rule re-application checkbox, status, and remove confirmation copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.applyRuleToExisting')).toBe('Update existing matching transactions');
+		expect(t('settings.ruleUpdatedOne')).toBe('Updated 1 transaction.');
+		expect(t('settings.ruleUpdatedMany', { count: 4 })).toBe('Updated 4 transactions.');
+		expect(t('settings.confirmRemoveRule', { match: 'KONSUM', category: 'Groceries' })).toContain(
+			'another matching rule'
+		);
+
+		setLanguage('it');
+		expect(t('settings.applyRuleToExisting')).toBe('Aggiorna i movimenti esistenti corrispondenti');
+		expect(t('settings.ruleUpdatedOne')).toBe('Aggiornato 1 movimento.');
+		expect(t('settings.ruleUpdatedMany', { count: 4 })).toBe('Aggiornati 4 movimenti.');
+		expect(t('settings.confirmRemoveRule', { match: 'KONSUM', category: 'Spesa' })).toContain(
+			'altra regola'
+		);
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

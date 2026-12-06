@@ -174,6 +174,26 @@ def _seen(request: Request, sent: dict[str, object]) -> settings.Seen:
     return settings.Seen(file.path, position, _text(sent, "version"))
 
 
+def _bool(sent: dict[str, object], name: str, *, default: bool) -> bool:
+    value = sent.get(name, default)
+    if not isinstance(value, bool):
+        msg = f"Send '{name}' as true or false."
+        raise _UnreadableError(msg)
+    return value
+
+
+def _rule_context(request: Request, conn: sqlite3.Connection) -> settings.RuleContext:
+    state = request.app.state
+    return settings.RuleContext(
+        conn=conn,
+        database=state.database,
+        shared=_shared(request),
+        people=state.rules.people,
+        now=state.clock(),
+        unmatched=state.unmatched,
+    )
+
+
 def _allow_target(request: Request, target: settings.RulesFile) -> None:
     """Refuse adding or moving rules into a personal file when only one person is configured."""
     if target.owner is not None and len(_people(request)) <= 1 and _shared(request):
@@ -183,37 +203,66 @@ def _allow_target(request: Request, target: settings.RulesFile) -> None:
 
 async def _add_rule(request: Request) -> Response:
     """Add a rule to a configured rules file: `{"file", "match", "category", "direction",
-    "first"}`."""
+    "first", "apply"}`."""
 
-    def act(sent: dict[str, object]) -> None:
+    def act(sent: dict[str, object]) -> object:
         target = _file(request, _text(sent, "file"))
         _allow_target(request, target)
-        raw_first = sent.get("first", False)
-        if not isinstance(raw_first, bool):
-            msg = "Send 'first' as true or false."
-            raise _UnreadableError(msg)
         rule = settings.NewRule(
             match=_text(sent, "match"),
             category=_text(sent, "category"),
             direction=_text(sent, "direction"),
-            first=raw_first,
+            first=_bool(sent, "first", default=False),
         )
-        settings.add_rule(target.path, rule, _categories_file(request))
+        apply_existing = _bool(sent, "apply", default=True)
+        categories_file = _categories_file(request)
+        if not apply_existing:
+            settings.add_rule(target.path, rule, categories_file)
+            return {"rows": 0}
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.add_rule(
+                    target.path, rule, categories_file, reapply=_rule_context(request, conn)
+                )
+            },
+        )
 
     return await _change(request, act)
 
 
 async def _edit_rule(request: Request) -> Response:
     """Give a rule another pattern, category or direction: `{"file", "position", "version",
-    "match", "category", "direction"}`."""
+    "match", "category", "direction", "apply"}`."""
 
-    def act(sent: dict[str, object]) -> None:
-        settings.edit_rule(
-            _seen(request, sent),
-            match=_text(sent, "match"),
-            category=_text(sent, "category"),
-            direction=_text(sent, "direction"),
-            categories_file=_categories_file(request),
+    def act(sent: dict[str, object]) -> object:
+        seen = _seen(request, sent)
+        match = _text(sent, "match")
+        category = _text(sent, "category")
+        direction = _text(sent, "direction")
+        apply_existing = _bool(sent, "apply", default=True)
+        categories_file = _categories_file(request)
+        if not apply_existing:
+            settings.edit_rule(
+                seen,
+                match=match,
+                category=category,
+                direction=direction,
+                categories_file=categories_file,
+            )
+            return {"rows": 0}
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.edit_rule(
+                    seen,
+                    match=match,
+                    category=category,
+                    direction=direction,
+                    categories_file=categories_file,
+                    reapply=_rule_context(request, conn),
+                )
+            },
         )
 
     return await _change(request, act)
@@ -222,8 +271,17 @@ async def _edit_rule(request: Request) -> Response:
 async def _remove_rule(request: Request) -> Response:
     """Take a rule out of its file: `{"file", "position", "version"}`."""
 
-    def act(sent: dict[str, object]) -> None:
-        settings.remove_rule(_seen(request, sent), _categories_file(request))
+    def act(sent: dict[str, object]) -> object:
+        seen = _seen(request, sent)
+        categories_file = _categories_file(request)
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.remove_rule(
+                    seen, categories_file, reapply=_rule_context(request, conn)
+                )
+            },
+        )
 
     return await _change(request, act)
 
@@ -232,11 +290,20 @@ async def _move_rule(request: Request) -> Response:
     """Move a rule one place up (`"by": -1`) or down (1) in its file, past the rule there as
     the page showed it (`"beside"`, its `version`)."""
 
-    def act(sent: dict[str, object]) -> None:
+    def act(sent: dict[str, object]) -> object:
+        seen = _seen(request, sent)
         by = sent.get("by")
         steps = by if isinstance(by, int) and not isinstance(by, bool) else 0
         beside = _text(sent, "beside")
-        settings.move_rule(_seen(request, sent), steps, beside, _categories_file(request))
+        categories_file = _categories_file(request)
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.move_rule(
+                    seen, steps, beside, categories_file, reapply=_rule_context(request, conn)
+                )
+            },
+        )
 
     return await _change(request, act)
 
@@ -246,15 +313,22 @@ async def _move_rule_file(request: Request) -> Response:
     the shared rules puts it first so it comes ahead of catch-all rules; moving to a person's
     own rules puts it last, after their existing overrides and before the shared ones."""
 
-    def act(sent: dict[str, object]) -> None:
+    def act(sent: dict[str, object]) -> object:
         seen = _seen(request, sent)
         target = _file(request, _text(sent, "to"))
         _allow_target(request, target)
-        settings.move_rule_to(
-            seen,
-            target.path,
-            _categories_file(request),
-            first=target.owner is None,
+        categories_file = _categories_file(request)
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.move_rule_to(
+                    seen,
+                    target.path,
+                    categories_file,
+                    first=target.owner is None,
+                    reapply=_rule_context(request, conn),
+                )
+            },
         )
 
     return await _change(request, act)

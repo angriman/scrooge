@@ -2,7 +2,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import { tick } from 'svelte';
-	import { invalidate } from '$app/navigation';
+	import { invalidate, invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import CategorySelect from '#lib/import/CategorySelect.svelte';
@@ -12,6 +12,7 @@
 	import {
 		addRuleTargets,
 		addedRulePayload,
+		appliedStatus,
 		changes,
 		defaultRuleFile,
 		draftOf,
@@ -52,6 +53,7 @@
 	let moveError = $state<{ key: string; message: string } | null>(null);
 	let consolidating = $state(false);
 	let consolidateError = $state<string | null>(null);
+	let applyStatus = $state<string | null>(null);
 
 	// Dialog state
 	type RuleModal =
@@ -76,7 +78,9 @@
 		direction: '',
 		first: true
 	});
+	let addApply = $state(true);
 	let editDraft = $state<Draft>({ match: '', category: '', direction: '' });
+	let editApply = $state(true);
 	let moveDestination = $state('');
 	let testMatch = $state('');
 	let testDirection = $state<Rule['direction']>('');
@@ -96,6 +100,7 @@
 			direction: '',
 			first: true
 		};
+		addApply = true;
 		problem = null;
 		modal = { kind: 'add' };
 	}
@@ -112,6 +117,7 @@
 		if (movingKey !== null || consolidating) return;
 		triggerRef = trigger;
 		editDraft = draftOf(rule);
+		editApply = true;
 		problem = null;
 		modal = { kind: 'edit', rule };
 	}
@@ -142,15 +148,17 @@
 		busy = true;
 		problem = null;
 		try {
-			const done = await send(`/api/settings/${path}`, body, token);
+			const done = await send<{ rows?: number }>(`/api/settings/${path}`, body, token);
 			if (!done.ok) {
 				problem = errorMessage(done);
 				return;
 			}
+			const updated = done.sent.rows ?? 0;
 			modal = null;
 			moveError = null;
 			consolidateError = null;
-			await invalidate('api:settings:rules');
+			applyStatus = appliedStatus(updated);
+			await (updated > 0 ? invalidateAll() : invalidate('api:settings:rules'));
 		} finally {
 			busy = false;
 		}
@@ -159,7 +167,7 @@
 	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
 		if (busy || !addDraft.file || !addDraft.match.trim() || !addDraft.category) return;
-		await runModalChange('rules/add', addedRulePayload(addDraft));
+		await runModalChange('rules/add', addedRulePayload(addDraft, addApply));
 	}
 
 	async function submitEdit(event: SubmitEvent) {
@@ -169,7 +177,7 @@
 			modal = null;
 			return;
 		}
-		await runModalChange('rules/edit', edited(modal.rule, editDraft));
+		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply));
 	}
 
 	async function submitMoveFile(event: SubmitEvent) {
@@ -196,12 +204,18 @@
 		movingKey = key;
 		moveError = null;
 		try {
-			const done = await send('/api/settings/rules/move', moved(rule, by, beside), token);
+			const done = await send<{ rows?: number }>(
+				'/api/settings/rules/move',
+				moved(rule, by, beside),
+				token
+			);
 			if (!done.ok) {
 				moveError = { key, message: errorMessage(done) ?? t('api.changeRefused') };
 				return;
 			}
-			await invalidate('api:settings:rules');
+			const updated = done.sent.rows ?? 0;
+			applyStatus = appliedStatus(updated);
+			await (updated > 0 ? invalidateAll() : invalidate('api:settings:rules'));
 			if (wasFocused) {
 				await tick();
 				const preferred = by === -1 ? 'up' : 'down';
@@ -233,6 +247,7 @@
 				return;
 			}
 			moveError = null;
+			applyStatus = null;
 			await invalidate('api:settings:rules');
 			if (wasFocused) {
 				await tick();
@@ -289,6 +304,10 @@
 	{#each rules.errors as error (error)}
 		<p class="mb-2 text-small text-caution" role="status">{error}</p>
 	{/each}
+
+	{#if applyStatus}
+		<p class="mb-2 text-small text-ink-secondary" role="status">{applyStatus}</p>
+	{/if}
 
 	{#if !groups.length}
 		<p class="text-body text-ink-secondary">{t('settings.noRulesFiles')}</p>
@@ -422,6 +441,18 @@
 				bind:direction={addDraft.direction}
 			/>
 
+			<label
+				class="flex min-h-11 cursor-pointer items-center gap-2.5 text-small text-ink sm:min-h-0"
+			>
+				<input
+					type="checkbox"
+					bind:checked={addApply}
+					disabled={busy}
+					class="size-4 shrink-0 accent-brand"
+				/>
+				<span>{t('settings.applyRuleToExisting')}</span>
+			</label>
+
 			{#if problem}
 				<p class="text-small text-loss" role="alert">{problem}</p>
 			{/if}
@@ -494,6 +525,18 @@
 				bind:match={editDraft.match}
 				bind:direction={editDraft.direction}
 			/>
+
+			<label
+				class="flex min-h-11 cursor-pointer items-center gap-2.5 text-small text-ink sm:min-h-0"
+			>
+				<input
+					type="checkbox"
+					bind:checked={editApply}
+					disabled={busy}
+					class="size-4 shrink-0 accent-brand"
+				/>
+				<span>{t('settings.applyRuleToExisting')}</span>
+			</label>
 
 			{#if problem}
 				<p class="text-small text-loss" role="alert">{problem}</p>
