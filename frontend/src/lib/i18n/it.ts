@@ -649,7 +649,7 @@ export const it: Messages = {
 	'investments.paidLead': 'Proventi da investimenti, {range}',
 	'investments.payoutsTitle': 'Proventi da investimenti',
 	'investments.ownerPayoutsTitle': 'Proventi di {owner}',
-	'investments.householdPayoutsTitle': 'Proventi del nucleo',
+	'investments.householdPayoutsTitle': 'Proventi familiari',
 	'investments.afterTaxShort': 'Al netto delle ritenute',
 	'investments.afterTaxNote': 'Dividendi e interessi, al netto delle ritenute.',
 	'investments.payoutsMarginNote':
@@ -679,7 +679,7 @@ export const it: Messages = {
 	'investments.incomeEmptyMonths': 'Nessun provento in questi mesi.',
 	'investments.colHolding': 'Titolo',
 	'investments.colLastPaid': 'Ultimo incasso',
-	'investments.unnamedPayments': 'movimenti senza titolo',
+	'investments.unnamedPayments': 'pagamenti non associati',
 	'investments.lastDateShort': 'ultimo {date}',
 	'investments.mobileGrossTax': 'lordo {gross} · ritenute {tax}',
 
@@ -689,9 +689,6 @@ export const it: Messages = {
 	'costs.partRefunded': '{name} rimborsate {amount}',
 	'costs.partCharged': '{name} {amount}',
 	'costs.title': 'Costi',
-	'costs.note': 'Costi annuali d’investimento in {currency}: commissioni e ritenute',
-	'costs.noteWithInterest':
-		'Costi annuali d’investimento in {currency}: commissioni, ritenute e interessi passivi',
 	'costs.infoAria': 'Informazioni sui costi d’investimento',
 	'costs.allYearsScopeTitle':
 		'Mostra sempre tutti gli anni solari, indipendentemente dal periodo selezionato sopra',
