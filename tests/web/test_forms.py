@@ -34,6 +34,7 @@ def test_every_field_is_read() -> None:
         "max": "1'250.50",
         "text": " konsum ",
         "merchant": " Trattoria Ölberg ",
+        "exclude_transfers": "1",
     }
     assert forms.transactions_filter(params) == forms.Parsed(
         Filter(
@@ -49,8 +50,31 @@ def test_every_field_is_read() -> None:
             text="konsum",
             merchant="Trattoria Ölberg",
             direction="out",
+            exclude_transfers=True,
         ),
         (),
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1", True),
+        ("true", True),
+        (" TRUE ", True),
+        ("yes", True),
+        ("0", False),
+        ("false", False),
+        (" FALSE ", False),
+        ("no", False),
+        ("off", False),
+        ("", False),
+        ("   ", False),
+    ],
+)
+def test_exclude_transfers_flag_parses_truthy_and_falsy_values(raw: str, expected: bool) -> None:
+    assert forms.transactions_filter({"exclude_transfers": raw}) == forms.Parsed(
+        Filter(exclude_transfers=expected), ()
     )
 
 

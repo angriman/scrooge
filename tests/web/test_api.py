@@ -946,10 +946,31 @@ def test_transactions_are_sent_newest_first_with_what_they_add_up_to(client: Tes
     assert sent["count"] == len(sent["rows"])
     assert sum(t["count"] for t in sent["totals"]) == sent["count"]
     for item in sent["totals"]:
-        assert {"currency", "count", "total", "money_in", "money_out"} <= set(item)
+        assert {
+            "currency",
+            "count",
+            "total",
+            "money_in",
+            "money_out",
+            "cashflow_in",
+            "cashflow_out",
+            "transfer_in",
+            "transfer_out",
+            "transfers",
+            "transfer_count",
+        } <= set(item)
         assert Decimal(item["money_in"]) >= 0
         assert Decimal(item["money_out"]) <= 0
         assert Decimal(item["money_in"]) + Decimal(item["money_out"]) == Decimal(item["total"])
+        assert Decimal(item["cashflow_in"]) + Decimal(item["transfer_in"]) == Decimal(
+            item["money_in"]
+        )
+        assert Decimal(item["cashflow_out"]) + Decimal(item["transfer_out"]) == Decimal(
+            item["money_out"]
+        )
+        assert Decimal(item["cashflow_in"]) + Decimal(item["cashflow_out"]) + Decimal(
+            item["transfers"]
+        ) == Decimal(item["total"])
     assert sum(c["count"] for c in sent["by_category"]) == sent["count"]
     assert all("key" in c for c in sent["by_category"])
     assert sent["choices"]["leaves"]
@@ -1003,6 +1024,25 @@ def test_transactions_follow_the_filter_and_refuse_one_that_cannot_be_read(
     bad_direction = client.get("/api/transactions", params={"direction": "nope"})
     assert bad_direction.status_code == 400
     assert bad_direction.json()["errors"] == ["'nope' is not in or out."]
+
+    full = client.get("/api/transactions").json()
+    excluded = client.get("/api/transactions", params={"exclude_transfers": "1"}).json()
+    kept = client.get("/api/transactions", params={"exclude_transfers": "0"}).json()
+    assert kept["count"] == full["count"]
+    assert excluded["rows"]
+    assert all(row["kind"] not in {"transfer", "fx", "internal"} for row in excluded["rows"])
+    assert sum(t["count"] for t in excluded["totals"]) == excluded["count"]
+    assert sum(c["count"] for c in excluded["by_category"]) == excluded["count"]
+    assert all(
+        t["transfer_count"] == 0
+        and Decimal(t["transfers"]) == 0
+        and Decimal(t["transfer_in"]) == 0
+        and Decimal(t["transfer_out"]) == 0
+        for t in excluded["totals"]
+    )
+    transfer_rows = [row for row in full["rows"] if row["kind"] in {"transfer", "fx", "internal"}]
+    if transfer_rows:
+        assert excluded["count"] < full["count"]
 
 
 @pytest.fixture

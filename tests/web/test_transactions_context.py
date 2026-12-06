@@ -214,7 +214,19 @@ def test_a_merchant_named_after_its_account_lists_only_what_was_spent(client: Te
     # A fee is the account's, as on the cash flow.
     fee = client.get("/api/transactions", params={"merchant": "ibkr usd"}).json()
     assert fee["totals"] == [
-        {"currency": "USD", "count": 1, "total": "-10", "money_in": "0", "money_out": "-10"}
+        {
+            "currency": "USD",
+            "count": 1,
+            "total": "-10",
+            "money_in": "0",
+            "money_out": "-10",
+            "cashflow_in": "0",
+            "cashflow_out": "-10",
+            "transfer_in": "0",
+            "transfer_out": "0",
+            "transfers": "0",
+            "transfer_count": 0,
+        }
     ]
 
 

@@ -82,8 +82,18 @@ class MonthView:
         return self.recap == "ytd"
 
 
+_FALSY = frozenset({"0", "false", "no", "off"})
+
+
 def _text(params: Mapping[str, str], name: str) -> str | None:
     return params.get(name, "").strip() or None
+
+
+def _flag(params: Mapping[str, str], name: str) -> bool:
+    """Whether a boolean query flag is enabled: absent, blank, or explicitly falsy (`0`,
+    `false`, `no`, `off`) is False; any other non-empty value (`1`, `true`, …) is True."""
+    value = _text(params, name)
+    return value is not None and value.lower() not in _FALSY
 
 
 def _day(params: Mapping[str, str], name: str, end: int, errors: list[str]) -> date | None:
@@ -142,12 +152,12 @@ def _direction(params: Mapping[str, str], errors: list[str]) -> str:
 
 def transactions_filter(params: Mapping[str, str]) -> Parsed:
     """`from`, `to`, `booking`, `owner`, `account`, `accounts`, `category`, `kind`, `min`,
-    `max`, `text`, `merchant`, `direction`.
+    `max`, `text`, `merchant`, `direction`, `exclude_transfers`.
 
     `from` and `to` are a day, a month or a year, as for `scrooge query`. `accounts` is a kind
     of account, as `query.ACCOUNTS` names them (`broker`). `kind` may name several kinds,
-    separated by commas. `direction` is `in` or `out`. An empty field is the same as a missing
-    one.
+    separated by commas. `direction` is `in` or `out`. `exclude_transfers` is a boolean flag.
+    An empty field is the same as a missing one.
     """
     errors: list[str] = []
 
@@ -191,6 +201,7 @@ def transactions_filter(params: Mapping[str, str]) -> Parsed:
         merchant=text("merchant"),
         account_kinds=query.ACCOUNTS[group] if group else (),
         direction=_direction(params, errors),
+        exclude_transfers=_flag(params, "exclude_transfers"),
     )
     return Parsed(wanted, tuple(errors))
 

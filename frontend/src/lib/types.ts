@@ -596,12 +596,24 @@ export interface Total {
 	total: Amount;
 }
 
-/** Per-currency totals for the transactions list, including inflows and outflows apart. */
+/** Per-currency totals for the transactions list, with regular flows and transfers apart. */
 export interface CurrencyTotal extends Total {
-	/** Sum of positive amounts (`>= 0`). */
+	/** Sum of all positive amounts (`>= 0`). */
 	money_in: Amount;
-	/** Sum of negative amounts (`<= 0`). */
+	/** Sum of all negative amounts (`<= 0`). */
 	money_out: Amount;
+	/** Sum of non-transfer positive inflows (`>= 0`). */
+	cashflow_in: Amount;
+	/** Sum of non-transfer negative outflows (`<= 0`). */
+	cashflow_out: Amount;
+	/** Sum of positive transfer/FX/internal amounts (`>= 0`). */
+	transfer_in: Amount;
+	/** Sum of negative transfer/FX/internal amounts (`<= 0`). */
+	transfer_out: Amount;
+	/** Signed net of transfer/FX/internal rows (`transfer_in + transfer_out`). */
+	transfers: Amount;
+	/** Number of matched transfer/FX/internal rows in this currency. */
+	transfer_count: number;
 }
 
 /** What the rows of one top-level category add up to, in one currency. */

@@ -219,6 +219,7 @@ def test_a_name_the_database_does_not_have_is_refused(
     booking=st.booleans(),
     owner=st.sampled_from([None, OWNER, PARTNER]),
     direction=st.sampled_from(["", *query.DIRECTIONS]),
+    exclude_transfers=st.booleans(),
 )
 def test_subtotals_add_up_to_the_totals_and_to_the_rows(
     conn: sqlite3.Connection,
@@ -228,28 +229,57 @@ def test_subtotals_add_up_to_the_totals_and_to_the_rows(
     booking: bool,
     owner: str | None,
     direction: str,
+    exclude_transfers: bool,
 ) -> None:
     last = date.fromordinal(first.toordinal() + days)
     result = query.run(
-        conn, Filter(first=first, last=last, booking=booking, owner=owner, direction=direction)
+        conn,
+        Filter(
+            first=first,
+            last=last,
+            booking=booking,
+            owner=owner,
+            direction=direction,
+            exclude_transfers=exclude_transfers,
+        ),
     )
+    if exclude_transfers:
+        assert not any(query.is_transfer(r) for r in result.rows)
 
     def per_currency(
         found: Sequence[query.Sum],
-    ) -> dict[str, tuple[int, Decimal, Decimal, Decimal]]:
-        added: dict[str, tuple[int, Decimal, Decimal, Decimal]] = {}
+    ) -> dict[str, tuple[int, Decimal, Decimal, Decimal, Decimal, Decimal, int]]:
+        added: dict[str, tuple[int, Decimal, Decimal, Decimal, Decimal, Decimal, int]] = {}
         for item in found:
             assert item.money_in >= 0
             assert item.money_out <= 0
             assert item.money_in + item.money_out == item.total
-            count, total, money_in, money_out = added.get(
-                item.currency, (0, Decimal(0), Decimal(0), Decimal(0))
+            assert item.transfer_in >= 0
+            assert item.transfer_out <= 0
+            assert item.cashflow_in >= 0
+            assert item.cashflow_out <= 0
+            assert item.cashflow_in + item.transfer_in == item.money_in
+            assert item.cashflow_out + item.transfer_out == item.money_out
+            assert item.cashflow_in + item.cashflow_out + item.transfers == item.total
+            assert 0 <= item.transfer_count <= item.count
+            if exclude_transfers:
+                assert (item.transfer_count, item.transfer_in, item.transfer_out) == (
+                    0,
+                    Decimal(0),
+                    Decimal(0),
+                )
+            zero = (0, Decimal(0), Decimal(0), Decimal(0), Decimal(0), Decimal(0), 0)
+            count, total, money_in, money_out, transfer_in, transfer_out, transfer_count = (
+                added.get(item.currency, zero)
             )
             added[item.currency] = (
                 count + item.count,
                 total + item.total,
                 money_in + item.money_in,
                 money_out + item.money_out,
+                transfer_in + item.transfer_in,
+                transfer_out + item.transfer_out,
+                transfer_count + item.transfer_count,
             )
         return added
 
@@ -262,6 +292,9 @@ def test_subtotals_add_up_to_the_totals_and_to_the_rows(
                 r.amount,
                 r.amount if r.amount > 0 else Decimal(0),
                 r.amount if r.amount < 0 else Decimal(0),
+                r.amount if query.is_transfer(r) and r.amount > 0 else Decimal(0),
+                r.amount if query.is_transfer(r) and r.amount < 0 else Decimal(0),
+                1 if query.is_transfer(r) else 0,
             )
             for r in result.rows
         ]
@@ -514,4 +547,152 @@ def test_zero_amount_rows_are_excluded_by_direction_and_counted_without_flow() -
     )
     assert amounts(query.run(conn, Filter(direction="in"))) == ["100"]
     assert amounts(query.run(conn, Filter(direction="out"))) == ["-40"]
+    conn.close()
+
+
+def test_transfer_breakdown_and_exclude_transfers_filter() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "6000",
+            date=date(2026, 8, 1),
+            source_ref="t1",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+        ),
+        txn("-120.50", date=date(2026, 8, 2), source_ref="t2"),
+        txn(
+            "-1500",
+            date=date(2026, 8, 3),
+            source_ref="t3",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn(
+            "500",
+            date=date(2026, 8, 4),
+            source_ref="t4",
+            kind=Kind.FX,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn("-300", date=date(2026, 8, 5), source_ref="t5", kind=Kind.INTERNAL, category=None),
+        # An expense-kind row manually placed under a transfer-side category counts as a transfer.
+        txn(
+            "-200",
+            date=date(2026, 8, 6),
+            source_ref="t6",
+            kind=Kind.EXPENSE,
+            category=categories.OWN_TRANSFER,
+        ),
+        # Zero-amount in-kind transfer increments transfer_count without moving transfer_in/out.
+        txn(
+            "0",
+            date=date(2026, 8, 7),
+            source_ref="t7",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+    ]
+    close(conn, OWNER, span, span[1], ("migros", rows))
+    # Simulate a regular non-transfer row with NULL category_id so coalesce(c.side, '') is verified.
+    conn.execute(
+        "UPDATE transactions SET category_id = NULL, category_source = NULL WHERE source_ref = 't2'"
+    )
+    conn.commit()
+
+    all_res = query.run(conn, Filter())
+    (chf,) = all_res.totals
+    assert chf == query.Sum(
+        "",
+        "CHF",
+        count=7,
+        total=Decimal("4379.50"),
+        money_in=Decimal(6500),
+        money_out=Decimal("-2120.50"),
+        transfer_in=Decimal(500),
+        transfer_out=Decimal(-2000),
+        transfer_count=5,
+    )
+    assert chf.cashflow_in == Decimal(6000)
+    assert chf.cashflow_out == Decimal("-120.50")
+    assert chf.transfers == Decimal(-1500)
+    assert chf.cashflow_in + chf.cashflow_out + chf.transfers == chf.total
+
+    # Exclude transfers drops TRANSFER, FX, INTERNAL, and transfer-side category rows,
+    # while keeping regular rows including those with NULL category_id.
+    excluded = query.run(conn, Filter(exclude_transfers=True))
+    assert amounts(excluded) == ["6000", "-120.5"]
+    (excl_chf,) = excluded.totals
+    assert (
+        excl_chf.count,
+        excl_chf.cashflow_in,
+        excl_chf.cashflow_out,
+        excl_chf.transfers,
+        excl_chf.transfer_count,
+        excl_chf.total,
+    ) == (2, Decimal(6000), Decimal("-120.50"), Decimal(0), 0, Decimal("5879.50"))
+
+    # Transfer-only query keeps cashflow_in/out at 0 while exposing transfers and transfer_count.
+    only_transfers = query.run(conn, Filter(kind=Kind.TRANSFER))
+    (tr_chf,) = only_transfers.totals
+    assert (
+        tr_chf.count,
+        tr_chf.cashflow_in,
+        tr_chf.cashflow_out,
+        tr_chf.transfer_in,
+        tr_chf.transfer_out,
+        tr_chf.transfers,
+        tr_chf.transfer_count,
+        tr_chf.total,
+    ) == (2, Decimal(0), Decimal(0), Decimal(0), Decimal(-1500), Decimal(-1500), 2, Decimal(-1500))
+
+    # Conflicting exclude_transfers + kind=TRANSFER produces an empty Result.
+    assert query.run(conn, Filter(kind=Kind.TRANSFER, exclude_transfers=True)) == query.Result(
+        (), (), (), ()
+    )
+    conn.close()
+
+
+def test_paired_canceling_transfers_preserve_transfer_in_and_out_volumes() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn("-500", date=date(2026, 8, 2), source_ref="p1"),
+        txn(
+            "-1000",
+            date=date(2026, 8, 3),
+            source_ref="p2",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn(
+            "1000",
+            date=date(2026, 8, 4),
+            source_ref="p3",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+    ]
+    close(conn, OWNER, span, span[1], ("migros", rows))
+    (chf,) = query.run(conn, Filter()).totals
+    assert (
+        chf.cashflow_in,
+        chf.cashflow_out,
+        chf.transfer_in,
+        chf.transfer_out,
+        chf.transfers,
+        chf.transfer_count,
+        chf.total,
+    ) == (
+        Decimal(0),
+        Decimal(-500),
+        Decimal(1000),
+        Decimal(-1000),
+        Decimal(0),
+        2,
+        Decimal(-500),
+    )
     conn.close()

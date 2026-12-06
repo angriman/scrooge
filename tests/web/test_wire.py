@@ -132,6 +132,37 @@ def test_transaction_total_serializes_exact_in_out_and_net() -> None:
         "total": "20.05",
         "money_in": "1500.25",
         "money_out": "-1480.20",
+        "cashflow_in": "1500.25",
+        "cashflow_out": "-1480.20",
+        "transfer_in": "0",
+        "transfer_out": "0",
+        "transfers": "0",
+        "transfer_count": 0,
+    }
+
+    with_transfers = query.Sum(
+        "",
+        "CHF",
+        7,
+        Decimal("450.05"),
+        money_in=Decimal("2500.25"),
+        money_out=Decimal("-2050.20"),
+        transfer_in=Decimal("1000.00"),
+        transfer_out=Decimal("-570.00"),
+        transfer_count=2,
+    )
+    assert wire.transaction_total(with_transfers) == {
+        "currency": "CHF",
+        "count": 7,
+        "total": "450.05",
+        "money_in": "2500.25",
+        "money_out": "-2050.20",
+        "cashflow_in": "1500.25",
+        "cashflow_out": "-1480.20",
+        "transfer_in": "1000.00",
+        "transfer_out": "-570.00",
+        "transfers": "430.00",
+        "transfer_count": 2,
     }
 
 

@@ -53,19 +53,23 @@ export function groupByDay(rows: readonly Transaction[], booking: boolean): DayG
 
 export interface CurrencySummary {
 	currency: string;
-	/** Non-zero positive inflow sum (`> 0`), or null when there are no inflows. */
+	/** Non-zero positive non-transfer inflow sum (`> 0`), or null when there are none. */
 	moneyIn: Amount | null;
-	/** Unsigned magnitude of non-zero outflow sum (`> 0`), or null when there are no outflows. */
+	/** Unsigned magnitude of non-zero non-transfer outflow sum (`> 0`), or null when there are none. */
 	moneyOut: Amount | null;
-	/** Net total (`money_in + money_out`), signed as sent by the API. */
+	/** Signed net of transfer/FX/internal rows when any non-zero transfer row matched, or null. */
+	transfers: Amount | null;
+	/** Net total of all matched rows (`cashflow_in + cashflow_out + transfers`), signed as sent by the API. */
 	net: Amount;
-	/** True when this currency has both inflows and outflows. */
-	twoSided: boolean;
+	/** True when this currency has at least two non-empty breakdown parts (`In`, `Out`, `Transfers`). */
+	multiPart: boolean;
 }
 
 export interface TotalsSummary {
-	/** True when at least one currency has both inflows and outflows. */
+	/** True when at least one currency has two or more breakdown parts (`In`, `Out`, `Transfers`). */
 	detailed: boolean;
+	/** True when at least one currency has non-zero transfer/FX/internal rows. */
+	hasTransfers: boolean;
 	items: CurrencySummary[];
 }
 
@@ -74,22 +78,26 @@ export function hasNonZero(value: Amount): boolean {
 	return /[1-9]/.test(value);
 }
 
-/** Compute per-currency In / Out / Net presentation state from API `totals`. */
+/** Compute per-currency In / Out / Transfers / Net presentation state from API `totals`. */
 export function summarizeTotals(totals: readonly CurrencyTotal[]): TotalsSummary {
 	const items: CurrencySummary[] = totals.map((item) => {
-		const hasIn = hasNonZero(item.money_in);
-		const hasOut = hasNonZero(item.money_out);
-		const trimmedOut = item.money_out.trim();
+		const hasIn = hasNonZero(item.cashflow_in);
+		const hasOut = hasNonZero(item.cashflow_out);
+		const hasTransfers = hasNonZero(item.transfer_in) || hasNonZero(item.transfer_out);
+		const trimmedOut = item.cashflow_out.trim();
+		const parts = Number(hasIn) + Number(hasOut) + Number(hasTransfers);
 		return {
 			currency: item.currency,
-			moneyIn: hasIn ? item.money_in : null,
+			moneyIn: hasIn ? item.cashflow_in : null,
 			moneyOut: hasOut ? (trimmedOut.startsWith('-') ? negate(trimmedOut) : trimmedOut) : null,
+			transfers: hasTransfers ? item.transfers : null,
 			net: item.total,
-			twoSided: hasIn && hasOut
+			multiPart: parts >= 2
 		};
 	});
 	return {
-		detailed: items.some((item) => item.twoSided),
+		detailed: items.some((item) => item.multiPart),
+		hasTransfers: items.some((item) => item.transfers !== null),
 		items
 	};
 }

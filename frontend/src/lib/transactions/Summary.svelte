@@ -1,17 +1,18 @@
 <!--
 @component
 Summary bar for the Transactions page: shows the matching row count and per-currency totals.
-When all matching currencies are one-sided (or a single row), keeps concise "adds up to" prose;
-when a single currency has both inflows and outflows, keeps In / Out / Net inline beside the count;
-when multiple currencies are shown in detailed mode, stacks one currency per row in an aligned table
-underneath the count without zero placeholders.
+When all matching currencies have at most one breakdown part (e.g. one-sided regular flows or
+transfer-only results), keeps concise "adds up to" prose; when a single currency has multiple
+parts, keeps In / Out / Transfers / Net inline beside the count; when multiple currencies are
+shown in detailed mode, stacks one currency per row in an aligned table underneath the count
+without zero placeholders.
 -->
 <script lang="ts">
 	import { currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CurrencyTotal } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
-	import { summarizeTotals } from './summary.js';
+	import { hasNonZero, summarizeTotals } from './summary.js';
 
 	interface Props {
 		count: number;
@@ -46,6 +47,11 @@ underneath the count without zero placeholders.
 						<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
 							{t('transactions.summaryOut')}
 						</th>
+						{#if summary.hasTransfers}
+							<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
+								{t('transactions.summaryTransfers')}
+							</th>
+						{/if}
 						<th scope="col" class="pb-1 pl-4 text-right font-normal whitespace-nowrap sm:pl-6">
 							{t('transactions.summaryNet')}
 						</th>
@@ -71,8 +77,19 @@ underneath the count without zero placeholders.
 									<Amount value={item.moneyOut} class="text-ink" />
 								{/if}
 							</td>
+							{#if summary.hasTransfers}
+								<td class="{pad} pl-4 text-right whitespace-nowrap sm:pl-6">
+									{#if item.transfers !== null}
+										<Amount
+											value={item.transfers}
+											sign={hasNonZero(item.transfers)}
+											class="text-ink-secondary"
+										/>
+									{/if}
+								</td>
+							{/if}
 							<td class="{pad} pl-4 text-right whitespace-nowrap sm:pl-6">
-								{#if item.twoSided || (!item.moneyIn && !item.moneyOut)}
+								{#if item.multiPart || (!item.moneyIn && !item.moneyOut && item.transfers === null)}
 									<Amount value={item.net} class="text-ink" />
 								{/if}
 							</td>
@@ -89,17 +106,34 @@ underneath the count without zero placeholders.
 		aria-live="polite"
 	>
 		<span class="font-medium whitespace-nowrap text-ink">{countLabel}</span>
-		{#if item?.twoSided && item.moneyIn && item.moneyOut}
+		{#if item?.multiPart}
 			<span class="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-				<span class="whitespace-nowrap">
-					{t('transactions.summaryIn')}{' '}
-					<Amount value={item.moneyIn} currency={item.currency} class="text-gain" />
-				</span>
-				<span class="text-ink-muted" aria-hidden="true">·</span>
-				<span class="whitespace-nowrap">
-					{t('transactions.summaryOut')}{' '}
-					<Amount value={item.moneyOut} currency={item.currency} class="text-ink" />
-				</span>
+				{#if item.moneyIn}
+					<span class="whitespace-nowrap">
+						{t('transactions.summaryIn')}{' '}
+						<Amount value={item.moneyIn} currency={item.currency} class="text-gain" />
+					</span>
+				{/if}
+				{#if item.moneyOut}
+					{#if item.moneyIn}<span class="text-ink-muted" aria-hidden="true">·</span>{/if}
+					<span class="whitespace-nowrap">
+						{t('transactions.summaryOut')}{' '}
+						<Amount value={item.moneyOut} currency={item.currency} class="text-ink" />
+					</span>
+				{/if}
+				{#if item.transfers !== null}
+					{#if item.moneyIn || item.moneyOut}<span class="text-ink-muted" aria-hidden="true">·</span
+						>{/if}
+					<span class="whitespace-nowrap">
+						{t('transactions.summaryTransfers')}{' '}
+						<Amount
+							value={item.transfers}
+							currency={item.currency}
+							sign={hasNonZero(item.transfers)}
+							class="text-ink-secondary"
+						/>
+					</span>
+				{/if}
 				<span class="text-ink-muted" aria-hidden="true">·</span>
 				<span class="whitespace-nowrap">
 					{t('transactions.summaryNet')}{' '}

@@ -17,6 +17,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		accountsName,
 		directionName,
 		directionOptions,
+		isFlagEnabled,
 		kindName,
 		periodName,
 		periods
@@ -101,6 +102,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	});
 	const accountKinds = $derived(accountKindOptions());
 	const directions = $derived(directionOptions());
+	const excludeTransfers = $derived(isFlagEnabled(values.exclude_transfers));
 
 	const option =
 		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink hover:bg-brand-soft sm:min-h-0 sm:py-1.5';
@@ -435,5 +437,22 @@ for each other field. Every change goes in the address, so a filter can be kept 
 				</form>
 			{/snippet}
 		</FilterChip>
+
+		<button
+			type="button"
+			aria-pressed={excludeTransfers}
+			onclick={() => onchange({ exclude_transfers: excludeTransfers ? null : '1' })}
+			class={cn(
+				'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-small whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
+				excludeTransfers
+					? 'border-brand/40 bg-brand-soft text-ink'
+					: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink'
+			)}
+		>
+			{#if excludeTransfers}
+				<Check class="size-3.5 text-brand" aria-hidden="true" />
+			{/if}
+			{t('transactions.excludeTransfers')}
+		</button>
 	</div>
 </div>

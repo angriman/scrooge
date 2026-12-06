@@ -9,6 +9,7 @@ import {
 	directionName,
 	directionOptions,
 	filtered,
+	isFlagEnabled,
 	kindName,
 	periodName,
 	periods
@@ -153,5 +154,79 @@ describe('the filter of the transactions page', () => {
 		}).body;
 		expect(activeIt).toContain('In entrata');
 		expect(activeIt).toContain('Cancella filtro direzione');
+	});
+
+	it('includes exclude_transfers in FIELDS, filtered(), flag parsing, and localized toggle chip', () => {
+		expect(FIELDS).toContain('exclude_transfers');
+		expect(isFlagEnabled('1')).toBe(true);
+		expect(isFlagEnabled('true')).toBe(true);
+		expect(isFlagEnabled(' TRUE ')).toBe(true);
+		expect(isFlagEnabled('0')).toBe(false);
+		expect(isFlagEnabled('false')).toBe(false);
+		expect(isFlagEnabled('no')).toBe(false);
+		expect(isFlagEnabled('off')).toBe(false);
+		expect(isFlagEnabled('')).toBe(false);
+		expect(isFlagEnabled(null)).toBe(false);
+
+		expect(filtered(at('?exclude_transfers=1'))).toBe(true);
+		expect(filtered(at('?exclude_transfers=true'))).toBe(true);
+		expect(filtered(at('?exclude_transfers=0'))).toBe(false);
+		expect(filtered(at('?exclude_transfers=false'))).toBe(false);
+		expect(filtered(at('?exclude_transfers='))).toBe(false);
+
+		// Account dimension context stays intact when exclude_transfers is enabled.
+		expect(dimension(at('?account=Migros&exclude_transfers=1'))).toEqual({
+			name: 'account',
+			value: 'Migros'
+		});
+
+		const baseProps = {
+			accounts: ['Migros', 'Revolut'],
+			categories: [],
+			kinds: ['expense', 'income', 'transfer'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		const inactiveEn = render(Filters, { props: { ...baseProps, values: {} } }).body;
+		const inactiveBtn =
+			inactiveEn.match(/<button[^>]*>[\s\S]*?Exclude transfers[\s\S]*?<\/button>/)?.[0] ?? '';
+		expect(inactiveBtn).toContain('aria-pressed="false"');
+		expect(inactiveBtn).toContain('h-11');
+		expect(inactiveBtn).toContain('sm:h-8');
+		expect(inactiveBtn).toContain('focus-visible:ring-2');
+		expect(inactiveBtn).not.toContain('bg-brand-soft');
+
+		const activeEn = render(Filters, {
+			props: { ...baseProps, values: { exclude_transfers: '1' } }
+		}).body;
+		const activeBtn =
+			activeEn.match(/<button[^>]*>[\s\S]*?Exclude transfers[\s\S]*?<\/button>/)?.[0] ?? '';
+		expect(activeBtn).toContain('aria-pressed="true"');
+		expect(activeBtn).toContain('bg-brand-soft');
+
+		const falsyEn = render(Filters, {
+			props: { ...baseProps, values: { exclude_transfers: '0' } }
+		}).body;
+		const falsyBtn =
+			falsyEn.match(/<button[^>]*>[\s\S]*?Exclude transfers[\s\S]*?<\/button>/)?.[0] ?? '';
+		expect(falsyBtn).toContain('aria-pressed="false"');
+
+		setLanguage('it');
+		const activeIt = render(Filters, {
+			props: { ...baseProps, values: { exclude_transfers: '1' } }
+		}).body;
+		const itBtn =
+			activeIt.match(/<button[^>]*>[\s\S]*?Escludi trasferimenti[\s\S]*?<\/button>/)?.[0] ?? '';
+		expect(itBtn).toContain('aria-pressed="true"');
+		expect(itBtn).toContain('bg-brand-soft');
 	});
 });

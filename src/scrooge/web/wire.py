@@ -627,13 +627,19 @@ def _has_category_context(row: query.Row) -> bool:
 
 
 def transaction_total(found: query.Sum) -> JSON:
-    """One currency's total for the transactions list, with inflows and outflows apart."""
+    """One currency's total for the transactions list, with regular flows and transfers apart."""
     return {
         "currency": found.currency,
         "count": found.count,
         "total": number(found.total),
         "money_in": number(found.money_in),
         "money_out": number(found.money_out),
+        "cashflow_in": number(found.cashflow_in),
+        "cashflow_out": number(found.cashflow_out),
+        "transfer_in": number(found.transfer_in),
+        "transfer_out": number(found.transfer_out),
+        "transfers": number(found.transfers),
+        "transfer_count": found.transfer_count,
     }
 
 
