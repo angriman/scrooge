@@ -1,0 +1,12 @@
+"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount","Transaction Type","Transaction Details Type"
+CARD-1000000010,25-09-2026,"25-09-2026 14:12:05.120",-19.35,EUR,"Card transaction of 19.35 EUR issued by Cafe Lindenhof",,650.00,,,,,,,"Cafe Lindenhof",4321,"Lukas Meier",,,0.00,,DEBIT,CARD
+BALANCE-1000000009,22-09-2026,"22-09-2026 08:00:00.000",0.95,EUR,"Wise balance cashback",,669.35,,,,,,,,,,,,0.00,,CREDIT,BALANCE_CASHBACK
+BALANCE-1000000008,20-09-2026,"20-09-2026 07:00:00.000",1.85,EUR,"Interest paid on EUR balance",,668.40,,,,,,,,,,,,0.00,,CREDIT,BALANCE_INTEREST
+TRANSFER-1000000007,18-09-2026,"18-09-2026 11:30:00.000",120.00,EUR,"Received money from Beispiel GmbH with reference Expense reimbursement","Expense reimbursement",666.55,,,,"Beispiel GmbH",,,,,,,,0.00,,CREDIT,DEPOSIT
+TRANSFER-1000000006,16-09-2026,"16-09-2026 19:45:12.400",-60.50,EUR,"Sent money to Anna Meier","Dinner split",546.55,,,,,"Anna Meier","DE00000000000000000002",,,,,,0.50,,DEBIT,TRANSFER
+CARD-1000000002,14-09-2026,"14-09-2026 10:15:00.000",85.00,EUR,"Card transaction of 85.00 EUR issued by Hotel Seeblick",,607.05,,,,,,,"Hotel Seeblick",4321,"Lukas Meier",,,0.00,,CREDIT,CARD
+CONVERSION-1000000005,12-09-2026,"12-09-2026 16:04:22.880",-100.45,EUR,"Converted 100.00 EUR to 108.50 USD",,522.05,EUR,USD,1.0850,,,,,,,,,0.45,108.50,DEBIT,CONVERSION
+CARD-1000000004,09-09-2026,"09-09-2026 12:20:10.000",-50.00,EUR,"Cash withdrawal of 50.00 EUR issued by Atm Bahnhof",,622.50,,,,,,,"Atm Bahnhof",4321,"Lukas Meier",,,0.00,,DEBIT,CARD
+CARD-1000000002,06-09-2026,"06-09-2026 18:30:00.000",-85.00,EUR,"Card transaction of 85.00 EUR issued by Hotel Seeblick",,672.50,,,,,,,"Hotel Seeblick",4321,"Lukas Meier",,,0.00,,DEBIT,CARD
+CARD-1000000001,04-09-2026,"04-09-2026 09:42:11.310",-42.50,EUR,"Card transaction of 42.50 EUR issued by Supermarket Alpina",,757.50,,,,,,,"Supermarket Alpina",4321,"Lukas Meier",,,0.00,,DEBIT,CARD
+DEPOSIT-1000000000,02-09-2026,"02-09-2026 08:15:00.000",300.00,EUR,"Added money to EUR balance",,800.00,,,,,,,,,,,,0.00,,CREDIT,MONEY_ADDED

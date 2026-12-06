@@ -9,7 +9,7 @@ Parses bank and broker statements, checks them against their own balances and ke
 transactions in a local SQLite database for two people, with a small web app for net worth,
 holdings, cash flow and transactions. Everything is offline except fetching daily prices.
 
-Sources: Migros Bank, Revolut, Revolut Savings, IBKR, Tastytrade, Swisscard, Morgan Stanley
+Sources: Migros Bank, Revolut, Revolut Savings, Wise, IBKR, Tastytrade, Swisscard, Morgan Stanley
 stock plan, Charles Schwab Equity Awards, finpension 3a, and the scanned pension certificates
 of AXA and Servisa.
 

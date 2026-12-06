@@ -55,7 +55,7 @@ def test_both_people_every_kind_of_asset_and_a_chart(tmp_path: Path) -> None:
     built, said = build(tmp_path / "dev", tmp_path)
     assert built.database == (tmp_path / "dev" / "scrooge.db").resolve()
     assert built.certificates
-    assert "  Lukas: 6 statements committed\n" in said
+    assert "  Lukas: 7 statements committed\n" in said
     assert "  Anna: 6 statements committed\n" in said
     with db.reading(built.database) as conn:
         shown = overview.run(conn, currency="CHF")
@@ -117,7 +117,7 @@ def test_without_tesseract_the_certificates_are_left_out(
     built, said = build(tmp_path / "dev", tmp_path)
     assert not built.certificates
     assert said.startswith("No `tesseract` on PATH: the pension certificates are left out")
-    assert "  Lukas: 4 statements committed\n" in said
+    assert "  Lukas: 5 statements committed\n" in said
     with db.reading(built.database) as conn:
         shown = overview.run(conn, currency="CHF")
     assert networth.PILLAR2 not in {part.name for part in shown.assets}
@@ -131,7 +131,7 @@ def test_it_is_built_again_from_nothing(tmp_path: Path) -> None:
     (folder / "left over.txt").write_text("from a session in the browser", encoding="utf-8")
     built, said = build(folder, tmp_path)
     assert not (folder / "left over.txt").exists()
-    assert "  Lukas: 6 statements committed\n" in said
+    assert "  Lukas: 7 statements committed\n" in said
     assert built.database.is_file()
 
 

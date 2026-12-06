@@ -61,6 +61,7 @@ STATEMENTS: Mapping[str, Mapping[str, str]] = {
         "Migros.csv": "migros/migros.csv",
         "IBKR.csv": "ibkr/activity.csv",
         "Revolut CHF.tsv": "revolut/chf.tsv",
+        "Wise EUR.csv": "wise/eur.csv",
     },
     "Anna": {
         "tastytrade.csv": "tastytrade/transactions.csv",
