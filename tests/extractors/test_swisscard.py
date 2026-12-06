@@ -6,14 +6,15 @@ from typing import Self
 
 import pytest
 
-from scrooge import categories
-from scrooge.errors import ExtractionError
+from scrooge import categories, router
+from scrooge.errors import ExtractionError, UnsupportedStatementError
 from scrooge.extractors import swisscard
 from scrooge.models import CashBalance, ControlTotal, Extraction, Kind
 from scrooge.validation import check_balances
 from tests.extractors.golden import FIXTURES, assert_matches_golden
 
 TEXT = (FIXTURES / "swisscard" / "statement.txt").read_text(encoding="utf-8")
+CSV = (FIXTURES / "swisscard" / "transactions.csv").read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
@@ -211,3 +212,162 @@ def test_as_an_account_the_invoice_must_add_up(old: str, new: str, message: str)
     assert old in TEXT
     with pytest.raises(ExtractionError, match=message):
         swisscard.extract_account(TEXT.replace(old, new, 1), source_file="statement.txt")
+
+
+# ------------------------------------------------------------------ the Web Services CSV export
+
+
+@pytest.fixture(scope="module")
+def csv_card() -> Extraction:
+    return swisscard.extract_account(CSV, source_file="transactions.csv")
+
+
+def test_recognises_pdf_and_csv_but_not_bank_statements_mentioning_swisscard() -> None:
+    migros_csv = (FIXTURES / "migros" / "migros.csv").read_text(encoding="utf-8")
+    quoted_csv = CSV.replace(
+        "Transaction date,Description,Merchant,Card number,Currency,Amount,",
+        '"Transaction date","Description","Merchant","Card number","Currency","Amount",',
+        1,
+    )
+    assert swisscard.recognises(TEXT)
+    assert swisscard.recognises(CSV)
+    assert swisscard.recognises("\ufeff" + CSV)
+    assert swisscard.recognises(quoted_csv)
+    assert not swisscard.recognises(migros_csv)
+    assert not swisscard.recognises("Swisscard AECS GmbH marketing letter")
+
+
+def test_csv_skips_pending_rows_and_reports_unreconciled_period(csv_card: Extraction) -> None:
+    assert csv_card.period == (date(2026, 8, 4), date(2026, 9, 4))
+    assert csv_card.month == date(2026, 8, 1)
+    assert csv_card.balances == ()
+    assert csv_card.controls == ()
+    assert csv_card.unreconciled == ("Swisscard",)
+    check_balances(csv_card)
+    assert len(csv_card.transactions) == 11
+    assert all("LINDENHOF" not in txn.description for txn in csv_card.transactions)
+    assert all(txn.date == txn.booking_date for txn in csv_card.transactions)
+    assert {txn.account for txn in csv_card.transactions} == {"Swisscard"}
+
+
+def test_csv_classifies_purchases_payments_cashback_refunds_and_topups(
+    csv_card: Extraction,
+) -> None:
+    by_ref = {txn.source_ref: txn for txn in csv_card.transactions}
+    assert len(by_ref) == len(csv_card.transactions)
+    # Cashback credit
+    cashback = by_ref["0001:2"]
+    assert (cashback.amount, cashback.kind, cashback.category, cashback.counterparty) == (
+        Decimal("67.80"),
+        Kind.INCOME,
+        categories.CASHBACK,
+        "CASHBACK",
+    )
+    # Purchase without a Merchant column falls back to the description before the city comma
+    empty_merchant = by_ref["0002:3"]
+    assert (
+        empty_merchant.amount,
+        empty_merchant.kind,
+        empty_merchant.category,
+        empty_merchant.counterparty,
+    ) == (Decimal("-215.25"), Kind.EXPENSE, "", "KASSA BILLING ONLINE")
+    # Foreign-currency purchase keeps the settled CHF amount
+    fx = by_ref["0001:4"]
+    assert (fx.amount, fx.currency, fx.counterparty) == (Decimal("-405.98"), "CHF", "Aerosur")
+    # Payment credit is internal (matches the bank's card debit)
+    payment = by_ref["0001:6"]
+    assert (payment.amount, payment.kind, payment.category, payment.counterparty) == (
+        Decimal("1142.60"),
+        Kind.INTERNAL,
+        "",
+        "",
+    )
+    # Merchant refund is income without a pre-assigned category
+    refund = by_ref["0001:7"]
+    assert (refund.amount, refund.kind, refund.category, refund.counterparty) == (
+        Decimal("2.40"),
+        Kind.INCOME,
+        "",
+        "Veloshare",
+    )
+    # Revolut card top-up
+    revolut = by_ref["0002:9"]
+    assert (revolut.amount, revolut.kind, revolut.category, revolut.counterparty) == (
+        Decimal("-100.00"),
+        Kind.TRANSFER,
+        categories.REVOLUT_TOP_UP,
+        "Revolut",
+    )
+    # Duplicate same-day rows get distinct source_refs
+    assert (by_ref["0001:10"].amount, by_ref["0001:11"].amount) == (
+        Decimal("-41.85"),
+        Decimal("-41.85"),
+    )
+
+
+def test_csv_supports_non_chf_currency_and_card_without_digits() -> None:
+    eur_csv = (
+        "Transaction date,Description,Merchant,Card number,Currency,Amount,"
+        "Foreign Currency,Amount in foreign currency,Debit/Credit,Status,"
+        "Merchant Category,Registered Category\n"
+        '"10.09.2026","OSTERIA DEL PONTE","Osteria","CARD","EUR","24.50","","","Debit",'
+        '"Posted","Food and Drink","RESTAURANTS"\n'
+    )
+    extracted = swisscard.extract_account(eur_csv, source_file="eur.csv")
+    assert extracted.unreconciled == ("Swisscard EUR",)
+    [txn] = extracted.transactions
+    assert (txn.account, txn.currency, txn.amount, txn.source_ref) == (
+        "Swisscard EUR",
+        "EUR",
+        Decimal("-24.50"),
+        "csv:1",
+    )
+
+
+def test_router_loads_swisscard_csv(tmp_path: Path) -> None:
+    path = tmp_path / "SC-Transactions_2026-09-05_12-00-00.csv"
+    path.write_text(CSV, encoding="utf-8")
+    loaded = router.load(path)
+    assert loaded is not None
+    source, extraction = loaded
+    assert source == "swisscard"
+    assert extraction.unreconciled == ("Swisscard",)
+    assert len(extraction.transactions) == 11
+
+
+@pytest.mark.parametrize(
+    ("mutated", "error", "message"),
+    [
+        (CSV.replace(",Status,", ",State,"), ExtractionError, "missing column"),
+        (CSV.replace('"Posted"', '"Declined"', 1), UnsupportedStatementError, "unsupported status"),
+        (CSV.replace('"Posted"', '"Pending"'), ExtractionError, "has no rows"),
+        (CSV.replace("04.09.2026", "31.02.2026", 1), ExtractionError, "cannot read date"),
+        (CSV.replace('"CASHBACK"', '""', 1), ExtractionError, "empty description"),
+        (
+            CSV.replace('"CHF","-67.80"', '"CH","-67.80"', 1),
+            ExtractionError,
+            "cannot read currency",
+        ),
+        (CSV.replace('"46.50"', '"0.00"', 1), ExtractionError, "Debit row must have a positive"),
+        (CSV.replace('"46.50"', '"-46.50"', 1), ExtractionError, "Debit row must have a positive"),
+        (
+            CSV.replace('"-67.80"', '"67.80"', 1),
+            ExtractionError,
+            "Credit row must have a negative",
+        ),
+        (
+            CSV.replace('"-67.80"', '"0.00"', 1),
+            ExtractionError,
+            "Credit row must have a negative",
+        ),
+        (
+            CSV.replace('"Debit","Posted"', '"Other","Posted"', 1),
+            UnsupportedStatementError,
+            "unsupported Debit/Credit",
+        ),
+    ],
+)
+def test_bad_swisscard_csv_raises(mutated: str, error: type[Exception], message: str) -> None:
+    assert mutated != CSV
+    with pytest.raises(error, match=message):
+        swisscard.extract_csv(mutated, source_file="transactions.csv")

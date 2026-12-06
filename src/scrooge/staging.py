@@ -59,6 +59,8 @@ _CARRIED_FLAT = "manual"
 # Sources whose export states neither a balance nor what is held, and reaches back only so far:
 # what was held before its first row is typed, once, after the import (decided 2026-11-21).
 _TYPED_INTO = frozenset({"schwab"})
+# Sources whose balance (not holdings) may be typed when their export prints none (Swisscard CSV).
+_TYPED_BALANCE = frozenset({"swisscard"})
 _RATES_IN = "CHF"
 _FINPENSION_SOURCE = "finpension"
 _FINPENSION_ACCOUNT = "Finpension 3a"
@@ -1165,7 +1167,7 @@ def type_balance(  # noqa: PLR0913  # one fact: who, which account, when, how mu
     with db.transaction(conn):
         owner_id = store.ensure_owner(conn, owner)
         found = store.account_of(conn, owner_id, account)
-        if found is not None and found.source in _TYPED_INTO:
+        if found is not None and found.source in _TYPED_INTO | _TYPED_BALANCE:
             account_id = store.ensure_account(
                 conn,
                 owner_id,
@@ -1174,6 +1176,7 @@ def type_balance(  # noqa: PLR0913  # one fact: who, which account, when, how mu
                 currency=currency,
                 source=found.source,
             )
+            _refuse_stated_day(conn, account, account_id, day, currency)
             store.set_typed_balance(conn, account_id, day, amount)
             _refuse_unfollowed_balances(conn, account, account_id)
             refuse_after_closing(conn, owner_id)
@@ -1217,6 +1220,19 @@ def _refuse_unfollowed_holdings(
                 "broker shows"
             )
             raise store.AccountMismatchError(msg)
+
+
+def _refuse_stated_day(
+    conn: sqlite3.Connection, name: str, account: int, day: date, currency: str
+) -> None:
+    """A day a statement already states a balance for cannot be overwritten by a typed one."""
+    stated = store.balance_on(conn, account, day, stated=True)
+    if stated is not None:
+        msg = (
+            f"{name} has a statement balance for {day} ({stated:,.2f} {currency}): type "
+            "the figures of other days"
+        )
+        raise CommittedError(msg)
 
 
 def _refuse_certified_day(

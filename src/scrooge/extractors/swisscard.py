@@ -1,9 +1,15 @@
-"""Swisscard (Cashback Cards) invoice PDF -> normalized transactions booked on Migros (D3, D9).
+"""Swisscard (Cashback Cards) invoice PDF or transaction CSV -> normalized transactions (D3, D9).
 
-`read_text` pulls the PDF's text layer with pdfplumber; `extract` parses that text and is pure.
-Only lines shaped `dd.mm.yyyy <merchant> <amount>` between "Nuove transazioni" and "Totale nuove
-transazioni" are transactions; detail lines under them (FX rates, flight legs) are skipped. A
-misread is caught by the printed totals: each card's "Totale transazioni" and the invoice total.
+PDF invoices: `read_text` pulls the PDF's text layer with pdfplumber; `extract` and
+`extract_account` parse that text and are pure. Only lines shaped `dd.mm.yyyy <merchant> <amount>`
+between "Nuove transazioni" and "Totale nuove transazioni" are transactions; detail lines under
+them (FX rates, flight legs) are skipped. A misread is caught by the printed totals: each card's
+"Totale transazioni" and the invoice total.
+
+CSV exports (Swisscard Web Services): transactions across one or more cards with `Posted` and
+`Pending` rows. Pending rows have not settled and are skipped; posted `Payment` credits are
+internal transfers matching the bank's card debits. The CSV prints no balance, so its accounts
+are reported as `unreconciled`.
 """
 
 from __future__ import annotations
@@ -17,8 +23,14 @@ from pathlib import Path
 import pdfplumber
 
 from scrooge.categories import CASHBACK, REVOLUT_TOP_UP
-from scrooge.errors import ExtractionError
-from scrooge.extractors.common import month_start, parse_decimal, parse_swiss_date
+from scrooge.errors import ExtractionError, UnsupportedStatementError
+from scrooge.extractors.common import (
+    day_span,
+    month_start,
+    parse_decimal,
+    parse_swiss_date,
+    read_table,
+)
 from scrooge.extractors.source import Source
 from scrooge.models import CashBalance, ControlTotal, Extraction, Kind, Transaction
 
@@ -42,6 +54,24 @@ _FIGURES = re.compile(" ".join([rf"CHF {_AMOUNT}"] * 4))
 _MISCELLANEOUS = "Varie"
 # What only a card invoice's text says: its issuer.
 _ISSUER = "Swisscard AECS"
+
+_CSV_HEADERS = (
+    "Transaction date,Description,Merchant,Card number,Currency,Amount,",
+    '"Transaction date","Description","Merchant","Card number","Currency","Amount",',
+)
+_CSV_COLUMNS = (
+    "Transaction date",
+    "Description",
+    "Merchant",
+    "Card number",
+    "Currency",
+    "Amount",
+    "Debit/Credit",
+    "Status",
+    "Merchant Category",
+)
+_CARD_LAST4 = re.compile(r"(\d{4})\s*$")
+_CSV_CURRENCY = re.compile(r"^[A-Z]{3}$")
 
 
 def read_text(path: Path) -> str:
@@ -72,9 +102,13 @@ class _Invoice:
     last: date  # last day it covers: not before the invoice day, on which its rows are booked
 
 
+def _is_csv(text: str) -> bool:
+    return text.removeprefix("\ufeff").startswith(_CSV_HEADERS)
+
+
 def recognises(text: str) -> bool:
-    """Whether the text of a PDF is a Swisscard invoice."""
-    return _ISSUER in text
+    """Whether the text is a Swisscard CSV export or the text layer of a Swisscard invoice PDF."""
+    return _is_csv(text) or (_ISSUER in text and _INVOICE_DATE.search(text) is not None)
 
 
 def extract(content: str, source_file: str) -> Extraction:
@@ -95,12 +129,107 @@ def extract(content: str, source_file: str) -> Extraction:
 
 
 def extract_account(content: str, source_file: str) -> Extraction:
-    """Parse the text of one Swisscard invoice as a statement of the card's own account.
+    """Parse a Swisscard CSV export or invoice PDF as a statement of the card's own account.
 
-    For the database: the card owes what the invoice says, purchases keep their own dates, and
-    the payments received are the card's side of the transfers from the bank. The invoice
-    prints its balances, so it reconciles like a bank statement and invoices chain.
+    For the database: the card owes what its statements say, purchases keep their own dates, and
+    the payments received are the card's side of the transfers from the bank. PDF invoices print
+    their balances and chain; CSV exports print no balances and are marked unreconciled.
     """
+    if _is_csv(content):
+        return extract_csv(content, source_file)
+    return _extract_pdf_account(content, source_file)
+
+
+def extract_csv(content: str, source_file: str) -> Extraction:
+    """Parse a Swisscard Web Services CSV transaction export for the card's own account."""
+    rows = read_table(content, ",", _CSV_COLUMNS, "Swisscard CSV")
+    transactions: list[Transaction] = []
+    days: list[date] = []
+    accounts: set[str] = set()
+    for n, row in enumerate(rows, start=1):
+        status = row["Status"].strip()
+        if status == "Pending":
+            continue
+        if status != "Posted":
+            msg = f"Swisscard row {n}: unsupported status {status!r}"
+            raise UnsupportedStatementError(msg)
+        txn = _csv_transaction(row, n, source_file)
+        transactions.append(txn)
+        days.append(txn.date)
+        accounts.add(txn.account)
+    first, last = day_span(days, "Swisscard CSV")
+    return Extraction(
+        month=month_start(first),
+        start=first,
+        end=last,
+        transactions=tuple(transactions),
+        unreconciled=tuple(sorted(accounts)),
+    )
+
+
+def _csv_transaction(row: dict[str, str], n: int, source_file: str) -> Transaction:
+    day = parse_swiss_date(row["Transaction date"], f"Swisscard row {n} Transaction date")
+    description = row["Description"].strip()
+    if not description:
+        msg = f"Swisscard row {n}: empty description"
+        raise ExtractionError(msg)
+    currency = row["Currency"].strip()
+    if not _CSV_CURRENCY.fullmatch(currency):
+        msg = f"Swisscard row {n}: cannot read currency {row['Currency']!r}"
+        raise ExtractionError(msg)
+    billed = _csv_billed(row, n)
+    account = CARD_ACCOUNT if currency == CURRENCY else f"{CARD_ACCOUNT} {currency}"
+    kind, category, counterparty = _classify_csv(
+        description, row["Merchant"].strip(), row["Merchant Category"].strip(), billed
+    )
+    card = _CARD_LAST4.search(row["Card number"])
+    ref = f"{card[1] if card else 'csv'}:{n}"
+    return Transaction(
+        date=day,
+        account=account,
+        amount=-billed,
+        currency=currency,
+        description=description,
+        kind=kind,
+        source_file=source_file,
+        source_ref=ref,
+        counterparty=counterparty,
+        category=category,
+    )
+
+
+def _csv_billed(row: dict[str, str], n: int) -> Decimal:
+    billed = parse_decimal(row["Amount"], f"Swisscard row {n} Amount")
+    side = row["Debit/Credit"].strip()
+    if side == "Debit":
+        if billed <= 0:
+            msg = f"Swisscard row {n}: Debit row must have a positive amount, got {billed}"
+            raise ExtractionError(msg)
+        return billed
+    if side == "Credit":
+        if billed >= 0:
+            msg = f"Swisscard row {n}: Credit row must have a negative amount, got {billed}"
+            raise ExtractionError(msg)
+        return billed
+    msg = f"Swisscard row {n}: unsupported Debit/Credit {side!r}"
+    raise UnsupportedStatementError(msg)
+
+
+def _classify_csv(
+    description: str, merchant: str, merchant_category: str, billed: Decimal
+) -> tuple[Kind, str, str]:
+    if merchant_category == "Payment":
+        return Kind.INTERNAL, "", ""
+    if description == "CASHBACK" and billed < 0:
+        return Kind.INCOME, CASHBACK, merchant or "CASHBACK"
+    counterparty = merchant or description.rpartition(",")[0].strip() or description
+    if description.startswith("REVOLUT**"):
+        return Kind.TRANSFER, REVOLUT_TOP_UP, counterparty
+    return (Kind.EXPENSE if billed > 0 else Kind.INCOME), "", counterparty
+
+
+def _extract_pdf_account(content: str, source_file: str) -> Extraction:
+    """Parse the text of one Swisscard invoice PDF as a statement of the card's own account."""
     invoice = _read(content)
     if len(invoice.figures) != 4:
         msg = "Swisscard: cannot read the balances of the invoice"
@@ -246,8 +375,8 @@ def _classify(merchant: str, billed: Decimal, section: str) -> tuple[Kind, str]:
 
 SOURCE = Source(
     name="swisscard",
-    label="Swisscard invoice",
-    reads="pdf",
+    label="Swisscard statement",
+    reads="both",
     recognises=recognises,
     extract=extract_account,  # the database keeps the card as an account of its own
 )

@@ -10,9 +10,10 @@ use, so that every balance reconciles as a real one must. Two additional unimpor
 synthetic statements are written under `to_import/<owner>/`, chained onto the committed balances
 and open positions, for testing the import flow.
 
-Lukas has a Migros EUR account his salary is paid into, Revolut for his card, a multi-currency
-Wise account (CHF and EUR, with CHF-to-EUR conversions) for Swiss and European travel spending, and
-an IBKR account that buys a world ETF in euros every month plus European and US stocks, a mix of
+Lukas has a Migros EUR account his salary is paid into, Revolut for his EUR card, a multi-currency
+Wise account (CHF and EUR, with CHF-to-EUR conversions) for Swiss and European travel spending, a
+Swisscard CHF credit card (Web Services CSV) paid monthly from Migros, and an IBKR account that
+buys a world ETF in euros every month plus European and US stocks, a mix of
 invented option strategies (naked puts, put and call credit spreads, 1x2 ratio spreads, covered
 calls, and multi-month LEAPS), EUR credit interest, and USD margin borrowing with debit interest;
 Anna has her own Migros EUR and Revolut accounts and a finpension 3a she pays into every month.
@@ -316,6 +317,10 @@ def _statements(
     anna = Household("Anna", draw, salary=Decimal(2050), opening=Decimal("2180.80"))
     wise_draw = random.Random(SEED + 1)  # noqa: S311  # invented figures, the same on every run
     wise = WiseAccount("Lukas Meier", wise_draw, market)
+    swisscard = SwisscardCard(
+        random.Random(SEED + 2),  # noqa: S311  # invented figures, the same on every run
+        market,
+    )
     ibkr = Broker(market)
     pension = Pension(market)
     committed: dict[str, list[Path]] = {owner: [] for owner in OWNERS}
@@ -334,6 +339,7 @@ def _statements(
     ) -> None:
         lukas.month(start, end, invest=Decimal(900))
         wise.month(start, end)
+        swisscard.month(start, end, lukas.bank)
         anna.month(start, end, pension=Decimal(220))
         pension.month(start, end, Decimal(205))
         write(bucket, root, "Lukas", f"Migros {start:%Y-%m}.csv", lukas.bank.statement(start, end))
@@ -352,6 +358,7 @@ def _statements(
     write(committed, "statements", "Lukas", "Revolut.tsv", lukas.card.statement())
     write(committed, "statements", "Lukas", "Wise CHF.csv", wise.chf.statement())
     write(committed, "statements", "Lukas", "Wise EUR.csv", wise.eur.statement())
+    write(committed, "statements", "Lukas", "Swisscard.csv", swisscard.statement())
     write(committed, "statements", "Anna", "Revolut.tsv", anna.card.statement())
     write(committed, "statements", "Anna", "finpension.tsv", pension.statement())
     if scans:
@@ -380,6 +387,13 @@ def _statements(
             pending, TO_IMPORT, "Lukas", f"Wise EUR {start:%Y-%m}.csv", wise.eur.statement(marks[3])
         )
         marks = [len(lukas.card.rows), len(anna.card.rows), len(wise.chf.rows), len(wise.eur.rows)]
+    write(
+        pending,
+        TO_IMPORT,
+        "Lukas",
+        "Swisscard.csv",
+        swisscard.statement(pending_day=all_months[-1][1] + timedelta(days=1)),
+    )
     write(pending, TO_IMPORT, "Anna", "finpension.tsv", pension.statement())
     return committed, pending
 
@@ -491,6 +505,57 @@ _WISE_EUR_SHOPS = (
     ("Osteria del Corso", 1, 44),
     ("Carburanti Nord", 0.6, 52),
     ("Autostrada Pedaggio", 0.6, 14),
+)
+
+_SWISSCARD_AMEX = "3700 00**** *0001"
+_SWISSCARD_MC = "5100 00** **** 0002"
+_SWISSCARD_HEADER = (
+    "Transaction date,Description,Merchant,Card number,Currency,Amount,"
+    "Foreign Currency,Amount in foreign currency,Debit/Credit,Status,"
+    "Merchant Category,Registered Category"
+)
+# Invented CHF card shops (card number, description, merchant, category, mcc, typical CHF).
+_SWISSCARD_SHOPS = (
+    (
+        _SWISSCARD_AMEX,
+        "FRISCHMARKT ZENTRUM, ZÜRICH",
+        "Frischmarkt",
+        "Groceries",
+        "GROCERY STORES, SUPERMARKETS",
+        38.0,
+    ),
+    (
+        _SWISSCARD_AMEX,
+        "CAFE LINDENHOF, ZÜRICH",
+        "Cafe Lindenhof",
+        "Food and Drink",
+        "EATING PLACES, RESTAURANTS",
+        6.5,
+    ),
+    (
+        _SWISSCARD_MC,
+        "PIZZERIA BELLAVISTA, ZÜRICH",
+        "Pizzeria Bellavista",
+        "Food and Drink",
+        "EATING PLACES, RESTAURANTS",
+        32.0,
+    ),
+    (
+        _SWISSCARD_AMEX,
+        "ALPENBAHN AG, BERN",
+        "Alpenbahn",
+        "Travel",
+        "PASSENGER RAILWAYS",
+        28.0,
+    ),
+    (
+        _SWISSCARD_MC,
+        "KINO LICHTSPIEL, ZÜRICH",
+        "Kino Lichtspiel",
+        "Entertainment",
+        "MOTION PICTURE THEATERS",
+        18.0,
+    ),
 )
 
 
@@ -754,6 +819,187 @@ class WiseAccount:
         self.eur.cashback(end, _eur(self.draw.uniform(0.45, 1.15)))
         interest = max(Decimal("0.25"), (self.eur.balance * Decimal("0.002")).quantize(CENT))
         self.eur.interest(end, interest)
+
+
+@dataclass(slots=True)
+class SwisscardCard:
+    """Lukas's invented Swisscard Cashback account (CHF), exported in Web Services CSV format."""
+
+    draw: random.Random
+    market: Market
+    owed: Decimal = Decimal(0)
+    yearly_spend: Decimal = Decimal(0)
+    rows: list[tuple[date, int, str]] = field(default_factory=list)
+
+    def month(self, start: date, end: date, bank: Bank) -> None:
+        if self.owed > 0:
+            pay_day = start.replace(day=8)
+            paid = self.owed
+            self._row(
+                day=pay_day,
+                description="IL SUO PAGAMENTO \u2013 GRAZIE",
+                merchant="",
+                card=_SWISSCARD_AMEX,
+                amount=-paid,
+                side="Credit",
+                status="Posted",
+                category="Payment",
+                mcc="",
+            )
+            self.owed = Decimal(0)
+            bank_eur = (paid / self.market.rate("EUR", pay_day)).quantize(CENT)
+            bank.book(pay_day, "Swisscard AECS GmbH, Casella postale 227, 8810 Horgen", -bank_eur)
+        days = (end - start).days + 1
+        for card, desc, merchant, category, mcc, typical in _SWISSCARD_SHOPS:
+            day = start + timedelta(days=self.draw.randrange(days))
+            amount = _eur(self.draw.uniform(0.75, 1.25) * typical)
+            self._purchase(
+                day=day,
+                description=desc,
+                merchant=merchant,
+                card=card,
+                amount=amount,
+                category=category,
+                mcc=mcc,
+            )
+        if start.month % 4 == 1:
+            day = start.replace(day=16)
+            eur_amount = _eur(self.draw.uniform(75.0, 115.0))
+            chf_amount = (eur_amount * self.market.rate("EUR", day)).quantize(CENT)
+            self._purchase(
+                day=day,
+                description="AEROSUR, MADRID",
+                merchant="Aerosur",
+                card=_SWISSCARD_AMEX,
+                amount=chf_amount,
+                category="Travel",
+                mcc="AIRLINES, AIR CARRIERS",
+                fx=("EUR", eur_amount),
+            )
+        if start.month % 6 == 2:
+            self._purchase(
+                day=start.replace(day=11),
+                description="VELOSHARE AG, BERN",
+                merchant="Veloshare",
+                card=_SWISSCARD_AMEX,
+                amount=Decimal("2.40"),
+                category="Travel",
+                mcc="TRANSPORTATION SERVICES, NOT SPECIFIED",
+            )
+            self._row(
+                day=start.replace(day=14),
+                description="VELOSHARE AG, BERN",
+                merchant="Veloshare",
+                card=_SWISSCARD_AMEX,
+                amount=Decimal("-2.40"),
+                side="Credit",
+                status="Posted",
+                category="General",
+                mcc="TRANSPORTATION SERVICES, NOT SPECIFIED",
+            )
+            self.owed -= Decimal("2.40")
+        if start.month == 8 and self.yearly_spend > 0:
+            cashback = min(
+                (self.yearly_spend * Decimal("0.01")).quantize(CENT),
+                max(Decimal(0), self.owed - Decimal("10.00")),
+            )
+            if cashback > 0:
+                self._row(
+                    day=end,
+                    description="CASHBACK",
+                    merchant="",
+                    card=_SWISSCARD_AMEX,
+                    amount=-cashback,
+                    side="Credit",
+                    status="Posted",
+                    category="General",
+                    mcc="",
+                )
+                self.owed -= cashback
+                self.yearly_spend = Decimal(0)
+
+    def _purchase(
+        self,
+        *,
+        day: date,
+        description: str,
+        merchant: str,
+        card: str,
+        amount: Decimal,
+        category: str,
+        mcc: str,
+        fx: tuple[str, Decimal] | None = None,
+    ) -> None:
+        self.owed += amount
+        self.yearly_spend += amount
+        self._row(
+            day=day,
+            description=description,
+            merchant=merchant,
+            card=card,
+            amount=amount,
+            side="Debit",
+            status="Posted",
+            category=category,
+            mcc=mcc,
+            fx=fx,
+        )
+
+    def _row(
+        self,
+        *,
+        day: date,
+        description: str,
+        merchant: str,
+        card: str,
+        amount: Decimal,
+        side: str,
+        status: str,
+        category: str,
+        mcc: str,
+        fx: tuple[str, Decimal] | None = None,
+    ) -> None:
+        fx_ccy, fx_amt = (fx[0], f"{fx[1]:.2f}") if fx is not None else ("", "")
+        cells = (
+            f"{day:%d.%m.%Y}",
+            description,
+            merchant,
+            card,
+            "CHF",
+            f"{amount:.2f}",
+            fx_ccy,
+            fx_amt,
+            side,
+            status,
+            category,
+            mcc,
+        )
+        line = ",".join(f'"{cell}"' for cell in cells)
+        self.rows.append((day, len(self.rows), line))
+
+    def statement(self, *, pending_day: date | None = None) -> str:
+        """All rows so far, newest first, as Swisscard Web Services exports them."""
+        ordered = [
+            line
+            for _, _, line in sorted(self.rows, key=lambda item: (item[0], item[1]), reverse=True)
+        ]
+        if pending_day is not None:
+            pending_cells = (
+                f"{pending_day:%d.%m.%Y}",
+                "CAFE LINDENHOF, ZÜRICH",
+                "Cafe Lindenhof",
+                _SWISSCARD_AMEX,
+                "CHF",
+                "5.50",
+                "",
+                "",
+                "Debit",
+                "Pending",
+                "Food and Drink",
+                "EATING PLACES, RESTAURANTS",
+            )
+            ordered.insert(0, ",".join(f'"{cell}"' for cell in pending_cells))
+        return "\n".join([_SWISSCARD_HEADER, *ordered, ""])
 
 
 # Where each person spends by card: the shop, how often in a month, and a typical amount.

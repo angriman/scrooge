@@ -1,0 +1,13 @@
+Transaction date,Description,Merchant,Card number,Currency,Amount,Foreign Currency,Amount in foreign currency,Debit/Credit,Status,Merchant Category,Registered Category
+"05.09.2026","CAFE LINDENHOF, ZÜRICH","Cafe Lindenhof","3700 00**** *0001","CHF","5.50","","","Debit","Pending","Food and Drink","EATING PLACES, RESTAURANTS"
+"04.09.2026","CASHBACK","","3700 00**** *0001","CHF","-67.80","","","Credit","Posted","General",""
+"01.09.2026","KASSA BILLING ONLINE, ZOLLIKOFEN","","5100 00** **** 0002","CHF","215.25","","","Debit","Posted","Shopping","CATALOG MERCHANTS"
+"31.08.2026","AEROSUR, MADRID","Aerosur","3700 00**** *0001","CHF","405.98","EUR","420.00","Debit","Posted","Travel","AIRLINES, AIR CARRIERS"
+"26.08.2026","HOSHI-RAMEN GMBH, ZÜRICH","Hoshi-Ramen","5100 00** **** 0002","CHF","46.50","","","Debit","Posted","Food and Drink","EATING PLACES, RESTAURANTS"
+"26.08.2026","IL SUO PAGAMENTO – GRAZIE","","3700 00**** *0001","CHF","-1142.60","","","Credit","Posted","Payment",""
+"24.08.2026","VELOSHARE AG, BERN","Veloshare","3700 00**** *0001","CHF","-2.40","","","Credit","Posted","General","TRANSPORTATION SERVICES, NOT SPECIFIED"
+"18.08.2026","VELOSHARE AG, BERN","Veloshare","3700 00**** *0001","CHF","2.40","","","Debit","Posted","Travel","TRANSPORTATION SERVICES, NOT SPECIFIED"
+"12.08.2026","REVOLUT**1234*, ZURICH","Revolut","5100 00** **** 0002","CHF","100.00","","","Debit","Posted","Finance","MONEY TRANSFER--MERCHANT"
+"07.08.2026","FRISCHMARKT ZENTRUM, ZÜRICH","Frischmarkt","3700 00**** *0001","CHF","41.85","","","Debit","Posted","Groceries","GROCERY STORES, SUPERMARKETS"
+"07.08.2026","FRISCHMARKT ZENTRUM, ZÜRICH","Frischmarkt","3700 00**** *0001","CHF","41.85","","","Debit","Posted","Groceries","GROCERY STORES, SUPERMARKETS"
+"04.08.2026","ALPENBAHN AG, BERN","Alpenbahn","3700 00**** *0001","CHF","64.00","","","Debit","Posted","Travel","PASSENGER RAILWAYS"

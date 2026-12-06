@@ -56,7 +56,9 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
                 "JOIN instruments i ON i.id = p.instrument_id"
             )
         }
-        uncategorized = conn.execute("SELECT 1 FROM transactions WHERE category_id IS NULL")
+        uncategorized = conn.execute(
+            "SELECT 1 FROM transactions WHERE category_id IS NULL AND kind <> 'internal'"
+        )
         assert not uncategorized.fetchall()
         groups = query.service_groups(conn)
         wise_fx = {
@@ -75,6 +77,7 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
     assert {"EUR", "USD"} <= currencies
     assert {part.name for part in shown.people} == {"Lukas", "Anna"}
     assert {part.name for part in shown.assets} == {
+        networth.CARD,
         networth.CASH,
         networth.OPTIONS,
         networth.PENSION,
@@ -82,7 +85,16 @@ def test_two_years_for_both_people_all_committed(tmp_path: Path) -> None:
         networth.STOCKS,
     }
     assert f"net worth {shown.total:,.2f} EUR on {shown.day}" in said
-    assert "15 unimported synthetic statements" in said
+    assert "16 unimported synthetic statements" in said
+    with db.reading(built.database) as conn:
+        card = conn.execute(
+            "SELECT a.kind, a.currency, a.source, count(t.id), sum(t.amount_nano) "
+            "FROM accounts a JOIN transactions t ON t.account_id = a.id "
+            "WHERE a.name = 'Swisscard' GROUP BY a.id"
+        ).fetchone()
+    assert card[:3] == ("card", "CHF", "swisscard")
+    assert card[3] > 100
+    assert card[4] < 0  # unpaid current month's card balance
 
 
 def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
@@ -198,6 +210,7 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
         "Migros 2026-09.csv",
         "Revolut 2026-08.tsv",
         "Revolut 2026-09.tsv",
+        "Swisscard.csv",
         "Wise CHF 2026-08.csv",
         "Wise CHF 2026-09.csv",
         "Wise EUR 2026-08.csv",
@@ -220,6 +233,7 @@ def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> No
             assert not found.refused
             assert found.staged is not None
             assert not found.staged.uncategorized
+            assert not found.staged.differences
             staging.commit_with_copy(conn, built.database, owner=owner, now=NOW)
         span = conn.execute(
             "SELECT min(period_start), max(period_end), count(*), count(committed_at) "

@@ -12,7 +12,7 @@ const EXPECTED: Record<string, { en: string; it: string }> = {
 	revolut: { en: 'Revolut account statement', it: 'Estratto conto Revolut' },
 	revolut_savings: { en: 'Revolut Savings statement', it: 'Estratto Revolut Savings' },
 	wise: { en: 'Wise account statement', it: 'Estratto conto Wise' },
-	swisscard: { en: 'Swisscard invoice', it: 'Fattura Swisscard' },
+	swisscard: { en: 'Swisscard statement', it: 'Estratto Swisscard' },
 	finpension: { en: 'finpension pillar 3a transactions', it: 'Movimenti finpension pilastro 3a' },
 	tastytrade: { en: 'Tastytrade transactions', it: 'Movimenti Tastytrade' },
 	schwab: { en: 'Schwab Equity Awards transactions', it: 'Movimenti Schwab Equity Awards' },

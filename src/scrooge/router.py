@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from pdfplumber.utils.exceptions import PdfminerException
 
@@ -23,7 +23,7 @@ from scrooge.extractors import (
     tastytrade,
     wise,
 )
-from scrooge.extractors.source import CertificateSource, Reads, Source
+from scrooge.extractors.source import CertificateSource, Source
 from scrooge.models import Extraction, PensionCertificate
 
 # Every source of statements, in the order they are asked whether a file is theirs.
@@ -135,10 +135,10 @@ def load(path: Path, name: str = "") -> tuple[str, Extraction] | None:
     raise ExtractionError(msg)
 
 
-def _first(text: str, name: str, reads: Reads) -> tuple[str, Extraction] | None:
+def _first(text: str, name: str, reads: Literal["text", "pdf"]) -> tuple[str, Extraction] | None:
     """What the first source read this way that recognises the text extracts from it."""
     for source in SOURCES:
-        if source.reads == reads and source.recognises(text):
+        if source.reads in {reads, "both"} and source.recognises(text):
             return _extract(source, text, name)
     return None
 

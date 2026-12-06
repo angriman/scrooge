@@ -35,7 +35,7 @@ def _sample_texts(name: str) -> list[str]:
 def _read_alike(one: Source | CertificateSource, other: Source | CertificateSource) -> bool:
     """Whether the router could offer the same text to both: the only ones that may compete."""
     if isinstance(one, Source) and isinstance(other, Source):
-        return one.reads == other.reads
+        return one.reads == other.reads or "both" in {one.reads, other.reads}
     return isinstance(one, CertificateSource) and isinstance(other, CertificateSource)
 
 
