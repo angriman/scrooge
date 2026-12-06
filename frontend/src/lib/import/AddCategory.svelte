@@ -35,9 +35,9 @@ in a group of its own, income, or a move between accounts. Every import from now
 		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 </script>
 
-<details class="group rounded-panel border border-line bg-panel px-4 py-3">
+<details class="group rounded-panel border border-line bg-panel p-4 sm:p-5">
 	<summary
-		class="-my-2.5 cursor-pointer py-2.5 text-body text-ink-secondary marker:text-ink-muted hover:text-ink sm:my-0 sm:py-0"
+		class="-my-3 min-h-11 cursor-pointer py-3 text-body text-ink-secondary marker:text-ink-muted hover:text-ink sm:my-0 sm:min-h-0 sm:py-0"
 	>
 		{summary}
 	</summary>

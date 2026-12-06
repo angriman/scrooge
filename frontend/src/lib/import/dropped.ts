@@ -4,6 +4,17 @@
  * the `__MACOSX` folder a Mac puts in its zips are left out.
  */
 
+/** Whether a `dragleave` event left `container` rather than moving onto one of its descendants
+ * (`relatedTarget` is `null` when dragging outside the browser window). */
+export function shouldClearDragHighlight(
+	container: Pick<Node, 'contains'>,
+	relatedTarget: EventTarget | null
+): boolean {
+	if (!relatedTarget) return true;
+	if (typeof Node !== 'undefined' && !(relatedTarget instanceof Node)) return true;
+	return !container.contains(relatedTarget as Node);
+}
+
 /** Whether a file or folder of that name is left out of a folder. */
 export function hidden(name: string): boolean {
 	return name.startsWith('.') || name === '__MACOSX';

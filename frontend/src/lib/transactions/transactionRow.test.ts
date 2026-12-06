@@ -92,11 +92,75 @@ describe('TransactionRow statement download alignment', () => {
 		expect(linkTag).toContain('rounded-control');
 		expect(linkTag).toContain('text-ink-muted');
 		expect(linkTag).toContain('hover:bg-sunken');
+		expect(linkTag).toContain('dark:hover:bg-raised');
 		expect(linkTag).toContain('hover:text-brand');
 		expect(linkTag).toContain("title={t('transactions.statementFileTitle')}");
 		expect(linkTag).toContain(
 			"aria-label={t('transactions.statementFileAria', { account: row.account })}"
 		);
+	});
+
+	it('constrains the mobile account column width and keeps it flush right under Amount', () => {
+		const accountBlock = extractAccountBlock();
+		expect(accountBlock).toContain('max-w-36');
+		expect(accountBlock).toContain('justify-self-end');
+		expect(accountBlock).toContain('md:max-w-none');
+		expect(accountBlock).toContain('md:justify-self-auto');
+	});
+});
+
+describe('TransactionRow category edit trigger', () => {
+	it('marks the Category Pencil button with aria-haspopup="dialog" and Night hover lift', () => {
+		const { body } = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ changeable: true, original: '/api/statements/1/file' }),
+				booking: false,
+				thisYear: 2026,
+				people: true,
+				changeable: true,
+				activeDetail: 'category:Digital subscriptions',
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		});
+
+		const pencilMatch = body.match(/<button[^>]*title="Change the category"[^>]*>/);
+		expect(pencilMatch).not.toBeNull();
+		expect(pencilMatch?.[0]).toContain('aria-haspopup="dialog"');
+		expect(pencilMatch?.[0]).toContain('dark:hover:bg-raised');
+	});
+});
+
+describe('Transactions filter targets and route structure', () => {
+	it('keeps mobile touch targets >= 44px on FilterChip clear button and Filters expand chevron', () => {
+		const chipSource = readFileSync(new URL('./FilterChip.svelte', import.meta.url), 'utf8');
+		const filtersSource = readFileSync(new URL('./Filters.svelte', import.meta.url), 'utf8');
+
+		expect(chipSource).toContain('size-11');
+		expect(chipSource).toContain('sm:size-7');
+		expect(chipSource).not.toContain('size-10');
+
+		expect(filtersSource).toContain('min-h-11 min-w-11');
+		expect(filtersSource).toContain('sm:min-w-7');
+		expect(filtersSource).not.toContain('min-w-9');
+	});
+
+	it('renders an unconditional sr-only h1, EmptyState h2, zero-match h2, and singular summary verb', () => {
+		const pageSource = readFileSync(
+			new URL('../../routes/transactions/+page.svelte', import.meta.url),
+			'utf8'
+		);
+
+		const h1Index = pageSource.indexOf('<h1 class="sr-only">{t(\'transactions.heading\')}</h1>');
+		const emptyCheckIndex = pageSource.indexOf('{#if !listed.count && !cut}');
+		expect(h1Index).toBeGreaterThan(-1);
+		expect(h1Index).toBeLessThan(emptyCheckIndex);
+		expect(pageSource).toMatch(/<EmptyState[\s\S]*?level="h2"/);
+		expect(pageSource).toContain(
+			'<h2 class="text-title font-medium text-ink">{t(\'transactions.noMatchHeading\')}</h2>'
+		);
+		expect(pageSource).toContain("listed.count === 1 ? 'transactions.addUpToOne'");
+		expect(pageSource.indexOf('<ContextPanel')).toBeLessThan(pageSource.indexOf('<CategoryDialog'));
 	});
 });
 

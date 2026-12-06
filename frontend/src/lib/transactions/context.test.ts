@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import { draw, flow } from './context.js';
+import type { TransactionsContext } from '#lib/types.js';
+import Context from './Context.svelte';
+import { contextValueText, draw, flow } from './context.js';
+
+afterEach(() => {
+	setLanguage('en');
+	setCurrencyDisplay('symbol');
+});
 
 const months = (...amounts: string[]) =>
 	amounts.map((amount, index) => ({ month: `2026-${String(index + 1).padStart(2, '0')}`, amount }));
@@ -82,5 +91,88 @@ describe('the net flow of an account', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('contextValueText and Context component', () => {
+	function makeContext(overrides: Partial<TransactionsContext> = {}): TransactionsContext {
+		return {
+			kind: 'account',
+			name: 'Migros Bank',
+			currency: 'CHF',
+			net: true,
+			earned: false,
+			balance: '12345.67',
+			months: [
+				{ month: '2026-09', amount: '-100.40' },
+				{ month: '2026-10', amount: '1234.60' }
+			],
+			usual: '500.00',
+			this_month: '1234.60',
+			through: '2026-10-31',
+			partial: false,
+			merchants: [{ name: 'Coop', amount: '450.00', count: 5 }],
+			errors: [],
+			...overrides
+		};
+	}
+
+	it('formats aria-valuetext with rounded Swiss grouping and currency display mode', () => {
+		expect(contextValueText('2026-10', '1234.60', 'CHF')).toBe('October 2026: 1’235 Fr.');
+		expect(contextValueText('2026-10', '1234.50', 'EUR')).toBe('October 2026: 1’234 €');
+		expect(contextValueText('2026-01', '-100.40', 'USD')).toBe('January 2026: −100 $');
+
+		setCurrencyDisplay('code');
+		expect(contextValueText('2026-10', '1234.60', 'CHF')).toBe('October 2026: 1’235 CHF');
+
+		setCurrencyDisplay('symbol');
+		setLanguage('it');
+		expect(contextValueText('2026-10', '1234.60', 'CHF')).toBe('Ottobre 2026: 1’235 Fr.');
+	});
+
+	it('aligns standalone Context card with Panel grammar, formats aria-valuetext, and lifts Night hover', () => {
+		const { body } = render(Context, {
+			props: {
+				context: makeContext(),
+				merchant: (name) => `/transactions?merchant=${encodeURIComponent(name)}`
+			}
+		});
+
+		expect(body).toContain('p-4 sm:p-5');
+		expect(body).toContain('<header class="mb-4 min-w-0">');
+		// Title precedes caption and left-aligned balance inside header
+		expect(body.indexOf('<h2')).toBeLessThan(body.indexOf('Account, money in less money out'));
+		expect(body.indexOf('Account, money in less money out')).toBeLessThan(body.indexOf('Holds'));
+		expect(body).toContain('aria-valuetext="October 2026: 1’235 Fr."');
+		expect(body).not.toContain('1234.60 CHF');
+		expect(body).toContain('dark:hover:bg-raised');
+	});
+
+	it('avoids trailing whitespace in Italian holdsNowAfter and lifts hover on embedded merchant buttons', () => {
+		setLanguage('it');
+		const standalone = render(Context, {
+			props: { context: makeContext({ merchants: [] }) }
+		}).body;
+		expect(standalone).toContain('Saldo attuale');
+		expect(standalone).toContain('Mese abituale:');
+		expect(standalone).not.toContain('Media mensile');
+		expect(standalone).not.toMatch(/Fr\.<\/span><\/span>\s+<\/p>/);
+
+		const embedded = render(Context, {
+			props: {
+				context: makeContext({
+					kind: 'category',
+					net: false,
+					balance: null,
+					months: [{ month: '2026-10', amount: '450.00' }]
+				}),
+				embedded: true,
+				onmerchant: () => {}
+			}
+		}).body;
+		expect(embedded).not.toContain('<header');
+		expect(embedded).toContain('role="img"');
+		expect(embedded).not.toContain('aria-valuetext=');
+		expect(embedded).toContain('dark:hover:bg-raised');
 	});
 });

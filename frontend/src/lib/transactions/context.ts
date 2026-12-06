@@ -2,7 +2,8 @@
 // each month, and where its usual month runs across them. Only what is drawn is worked out
 // here, and how an account's net flow is said; the amounts written beside it are the API's.
 
-import { approximate, negate } from '#lib/format/number.js';
+import { monthName } from '#lib/format/date.js';
+import { approximate, currencySymbol, money, negate } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type { Amount } from '#lib/types.js';
 
@@ -76,4 +77,10 @@ export function flow(amount: Amount): { said: string; amount: Amount } {
 	return amount.startsWith('-')
 		? { said: t('transactions.contextTakenOut'), amount: negate(amount) }
 		: { said: t('transactions.contextPutAside'), amount };
+}
+
+/** Accessible `aria-valuetext` for one month bar on the context chart, matching the rounded whole
+ * amount and currency unit shown beneath the chart. */
+export function contextValueText(monthKey: string, amount: Amount, currency: string): string {
+	return `${monthName(monthKey)}: ${money(amount, 0)} ${currencySymbol(currency)}`;
 }

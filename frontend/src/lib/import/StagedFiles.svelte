@@ -142,7 +142,7 @@ or more files.
 							data-sveltekit-reload
 							aria-label={t('accounts.downloadAria', { filename: file.filename })}
 							title={t('accounts.downloadAria', { filename: file.filename })}
-							class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-brand sm:size-8"
+							class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-brand sm:size-8 dark:hover:bg-raised"
 						>
 							<Download class="size-4" aria-hidden="true" />
 						</a>
@@ -153,7 +153,7 @@ or more files.
 						disabled={busy}
 						aria-label={t('accounts.removeAria', { filename: file.filename })}
 						title={t('accounts.removeAria', { filename: file.filename })}
-						class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-loss disabled:cursor-not-allowed disabled:opacity-50 sm:size-8"
+						class="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-loss disabled:cursor-not-allowed disabled:opacity-50 sm:size-8 dark:hover:bg-raised"
 					>
 						<Trash class="size-4" aria-hidden="true" />
 					</button>

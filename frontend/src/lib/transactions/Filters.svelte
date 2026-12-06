@@ -241,7 +241,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 										{ account: group.name }
 									)}
 									onclick={() => (expandedAccountGroups[group.name] = !isExpanded)}
-									class="grid min-h-11 min-w-9 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-brand-soft hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-0"
+									class="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-brand-soft hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-7"
 								>
 									<ChevronDown
 										class={cn(

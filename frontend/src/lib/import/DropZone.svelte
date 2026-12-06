@@ -8,7 +8,7 @@ source at once, whole folders or zips; each file is recognised on its own.
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { cn } from '#lib/ui/cn.js';
-	import { droppedFiles, shown } from './dropped.js';
+	import { droppedFiles, shouldClearDragHighlight, shown } from './dropped.js';
 
 	interface Props {
 		/** Whose statements they are, said on it when there are several people. */
@@ -47,7 +47,9 @@ source at once, whole folders or zips; each file is recognised on its own.
 		event.preventDefault();
 		over = true;
 	}}
-	ondragleave={() => (over = false)}
+	ondragleave={(event) => {
+		if (shouldClearDragHighlight(event.currentTarget, event.relatedTarget)) over = false;
+	}}
 	ondrop={dropped}
 	class={cn(
 		'flex items-center rounded-lead border-2 border-dashed text-center transition-colors',

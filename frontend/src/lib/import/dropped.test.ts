@@ -1,5 +1,20 @@
-import { describe, expect, it } from 'vitest';
-import { droppedFiles, hidden, shown } from './dropped.js';
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { RuleSuggestion, StagedFile, StagedRow, Upload } from '#lib/types.js';
+import AddCategory from './AddCategory.svelte';
+import DropZone from './DropZone.svelte';
+import RuleOffers from './RuleOffers.svelte';
+import StagedFiles from './StagedFiles.svelte';
+import StagedRows from './StagedRows.svelte';
+import UploadResult from './UploadResult.svelte';
+import Waiting from './Waiting.svelte';
+import { droppedFiles, hidden, shouldClearDragHighlight, shown } from './dropped.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 /** A file of a drop, as the browser gives it. */
 function file(name: string) {
@@ -83,5 +98,182 @@ describe('what is hidden', () => {
 		expect(shown(at('statements/.DS_Store'))).toBe(false);
 		expect(shown(at('statements/__MACOSX/a.csv'))).toBe(false);
 		expect(shown(new File(['x'], 'a.csv'))).toBe(true);
+	});
+});
+
+describe('shouldClearDragHighlight', () => {
+	it('keeps the drag highlight when leaving onto a descendant node and clears it otherwise', () => {
+		const child = {} as unknown as Node;
+		const outside = {} as unknown as Node;
+		const container = { contains: (node: Node | null) => node === child };
+
+		expect(shouldClearDragHighlight(container, child as unknown as EventTarget)).toBe(false);
+		expect(shouldClearDragHighlight(container, outside as unknown as EventTarget)).toBe(true);
+		expect(shouldClearDragHighlight(container, null)).toBe(true);
+	});
+});
+
+describe('Import page and component a11y, sizing, and layout polish', () => {
+	it('renders visible page heading, collapsible h2 summary, flexible CTAs, inline discard errors, and transfer separator on /import', () => {
+		const pageSource = readFileSync(
+			new URL('../../routes/import/+page.svelte', import.meta.url),
+			'utf8'
+		);
+
+		expect(pageSource).toContain('<h1 class="text-heading font-medium text-ink">');
+		expect(pageSource).not.toContain('<h1 class="sr-only">');
+		expect(pageSource).toContain('<h2 class="inline text-title font-medium text-ink">');
+		expect(pageSource).toContain('rounded-panel border border-line bg-panel p-4 sm:p-5');
+		expect(pageSource).toContain('min-h-11 cursor-pointer');
+		expect(pageSource).toContain('min-h-11 w-full rounded-control bg-brand px-4 py-2');
+		expect(pageSource).toContain('sm:min-h-10');
+		expect(pageSource).toContain('sm:min-h-9');
+		expect(pageSource).not.toMatch(/(?:^|[\s"'])h-11 w-full/);
+		expect(pageSource).toContain('error={confirmError}');
+		expect(pageSource).toContain('confirmError = errorMessage(done)');
+		expect(pageSource.indexOf('let confirmError =')).toBeLessThan(
+			pageSource.indexOf('confirmError = null;')
+		);
+		expect(pageSource).toContain("{' · '}{t('import.transferTag')}");
+	});
+
+	it('wires DropZone dragleave guard and uses flexible-height CTA on UploadResult', () => {
+		const dropZoneSource = readFileSync(new URL('./DropZone.svelte', import.meta.url), 'utf8');
+		expect(dropZoneSource).toContain(
+			'shouldClearDragHighlight(event.currentTarget, event.relatedTarget)'
+		);
+
+		const dropBody = render(DropZone, {
+			props: { owner: 'Anna', busy: false, onfiles: () => {} }
+		}).body;
+		expect(dropBody).toContain('recognized');
+		expect(dropBody).not.toContain('recognised');
+
+		const answer: Upload = {
+			notice: null,
+			errors: [],
+			undated: { bills: ['912797AA1', '912797BB2'], held: 'held-1' }
+		};
+		const resultBody = render(UploadResult, {
+			props: {
+				answer,
+				owner: 'Anna',
+				looking: false,
+				resolving: false,
+				lookupFailed: false,
+				resolveError: null,
+				onlookup: () => {},
+				onresolve: () => {}
+			}
+		}).body;
+		expect(resultBody).toContain('min-h-11 rounded-control bg-brand px-4 py-2');
+		expect(resultBody).toContain('sm:min-h-9');
+	});
+
+	it('normalizes AddCategory padding/summary height and prevents date wrapping in StagedRows & Waiting', () => {
+		const addBody = render(AddCategory, {
+			props: { under: ['Living'], onadd: async () => null }
+		}).body;
+		expect(addBody).toContain('p-4 sm:p-5');
+		expect(addBody).toContain('min-h-11');
+
+		setLanguage('it');
+		const row: StagedRow = {
+			id: 'r1',
+			date: '2026-05-28',
+			account: 'Migros',
+			counterparty: 'Coop',
+			description: 'Coop',
+			amount: '-42.10',
+			currency: 'CHF',
+			category: null,
+			side: null,
+			choosable: true,
+			statement: 1,
+			original: null
+		};
+		const rowsBody = render(StagedRows, {
+			props: { rows: [row], leaves: [{ heading: 'Spese', names: ['Spesa'] }], own: {} }
+		}).body;
+		expect(rowsBody).toContain('grid-cols-[3.5rem_minmax(0,1fr)_auto]');
+		expect(rowsBody).toContain('whitespace-nowrap');
+		expect(rowsBody).toContain('28 Mag');
+
+		const waitingBody = render(Waiting, {
+			props: {
+				groups: [{ name: 'Coop', incoming: false, ids: ['r1'] }],
+				rows: new Map([['r1', row]]),
+				leaves: [{ heading: 'Spese', names: ['Spesa'] }],
+				rules: true,
+				chosen: { 'out:Coop': { category: '', rule: false } }
+			}
+		}).body;
+		expect(waitingBody).toContain('role="img"');
+		expect(waitingBody).toContain('aria-label="Uscita"');
+		expect(waitingBody).toContain('min-w-12 shrink-0 whitespace-nowrap');
+	});
+
+	it('adds role="img" on RuleOffers direction icons and Night hover lift on StagedFiles action icons', () => {
+		const offer: RuleSuggestion = {
+			id: 'o1',
+			merchant: 'Coop',
+			direction: 'in',
+			category: 'Refunds',
+			file: 'rules.yaml',
+			match: 'Coop'
+		};
+		const offersBody = render(RuleOffers, {
+			props: {
+				offers: [offer],
+				unoffered: null,
+				adding: null,
+				added: {},
+				errors: {},
+				onadd: () => {}
+			}
+		}).body;
+		expect(offersBody).toContain('role="img"');
+		expect(offersBody).toContain('aria-label="Received"');
+
+		const stagedFile: StagedFile = {
+			id: 1,
+			filename: 'migros.csv',
+			label: 'Migros',
+			first: '2026-09-01',
+			last: '2026-09-30',
+			transactions: 5,
+			checked: true,
+			ready: true,
+			requires: [],
+			uncategorized: 0,
+			reasons: [],
+			original: '/api/statements/1/file'
+		};
+		const filesBody = render(StagedFiles, {
+			props: {
+				files: [stagedFile],
+				readiness: [
+					{
+						id: 1,
+						ready: true,
+						committable: true,
+						uncategorized: 0,
+						reasons: [],
+						waitingOn: [],
+						requires: []
+					}
+				],
+				selected: [1],
+				busy: false,
+				removing: null,
+				ontoggle: () => {},
+				ontoggleall: () => {},
+				onremove: () => {},
+				ondiscardselected: () => {},
+				ondiscardall: () => {}
+			}
+		}).body;
+		const hoverMatches = filesBody.match(/dark:hover:bg-raised/g) ?? [];
+		expect(hoverMatches.length).toBe(2);
 	});
 });
