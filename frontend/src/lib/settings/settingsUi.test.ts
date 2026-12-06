@@ -181,8 +181,13 @@ describe('Settings UX architecture invariants', () => {
 
 		const categoryRow = read('lib/settings/CategoryRow.svelte');
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).toContain('align="center"');
+		expect(categoryRow).toContain('sm:min-h-8');
 		expect(categoryRow).toContain('stackActions={hasActions}');
 		expect(categoryRow).toContain('[content-visibility:auto]');
+		const actionsIndex = categoryRow.indexOf('{#snippet actions()}');
+		expect(actionsIndex).toBeGreaterThan(-1);
+		expect(categoryRow.indexOf("t('settings.builtInBadge')")).toBeGreaterThan(actionsIndex);
 
 		const patternTest = read('lib/settings/PatternTest.svelte');
 		expect(patternTest).toContain('overscroll-contain');
