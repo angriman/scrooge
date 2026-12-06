@@ -339,6 +339,88 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('cleans up unused Settings keys, terminology, ellipses, and WCAG Label-in-Name copy', () => {
+		const removedKeys = [
+			'settings.themeHint',
+			'settings.preferencesHint',
+			'settings.peopleAddSummary',
+			'settings.peopleSavedHint',
+			'settings.frozenSavedHint',
+			'settings.frozenReadOnlyHint',
+			'settings.labelsSavedHint',
+			'settings.labelsReadOnlyHint',
+			'settings.benchmarksSavedHint',
+			'settings.instrumentsAddSummary',
+			'settings.instrumentsSavedHint',
+			'settings.currencyOffered',
+			'settings.currencyAddPlaceholder',
+			'settings.currencySavedHint',
+			'settings.unmatchedSavedHint',
+			'settings.addCategorySummary',
+			'settings.rulesNoteOwner',
+			'settings.moveRuleToAria',
+			'settings.scopeBrowser',
+			'settings.scopeConfig',
+			'settings.languageRowHint',
+			'settings.languageHint'
+		] as const;
+		for (const key of removedKeys) {
+			expect(key in en, key).toBe(false);
+			expect(key in it, key).toBe(false);
+		}
+
+		const settingsEnValues = Object.entries(en)
+			.filter(([key]) => key.startsWith('settings.'))
+			.map(([, val]) => val);
+		const settingsItValues = Object.entries(it)
+			.filter(([key]) => key.startsWith('settings.'))
+			.map(([, val]) => val);
+
+		for (const text of [...settingsEnValues, ...settingsItValues]) {
+			expect(text).not.toContain('(--review)');
+		}
+		for (const text of settingsEnValues) {
+			expect(text).not.toContain('Typed balances');
+		}
+		for (const text of settingsItValues) {
+			expect(text).not.toContain('Pilastro 2');
+			expect(text).not.toContain('Saldi inseriti');
+			expect(text).not.toContain('Fai clic');
+			expect(text).not.toContain('delistato');
+			expect(text).not.toContain('(opzionale)');
+		}
+
+		setLanguage('en');
+		expect(t('settings.peopleTypedAccount')).toBe('Manual balances');
+		expect(t('settings.chooseGroup')).toBe('Choose a group…');
+		expect(t('settings.chooseRulePlace')).toBe('Choose where…');
+		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
+		expect(t('settings.logosReplaceAria', { symbol: 'VWRL' })).toContain(t('holdings.logoReplace'));
+		expect(t('settings.logosFetchAria', { symbol: 'VWRL' })).toContain(t('holdings.logoFetch'));
+		expect(t('settings.instrumentsConfigureAria', { symbol: 'VWRL' })).toContain(
+			t('settings.instrumentsKnownConfigure')
+		);
+		expect(t('settings.peopleTryPatternAria', { pattern: 'ANNA' })).toContain(t('settings.try'));
+
+		setLanguage('it');
+		expect(t('settings.peopleTypedAccount')).toBe('Saldi manuali');
+		expect(t('settings.frozenNote')).toContain('2º pilastro');
+		expect(t('settings.frozenQuickPickHint')).toContain('Clicca');
+		expect(t('settings.peopleSampleLabel')).toContain('(facoltativo)');
+		expect(t('settings.instrumentsUnpricedLabel')).toContain('non più quotato');
+		expect(t('settings.chooseGroup')).toBe('Scegli un gruppo…');
+		expect(t('settings.chooseRulePlace')).toBe('Scegli dove…');
+		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
+		expect(t('settings.logosReplaceAria', { symbol: 'VWRL' })).toContain(t('holdings.logoReplace'));
+		expect(t('settings.logosFetchAria', { symbol: 'VWRL' })).toContain(t('holdings.logoFetch'));
+		expect(t('settings.instrumentsConfigureAria', { symbol: 'VWRL' })).toContain(
+			t('settings.instrumentsKnownConfigure')
+		);
+		expect(t('settings.peopleTryPatternAria', { pattern: 'ANNA' })).toContain(t('settings.try'));
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

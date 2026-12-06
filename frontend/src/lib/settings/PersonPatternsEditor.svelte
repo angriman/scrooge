@@ -63,6 +63,9 @@ dialogs, with an embedded `PatternTest` panel so regexes can be tested without l
 				variant="secondary"
 				size="md"
 				disabled={disabled || !patterns[index].trim()}
+				aria-label={t('settings.peopleTryPatternAria', {
+					pattern: patterns[index].trim() || String(index + 1)
+				})}
 				onclick={() => void tryIndex(index)}
 			>
 				{t('settings.try')}
@@ -94,13 +97,14 @@ dialogs, with an embedded `PatternTest` panel so regexes can be tested without l
 				<span class="truncate text-caption text-ink-secondary">
 					{t('settings.peopleTestTitle', { pattern: activePattern })}
 				</span>
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="sm"
+					class="min-w-11 shrink-0 sm:min-w-0"
 					onclick={() => (activeTestIndex = null)}
-					class="text-caption text-ink-secondary hover:text-ink"
 				>
 					{t('settings.peopleCloseTest')}
-				</button>
+				</Button>
 			</div>
 			<PatternTest
 				bind:this={tester}

@@ -35,6 +35,7 @@
 
 	let savingDefault = $state(false);
 	let defaultProblem = $state<string | null>(null);
+	let defaultSelectRef = $state<HTMLSelectElement | null>(null);
 
 	type PeopleModal =
 		| { kind: 'add' }
@@ -72,12 +73,22 @@
 			const done = await send('/api/settings/people/default', { owner }, token);
 			if (!done.ok) {
 				defaultProblem = errorMessage(done);
+				if (defaultSelectRef) defaultSelectRef.value = listed.default_owner ?? '';
 				return;
 			}
 			await invalidateAll();
 		} finally {
 			savingDefault = false;
 		}
+	}
+
+	function handleDefaultSelect(event: Event) {
+		const select = event.currentTarget as HTMLSelectElement;
+		if (!listed.editable || savingDefault) {
+			select.value = listed.default_owner ?? '';
+			return;
+		}
+		void chooseDefaultOwner(select.value);
 	}
 
 	function openAdd() {
@@ -182,23 +193,25 @@
 </svelte:head>
 
 <div class="flex flex-col gap-6">
-	{#if configured.length}
+	{#if configured.length > 1}
 		<Panel title={t('settings.peopleDefaultTitle')} note={t('settings.peopleDefaultNote')}>
-			<div class="flex flex-wrap items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3" aria-busy={savingDefault || undefined}>
 				{#if configured.length <= 4}
 					<Segmented
 						label={t('settings.peopleDefaultLabel')}
 						value={listed.default_owner ?? ''}
 						options={defaultOptions}
-						disabled={!listed.editable || savingDefault}
+						disabled={!listed.editable}
 						onchange={chooseDefaultOwner}
 					/>
 				{:else}
 					<select
+						bind:this={defaultSelectRef}
 						value={listed.default_owner ?? ''}
-						disabled={!listed.editable || savingDefault}
+						disabled={!listed.editable}
+						aria-busy={savingDefault || undefined}
 						aria-label={t('settings.peopleDefaultLabel')}
-						onchange={(event) => chooseDefaultOwner(event.currentTarget.value)}
+						onchange={handleDefaultSelect}
 						class={controlClass()}
 					>
 						{#each configured as name (name)}
@@ -294,7 +307,7 @@
 												onclick={(event) => openTestPattern(pattern, event.currentTarget)}
 												aria-label={t('settings.peopleTestPatternAria', { pattern })}
 												title={t('settings.tryPatternTitle')}
-												class="rounded-control border border-line bg-sunken px-2 py-0.5 font-mono text-caption text-ink transition-colors hover:border-brand/60"
+												class="inline-flex min-h-11 max-w-full min-w-11 items-center justify-center rounded-control border border-line bg-sunken px-2.5 py-1.5 text-left font-mono text-caption break-all text-ink transition-colors hover:border-brand/60 sm:min-h-0 sm:min-w-0 sm:justify-start sm:px-2 sm:py-0.5"
 											>
 												{pattern}
 											</button>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Plus from '@lucide/svelte/icons/plus';
+	import { tick } from 'svelte';
 	import { invalidate, invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -8,8 +9,8 @@
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import {
 		categoryKey,
+		mergeConfirmMessage,
 		mergeInto,
-		rowsName,
 		sections,
 		unmatchedOptions
 	} from '#lib/settings/categories.js';
@@ -112,8 +113,11 @@
 		problem = null;
 	}
 
-	async function updateUnmatched(next: string) {
-		if (!listed.unmatched_editable || savingUnmatched) return;
+	async function updateUnmatched(next: string, fromClear = false) {
+		if (!listed.unmatched_editable || savingUnmatched) {
+			selectedUnmatched = listed.unmatched ?? '';
+			return;
+		}
 		const wanted = next || null;
 		if (wanted === listed.unmatched) return;
 		savingUnmatched = true;
@@ -126,6 +130,10 @@
 				return;
 			}
 			await invalidateAll();
+			if (fromClear) {
+				await tick();
+				document.getElementById('unmatched-category-select')?.focus();
+			}
 		} finally {
 			savingUnmatched = false;
 		}
@@ -197,17 +205,22 @@
 
 <div class="flex flex-col gap-6">
 	<Panel title={t('settings.unmatchedTitle')} note={t('settings.unmatchedNote')}>
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2" aria-busy={savingUnmatched || undefined}>
 			<CategorySelect
+				id="unmatched-category-select"
 				bind:value={selectedUnmatched}
 				leaves={fallbackChoices}
 				label={t('settings.unmatchedLabel')}
 				placeholder={t('settings.unmatchedNoneOption')}
-				disabled={!listed.unmatched_editable || savingUnmatched}
-				onchange={updateUnmatched}
+				disabled={!listed.unmatched_editable}
+				onchange={(value) => void updateUnmatched(value)}
 			/>
 			{#if listed.unmatched_editable && listed.unmatched !== null}
-				<Button variant="secondary" disabled={savingUnmatched} onclick={() => updateUnmatched('')}>
+				<Button
+					variant="secondary"
+					aria-busy={savingUnmatched || undefined}
+					onclick={() => void updateUnmatched('', true)}
+				>
 					{t('settings.unmatchedClear')}
 				</Button>
 			{/if}
@@ -261,6 +274,10 @@
 				</section>
 			{/each}
 		</div>
+
+		{#if !listed.editable && !data.session.read_only}
+			<p class="mt-4 text-caption text-ink-muted">{t('settings.categoriesNoConfigHint')}</p>
+		{/if}
 	</Panel>
 </div>
 
@@ -271,45 +288,51 @@
 	onclose={closeModal}
 	{returnFocus}
 >
-	<form onsubmit={submitAdd} class="flex flex-col gap-4">
-		<Field label={t('import.categoryNameLabel')}>
-			<input
-				bind:value={addName}
-				required
-				maxlength="60"
-				disabled={busy}
-				class={controlClass({ className: 'w-full' })}
-			/>
-		</Field>
-		<Field label={t('import.categoryTypeLabel')}>
-			<select bind:value={addSide} disabled={busy} class={controlClass({ className: 'w-full' })}>
-				<option value="expenses">{t('settings.sideExpenses')}</option>
-				<option value="income">{t('settings.sideIncome')}</option>
-				<option value="transfer">{t('settings.sideTransfer')}</option>
-			</select>
-		</Field>
-		{#if addSide === 'expenses'}
-			<Field label={t('import.categoryGroupLabel')}>
-				<select bind:value={addGroup} disabled={busy} class={controlClass({ className: 'w-full' })}>
-					<option value="">{t('import.ownGroupOption')}</option>
-					{#each listed.groups as each (each)}
-						<option value={each}>{each}</option>
-					{/each}
+	{#if modal?.kind === 'add'}
+		<form onsubmit={submitAdd} class="flex flex-col gap-4">
+			<Field label={t('import.categoryNameLabel')}>
+				<input
+					bind:value={addName}
+					required
+					maxlength="60"
+					disabled={busy}
+					class={controlClass({ className: 'w-full' })}
+				/>
+			</Field>
+			<Field label={t('import.categoryTypeLabel')}>
+				<select bind:value={addSide} disabled={busy} class={controlClass({ className: 'w-full' })}>
+					<option value="expenses">{t('settings.sideExpenses')}</option>
+					<option value="income">{t('settings.sideIncome')}</option>
+					<option value="transfer">{t('settings.sideTransfer')}</option>
 				</select>
 			</Field>
-		{/if}
-		{#if problem}
-			<p class="text-small text-loss" role="alert">{problem}</p>
-		{/if}
-		<div class="flex justify-end gap-2">
-			<Button variant="secondary" disabled={busy} onclick={closeModal}>
-				{t('accounts.cancel')}
-			</Button>
-			<Button type="submit" variant="primary" disabled={busy || !addName.trim()}>
-				{busy ? t('import.adding') : t('import.addCategoryButton')}
-			</Button>
-		</div>
-	</form>
+			{#if addSide === 'expenses'}
+				<Field label={t('import.categoryGroupLabel')}>
+					<select
+						bind:value={addGroup}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('import.ownGroupOption')}</option>
+						{#each listed.groups as each (each)}
+							<option value={each}>{each}</option>
+						{/each}
+					</select>
+				</Field>
+			{/if}
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button type="submit" variant="primary" disabled={busy || !addName.trim()}>
+					{busy ? t('import.adding') : t('import.addCategoryButton')}
+				</Button>
+			</div>
+		</form>
+	{/if}
 </Dialog>
 
 <Dialog
@@ -363,7 +386,6 @@
 				<select
 					bind:value={moveUnder}
 					disabled={busy}
-					aria-label={t('settings.putUnder', { name: modal.category.name })}
 					class={controlClass({ className: 'w-full' })}
 				>
 					<option value="">{t('settings.chooseGroup')}</option>
@@ -408,7 +430,7 @@
 				<CategorySelect
 					bind:value={mergeTarget}
 					leaves={mergeChoices}
-					label={t('settings.mergeInto', { name: modal.category.name })}
+					label={t('settings.categoryMergeTargetLabel')}
 					disabled={busy}
 					class="w-full"
 				/>
@@ -431,12 +453,7 @@
 		? t('settings.confirmMergeTitle', { name: modal.category.name })
 		: ''}
 	message={modal?.kind === 'confirm-merge'
-		? t('settings.confirmMerge', {
-				name: modal.category.name,
-				rows: rowsName(modal.category.rows),
-				target: modal.target,
-				gone: t('settings.mergeCustomGone')
-			})
+		? mergeConfirmMessage(modal.category.name, modal.category.rows, modal.target)
 		: ''}
 	confirmLabel={t('settings.merge')}
 	tone="danger"

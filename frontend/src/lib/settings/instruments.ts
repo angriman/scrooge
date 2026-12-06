@@ -1,6 +1,29 @@
 // Pure helpers for Settings -> Instruments (instruments.yaml).
 
+import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type { InstrumentConfigEntry, InstrumentTab, KnownInstrumentInfo } from '#lib/types.js';
+
+const INSTRUMENT_KIND_KEYS: Record<string, MessageKey> = {
+	etf: 'settings.instrumentKindEtf',
+	stock: 'settings.instrumentKindStock',
+	fund: 'settings.instrumentKindFund',
+	bill: 'settings.instrumentKindBill',
+	bond: 'settings.instrumentKindBond',
+	option: 'settings.instrumentKindOption'
+};
+
+/** Localized label for a database instrument kind (`etf`, `stock`, `fund`, `bill`, `bond`, `option`). */
+export function instrumentKindName(kind: string): string {
+	const key = INSTRUMENT_KIND_KEYS[kind.trim().toLowerCase()];
+	return key ? t(key) : kind.toUpperCase();
+}
+
+/** Singular/plural summary of configured custom instrument entries. */
+export function instrumentsCountLabel(count: number): string {
+	return count === 1
+		? t('settings.instrumentsCountOne')
+		: t('settings.instrumentsCount', { count });
+}
 
 export interface InstrumentDraft {
 	symbol: string;

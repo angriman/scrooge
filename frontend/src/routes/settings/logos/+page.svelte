@@ -9,6 +9,7 @@
 	import { t } from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
+	import { logosFetchStatus } from '#lib/settings/logos.js';
 	import type { LogosFetched } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
@@ -65,19 +66,7 @@
 			}
 			const { fetched, not_found: notFound, errors } = done.sent;
 			fetchErrors = errors;
-			if (fetched.length > 0 && notFound.length > 0) {
-				fetchStatus = t('settings.logosFetchedPartial', {
-					fetched: fetched.length,
-					notFound: notFound.length
-				});
-			} else if (fetched.length > 0) {
-				fetchStatus =
-					fetched.length === 1
-						? t('settings.logosFetchedOne')
-						: t('settings.logosFetchedMany', { count: fetched.length });
-			} else if (notFound.length > 0) {
-				fetchStatus = t('settings.logosFetchedNone', { notFound: notFound.length });
-			}
+			fetchStatus = logosFetchStatus(fetched.length, notFound.length);
 			if (fetched.length > 0) {
 				await invalidate('api:settings:logos');
 			}
@@ -191,13 +180,8 @@
 
 <Panel title={t('settings.logosTitle')} note={t('settings.logosNote')}>
 	{#snippet actions()}
-		{#if listed.instruments.length}
-			<span class="text-caption text-ink-muted tabular-nums">
-				{t('settings.logosSummary', { withLogo, total: listed.instruments.length })}
-			</span>
-		{/if}
 		{#if listed.editable && missingCount > 0}
-			<Button variant="secondary" disabled={working} onclick={fetchMissing}>
+			<Button variant="secondary" aria-busy={fetching || undefined} onclick={fetchMissing}>
 				<Download class="size-3.5" aria-hidden="true" />
 				{fetching ? t('settings.logosFetching') : t('settings.logosFetchMissing')}
 			</Button>
@@ -209,8 +193,9 @@
 			bind:this={fileInput}
 			type="file"
 			accept="image/png,image/svg+xml,.png,.svg"
+			tabindex="-1"
+			aria-hidden="true"
 			class="sr-only"
-			aria-label={t('holdings.logoChooseAria', { symbol: uploadTarget ?? '' })}
 			onchange={handleFileChosen}
 		/>
 	{/if}
@@ -228,12 +213,18 @@
 	{#if !listed.instruments.length}
 		<p class="text-body text-ink-secondary">{t('settings.logosEmpty')}</p>
 	{:else}
+		<p class="mb-3 text-caption text-ink-secondary tabular-nums">
+			{t('settings.logosSummary', { withLogo, total: listed.instruments.length })}
+		</p>
 		<SettingsList>
 			{#each listed.instruments as instrument (instrument.symbol)}
 				{@const logoUrl = listed.logos[instrument.symbol]}
 				{@const color = assetColor(instrument.asset)}
 				{@const feedback = rowFeedback[instrument.symbol]}
-				<SettingsRow align="center">
+				<SettingsRow
+					align="center"
+					class="[content-visibility:auto] [contain-intrinsic-size:auto_3.75rem]"
+				>
 					{#snippet leading()}
 						{#if logoUrl}
 							<img
@@ -260,9 +251,11 @@
 					<p class="flex flex-wrap items-center gap-1.5 text-caption text-ink-muted">
 						<Swatch {color} class="size-2 rounded-full" />
 						<span class="text-ink-secondary">{assetName(instrument.asset)}</span>
+						<span aria-hidden="true">·</span>
 						<span>{instrument.symbol}</span>
 						{#if instrument.currencies.length}
-							<span>· {instrument.currencies.join(', ')}</span>
+							<span aria-hidden="true">·</span>
+							<span>{instrument.currencies.join(', ')}</span>
 						{/if}
 					</p>
 
@@ -271,7 +264,11 @@
 							<Button
 								variant="secondary"
 								size="sm"
-								disabled={working}
+								aria-busy={(busySymbol === instrument.symbol && busyAction === 'upload') ||
+									undefined}
+								aria-label={logoUrl
+									? t('settings.logosReplaceAria', { symbol: instrument.symbol })
+									: t('settings.logosAddAria', { symbol: instrument.symbol })}
 								onclick={() => triggerUpload(instrument.symbol)}
 							>
 								<Upload class="size-3.5" aria-hidden="true" />
@@ -284,7 +281,9 @@
 							<Button
 								variant="secondary"
 								size="sm"
-								disabled={working}
+								aria-busy={(busySymbol === instrument.symbol && busyAction === 'fetch') ||
+									undefined}
+								aria-label={t('settings.logosFetchAria', { symbol: instrument.symbol })}
 								onclick={() => fetchOne(instrument.symbol)}
 							>
 								{busySymbol === instrument.symbol && busyAction === 'fetch'
@@ -295,7 +294,8 @@
 								<Button
 									variant="danger-ghost"
 									size="icon"
-									disabled={working}
+									aria-busy={(busySymbol === instrument.symbol && busyAction === 'remove') ||
+										undefined}
 									aria-label={t('settings.logosRemoveAria', { symbol: instrument.symbol })}
 									title={t('accounts.remove')}
 									onclick={(event) => openRemove(instrument.symbol, event.currentTarget)}

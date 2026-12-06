@@ -1175,8 +1175,6 @@ export const en = {
 	'settings.themeSystem': 'System',
 	'settings.themeDark': 'Dark',
 	'settings.themeLight': 'Light',
-	'settings.themeHint':
-		'Saved in this browser. System follows your device’s light or dark appearance.',
 	'settings.paletteTitle': 'Asset colors',
 	'settings.paletteNote':
 		'Choose a color palette for net worth and investments, and assign any swatch from it to each asset type.',
@@ -1268,7 +1266,6 @@ export const en = {
 		'Show option contracts in the Securities treemap and holdings list; portfolio totals stay unchanged.',
 	'settings.prefOn': 'On',
 	'settings.prefOff': 'Off',
-	'settings.preferencesHint': 'Saved in scrooge.yaml under the ui section.',
 	'settings.preferencesNoConfigHint':
 		'No scrooge.yaml file is in use, so display preferences cannot be saved from here.',
 	'settings.peopleTitle': 'People',
@@ -1289,13 +1286,13 @@ export const en = {
 	'settings.peoplePatternAria': 'Counterparty regex pattern {index}',
 	'settings.peopleRemovePatternAria': 'Remove pattern {pattern}',
 	'settings.peopleTestPatternAria': 'Test pattern {pattern}',
+	'settings.peopleTryPatternAria': 'Try pattern {pattern}',
 	'settings.peopleTestTitle': 'Test pattern: {pattern}',
 	'settings.peopleSampleLabel': 'Sample text (optional)',
 	'settings.peopleSamplePlaceholder': 'e.g. Transfer to Anna Meier CH93…',
 	'settings.peopleSampleMatched': 'Matches sample text',
 	'settings.peopleSampleNotMatched': 'Does not match sample text',
 	'settings.peopleCloseTest': 'Close',
-	'settings.peopleAddSummary': 'Add a person',
 	'settings.peopleNameLabel': 'Name',
 	'settings.peopleNamePlaceholder': 'e.g. Clara',
 	'settings.peopleAddButton': 'Add person',
@@ -1308,10 +1305,9 @@ export const en = {
 	'settings.peopleBlockedDefault': 'Choose another default owner first',
 	'settings.peopleAccounts': 'Accounts',
 	'settings.peopleNoAccounts': 'No accounts yet.',
-	'settings.peopleTypedAccount': 'Typed balances',
+	'settings.peopleTypedAccount': 'Manual balances',
 	'settings.peopleClosedAccounts': 'Closed',
 	'settings.peopleClosedOn': 'closed {date}',
-	'settings.peopleSavedHint': 'Saved in scrooge.yaml. Changes apply immediately.',
 	'settings.peopleReadOnlyHint':
 		'Read-only mode: people and patterns are read from scrooge.yaml and cannot be changed here.',
 	'settings.peopleNoConfigHint':
@@ -1327,14 +1323,14 @@ export const en = {
 	'settings.frozenOwnerLabel': 'Owner scope',
 	'settings.frozenAllOwnersOption': 'All owners (bare name)',
 	'settings.frozenAddButton': 'Freeze',
+	'settings.frozenUnfreezeButton': 'Unfreeze',
 	'settings.frozenRemoveAria': 'Unfreeze {name}',
+	'settings.frozenConfirmRemoveTitle': 'Unfreeze {name}?',
+	'settings.frozenConfirmRemove':
+		'Remove {name} from frozen accounts? Its balance will count toward liquid cash again.',
 	'settings.frozenQuickPickLabel': 'Toggle from known accounts',
 	'settings.frozenQuickPickHint':
 		'Click an account to freeze or unfreeze it for that person. Changes apply immediately to Liquidity on Home.',
-	'settings.frozenSavedHint':
-		'Saved in scrooge.yaml. Liquidity breakdowns on Home and Net Worth update immediately.',
-	'settings.frozenReadOnlyHint':
-		'Read-only mode: frozen accounts are read from scrooge.yaml and cannot be changed here.',
 	'settings.frozenNoConfigHint':
 		'No scrooge.yaml file is in use, so frozen accounts cannot be saved from here.',
 	'settings.labelsTitle': 'Account labels',
@@ -1349,15 +1345,14 @@ export const en = {
 	'settings.labelsEditAria': 'Edit label for {id}',
 	'settings.labelsRemoveAria': 'Remove label for {id}',
 	'settings.labelsDuplicateError': 'An entry for {id} already exists.',
-	'settings.labelsSavedHint': 'Saved in scrooge.yaml. New imports use updated labels immediately.',
-	'settings.labelsReadOnlyHint':
-		'Read-only mode: account labels are read from scrooge.yaml and cannot be changed here.',
 	'settings.labelsNoConfigHint':
 		'No scrooge.yaml file is in use, so account labels cannot be saved from here.',
 	'settings.benchmarksTitle': 'Benchmarks',
 	'settings.benchmarksNote':
 		'Yahoo Finance ticker symbols fetched by scrooge prices and offered as performance comparison baselines.',
+	'settings.benchmarksStatusDefaultOne': 'Using built-in defaults (1 ticker).',
 	'settings.benchmarksStatusDefault': 'Using built-in defaults ({count} tickers).',
+	'settings.benchmarksStatusCustomOne': 'Custom list (1 ticker).',
 	'settings.benchmarksStatusCustom': 'Custom list ({count} tickers).',
 	'settings.benchmarksStatusEmpty':
 		'Empty list (benchmarks: []) — no benchmark tickers are fetched.',
@@ -1375,8 +1370,6 @@ export const en = {
 	'settings.benchmarksQuickAddAria': 'Add default benchmark {symbol}',
 	'settings.benchmarksInvalidTicker': 'Enter a valid Yahoo Finance ticker without spaces.',
 	'settings.benchmarksDuplicateTicker': '{symbol} is already in your benchmarks list.',
-	'settings.benchmarksSavedHint':
-		'Saved in scrooge.yaml. Performance comparison baselines and price fetches update immediately.',
 	'settings.benchmarksReadOnlyHint':
 		'Read-only mode: benchmarks are read from scrooge.yaml and cannot be changed here.',
 	'settings.benchmarksNoConfigHint':
@@ -1385,8 +1378,14 @@ export const en = {
 	'settings.instrumentsNote':
 		'Custom overrides in instruments.yaml for asset tabs, display tickers, Yahoo price symbols, unquoted instruments and T-bill maturities.',
 	'settings.instrumentsEmpty': 'No custom instrument entries in instruments.yaml yet.',
+	'settings.instrumentsCountOne': '1 configured',
 	'settings.instrumentsCount': '{count} configured',
-	'settings.instrumentsAddSummary': 'Add an instrument entry',
+	'settings.instrumentKindEtf': 'ETF',
+	'settings.instrumentKindStock': 'Stock',
+	'settings.instrumentKindFund': 'Fund',
+	'settings.instrumentKindBill': 'Bill',
+	'settings.instrumentKindBond': 'Bond',
+	'settings.instrumentKindOption': 'Option',
 	'settings.instrumentsSymbolLabel': 'Symbol / ISIN / CUSIP',
 	'settings.instrumentsSymbolPlaceholder': 'e.g. WIDG or 912797ZZ1',
 	'settings.instrumentsTabLabel': 'Asset tab',
@@ -1416,8 +1415,7 @@ export const en = {
 	'settings.instrumentsKnownNote':
 		'Securities seen in your statements without an entry in instruments.yaml yet.',
 	'settings.instrumentsKnownConfigure': 'Configure',
-	'settings.instrumentsSavedHint':
-		'Saved in instruments.yaml. Imports and price refreshes use updates immediately.',
+	'settings.instrumentsConfigureAria': 'Configure {symbol}',
 	'settings.instrumentsReadOnlyHint':
 		'Read-only mode: instruments.yaml entries cannot be changed here.',
 	'settings.instrumentsNoFileHint':
@@ -1433,28 +1431,24 @@ export const en = {
 	'settings.currencyDefault': 'Default currency',
 	'settings.currencyDefaultHint':
 		'Currency used when opening the app before choosing another in the header.',
-	'settings.currencyOffered': 'Offered currencies',
 	'settings.currencyTable': 'Month-end table columns',
 	'settings.currencyTableHint':
 		'Order and selection of currency columns shown in the month-end net worth table.',
-	'settings.currencyAddPlaceholder': 'Add currency',
 	'settings.currencyAddButton': 'Add',
 	'settings.currencyMoveUpAria': 'Move {code} up',
 	'settings.currencyMoveDownAria': 'Move {code} down',
 	'settings.currencyRemoveAria': 'Remove {code}',
 	'settings.currencyKeepOneHint': 'At least one column is required.',
-	'settings.currencySavedHint': 'Saved in scrooge.yaml. Changes apply immediately.',
 	'settings.currencyReadOnlyHint':
 		'Read-only mode: currency settings are read from scrooge.yaml and cannot be changed here.',
 	'settings.currencyNoConfigHint':
 		'No scrooge.yaml file is in use, so currency settings cannot be saved from here.',
 	'settings.unmatchedTitle': 'Unmatched transactions',
 	'settings.unmatchedNote':
-		'Fallback category assigned when no rule matches during import. Clear it to require review (--review).',
+		'Fallback category assigned when no rule matches during import. Clear it to ask during import instead.',
 	'settings.unmatchedLabel': 'Fallback category for unmatched transactions',
-	'settings.unmatchedNoneOption': 'None — ask during import (--review)',
+	'settings.unmatchedNoneOption': 'None — ask during import',
 	'settings.unmatchedClear': 'Clear',
-	'settings.unmatchedSavedHint': 'Saved in scrooge.yaml. Changes apply immediately.',
 	'settings.unmatchedReadOnlyHint':
 		'Read-only mode: the fallback category is read from scrooge.yaml and cannot be changed here.',
 	'settings.unmatchedNoConfigHint':
@@ -1467,22 +1461,31 @@ export const en = {
 	'settings.logosFetching': 'Fetching…',
 	'settings.logosFetchedOne': 'Fetched 1 logo.',
 	'settings.logosFetchedMany': 'Fetched {count} logos.',
-	'settings.logosFetchedPartial': 'Fetched {fetched}, {notFound} not found.',
+	'settings.logosFetchedPartOne': 'Fetched 1',
+	'settings.logosFetchedPartMany': 'Fetched {count}',
+	'settings.logosNotFoundPartOne': '1 not found',
+	'settings.logosNotFoundPartMany': '{count} not found',
+	'settings.logosFetchedPartial': '{fetched}, {notFound}.',
+	'settings.logosFetchedNoneOne': 'No logos found (1 tried).',
 	'settings.logosFetchedNone': 'No logos found ({notFound} tried).',
 	'settings.logosEmpty': 'No holdings yet.',
 	'settings.logosReadOnlyHint':
 		'Add logos from the command line with scrooge logo <SYMBOL> <file>.',
 	'settings.logosNoLogo': 'No logo',
 	'settings.logosHasLogo': 'Logo set',
+	'settings.logosAddAria': 'Add logo for {symbol}',
+	'settings.logosReplaceAria': 'Replace logo for {symbol}',
+	'settings.logosFetchAria': 'Fetch logo for {symbol}',
 	'settings.categoriesTitle': 'Categories',
 	'settings.categoriesNote':
 		'Expenses, income and moves between accounts. A rename or a merge changes committed rows and rules too. Built-in categories power investment and cost tracking and stay as they are.',
-	'settings.addCategorySummary': 'Add a category',
+	'settings.categoriesNoConfigHint':
+		'No categories file is configured, so categories cannot be changed from here.',
 	'settings.rulesTitle': 'Rules',
-	'settings.rulesNoteOwner':
-		'Those tried on {owner}’s rows, in the order they are tried: the first that matches gives the category.',
 	'settings.rulesNoteAll':
 		'In the order they are tried: the first that matches gives the category.',
+	'settings.rulesNoConfigHint':
+		'No rules file is configured, so rules cannot be changed from here.',
 	'settings.noRulesFiles': 'This app has no rules files to show.',
 	'settings.noRulesYet':
 		'No rules yet: choosing a category on Import or Transactions with “remember” adds them.',
@@ -1493,11 +1496,12 @@ export const en = {
 	'settings.rowsOne': '1 row',
 	'settings.rowsMany': '{count} rows',
 	'settings.confirmMerge': 'Give {name}’s {rows} and its rules {target}? {gone}',
+	'settings.confirmMergeNoRows': 'Move {name}’s rules to {target}? {gone}',
 	'settings.mergeCustomGone': 'It is then taken out.',
 	'settings.confirmRemoveCategory': 'Remove the category {name}?',
 	'settings.newNameAria': 'New name of {name}',
 	'settings.putUnder': 'Put {name} under',
-	'settings.chooseGroup': 'Choose a group',
+	'settings.chooseGroup': 'Choose a group…',
 	'settings.ownGroup': 'A group of its own',
 	'settings.mergeInto': 'Merge {name} into',
 	'settings.saving': 'Saving…',
@@ -1534,8 +1538,7 @@ export const en = {
 	'settings.moveRuleAria': 'Move {match} to another rules list',
 	'settings.moveRuleTitle': 'Move between personal and shared rules',
 	'settings.moveRuleTo': 'Move {match} to',
-	'settings.moveRuleToAria': 'Where to move {match}',
-	'settings.chooseRulePlace': 'Choose where',
+	'settings.chooseRulePlace': 'Choose where…',
 	'settings.moveUpAria': 'Move {match} up',
 	'settings.moveDownAria': 'Move {match} down',
 	'settings.triedEarlierTitle': 'Tried earlier',
@@ -1591,10 +1594,6 @@ export const en = {
 	'settings.labelsConfirmRemoveTitle': 'Remove label?',
 	'settings.labelsConfirmRemove':
 		'Remove the label “{label}” for {id}? Future imports will use the default account name.',
-	'settings.scopeBrowser': 'This browser',
-	'settings.scopeConfig': 'scrooge.yaml',
-	'settings.languageRowHint': 'Applies to headings, menus and category names.',
-	'settings.languageHint': 'Saved in this browser. Works even in read-only mode.',
 	'settings.currencyAddDialogButton': 'Add currency',
 	'settings.currencyAddDialogTitle': 'Add table currency',
 	'settings.currencyAddLabel': 'Currency',
@@ -1606,6 +1605,8 @@ export const en = {
 	'settings.benchmarksConfirmRemoveTitle': 'Remove {symbol}?',
 	'settings.benchmarksConfirmRemove': 'Remove {symbol} from your benchmark comparison list?',
 	'settings.benchmarksConfirmClearTitle': 'Clear all benchmarks?',
+	'settings.benchmarksConfirmClearOne':
+		'Remove the 1 benchmark ticker from scrooge.yaml? No benchmark prices will be fetched until you add tickers or reset defaults.',
 	'settings.benchmarksConfirmClear':
 		'Remove all {count} benchmark tickers from scrooge.yaml? No benchmark prices will be fetched until you add tickers or reset defaults.',
 	'settings.benchmarksConfirmResetTitle': 'Reset benchmarks to defaults?',

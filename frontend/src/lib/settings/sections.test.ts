@@ -44,7 +44,8 @@ describe('settings sections', () => {
 		expect(activeSection('/app/settings/logos')).toBe('logos');
 		expect(activeSection('/app/settings/appearance', '/app')).toBe('appearance');
 		expect(activeSection('/settings/appearance')).toBe('appearance');
-		expect(activeSection('/app/settings', '/app')).toBe(DEFAULT_SECTION);
+		expect(DEFAULT_SECTION).toBe('appearance');
+		expect(activeSection('/app/settings', '/app')).toBe('appearance');
 		expect(activeSection('/app/settings/unknown', '/app')).toBe(DEFAULT_SECTION);
 	});
 
