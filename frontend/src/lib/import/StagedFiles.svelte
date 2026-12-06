@@ -9,6 +9,7 @@ or more files.
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { day } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { sourceLabel } from '#lib/i18n/sources.js';
 	import type { FileReadiness } from '#lib/import/readiness.js';
 	import type { StagedFile } from '#lib/types.js';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -107,7 +108,9 @@ or more files.
 					</label>
 					<span class="min-w-0 flex-1">
 						<span class="flex items-center gap-2">
-							<span class="min-w-0 truncate text-body text-ink">{file.label}</span>
+							<span class="min-w-0 truncate text-body text-ink"
+								>{sourceLabel(file.source, file.label)}</span
+							>
 							<span
 								class="shrink-0 rounded-full px-2 py-0.5 text-caption font-medium {!committable
 									? 'bg-loss-soft text-loss'

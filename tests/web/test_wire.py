@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import build, networth, portfolio, query
+from scrooge import build, months, networth, portfolio, query
 from scrooge.web import wire
 
 
@@ -132,4 +132,35 @@ def test_transaction_total_serializes_exact_in_out_and_net() -> None:
         "total": "20.05",
         "money_in": "1500.25",
         "money_out": "-1480.20",
+    }
+
+
+def test_account_wire_includes_quiet_and_monthly_cadence() -> None:
+    monthly_bank = months.Coverage("Lukas", "Migros", "migros", date(2026, 9, 30), None)
+    quiet_bank = months.Coverage("Lukas", "Revolut", "revolut", date(2026, 2, 28), None, quiet=True)
+    slower_source = months.Coverage("Anna", "Finpension 3a", "finpension", date(2025, 6, 30), None)
+
+    assert wire.account(monthly_bank) == {
+        "owner": "Lukas",
+        "account": "Migros",
+        "label": "Migros Bank account statement",
+        "committed": "2026-09-30",
+        "quiet": False,
+        "monthly": True,
+    }
+    assert wire.account(quiet_bank) == {
+        "owner": "Lukas",
+        "account": "Revolut",
+        "label": "Revolut account statement",
+        "committed": "2026-02-28",
+        "quiet": True,
+        "monthly": False,
+    }
+    assert wire.account(slower_source) == {
+        "owner": "Anna",
+        "account": "Finpension 3a",
+        "label": "finpension pillar 3a transactions",
+        "committed": "2025-06-30",
+        "quiet": False,
+        "monthly": False,
     }

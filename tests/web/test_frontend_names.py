@@ -6,10 +6,11 @@ A type of asset or a group of income renamed here and not there would quietly lo
 import re
 from pathlib import Path
 
-from scrooge import classification, configfile, income, networth, settings
+from scrooge import classification, configfile, income, networth, router, settings
 
 DATA = Path(__file__).parents[2] / "frontend" / "src" / "lib" / "design" / "data.ts"
 PALETTES = DATA.with_name("palettes.ts")
+I18N = DATA.parents[1] / "i18n"
 
 
 def _entries_in(path: Path, table: str) -> dict[str, str]:
@@ -82,3 +83,16 @@ def test_asset_palette_and_color_slots_match_backend_config() -> None:
     assert found, "ASSET_PALETTES is not in palettes.ts"
     ts_palettes = tuple(re.findall(r"'([^']+)'", found[1]))
     assert ts_palettes == configfile.ASSET_PALETTES
+
+
+def test_every_extractor_source_label_is_mapped_in_frontend_i18n() -> None:
+    source_keys = _entries_in(I18N / "sources.ts", "SOURCE_KEYS")
+    assert set(source_keys) == set(router.LABELS)
+    en_sources = dict(
+        re.findall(
+            r"^\s*'sources\.(\w+)':\s*\n?\s*'([^']+)'",
+            (I18N / "en.ts").read_text(),
+            re.MULTILINE,
+        )
+    )
+    assert en_sources == router.LABELS
