@@ -56,11 +56,16 @@ def _read(text: Text) -> Transaction:
 
 
 def matching(
-    put: Put[tuple[int, list[int]]], match: str, direction: str, texts: Sequence[Text]
+    put: Put[tuple[int, list[int]]],
+    match: str,
+    direction: str,
+    texts: Sequence[Text],
+    account: str = "",
 ) -> None:
     """Hand back, a batch at a time, how many of `texts` (in their order) are decided so far
-    and which of them the pattern `match` matches in `direction`: `(decided, [indexes])`."""
-    rule = Rule(re.compile(match, re.IGNORECASE), "", direction=direction)
+    and which of them the pattern `match` matches in `direction` (and `account`, when given):
+    `(decided, [indexes])`."""
+    rule = Rule(re.compile(match, re.IGNORECASE), "", account=account, direction=direction)
     found: list[int] = []
     for n, text in enumerate(texts):
         if rule.matches(_read(text)):

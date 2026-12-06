@@ -130,6 +130,39 @@ def test_a_pattern_is_tried_on_the_committed_rows(site: Site) -> None:
     assert _try(site, _app(site, read_only=True), match="anna").json()["count"] == 1
 
 
+def test_a_pattern_test_filters_by_account_owner_and_direction(site: Site) -> None:
+    conn = db.connect(site.database)
+    rev_rows = [
+        txn(
+            "-12",
+            date=date(2026, 9, 4),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r1",
+            description="KONSUM",
+        ),
+    ]
+    close(conn, OWNER, (date(2026, 9, 1), date(2026, 9, 30)), ("revolut", rev_rows))
+    conn.close()
+
+    all_hits = _try(site, match="konsum").json()
+    assert all_hits["count"] == 3
+
+    revolut_hits = _try(
+        site, match="konsum", direction="out", owner=OWNER, account="Revolut CHF"
+    ).json()
+    assert (revolut_hits["count"], revolut_hits["errors"]) == (1, [])
+    assert [row["account"] for row in revolut_hits["rows"]] == ["Revolut CHF"]
+
+    # Unknown account returns zero matches cleanly; read-only replicas allow account-scoped tests.
+    unknown = _try(site, match="konsum", account="Unknown Bank").json()
+    assert (unknown["count"], unknown["rows"], unknown["errors"]) == (0, [], [])
+    ro_hits = _try(
+        site, _app(site, read_only=True), match="konsum", owner=OWNER, account="Revolut CHF"
+    ).json()
+    assert ro_hits["count"] == 1
+
+
 def test_a_pattern_is_tried_only_for_these_pages(site: Site) -> None:
     answer = site.client.get("/api/settings/rules/test", params={"match": "(a+)+$"})
     assert answer.status_code == 403

@@ -527,6 +527,34 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes live rule preview, clickable match count, and preview Edit action in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.editRuleButton')).toBe('Edit rule');
+		expect(t('settings.showMatchesTitle')).toBe('Show matching transactions');
+		expect(t('settings.ruleScope', { scope: 'Lukas · Revolut CHF' })).toBe(
+			'Scoped to Lukas · Revolut CHF'
+		);
+		expect(t('settings.embeddedTestHint')).toContain('automatically');
+		const enMatches = t('settings.matchesMany', { count: 4 });
+		expect(t('settings.showMatchesAria', { match: 'KONSUM', matches: enMatches })).toContain(
+			enMatches
+		);
+
+		setLanguage('it');
+		expect(t('settings.editRuleButton')).toBe('Modifica regola');
+		expect(t('settings.showMatchesTitle')).toBe('Mostra movimenti corrispondenti');
+		expect(t('settings.ruleScope', { scope: 'Lukas · Revolut CHF' })).toBe(
+			'Limitato a Lukas · Revolut CHF'
+		);
+		expect(t('settings.embeddedTestHint')).toContain('automaticamente');
+		const itMatches = t('settings.matchesMany', { count: 4 });
+		expect(t('settings.showMatchesAria', { match: 'KONSUM', matches: itMatches })).toContain(
+			itMatches
+		);
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

@@ -16,6 +16,22 @@ def test_matching_hands_back_what_it_decided_a_batch_at_a_time() -> None:
     assert got == [(500, list(range(0, 500, 2))), (600, list(range(500, 600, 2)))]
 
 
+def test_matching_filters_by_exact_account_when_given() -> None:
+    revolut = ("Revolut CHF", False, "KONSUM", "")
+    texts = [KONSUM, revolut, SALARY]
+    all_accounts: list[object] = []
+    patterns.matching(all_accounts.append, "konsum", "out", texts)
+    assert all_accounts == [(3, [0, 1])]
+
+    only_revolut: list[object] = []
+    patterns.matching(only_revolut.append, "konsum", "out", texts, "Revolut CHF")
+    assert only_revolut == [(3, [1])]
+
+    unmatched_account: list[object] = []
+    patterns.matching(unmatched_account.append, "konsum", "out", texts, "Revolut")
+    assert unmatched_account == [(3, [])]
+
+
 def test_counting_hands_back_each_rule_in_its_order() -> None:
     got: list[object] = []
     texts = [("Lukas", KONSUM, 3), ("Anna", KONSUM, 1), ("Lukas", SALARY, 2)]
