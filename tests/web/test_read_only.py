@@ -150,6 +150,7 @@ def test_a_copy_refuses_settings_config_updates_and_allows_pattern_test(
         ("/api/settings/people/update", {"name": "Lukas", "patterns": ["LUKAS"]}),
         ("/api/settings/people/remove", {"name": "Lukas"}),
         ("/api/settings/categories/unmatched", {"unmatched": "Uncategorized"}),
+        ("/api/settings/categories/edit", {"name": "Groceries", "to": "Supermarket"}),
     ]
 
     # Without config_path, read_only still enforces 403 before 404.

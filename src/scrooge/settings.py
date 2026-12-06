@@ -1888,6 +1888,86 @@ def merge_category(
         return _with_copy(conn, places, now, act)
 
 
+def _validate_rename(places: Places, extra: categories.Extra, name: str, to: str) -> str | None:
+    """Return the normalized new name for `extra`, or None if `to` leaves its name unchanged."""
+    cleaned = " ".join(to.split())
+    if cleaned in (extra.name, " ".join(name.split())):
+        return None
+    _not_unmatched(places, extra.key)
+    return _fresh_name(places, cleaned)
+
+
+def _validate_move_group(
+    places: Places, extra: categories.Extra, under: str, *, final_key: str
+) -> str:
+    """Validate and resolve `under` for moving expense `extra` (final key `final_key`)."""
+    if extra.side != "expenses":
+        what = "a transfer" if extra.side == "transfer" else extra.side
+        msg = f"{extra.name} is {what}: only an expense sits under a top-level category"
+        raise SettingsError(msg)
+    group = " ".join(under.split())
+    group_key = categories.key(group)
+    if not group_key:
+        msg = "say which top-level category it goes under"
+        raise SettingsError(msg)
+    extras = categories.load(places.categories_file)
+    existing_groups = categories.groups(extras)
+    if (
+        group_key != final_key
+        and group_key not in existing_groups
+        and group_key in categories.names(extras)
+    ):
+        msg = f"{group} is a category of its own, not one that others go under"
+        raise SettingsError(msg)
+    return _label(places)(group_key) if group_key in existing_groups else group
+
+
+def edit_category(  # noqa: PLR0913  # db, places, target name, optional rename/move fields, and clock
+    conn: sqlite3.Connection,
+    places: Places,
+    *,
+    name: str,
+    to: str | None = None,
+    under: str | None = None,
+    now: datetime,
+) -> int:
+    """Rename (`to`) and/or move (`under`) an editable category in a single atomic transaction
+    and single database backup copy. Unchanged fields are treated as no-ops. Returns how many
+    rows carry the category."""
+    with yamlfiles.LOCK:
+        extra = _added(places, name)
+        new_name = _validate_rename(places, extra, name, to) if to is not None else None
+        final_key = categories.key(new_name) if new_name is not None else extra.key
+        own_renamed = (
+            new_name is not None
+            and extra.group_key == extra.key
+            and extra.group_key not in categories.SYSTEM_GROUPS
+        )
+        current_group_key = final_key if own_renamed else extra.group_key
+        target_group: str | None = None
+        if under is not None:
+            resolved = _validate_move_group(places, extra, under, final_key=final_key)
+            if categories.key(resolved) != current_group_key:
+                target_group = resolved
+        if new_name is None and target_group is None:
+            return taxonomy.carried(conn, extra.key)
+
+        def act() -> int:
+            current = extra.key
+            rows = 0
+            if new_name is not None:
+                rows = taxonomy.rename(conn, current, new_name)
+                categories.rename(places.categories_file, current, new_name)
+                _recategorize(places, current, new_name)
+                current = final_key
+            if target_group is not None:
+                rows = taxonomy.move(conn, current, target_group)
+                categories.move(places.categories_file, current, target_group)
+            return rows
+
+        return _with_copy(conn, places, now, act)
+
+
 def move_category(
     conn: sqlite3.Connection, places: Places, *, name: str, under: str, now: datetime
 ) -> int:
@@ -1895,33 +1975,14 @@ def move_category(
     is or a new one. Its rows and rules keep it. Returns how many rows carry it."""
     with yamlfiles.LOCK:
         extra = _added(places, name)
-        name = extra.key
-        if extra.side != "expenses":
-            what = "a transfer" if extra.side == "transfer" else extra.side
-            msg = f"{extra.name} is {what}: only an expense sits under a top-level category"
-            raise SettingsError(msg)
-        group = " ".join(under.split())
-        if not categories.key(group):
-            msg = "say which top-level category it goes under"
-            raise SettingsError(msg)
+        group = _validate_move_group(places, extra, under, final_key=extra.key)
         if categories.key(group) == extra.group_key:
             msg = f"{extra.name} is under {_label(places)(extra.group_key)} already"
             raise SettingsError(msg)
-        extras = categories.load(places.categories_file)
-        existing_groups = categories.groups(extras)
-        if (
-            categories.key(group) != name
-            and categories.key(group) not in existing_groups
-            and categories.key(group) in categories.names(extras)
-        ):
-            msg = f"{group} is a category of its own, not one that others go under"
-            raise SettingsError(msg)
-        known_group = categories.key(group) in existing_groups
-        group = _label(places)(categories.key(group)) if known_group else group
 
         def act() -> int:
-            rows = taxonomy.move(conn, name, group)
-            categories.move(places.categories_file, name, group)
+            rows = taxonomy.move(conn, extra.key, group)
+            categories.move(places.categories_file, extra.key, group)
             return rows
 
         return _with_copy(conn, places, now, act)

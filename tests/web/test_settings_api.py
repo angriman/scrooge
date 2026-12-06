@@ -701,6 +701,71 @@ def test_a_category_is_moved_under_another(site: Site) -> None:
     assert system_refused.json()["errors"][0].startswith("Salary is built in")
 
 
+def test_categories_edit_and_add_new_group_endpoints(site: Site) -> None:
+    # Add an expense category inside a brand-new named group in one step.
+    created = _post(
+        site,
+        "categories/add",
+        {"name": "Dog food", "side": "expenses", "group": " Pets care "},
+    )
+    assert created.status_code == 200
+    assert created.json() == {"name": "Dog food", "errors": []}
+    listed = site.client.get("/api/settings/categories").json()
+    assert "Pets care" in listed["groups"]
+    assert any(c["name"] == "Dog food" and c["parent"] == "Pets care" for c in listed["categories"])
+    # Leaf-only collision on add returns 409.
+    assert (
+        _post(
+            site,
+            "categories/add",
+            {"name": "Vet", "side": "expenses", "group": "Groceries"},
+        ).status_code
+        == 409
+    )
+
+    # Atomic rename + move via /categories/edit.
+    edited = _post(
+        site,
+        "categories/edit",
+        {"name": "Prestiti", "to": "Loans", "under": "Finance"},
+    )
+    assert edited.status_code == 200
+    assert edited.json() == {"rows": 1, "errors": []}
+    after = site.client.get("/api/settings/categories").json()
+    assert any(
+        c["name"] == "Loans" and c["parent"] == "Finance" and c["rows"] == 1
+        for c in after["categories"]
+    )
+
+    # No-op with null/omitted fields succeeds cleanly.
+    assert _post(site, "categories/edit", {"name": "Loans"}).json() == {"rows": 1, "errors": []}
+    assert _post(site, "categories/edit", {"name": "Loans", "to": None, "under": None}).json() == {
+        "rows": 1,
+        "errors": [],
+    }
+
+    # Bad types -> 400; domain refusals -> 409; read-only -> 403; no rules -> 404.
+    assert _post(site, "categories/edit", {"name": "Loans", "to": 123}).status_code == 400
+    assert _post(site, "categories/edit", {"name": "Loans", "under": 123}).status_code == 400
+    assert _post(site, "categories/edit", {"name": "Fees", "to": "X"}).status_code == 409
+    assert (
+        _post(site, "categories/edit", {"name": "Loans", "under": "Groceries"}).status_code == 409
+    )
+    assert (
+        _post(
+            site,
+            "categories/edit",
+            {"name": "Loans", "to": "Other"},
+            _app(site, read_only=True),
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(site, "categories/edit", {"name": "Loans", "to": "Other"}, site.app()).status_code
+        == 404
+    )
+
+
 def test_settings_api_uses_the_chosen_language(site: Site) -> None:
     setup = dataclasses.replace(site.setup, unmatched=categories.UNSORTED)
     rules = webapp.Rules(site.folder / "rules.yaml", PEOPLE)

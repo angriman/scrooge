@@ -155,6 +155,16 @@ def _text(sent: dict[str, object], name: str) -> str:
     return value
 
 
+def _optional_text(sent: dict[str, object], name: str) -> str | None:
+    value = sent.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        msg = f"Send '{name}' as text."
+        raise _UnreadableError(msg)
+    return value
+
+
 def _file(request: Request, key: str) -> settings.RulesFile:
     """The configured rules file named `key`, or an error when none has that key."""
     files = settings.rule_files(_shared(request), _people(request), None)
@@ -398,7 +408,8 @@ def _writing(request: Request, act: Callable[[sqlite3.Connection], object]) -> o
 
 async def _add_category(request: Request) -> Response:
     """One more category: `{"name", "side", "group"}`, an expense (`expenses`) under `group`
-    or a group of its own, income (`income`), or between accounts (`transfer`)."""
+    (existing or new) or a group of its own, income (`income`), or between accounts
+    (`transfer`)."""
 
     def act(sent: dict[str, object]) -> object:
         def add(conn: sqlite3.Connection) -> object:
@@ -408,10 +419,35 @@ async def _add_category(request: Request) -> Response:
                 name=_text(sent, "name"),
                 side=_text(sent, "side"),
                 group=_text(sent, "group"),
+                allow_new_group=True,
             )
             return {"name": added.name}
 
         return _writing(request, add)
+
+    return await _change(request, act)
+
+
+async def _edit_category(request: Request) -> Response:
+    """Rename and/or move an editable category in one transaction: `{"name", "to"?, "under"?}`."""
+
+    def act(sent: dict[str, object]) -> object:
+        name = _text(sent, "name")
+        to = _optional_text(sent, "to")
+        under = _optional_text(sent, "under")
+
+        def run(conn: sqlite3.Connection) -> object:
+            rows = settings.edit_category(
+                conn,
+                _places(request),
+                name=name,
+                to=to,
+                under=under,
+                now=request.app.state.clock(),
+            )
+            return {"rows": rows}
+
+        return _writing(request, run)
 
     return await _change(request, act)
 
@@ -1233,6 +1269,7 @@ routes = [
         name="api_settings_categories_unmatched",
     ),
     Route("/categories/add", _add_category, methods=["POST"], name="api_settings_add"),
+    Route("/categories/edit", _edit_category, methods=["POST"], name="api_settings_edit"),
     Route("/categories/rename", _rename_category, methods=["POST"], name="api_settings_rename"),
     Route("/categories/merge", _merge_category, methods=["POST"], name="api_settings_merge"),
     Route("/categories/move", _move_category, methods=["POST"], name="api_settings_move"),

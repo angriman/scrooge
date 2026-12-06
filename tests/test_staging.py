@@ -2288,6 +2288,39 @@ def test_a_category_the_database_refuses_is_not_left_in_the_file(
     assert file.read_text(encoding="utf-8") == "# ours\ncategories:\n  entrate: [Prestiti]\n"
 
 
+def test_add_category_with_allow_new_group_creates_named_group_and_validates(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    waiting_month(conn)
+    file = tmp_path / "categories.yaml"
+
+    # Brand-new group normalizes whitespace; existing Italian label resolves to written label.
+    staging.add_category(
+        conn, file, name="Dog food", side="expenses", group="  Pets  care ", allow_new_group=True
+    )
+    staging.add_category(
+        conn, file, name="Garden", side="expenses", group="Casa", allow_new_group=True
+    )
+    staging.add_category(
+        conn, file, name="Hobbies", side="expenses", group="Hobbies", allow_new_group=True
+    )
+    loaded = categories.load(file)
+    assert categories.Extra("Dog food", "expenses", "Pets care") in loaded
+    assert categories.Extra("Garden", "expenses", "Home") in loaded
+    assert categories.Extra("Hobbies", "expenses", "Hobbies") in loaded
+
+    # Rejects punctuation-only/blank group names and leaf-only category collisions.
+    for group, problem in [
+        ("   ", "a group needs a name"),
+        ("?!", "a group needs a name"),
+        ("Groceries", "a category of its own"),
+    ]:
+        with pytest.raises(staging.StagingError, match=problem):
+            staging.add_category(
+                conn, file, name="Vet", side="expenses", group=group, allow_new_group=True
+            )
+
+
 # ------------------------------------------------- statements that reach into committed days
 
 

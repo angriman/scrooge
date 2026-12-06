@@ -9,11 +9,122 @@ export interface Section {
 	categories: ListedCategory[];
 }
 
+export interface CategoryEditDraft {
+	name: string;
+	group: string;
+	newGroup: string;
+}
+
+export interface CategoryEditPayload {
+	name: string;
+	to?: string;
+	under?: string;
+}
+
+/** Sentinel `<select>` option value for placing an expense category in a group of its own. */
+export const OWN_GROUP_OPTION = '\0own';
+/** Sentinel `<select>` option value that reveals a text input for typing a brand-new group name. */
+export const NEW_GROUP_OPTION = '\0new';
+
 const SIDE_KEYS: Record<ListedCategory['side'], MessageKey> = {
 	expenses: 'settings.sideExpenses',
 	income: 'settings.sideIncome',
 	transfer: 'settings.sideTransfer'
 };
+
+/** Localized display label for a category side (`Expenses`, `Income`, `Between accounts`). */
+export const sideLabel = (side: ListedCategory['side']): string => t(SIDE_KEYS[side]);
+
+/** Concise metadata subtitle for the Edit category dialog (`Expenses · 12 rows`). */
+export const categoryDialogMeta = (category: ListedCategory): string =>
+	t('settings.editCategoryMeta', {
+		side: sideLabel(category.side),
+		rows: rowsName(category.rows)
+	});
+
+/** Initial `<select>` value for an expense category's Group control in the Edit dialog. */
+export function initialEditGroup(category: ListedCategory): string {
+	if (category.side !== 'expenses' || !category.parent || category.parent === category.name) {
+		return OWN_GROUP_OPTION;
+	}
+	return category.parent;
+}
+
+/** Existing expense groups excluding `category`'s own name (which is offered as Own group). */
+export function otherExpenseGroups(groups: readonly string[], category: ListedCategory): string[] {
+	return groups.filter((group) => group !== category.name);
+}
+
+/** Resolve a Group `<select>` value + optional new-group text input. Returns `null` when
+ * `NEW_GROUP_OPTION` is chosen with an empty/whitespace-only name. */
+export function resolveGroupInput(
+	selected: string,
+	newGroup: string,
+	ownValue = ''
+): string | null {
+	if (selected === OWN_GROUP_OPTION) return ownValue;
+	if (selected === NEW_GROUP_OPTION) {
+		const trimmed = newGroup.trim();
+		return trimmed ? trimmed : null;
+	}
+	return selected;
+}
+
+/** Whether the Edit category properties form has valid inputs and at least one editable field. */
+export function isCategoryEditValid(
+	category: ListedCategory,
+	draft: CategoryEditDraft,
+	unmatched: string | null = null
+): boolean {
+	const canRename = renamable(category, unmatched);
+	const canMove = movable(category);
+	if (!canRename && !canMove) return false;
+	if (canRename && !draft.name.trim()) return false;
+	if (canMove && draft.group === NEW_GROUP_OPTION && !draft.newGroup.trim()) return false;
+	return true;
+}
+
+/** Build the payload for `POST /api/settings/categories/edit`, or `null` when nothing changed. */
+export function buildCategoryEditPayload(
+	category: ListedCategory,
+	draft: CategoryEditDraft,
+	unmatched: string | null = null
+): CategoryEditPayload | null {
+	if (!isCategoryEditValid(category, draft, unmatched)) return null;
+	const canRename = renamable(category, unmatched);
+	const canMove = movable(category);
+	const nextName = canRename ? draft.name.trim() : category.name;
+	const nameChanged = canRename && nextName !== category.name;
+
+	let targetGroup: string | undefined;
+	if (canMove) {
+		const resolved = resolveGroupInput(draft.group, draft.newGroup, nextName);
+		if (resolved === null) return null;
+		const wasOwn = category.parent === category.name;
+		const stayingOwn = wasOwn && draft.group === OWN_GROUP_OPTION;
+		const groupChanged = !stayingOwn && (resolved !== category.parent || (wasOwn && nameChanged));
+		if (groupChanged) targetGroup = resolved;
+	}
+
+	if (!nameChanged && targetGroup === undefined) return null;
+	return {
+		name: category.name,
+		...(nameChanged ? { to: nextName } : {}),
+		...(targetGroup !== undefined ? { under: targetGroup } : {})
+	};
+}
+
+/** Inline explanation of why a non-built-in category cannot be removed, or `null` when removable. */
+export function removeBlockReason(
+	category: ListedCategory,
+	unmatched: string | null = null
+): string | null {
+	if (category.name === unmatched) return t('settings.removeBlockedUnmatched');
+	if (category.rows > 0) {
+		return t('settings.removeBlockedInUse', { rows: rowsName(category.rows) });
+	}
+	return null;
+}
 
 /** The categories under their headings: each top-level expense category, then income, then
  * money between accounts. */

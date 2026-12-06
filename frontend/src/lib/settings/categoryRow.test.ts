@@ -23,29 +23,25 @@ function makeCategory(overrides: Partial<ListedCategory> = {}): ListedCategory {
 
 function renderRow(
 	category: ListedCategory,
-	options: { canMerge?: boolean; unmatched?: string | null; editable?: boolean } = {}
+	options: { unmatched?: string | null; editable?: boolean } = {}
 ): string {
 	return render(CategoryRow, {
 		props: {
 			category,
-			canMerge: options.canMerge ?? true,
 			unmatched: options.unmatched ?? null,
 			editable: options.editable ?? true,
-			onrename: noop,
-			onmove: noop,
-			onmerge: noop,
-			onremove: noop
+			onedit: noop
 		}
 	}).body;
 }
 
-describe('CategoryRow alignment and Built in badge slot', () => {
+describe('CategoryRow alignment, single Edit action, and Built in badge slot', () => {
 	it('aligns editable built-in rows in the right-hand actions column with matching desktop height', () => {
 		const body = renderRow(makeCategory({ name: 'Salary', built_in: true, rows: 3 }));
 
 		expect(body).toContain('items-center');
 		expect(body).toContain('sm:min-h-8');
-		expect(body).toContain('sm:w-35');
+		expect(body).toContain('sm:w-20');
 		expect(body).toContain('sm:justify-end');
 		expect(body).toContain('inline-flex');
 		expect(body).toContain('leading-none');
@@ -78,7 +74,7 @@ describe('CategoryRow alignment and Built in badge slot', () => {
 		expect(badgeIdx).toBeGreaterThan(rowsIdx);
 	});
 
-	it('renders the 4-column button grid and matching desktop height for editable custom categories', () => {
+	it('renders a single 44px mobile / 32px desktop Edit button for editable custom categories', () => {
 		const body = renderRow(
 			makeCategory({
 				name: 'Groceries',
@@ -89,24 +85,26 @@ describe('CategoryRow alignment and Built in badge slot', () => {
 			})
 		);
 
+		expect(body.match(/<button\b/g)?.length).toBe(1);
+		expect(body).toContain('aria-label="Edit Groceries"');
+		expect(body).toContain('size-11 shrink-0 sm:size-8');
+		expect(body).toContain('sm:w-20');
 		expect(body).toContain('sm:min-h-8');
-		expect(body).toContain('sm:grid-cols-[repeat(4,2rem)]');
-		expect(body).toContain('<button');
+		expect(body).not.toContain('grid-cols-[repeat(4');
 		expect(body).not.toContain('Built in');
 	});
 
-	it('keeps a desktop-only aria-hidden spacer for editable non-built-in rows without actions', () => {
+	it('still renders the single Edit button for editable custom unmatched categories', () => {
 		const body = renderRow(
 			makeCategory({ name: 'Other income', side: 'income', built_in: false, rows: 2 }),
 			{ unmatched: 'Other income' }
 		);
 
-		expect(body).toContain('hidden sm:inline-flex');
-		expect(body).toContain('sm:w-35');
-		expect(body).toContain('sm:min-h-8');
-		expect(body).toContain('aria-hidden="true"');
+		expect(body.match(/<button\b/g)?.length).toBe(1);
+		expect(body).toContain('aria-label="Edit Other income"');
+		expect(body).toContain('for rows no rule matches');
+		expect(body).toContain('sm:w-20');
 		expect(body).not.toContain('Built in');
-		expect(body).not.toContain('<button');
 	});
 
 	it('places Built in beside row counts in read-only mode without reserving an empty actions column', () => {
@@ -116,7 +114,7 @@ describe('CategoryRow alignment and Built in badge slot', () => {
 		expect(builtInBody).toContain('sm:min-h-8');
 		expect(builtInBody).toContain('Built in');
 		expect(builtInBody.indexOf('Built in')).toBeGreaterThan(builtInBody.indexOf('7 rows'));
-		expect(builtInBody).not.toContain('sm:w-35');
+		expect(builtInBody).not.toContain('sm:w-20');
 		expect(builtInBody).not.toContain('<button');
 
 		const customBody = renderRow(
@@ -126,22 +124,33 @@ describe('CategoryRow alignment and Built in badge slot', () => {
 		expect(customBody).toContain('sm:min-h-8');
 		expect(customBody).toContain('1 row');
 		expect(customBody).not.toContain('Built in');
-		expect(customBody).not.toContain('sm:w-35');
+		expect(customBody).not.toContain('sm:w-20');
 		expect(customBody).not.toContain('mr-1');
-		expect(customBody).not.toContain('aria-hidden="true"');
 		expect(customBody).not.toContain('<button');
 	});
 
-	it('localizes the Built in badge and row counts in Italian', () => {
+	it('localizes the Built in badge, Edit button, and row counts in Italian', () => {
 		setLanguage('it');
-		const body = renderRow(
+		const builtIn = renderRow(
 			makeCategory({ name: 'Investments', side: 'income', built_in: true, rows: 14 }),
 			{ unmatched: 'Investments' }
 		);
 
-		expect(body).toContain('Di sistema');
-		expect(body).toContain('14 movimenti');
-		expect(body).toContain('per movimenti senza regola');
-		expect(body.indexOf('Di sistema')).toBeGreaterThan(body.indexOf('14 movimenti'));
+		expect(builtIn).toContain('Di sistema');
+		expect(builtIn).toContain('14 movimenti');
+		expect(builtIn).toContain('per movimenti senza regola');
+		expect(builtIn.indexOf('Di sistema')).toBeGreaterThan(builtIn.indexOf('14 movimenti'));
+
+		const custom = renderRow(
+			makeCategory({
+				name: 'Spesa',
+				side: 'expenses',
+				parent: 'Alimentari',
+				built_in: false,
+				rows: 4
+			})
+		);
+		expect(custom).toContain('aria-label="Modifica Spesa"');
+		expect(custom).toContain('title="Modifica"');
 	});
 });

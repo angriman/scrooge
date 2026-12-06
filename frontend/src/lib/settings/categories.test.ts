@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { ListedCategory } from '#lib/types.js';
 import {
+	NEW_GROUP_OPTION,
+	OWN_GROUP_OPTION,
+	buildCategoryEditPayload,
+	categoryDialogMeta,
 	categoryKey,
+	initialEditGroup,
+	isCategoryEditValid,
 	mergeable,
 	mergeConfirmMessage,
 	mergeInto,
 	movable,
+	otherExpenseGroups,
 	removable,
+	removeBlockReason,
 	renamable,
+	resolveGroupInput,
 	rowsName,
 	sections,
 	unmatchedOptions
@@ -134,6 +143,133 @@ describe('what can be done', () => {
 			);
 			expect(mergeConfirmMessage('Prestiti', 5, 'Groceries')).toBe(
 				'Spostare 5 movimenti e le regole di Prestiti su Groceries? La categoria verrà poi eliminata.'
+			);
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('Edit category dialog helpers', () => {
+	const groceries = category('Groceries', 'expenses', 'Food', { built_in: false, rows: 4 });
+	const prestiti = category('Prestiti', 'expenses', 'Prestiti', { built_in: false, rows: 0 });
+	const cashback = category('Cashback', 'income', null, { built_in: false, rows: 1 });
+
+	it('formats dialog metadata and resolves initial and selectable expense groups', () => {
+		setLanguage('en');
+		expect(categoryDialogMeta(groceries)).toBe('Expenses · 4 rows');
+		expect(categoryDialogMeta(cashback)).toBe('Income · 1 row');
+		expect(initialEditGroup(groceries)).toBe('Food');
+		expect(initialEditGroup(prestiti)).toBe(OWN_GROUP_OPTION);
+		expect(initialEditGroup(cashback)).toBe(OWN_GROUP_OPTION);
+		expect(otherExpenseGroups(['Food', 'Home', 'Prestiti'], prestiti)).toEqual(['Food', 'Home']);
+		expect(otherExpenseGroups(['Food', 'Home'], groceries)).toEqual(['Food', 'Home']);
+
+		setLanguage('it');
+		try {
+			expect(categoryDialogMeta(groceries)).toBe('Uscite · 4 movimenti');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('resolves Own group, existing group, and New group inputs safely', () => {
+		expect(resolveGroupInput(OWN_GROUP_OPTION, '', '')).toBe('');
+		expect(resolveGroupInput(OWN_GROUP_OPTION, '', 'Loans')).toBe('Loans');
+		expect(resolveGroupInput('Home', '', 'Loans')).toBe('Home');
+		expect(resolveGroupInput(NEW_GROUP_OPTION, '  Finance  ', 'Loans')).toBe('Finance');
+		expect(resolveGroupInput(NEW_GROUP_OPTION, '   ', 'Loans')).toBeNull();
+	});
+
+	it('validates drafts and builds minimal atomic edit payloads', () => {
+		// Unchanged -> valid, payload is null (no-op closes cleanly).
+		expect(isCategoryEditValid(groceries, { name: 'Groceries', group: 'Food', newGroup: '' })).toBe(
+			true
+		);
+		expect(
+			buildCategoryEditPayload(groceries, { name: 'Groceries', group: 'Food', newGroup: '' })
+		).toBeNull();
+
+		// Blank name or blank New group name -> invalid.
+		expect(isCategoryEditValid(groceries, { name: '   ', group: 'Food', newGroup: '' })).toBe(
+			false
+		);
+		expect(
+			isCategoryEditValid(groceries, {
+				name: 'Groceries',
+				group: NEW_GROUP_OPTION,
+				newGroup: '  '
+			})
+		).toBe(false);
+
+		// Rename only, move only (existing / own / new group), and combined rename + move.
+		expect(
+			buildCategoryEditPayload(groceries, { name: ' Supermarket ', group: 'Food', newGroup: '' })
+		).toEqual({ name: 'Groceries', to: 'Supermarket' });
+		expect(
+			buildCategoryEditPayload(groceries, { name: 'Groceries', group: 'Home', newGroup: '' })
+		).toEqual({ name: 'Groceries', under: 'Home' });
+		expect(
+			buildCategoryEditPayload(groceries, {
+				name: 'Supermarket',
+				group: OWN_GROUP_OPTION,
+				newGroup: ''
+			})
+		).toEqual({ name: 'Groceries', to: 'Supermarket', under: 'Supermarket' });
+		expect(
+			buildCategoryEditPayload(groceries, {
+				name: 'Supermarket',
+				group: NEW_GROUP_OPTION,
+				newGroup: ' Pantry '
+			})
+		).toEqual({ name: 'Groceries', to: 'Supermarket', under: 'Pantry' });
+
+		// Renaming an own-group category while keeping Own group omits redundant `under`.
+		expect(
+			buildCategoryEditPayload(prestiti, {
+				name: 'Loans',
+				group: OWN_GROUP_OPTION,
+				newGroup: ''
+			})
+		).toEqual({ name: 'Prestiti', to: 'Loans' });
+
+		// Unmatched expense category can move group while Name stays unchanged; unmatched income has no editable fields.
+		expect(
+			buildCategoryEditPayload(
+				prestiti,
+				{ name: 'Ignored', group: 'Home', newGroup: '' },
+				'Prestiti'
+			)
+		).toEqual({ name: 'Prestiti', under: 'Home' });
+		expect(
+			isCategoryEditValid(
+				cashback,
+				{ name: 'Cashback', group: OWN_GROUP_OPTION, newGroup: '' },
+				'Cashback'
+			)
+		).toBe(false);
+	});
+
+	it('explains why Remove is blocked for unmatched or in-use categories in EN and IT', () => {
+		setLanguage('en');
+		expect(removeBlockReason(prestiti, null)).toBeNull();
+		expect(removeBlockReason(groceries, null)).toBe(
+			'Used by 4 rows — merge it into another category instead.'
+		);
+		expect(removeBlockReason(cashback, null)).toBe(
+			'Used by 1 row — merge it into another category instead.'
+		);
+		expect(removeBlockReason(prestiti, 'Prestiti')).toBe(
+			'Used as the fallback for unmatched transactions — change it above first.'
+		);
+
+		setLanguage('it');
+		try {
+			expect(removeBlockReason(groceries, null)).toBe(
+				'Usata da 4 movimenti — uniscila invece in un’altra categoria.'
+			);
+			expect(removeBlockReason(prestiti, 'Prestiti')).toBe(
+				'Usata come predefinita per i movimenti senza regola — cambiala prima qui sopra.'
 			);
 		} finally {
 			setLanguage('en');

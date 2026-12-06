@@ -1108,14 +1108,44 @@ def _categorize(  # noqa: PLR0913  # categorize_all's arguments, with the rule f
     return len(rows)
 
 
-def add_category(
-    conn: sqlite3.Connection, file: Path, *, name: str, side: str, group: str
+def _resolve_add_group(
+    extras: Sequence[Extra], *, name: str, group: str, allow_new_group: bool
+) -> str:
+    """Resolve the expense group for `add_category`: empty uses `name` (own group), existing
+    groups normalize to their written label, and new group names require `allow_new_group=True`."""
+    if not group:
+        return name
+    cleaned = " ".join(group.split())
+    group_key = categories.key(cleaned)
+    if group_key in categories.groups(extras):
+        return categories.Labels.of(extras).written(group_key)
+    if not allow_new_group:
+        msg = f"no group of categories named {group!r}"
+        raise StagingError(msg)
+    if not group_key:
+        msg = "a group needs a name, with a letter or a digit"
+        raise StagingError(msg)
+    if group_key != categories.key(name) and group_key in categories.names(extras):
+        msg = f"{cleaned} is a category of its own, not one that others go under"
+        raise StagingError(msg)
+    return cleaned
+
+
+def add_category(  # noqa: PLR0913  # db, file, category fields, and new-group flag
+    conn: sqlite3.Connection,
+    file: Path,
+    *,
+    name: str,
+    side: str,
+    group: str,
+    allow_new_group: bool = False,
 ) -> Extra:
     """Add a category to the taxonomy: in `file` (`categories.yaml`), which every import
     reads, and in the database. Returns it.
 
     `side` is `expenses`, `income` or `transfer`. An expense goes under `group`, one of the
-    top-level categories there are, or under a new one named like itself when no group is given.
+    top-level categories there are (or a new named group when `allow_new_group=True`), or under
+    a new one named like itself when no group is given.
     """
     name = " ".join(name.split())
     if not categories.key(name):
@@ -1138,12 +1168,12 @@ def add_category(
         if conflict:
             msg = f"there is already a category {name!r}"
             raise StagingError(msg)
-        if side == "expenses" and group and categories.key(group) not in categories.groups(extras):
-            msg = f"no group of categories named {group!r}"
-            raise StagingError(msg)
-        if side == "expenses" and group:  # written by its label, which people read
-            group = categories.Labels.of(extras).written(categories.key(group))
-        extra = Extra(name, side, (group or name) if side == "expenses" else "")
+        group_name = (
+            _resolve_add_group(extras, name=name, group=group, allow_new_group=allow_new_group)
+            if side == "expenses"
+            else ""
+        )
+        extra = Extra(name, side, group_name)
         before[file] = yamlfiles.snapshot(file)
         categories.add(file, extra)
         store.seed_categories(conn, categories.load(file))
