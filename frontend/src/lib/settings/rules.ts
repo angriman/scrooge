@@ -27,6 +27,24 @@ export function byFile(files: readonly RulesFile[], rules: readonly Rule[]): Fil
 	return files.map((file) => ({ file, rules: rules.filter((rule) => rule.file === file.key) }));
 }
 
+/** Rule groups to display in Settings. In single-person setups, empty personal files (such as
+ * one kept only to report broken YAML) are omitted so they never show a misleading "No rules yet"
+ * section beneath the error banner. */
+export function visibleRuleGroups(
+	files: readonly RulesFile[],
+	rules: readonly Rule[],
+	singlePerson: boolean
+): FileRules[] {
+	const groups = byFile(files, rules);
+	if (!singlePerson) return groups;
+	return groups.filter((group) => group.file.owner === null || group.rules.length > 0);
+}
+
+/** Whether single-person rules should render as one flat list without section headings. */
+export function isFlatSingleRules(groups: readonly FileRules[], singlePerson: boolean): boolean {
+	return singlePerson && groups.length === 1 && groups[0].file.owner === null;
+}
+
 /** What a file is, for people. */
 export function fileTitle(file: RulesFile): string {
 	return file.owner
@@ -43,9 +61,16 @@ export function fileNote(file: RulesFile): string {
 
 /** Other rules files `rule` can be moved to: personal files for a shared rule, or the primary
  * shared file and any other person's file for a personal rule. Multiple shared files collapse
- * to the primary one so the picker never repeats "Shared rules". */
-export function moveTargets(rule: Rule, files: readonly RulesFile[]): RulesFile[] {
-	const personal = files.filter((file) => file.owner !== null && file.key !== rule.file);
+ * to the primary one so the picker never repeats "Shared rules". In single-person setups,
+ * rules never move into a personal file — only out of a leftover personal file into shared. */
+export function moveTargets(
+	rule: Rule,
+	files: readonly RulesFile[],
+	singlePerson = false
+): RulesFile[] {
+	const personal = singlePerson
+		? []
+		: files.filter((file) => file.owner !== null && file.key !== rule.file);
 	if (rule.owner === null) return personal;
 	const primaryShared = files.find((file) => file.owner === null);
 	return primaryShared ? [primaryShared, ...personal] : personal;
@@ -101,11 +126,13 @@ export const moved = (rule: Rule, by: -1 | 1, beside: Rule | undefined) => ({
 /** What `/api/settings/rules/file` takes: the rule as shown, and the key of its destination. */
 export const movedTo = (rule: Rule, to: string) => ({ ...seen(rule), to });
 
-/** Files a new rule can be added to, collapsing extra shared files to the primary one. */
-export function addRuleTargets(files: readonly RulesFile[]): RulesFile[] {
+/** Files a new rule can be added to, collapsing extra shared files to the primary one.
+ * In single-person setups, new rules always target the main shared file when one exists. */
+export function addRuleTargets(files: readonly RulesFile[], singlePerson = false): RulesFile[] {
+	const hasShared = files.some((file) => file.owner === null);
 	let sawShared = false;
 	return files.filter((file) => {
-		if (file.owner !== null) return true;
+		if (file.owner !== null) return !(singlePerson && hasShared);
 		if (sawShared) return false;
 		sawShared = true;
 		return true;

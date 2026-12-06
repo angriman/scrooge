@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import re
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -996,6 +997,52 @@ def test_a_category_is_changed_with_the_token_of_the_session(writable: TestClien
     assert response.json() == {"changed": 1, "errors": []}
     rows = writable.get("/api/transactions").json()["rows"]
     assert next(r for r in rows if r["id"] == row["id"])["category"] == other
+
+
+def test_remembered_category_in_single_person_setup_saves_to_shared_rules(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    household(conn)
+    conn.close()
+    shared = tmp_path / "rules.yaml"
+    shared.write_text("rules: []\n", encoding="utf-8")
+    # Pick a changeable row of OWNER and configure OWNER's counterparty pattern to match it.
+    probe = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    row = next(
+        r
+        for r in probe.get("/api/transactions", params={"owner": OWNER}).json()["rows"]
+        if r["changeable"] and (r["counterparty"] or r["description"]).strip()
+    )
+    needle = (row["counterparty"] or row["description"]).strip()
+    single_people = {OWNER: [re.compile(re.escape(needle), re.IGNORECASE)]}
+
+    single = TestClient(
+        webapp.create_app(path, rules=webapp.Rules(shared, single_people), currency="CHF"),
+        base_url=SITE,
+    )
+    token = single.get("/api/session").json()["token"]
+    sent = {"owner": OWNER, "ids": [row["id"]], "category": categories.GIFTS, "remember": True}
+    response = single.post("/api/transactions/category", json=sent, headers={"X-Token": token})
+    assert response.json() == {"changed": 1, "errors": []}
+    assert not (tmp_path / "rules.lukas.yaml").exists()
+    assert needle in shared.read_text(encoding="utf-8")
+
+    # Multi-person still saves person-matching rows to rules.<owner>.yaml.
+    shared_multi = tmp_path / "multi" / "rules.yaml"
+    shared_multi.parent.mkdir()
+    shared_multi.write_text("rules: []\n", encoding="utf-8")
+    multi_people = {**single_people, PARTNER: [re.compile("ANNA", re.IGNORECASE)]}
+    multi = TestClient(
+        webapp.create_app(path, rules=webapp.Rules(shared_multi, multi_people), currency="CHF"),
+        base_url=SITE,
+    )
+    token_m = multi.get("/api/session").json()["token"]
+    sent_m = {"owner": OWNER, "ids": [row["id"]], "category": categories.DENTIST, "remember": True}
+    response_m = multi.post("/api/transactions/category", json=sent_m, headers={"X-Token": token_m})
+    assert response_m.json() == {"changed": 1, "errors": []}
+    assert (shared_multi.parent / "rules.lukas.yaml").exists()
+    assert needle in (shared_multi.parent / "rules.lukas.yaml").read_text(encoding="utf-8")
 
 
 def test_a_change_without_the_token_or_from_another_site_is_refused(writable: TestClient) -> None:

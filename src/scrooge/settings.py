@@ -169,14 +169,31 @@ class ListedLogo:
     currencies: tuple[str, ...]
 
 
+def _has_rules_or_error(path: Path) -> bool:
+    """Whether a leftover personal rules file still has rules or fails to read cleanly."""
+    if not path.exists():
+        return False
+    try:
+        _, entries = rulesfile.read(path)
+    except ConfigError:
+        return True
+    return bool(entries)
+
+
 def rule_files(shared: Sequence[Path], people: Iterable[str], owner: str | None) -> list[RulesFile]:
     """The files of rules in the order an import of `owner` tries them: their own, then the
-    shared ones. Without an owner every person's own file comes first, then the shared ones."""
+    shared ones. Without an owner every person's own file comes first, then the shared ones.
+    With at most one person configured, a missing or empty personal file is omitted."""
+    if not shared:
+        return []
+    owners = tuple(people)
+    single = len(owners) <= 1
     listed = [
         RulesFile(path.name, path, person)
-        for person in people
+        for person in owners
         if owner in (None, person)
         for path in [classification.personal_file(shared[0], person)]
+        if not single or _has_rules_or_error(path)
     ]
     for path in shared:
         named = {kept.key for kept in listed}
@@ -510,6 +527,53 @@ def move_rule_to(
             except (ConfigError, yaml.YAMLError) as exc:
                 msg = f"the rules files were left as they were: {exc}"
                 raise SettingsError(msg) from None
+
+
+def _movable_rules(personal: Path) -> tuple[str, tuple[rulesfile.Entry, ...]]:
+    """Read `personal` and verify it has rules that can all be moved intact."""
+    if not personal.exists():
+        msg = f"{personal.name} has no rules to move"
+        raise SettingsError(msg)
+    try:
+        src_text, entries = rulesfile.read(personal)
+    except ConfigError as exc:
+        raise SettingsError(str(exc)) from None
+    if not entries:
+        msg = f"{personal.name} has no rules to move"
+        raise SettingsError(msg)
+    for position, entry in enumerate(entries, start=1):
+        refusal = entry.refusal(editing=False)
+        if refusal:
+            msg = f"rule {position} of {personal.name} cannot be moved here: {refusal}"
+            raise SettingsError(msg)
+    return src_text, entries
+
+
+def consolidate_rules(personal: Path, shared: Path, categories_file: Path | None) -> int:
+    """Move every rule from `personal` to the top of `shared` in order, keeping comments and
+    formatting intact, and remove `personal`. Both files are changed and checked together under
+    the lock, and put back byte for byte if anything fails. Returns how many rules moved."""
+    with yamlfiles.LOCK:
+        if personal == shared or personal.resolve() == shared.resolve():
+            msg = f"{personal.name} is already the main rules file"
+            raise SettingsError(msg)
+        src_text, entries = _movable_rules(personal)
+        try:
+            dest_text, _ = rulesfile.read(shared)
+            block = src_text[entries[0].lines[0] : entries[-1].lines[1]]
+            updated_shared = rulesfile.inserted(dest_text, shared, block, first=True)
+        except ConfigError as exc:
+            raise SettingsError(str(exc)) from None
+        known = _known(categories_file)
+        with _kept([personal, shared]):
+            yamlfiles.write(shared, updated_shared)
+            personal.unlink()
+            try:
+                classification.load_rules([shared], known)
+            except (ConfigError, yaml.YAMLError) as exc:
+                msg = f"the rules files were left as they were: {exc}"
+                raise SettingsError(msg) from None
+        return len(entries)
 
 
 def _taxonomy(extras: Sequence[categories.Extra]) -> list[tuple[str, str, str | None, bool]]:

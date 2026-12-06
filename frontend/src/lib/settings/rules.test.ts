@@ -12,12 +12,14 @@ import {
 	edited,
 	fileNote,
 	fileTitle,
+	isFlatSingleRules,
 	matchesName,
 	moveTargets,
 	moved,
 	movedTo,
 	ruleKey,
-	testQuery
+	testQuery,
+	visibleRuleGroups
 } from './rules.js';
 
 const own: RulesFile = { key: 'rules.lukas.yaml', owner: 'Lukas' };
@@ -46,6 +48,46 @@ describe('byFile', () => {
 			{ file: own, rules: [] },
 			{ file: shared, rules }
 		]);
+	});
+});
+
+describe('single-person grouping helpers', () => {
+	it('hides empty personal groups for single-person setups while keeping multi-person empty groups', () => {
+		const sharedRules = [rule(shared, 1)];
+		const ownRules = [rule(own, 1, 'ANNA')];
+
+		// Single-person: broken/empty personal file omitted from groups; shared kept even when empty.
+		expect(visibleRuleGroups([own, shared], sharedRules, true)).toEqual([
+			{ file: shared, rules: sharedRules }
+		]);
+		expect(visibleRuleGroups([own, shared], [], true)).toEqual([{ file: shared, rules: [] }]);
+
+		// Single-person: leftover personal file with rules stays visible ahead of shared.
+		expect(visibleRuleGroups([own, shared], [...ownRules, ...sharedRules], true)).toEqual([
+			{ file: own, rules: ownRules },
+			{ file: shared, rules: sharedRules }
+		]);
+
+		// Multi-person: empty personal files remain visible.
+		expect(visibleRuleGroups([own, anna, shared], sharedRules, false)).toEqual([
+			{ file: own, rules: [] },
+			{ file: anna, rules: [] },
+			{ file: shared, rules: sharedRules }
+		]);
+	});
+
+	it('flattens only when single-person and a single main shared file is visible', () => {
+		const sharedOnly = visibleRuleGroups([shared], [rule(shared, 1)], true);
+		const sharedEmpty = visibleRuleGroups([shared], [], true);
+		const withLeftover = visibleRuleGroups([own, shared], [rule(own, 1), rule(shared, 1)], true);
+		const multipleShared = visibleRuleGroups([shared, extraShared], [rule(shared, 1)], true);
+
+		expect(isFlatSingleRules(sharedOnly, true)).toBe(true);
+		expect(isFlatSingleRules(sharedEmpty, true)).toBe(true);
+		expect(isFlatSingleRules(sharedOnly, false)).toBe(false);
+		expect(isFlatSingleRules(withLeftover, true)).toBe(false);
+		expect(isFlatSingleRules(multipleShared, true)).toBe(false);
+		expect(isFlatSingleRules([], true)).toBe(false);
 	});
 });
 
@@ -148,6 +190,12 @@ describe('moveTargets and movedTo', () => {
 		expect(moveTargets(rule(shared, 1), [shared])).toEqual([]);
 	});
 
+	it('blocks moving shared rules into personal files in single-person setups while allowing moving leftover personal rules out', () => {
+		expect(moveTargets(rule(shared, 1), [own, shared], true)).toEqual([]);
+		expect(moveTargets(rule(own, 1), [own, shared], true)).toEqual([shared]);
+		expect(moveTargets(rule(shared, 1), [shared], true)).toEqual([]);
+	});
+
 	it('builds the /api/settings/rules/file payload', () => {
 		expect(movedTo(rule(shared, 2), 'rules.lukas.yaml')).toEqual({
 			file: 'rules.yaml',
@@ -169,6 +217,13 @@ describe('add rule helpers', () => {
 	it('deduplicates extra shared files when choosing targets for new rules', () => {
 		expect(addRuleTargets([own, anna, shared, extraShared])).toEqual([own, anna, shared]);
 		expect(addRuleTargets([shared])).toEqual([shared]);
+	});
+
+	it('omits personal files from addRuleTargets in single-person setups', () => {
+		expect(addRuleTargets([own, shared], true)).toEqual([shared]);
+		expect(addRuleTargets([own, shared, extraShared], true)).toEqual([shared]);
+		expect(addRuleTargets([shared], true)).toEqual([shared]);
+		expect(addRuleTargets([], true)).toEqual([]);
 	});
 
 	it('defaults to the filtered owner file, otherwise the shared file', () => {

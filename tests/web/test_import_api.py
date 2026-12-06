@@ -4,6 +4,7 @@ committed."""
 import dataclasses
 import hashlib
 import io
+import re
 import zipfile
 from dataclasses import replace
 from datetime import date
@@ -365,6 +366,42 @@ def test_no_rule_is_offered_for_a_choice_saved_as_a_rule_or_without_rules(site: 
     saved = {"owner": "Lukas", "choices": [remembered]}
     response = client.post("/api/import/categories", json=saved, headers=_headers(site))
     assert response.json()["suggestions"] == []
+
+
+def test_single_person_import_remember_and_suggest_save_to_shared_rules(site: Site) -> None:
+    _upload(site, "Migros.csv")
+    row = _changeable(_draft(site))
+    needle = (row["counterparty"] or row["description"]).strip()
+    one = {"Lukas": [re.compile(re.escape(needle), re.IGNORECASE)]}
+    setup = replace(site.setup, people=one)
+    rules = webapp.Rules(site.folder / "rules.yaml", one)
+    client: TestClient = site.app(imports=setup, rules=rules)
+
+    # Suggesting a rule for a row naming the single owner targets rules.yaml,
+    # never rules.lukas.yaml.
+    sent = {
+        "owner": "Lukas",
+        "choices": [{"ids": [row["id"]], "category": categories.GIFTS, "rule": False}],
+    }
+    response = client.post("/api/import/categories", json=sent, headers=_headers(site))
+    assert response.status_code == 200
+    (offered,) = response.json()["suggestions"]
+    assert offered["file"] == "rules.yaml"
+    added = client.post(
+        "/api/import/rules", json={"owner": "Lukas", "id": row["id"]}, headers=_headers(site)
+    )
+    assert added.status_code == 200
+    assert not (site.folder / "rules.lukas.yaml").exists()
+
+    # Remembering a rule directly via /api/import/categories also targets rules.yaml.
+    remembered = {
+        "owner": "Lukas",
+        "choices": [{"ids": [row["id"]], "category": categories.DENTIST, "rule": True}],
+    }
+    saved = client.post("/api/import/categories", json=remembered, headers=_headers(site))
+    assert saved.status_code == 200
+    assert not (site.folder / "rules.lukas.yaml").exists()
+    assert classification.load_rules([rules.shared])[0].category == categories.DENTIST
 
 
 def test_a_rules_file_that_cannot_be_read_is_said_and_adds_nothing(site: Site) -> None:

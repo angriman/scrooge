@@ -191,7 +191,11 @@ class Rules:
     def of(self, owner: str) -> staging.Remember:
         everyone = [pattern for patterns in self.people.values() for pattern in patterns]
         others = [p for name, patterns in self.people.items() if name != owner for p in patterns]
-        own = classification.personal_file(self.shared, owner)
+        own = (
+            self.shared
+            if len(self.people) <= 1
+            else classification.personal_file(self.shared, owner)
+        )
         return staging.Remember(self.shared, own, everyone, others)
 
 

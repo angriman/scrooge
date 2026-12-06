@@ -1522,6 +1522,8 @@ export const en = {
 	'settings.sharedRulesTitle': 'Shared rules',
 	'settings.ownRulesNote': 'For rows of {owner}’s accounts, tried before the shared rules.',
 	'settings.sharedRulesNote': 'For everybody’s rows.',
+	'settings.consolidateRulesButton': 'Move all into main rules',
+	'settings.consolidatingRules': 'Moving…',
 	'settings.dirIn': 'money in',
 	'settings.dirOut': 'money out',
 	'settings.dirBoth': 'in and out',

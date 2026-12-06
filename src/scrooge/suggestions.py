@@ -147,6 +147,8 @@ def _offer(row: store.Categorized, rules: _Rules, places: Places, owner: str) ->
     given = winner.category if winner else (rules.unmatched if row.kind in _FLOWS else "")
     if given == row.category:
         return None
-    personal = own is not None or classification.names(txn, rules.everyone)
+    personal = own is not None or (
+        len(places.people) > 1 and classification.names(txn, rules.everyone)
+    )
     file = places.own(owner) if personal else places.shared[0]
     return Suggestion(row.id, " ".join(words), match, flow, row.category, file)

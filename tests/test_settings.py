@@ -468,6 +468,172 @@ def test_move_rule_to_moves_between_shared_and_personal_files(places: settings.P
     )
 
 
+def test_rule_files_single_person_omits_missing_and_empty_personal_file(tmp_path: Path) -> None:
+    shared = tmp_path / "rules.yaml"
+    shared.write_text(SHARED, encoding="utf-8")
+    own = tmp_path / "rules.lukas.yaml"
+
+    # Empty shared list -> no files.
+    assert settings.rule_files([], [OWNER], None) == []
+
+    # Zero people -> only shared.
+    assert [f.key for f in settings.rule_files([shared], [], None)] == ["rules.yaml"]
+
+    # Single person, missing personal file -> omitted (both owner=None and owner=OWNER).
+    assert [f.key for f in settings.rule_files([shared], [OWNER], None)] == ["rules.yaml"]
+    assert [f.key for f in settings.rule_files([shared], [OWNER], OWNER)] == ["rules.yaml"]
+
+    # Single person, empty / comment-only personal file -> omitted.
+    for empty in ("", "rules:\n", "rules: []\n", "# header\nrules: null\n"):
+        own.write_text(empty, encoding="utf-8")
+        assert [f.key for f in settings.rule_files([shared], [OWNER], None)] == ["rules.yaml"]
+
+    # Single person, personal file with >= 1 rule -> included ahead of shared.
+    own.write_text(OWN, encoding="utf-8")
+    assert [(f.key, f.owner) for f in settings.rule_files([shared], [OWNER], None)] == [
+        ("rules.lukas.yaml", OWNER),
+        ("rules.yaml", None),
+    ]
+
+    # Single person, broken personal YAML -> still included so errors are reported.
+    own.write_text("rules: [\n", encoding="utf-8")
+    assert [(f.key, f.owner) for f in settings.rule_files([shared], [OWNER], None)] == [
+        ("rules.lukas.yaml", OWNER),
+        ("rules.yaml", None),
+    ]
+
+    # Multi-person (even as a generator) -> keeps missing personal files unchanged.
+    own.unlink()
+    multi = settings.rule_files([shared], (p for p in (OWNER, PARTNER)), None)
+    assert [(f.key, f.owner) for f in multi] == [
+        ("rules.lukas.yaml", OWNER),
+        ("rules.anna.yaml", PARTNER),
+        ("rules.yaml", None),
+    ]
+
+
+@pytest.mark.usefixtures("conn")
+def test_consolidate_rules_prepends_in_order_preserves_comments_and_removes_personal(
+    places: settings.Places,
+) -> None:
+    shared, own = _shared(places), _own(places)
+    own.write_text(
+        "# Personal rules\n"
+        "rules:\n"
+        "    - {match: 'Anna Meier', category: Prestiti}  # family\n"
+        "    # --- Dining\n"
+        "    - match: 'CAFE'\n"
+        "      # coffee shop\n"
+        "      category: Eating out\n",
+        encoding="utf-8",
+    )
+    moved = settings.consolidate_rules(own, shared, places.categories_file)
+    assert moved == 2
+    assert not own.exists()
+    assert shared.read_text(encoding="utf-8") == (
+        "# Rules both share.\n"
+        "rules:\n"
+        "  - {match: 'Anna Meier', category: Prestiti}  # family\n"
+        "  # --- Dining\n"
+        "  - match: 'CAFE'\n"
+        "    # coffee shop\n"
+        "    category: Eating out\n"
+        "  # --- Shops\n"
+        "  - {match: 'KONSUM', category: Groceries}  # food\n"
+        "  - {match: 'POSTA', category: Shipping}\n"
+        "  - {match: 'ACME', category: Salary, direction: in}\n"
+    )
+    _, entries = rulesfile.read(shared)
+    assert [e.match for e in entries] == ["Anna Meier", "CAFE", "KONSUM", "POSTA", "ACME"]
+
+
+def test_consolidate_rules_creates_missing_and_populates_empty_shared(tmp_path: Path) -> None:
+    own = tmp_path / "rules.lukas.yaml"
+    shared = tmp_path / "rules.yaml"
+
+    own.write_text("rules:\n  - {match: 'CAFE', category: Eating out}\n", encoding="utf-8")
+    assert settings.consolidate_rules(own, shared, None) == 1
+    assert not own.exists()
+    assert shared.read_text(encoding="utf-8") == (
+        "rules:\n  - {match: 'CAFE', category: Eating out}\n"
+    )
+
+    for empty in ("rules: []\n", "rules: null\n"):
+        shared.write_text(empty, encoding="utf-8")
+        own.write_text("rules:\n  - {match: 'CAFE', category: Eating out}\n", encoding="utf-8")
+        assert settings.consolidate_rules(own, shared, None) == 1
+        assert not own.exists()
+        assert shared.read_text(encoding="utf-8") == (
+            "rules:\n  - {match: 'CAFE', category: Eating out}\n"
+        )
+
+
+def test_consolidate_rules_refuses_invalid_inputs_and_rolls_back(tmp_path: Path) -> None:
+    shared = tmp_path / "rules.yaml"
+    own = tmp_path / "rules.lukas.yaml"
+    shared_text = "rules:\n  - {match: 'KONSUM', category: Groceries}\n"
+    shared.write_text(shared_text, encoding="utf-8")
+
+    # Same file and symlink to shared file.
+    with pytest.raises(settings.SettingsError, match="already the main rules file"):
+        settings.consolidate_rules(shared, shared, None)
+    link = tmp_path / "rules.link.yaml"
+    link.symlink_to(shared)
+    with pytest.raises(settings.SettingsError, match="already the main rules file"):
+        settings.consolidate_rules(link, shared, None)
+
+    # Missing personal file.
+    with pytest.raises(settings.SettingsError, match="has no rules to move"):
+        settings.consolidate_rules(own, shared, None)
+
+    # Comment-only / empty personal file is refused and NOT deleted.
+    comment_only = "# keep me\nrules:\n"
+    own.write_text(comment_only, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="has no rules to move"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == comment_only
+
+    # Broken personal YAML.
+    broken = "rules: [\n"
+    own.write_text(broken, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match=r"rules\.lukas\.yaml"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == broken
+
+    # Lone-dash rule refused before touching disk.
+    lone = "rules:\n  -\n    match: POSTA\n    category: Groceries\n"
+    own.write_text(lone, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="cannot be moved here"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == lone
+    assert shared.read_text(encoding="utf-8") == shared_text
+
+    # Invalid category in personal file rolls back both files byte-for-byte.
+    bad_cat = "rules:\n  - {match: 'CAFE', category: NoSuchCategory}\n"
+    own.write_text(bad_cat, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="left as they were"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == bad_cat
+    assert shared.read_text(encoding="utf-8") == shared_text
+
+    # Dangling YAML anchor defined above `rules:` rolls back both files byte-for-byte.
+    dangling = "defaults: &cat Groceries\nrules:\n  - {match: 'CAFE', category: *cat}\n"
+    own.write_text(dangling, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="left as they were"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == dangling
+    assert shared.read_text(encoding="utf-8") == shared_text
+
+    # Broken shared file rolls back cleanly.
+    valid_own = "rules:\n  - {match: 'CAFE', category: Eating out}\n"
+    own.write_text(valid_own, encoding="utf-8")
+    shared.write_text("rules: [\n", encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match=r"rules\.yaml"):
+        settings.consolidate_rules(own, shared, None)
+    assert own.read_text(encoding="utf-8") == valid_own
+    assert shared.read_text(encoding="utf-8") == "rules: [\n"
+
+
 def test_move_rule_to_moves_commented_block_rule_whole(places: settings.Places) -> None:
     shared, lukas = _shared(places), _own(places)
     shared.write_text(
