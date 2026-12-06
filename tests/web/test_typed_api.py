@@ -3,13 +3,15 @@ the end of a day where no statement says it, as `scrooge balance` and `scrooge p
 them."""
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
 from scrooge import staging
-from scrooge.models import Kind
+from scrooge.models import CashBalance, Kind
 from scrooge.storage import db
 from tests.storage.helpers import batch, certificate, certified, statement, txn
 from tests.test_networth import NOW, rate
@@ -275,3 +277,81 @@ def test_typed_only_accounts_appear_in_statements_and_disappear_when_removed(sit
     )
     after = site.client.get("/api/statements", params={"owner": "Lukas"}).json()
     assert "Kasse" not in {a["account"] for a in after["accounts"]}
+
+
+def test_swisscard_csv_is_balance_typable_while_swisscard_pdf_is_not(site: Site) -> None:
+    conn = db.connect(site.database)
+    try:
+        # Lukas imports an unreconciled Swisscard CSV (no stated balances).
+        csv_row = txn(
+            "-45.50",
+            date=date(2026, 2, 10),
+            account="Swisscard",
+            currency="CHF",
+            description="ALPENBAHN AG, BERN",
+            source_file="swisscard.csv",
+        )
+        csv_stmt = statement(
+            "swisscard",
+            [csv_row],
+            filename="swisscard.csv",
+            month=date(2026, 2, 1),
+            end=date(2026, 2, 10),
+        )
+        csv_stmt = replace(
+            csv_stmt, extraction=replace(csv_stmt.extraction, unreconciled=("Swisscard",))
+        )
+        staging.stage(
+            conn, batch(csv_stmt, owner="Lukas", month=date(2026, 2, 1), end=date(2026, 2, 10)), NOW
+        )
+        staging.commit(conn, owner="Lukas", now=NOW)
+
+        # Anna imports a reconciled Swisscard PDF invoice (stated balances).
+        pdf_row = txn(
+            "-30.00",
+            date=date(2026, 2, 12),
+            account="Swisscard",
+            currency="CHF",
+            description="FRISCHMARKT (12.02.2026)",
+            source_file="swisscard.pdf",
+        )
+        pdf_stmt = statement(
+            "swisscard",
+            [pdf_row],
+            [CashBalance("Swisscard", "CHF", Decimal(0), Decimal(-30))],
+            filename="swisscard.pdf",
+            month=date(2026, 2, 1),
+        )
+        staging.stage(conn, batch(pdf_stmt, owner="Anna", month=date(2026, 2, 1)), NOW)
+        staging.commit(conn, owner="Anna", now=NOW)
+    finally:
+        conn.close()
+
+    sent = site.client.get("/api/statements").json()
+    by_owner = {(a["owner"], a["account"]): a for a in sent["accounts"]}
+    assert by_owner["Lukas", "Swisscard"]["typable"] == "balance"
+    assert by_owner["Anna", "Swisscard"]["typable"] == "none"
+
+    status, body = _send(
+        site,
+        owner="Lukas",
+        account="Swisscard",
+        day="2026-02-10",
+        what="balance",
+        amount="-1250.50",
+        currency="CHF",
+    )
+    assert (status, body) == (200, {"symbol": None, "errors": []})
+    updated = site.client.get("/api/statements", params={"owner": "Lukas"}).json()
+    card = next(a for a in updated["accounts"] if a["account"] == "Swisscard")
+    assert card["typed"] == [
+        {
+            "account": "Swisscard",
+            "day": "2026-02-10",
+            "what": "balance",
+            "currency": "CHF",
+            "amount": "-1250.5",
+            "symbol": None,
+            "quantity": None,
+        }
+    ]

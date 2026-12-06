@@ -350,9 +350,9 @@ describe('Coverage timeframe presets', () => {
 		expect(accountDetailsSource).toContain(
 			'-my-1.5 inline-flex min-h-11 min-w-11 items-center text-brand hover:text-brand-hover sm:my-0 sm:min-h-0 sm:min-w-0'
 		);
-		expect(accountDetailsSource).toContain(
-			"t(account.typable === 'both' ? 'accounts.typedNoteBoth' : 'accounts.typedNoteBalance')"
-		);
+		expect(accountDetailsSource).toContain("'accounts.typedNoteBoth'");
+		expect(accountDetailsSource).toContain("'accounts.typedNoteCard'");
+		expect(accountDetailsSource).toContain("'accounts.typedNoteBalance'");
 		expect(accountDetailsSource).not.toContain("t('typed.note')");
 	});
 

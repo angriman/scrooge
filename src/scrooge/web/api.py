@@ -908,7 +908,9 @@ def _statements(request: Request) -> Response:
             "parts": list(one.parts),
             "sub_accounts": [row(sub) for sub in one.sub_rows],
             "typed": [wire.typed_figure(f) for f in figs],
-            "typable": typed.typable(one.line.source),
+            "typable": typed.typable(
+                one.line.source, unreconciled=any(not s.checked for s in one.statements)
+            ),
         }
 
     accounts = [row(one) for one in rows]
