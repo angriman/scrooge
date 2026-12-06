@@ -15,6 +15,7 @@
 	import Filters from '#lib/transactions/Filters.svelte';
 	import SelectionBar from '#lib/transactions/SelectionBar.svelte';
 	import Summary from '#lib/transactions/Summary.svelte';
+	import { amountDirection } from '#lib/transactions/categoryDialog.js';
 	import {
 		formatDetail,
 		parseDetail,
@@ -91,6 +92,17 @@
 	const selectedCount = $derived(session.read_only ? 0 : selection.selected.size);
 	const inSelectionMode = $derived(hasSelectable && (selectionMode || selectedCount > 0));
 	const selectionSummary = $derived(summarizeSelection(rows, selection.selected));
+	const categoriesEditable = $derived(session.rules && !session.read_only);
+	const bulkDefaultSide = $derived.by<'expenses' | 'income'>(() => {
+		let hasIn = false;
+		let hasOut = false;
+		for (const row of rows) {
+			if (!selection.selected.has(row.id)) continue;
+			if (amountDirection(row.amount) === 'in') hasIn = true;
+			else hasOut = true;
+		}
+		return hasIn && !hasOut ? 'income' : 'expenses';
+	});
 
 	let unloaded = $state<string | null>(null);
 
@@ -449,20 +461,29 @@
 	<CategoryDialog
 		row={session.read_only ? null : editingRow}
 		leaves={listed.choices.leaves}
+		groups={listed.choices.groups}
 		rules={session.rules}
+		editable={categoriesEditable}
+		token={session.token}
 		returnFocus={() => lastEditTrigger}
 		onclose={closeEdit}
 		onsave={recategorize}
+		oncategoryadded={() => void invalidate('api:transactions')}
 	/>
 
 	<BulkCategoryDialog
 		open={!session.read_only && bulkOpen && selectedCount > 0}
 		summary={selectionSummary}
 		leaves={listed.choices.leaves}
+		groups={listed.choices.groups}
+		defaultSide={bulkDefaultSide}
+		editable={categoriesEditable}
+		token={session.token}
 		returnFocus={() => bulkTrigger}
 		onclose={() => {
 			bulkOpen = false;
 		}}
 		onsave={bulkRecategorize}
+		oncategoryadded={() => void invalidate('api:transactions')}
 	/>
 {/if}

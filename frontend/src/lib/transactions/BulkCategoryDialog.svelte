@@ -1,26 +1,43 @@
 <!--
 @component
 Modal dialog to assign a category to multiple selected transactions in one atomic update.
-Reuses `CategorySelect` and notes when the selection spans multiple owners or accounts.
+Uses `CategoryPicker` and notes when the selection spans multiple owners or accounts.
 -->
 <script lang="ts">
 	import { t } from '#lib/i18n/index.svelte.js';
-	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import type { Headed } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import CategoryPicker from './CategoryPicker.svelte';
 	import type { SelectionSummary } from './selection.js';
 
 	interface Props {
 		open: boolean;
 		summary: SelectionSummary;
 		leaves: Headed[];
+		groups?: string[];
+		defaultSide?: 'expenses' | 'income';
+		editable?: boolean;
+		token?: string;
 		returnFocus?: () => HTMLElement | null | undefined;
 		onclose: () => void;
 		onsave: (category: string) => Promise<void>;
+		oncategoryadded?: (name: string) => void | Promise<void>;
 	}
 
-	let { open, summary, leaves, returnFocus, onclose, onsave }: Props = $props();
+	let {
+		open,
+		summary,
+		leaves,
+		groups,
+		defaultSide = 'expenses',
+		editable = false,
+		token = '',
+		returnFocus,
+		onclose,
+		onsave,
+		oncategoryadded
+	}: Props = $props();
 
 	let displayed = $state<SelectionSummary>({ count: 0, owners: [], accountCount: 0, items: [] });
 	let category = $state('');
@@ -80,6 +97,7 @@ Reuses `CategorySelect` and notes when the selection spans multiple owners or ac
 	dismissible={!saving}
 	{onclose}
 	{returnFocus}
+	class="sm:max-w-2xl"
 >
 	<form onsubmit={submit} class="space-y-4">
 		{#if scopeNote}
@@ -87,16 +105,25 @@ Reuses `CategorySelect` and notes when the selection spans multiple owners or ac
 		{/if}
 
 		<div class="space-y-1.5">
-			<label for="bulk-category-select" class="block text-small text-ink-secondary">
-				{t('transactions.chipCategory')}
-			</label>
-			<CategorySelect
-				id="bulk-category-select"
+			<div class="flex items-center justify-between gap-2">
+				<label for="bulk-category-search" class="block text-small text-ink-secondary">
+					{t('transactions.chipCategory')}
+				</label>
+				{#if category}
+					<span class="min-w-0 truncate text-caption font-medium text-brand">{category}</span>
+				{/if}
+			</div>
+			<CategoryPicker
+				id="bulk-category-search"
 				bind:value={category}
 				{leaves}
-				label={t('transactions.chipCategory')}
+				{groups}
+				{defaultSide}
+				{editable}
+				{token}
 				disabled={saving}
-				class="w-full"
+				resetKey={open}
+				{oncategoryadded}
 			/>
 		</div>
 

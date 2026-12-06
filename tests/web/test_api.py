@@ -953,6 +953,20 @@ def test_transactions_are_sent_newest_first_with_what_they_add_up_to(client: Tes
     assert sum(c["count"] for c in sent["by_category"]) == sent["count"]
     assert all("key" in c for c in sent["by_category"])
     assert sent["choices"]["leaves"]
+    assert {group["side"] for group in sent["choices"]["leaves"]} == {
+        "expenses",
+        "income",
+        "transfer",
+    }
+    assert sent["choices"]["groups"]
+    assert "Home" in sent["choices"]["groups"]
+    italian_choices = client.get("/api/transactions", params={"lang": "it"}).json()["choices"]
+    assert "Casa" in italian_choices["groups"]
+    assert {group["side"] for group in italian_choices["leaves"]} == {
+        "expenses",
+        "income",
+        "transfer",
+    }
     assert "expense" in sent["kinds"]
     assert {"recurring", "changeable", "category_parent", "merchant", "category_context"} <= set(
         sent["rows"][0]

@@ -385,14 +385,13 @@ describe('Transactions bulk selection UI and read-only boundary', () => {
 		expect(fullBar).toMatch(/disabled=""[^>]*>(?:<!---->|\s)*Select all loaded/);
 	});
 
-	it('wires BulkCategoryDialog with Dialog, CategorySelect, and localized multi-owner/account scope notes', () => {
+	it('wires BulkCategoryDialog with wider Dialog, CategoryPicker, and localized multi-owner/account scope notes', () => {
 		const dialogSource = readFileSync(
 			new URL('./BulkCategoryDialog.svelte', import.meta.url),
 			'utf8'
 		);
-		expect(dialogSource).toContain(
-			"import CategorySelect from '#lib/import/CategorySelect.svelte';"
-		);
+		expect(dialogSource).toContain("import CategoryPicker from './CategoryPicker.svelte';");
+		expect(dialogSource).toContain('class="sm:max-w-2xl"');
 		expect(dialogSource).toContain("import Dialog from '#lib/ui/Dialog.svelte';");
 		expect(dialogSource).toContain("t('transactions.bulkDialogTitle')");
 		expect(dialogSource).toContain("t('transactions.bulkDialogOne')");
