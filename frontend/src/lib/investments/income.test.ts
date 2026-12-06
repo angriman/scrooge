@@ -258,7 +258,7 @@ function sampleReport(overrides: Partial<PayoutsReport> = {}): PayoutsReport {
 }
 
 describe('investments Income.svelte rendering', () => {
-	it('renders the compact YoY chip, After tax meta with info trigger, default LogoBadge without uploaded logos, and Net column in English', () => {
+	it('renders the hero header with top-right range, accessible YoY and info triggers, solid chart gridlines, persistent aria-live, and Panel-wrapped holdings in English', () => {
 		setLanguage('en');
 		const { body } = render(Income, {
 			props: {
@@ -271,16 +271,29 @@ describe('investments Income.svelte rendering', () => {
 		});
 		expect(body).toContain('<h2 id="paid"');
 		expect(body).toContain('Household payouts');
+		expect(body).toMatch(
+			/<header[^>]*>[\s\S]*?<h2 id="paid"[\s\S]*?Past year · 1 Sep 2025 – 31 Aug 2026[\s\S]*?<\/header>/
+		);
 		expect(body).toContain('+28.6% YoY');
 		expect(body).toContain('bg-gain-soft text-gain');
-		expect(body).toContain('title="Compared with the same dates a year earlier"');
+		expect(body).toContain('aria-label="+28.6% YoY: Compared with the same dates a year earlier"');
+		expect(body).not.toContain('title="Compared with the same dates a year earlier"');
 		expect(body).toContain('After tax');
 		expect(body).toContain('aria-label="About investment payouts"');
-		expect(body).toContain('Past year · 1 Sep 2025 – 31 Aug 2026');
+		expect(body).toMatch(/aria-label="About investment payouts"[^>]*size-11[^>]*sm:size-7/);
 		expect(body).toContain('role="button"');
 		expect(body).toContain('data-month-hit="0"');
 		expect(body).toContain('stroke-chart-grid');
-		expect(body).toContain('overflow-hidden rounded-panel border border-line bg-panel');
+		expect(body).not.toContain('stroke-dasharray="3 3"');
+		expect(body).toContain('<p class="sr-only" role="status" aria-live="polite"></p>');
+		expect(body).toMatch(/<section[^>]*id="paying-title"[^>]*rounded-panel[^>]*bg-panel/);
+		expect(body).not.toContain('overflow-hidden rounded-panel border border-line bg-panel');
+		expect(body).toContain('[content-visibility:auto]');
+		expect(body).toContain('<span class="sr-only">Dividends: </span>');
+		expect(body).toContain('<span class="sr-only">Interest: </span>');
+		expect(body).toContain('<span class="sr-only">Tax withheld: </span>');
+		expect(body).toContain('<span class="sr-only">Net: </span>');
+		expect(body).toContain('<span class="sr-only">Last paid: </span>');
 		// Default LogoBadge is rendered even when no uploaded logos exist (#363)
 		expect(body).toContain('>AC<');
 		expect(body).toContain('Net');
@@ -289,13 +302,14 @@ describe('investments Income.svelte rendering', () => {
 		expect(body).not.toContain('on the same months a year before');
 	});
 
-	it('localizes the compact a/a chip, owner title, and info trigger in Italian', () => {
+	it('localizes the accessible a/a popover trigger, household and owner titles, and unattributed cash row copy in Italian', () => {
 		setLanguage('it');
-		const { body } = render(Income, {
+		const ownerView = render(Income, {
 			props: {
 				income: sampleReport({
 					totals: { dividends: '100.00', interest: '0.00', tax: '-30.00', net: '70.00' },
-					year_before: { dividends: '100.00', interest: '0.00', tax: '-15.00', net: '85.00' }
+					year_before: { dividends: '100.00', interest: '0.00', tax: '-15.00', net: '85.00' },
+					holdings: [ACME, CASH]
 				}),
 				logos: {},
 				range: 'Ultimo anno',
@@ -303,13 +317,61 @@ describe('investments Income.svelte rendering', () => {
 				peopleCount: 2
 			}
 		});
-		expect(body).toContain('Proventi di Anna');
-		expect(body).toContain('−17.6% a/a');
-		expect(body).toContain('bg-loss-soft text-loss');
-		expect(body).toContain('title="Rispetto alle stesse date un anno prima"');
-		expect(body).toContain('Al netto delle ritenute');
-		expect(body).toContain('aria-label="Informazioni sui proventi da investimenti"');
-		expect(body).not.toContain('rispetto agli stessi mesi dell’anno scorso');
+		expect(ownerView.body).toContain('Proventi di Anna');
+		expect(ownerView.body).toContain('−17.6% a/a');
+		expect(ownerView.body).toContain('bg-loss-soft text-loss');
+		expect(ownerView.body).toContain(
+			'aria-label="−17.6% a/a: Rispetto alle stesse date un anno prima"'
+		);
+		expect(ownerView.body).not.toContain('title="Rispetto alle stesse date un anno prima"');
+		expect(ownerView.body).toContain('Al netto delle ritenute');
+		expect(ownerView.body).toContain('aria-label="Informazioni sui proventi da investimenti"');
+		expect(ownerView.body).toMatch(
+			/Liquidità<\/span>[\s\S]*?<span aria-hidden="true">·<\/span>[\s\S]*?<span class="truncate">pagamenti non associati<\/span>/
+		);
+		expect(ownerView.body).not.toContain('rispetto agli stessi mesi dell’anno scorso');
+
+		const householdView = render(Income, {
+			props: {
+				income: sampleReport(),
+				logos: {},
+				range: 'Ultimo anno',
+				owner: null,
+				peopleCount: 2
+			}
+		});
+		expect(householdView.body).toContain('Proventi familiari');
+		expect(householdView.body).not.toContain('Proventi del nucleo');
+	});
+
+	it('separates holding metadata cleanly for unattributed cash rows and omits leading dots when asset and key match', () => {
+		setLanguage('en');
+		const bareHolding: PayingHolding = {
+			...ACME,
+			key: 'MISC',
+			name: 'MISC',
+			symbol: null,
+			type: null,
+			account: null,
+			tax: '0.00'
+		};
+		const { body } = render(Income, {
+			props: {
+				income: sampleReport({ holdings: [CASH, bareHolding] }),
+				logos: {},
+				range: 'Past year',
+				owner: null
+			}
+		});
+		expect(body).toMatch(
+			/Cash<\/span>[\s\S]*?<span aria-hidden="true">·<\/span>[\s\S]*?<span class="truncate">unattributed payments<\/span>/
+		);
+		expect(body).not.toContain('payments that name nothing');
+		// Bare row with no asset, no secondary meta, and no tax renders last-paid date directly with no separator dot.
+		const clean = body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(clean).toMatch(
+			/>MISC<\/span>\s*<span class="block text-caption text-ink-muted sm:hidden">last 15 Jun 2026<\/span>/
+		);
 	});
 
 	it('renders a neutral 0.0% YoY chip on flat payouts and omits the chip when year_before is null', () => {
@@ -339,7 +401,7 @@ describe('investments Income.svelte rendering', () => {
 		expect(noPrior.body).not.toContain('YoY');
 	});
 
-	it('omits the chart SVG and uses singular copy on an empty 1-month range', () => {
+	it('omits the chart SVG, currency actions, and holdings list on an empty 1-month range inside the Panel', () => {
 		setLanguage('en');
 		const { body } = render(Income, {
 			props: {
@@ -355,6 +417,9 @@ describe('investments Income.svelte rendering', () => {
 			}
 		});
 		expect(body).toContain('Nothing was paid this month.');
+		expect(body).toMatch(/<section[^>]*id="paying-title"[^>]*rounded-panel[^>]*bg-panel/);
+		expect(body).not.toContain('Amounts in');
+		expect(body).not.toContain('<ul');
 		expect(body).not.toContain('role="img"');
 		expect(body).not.toContain('data-month-hit');
 	});

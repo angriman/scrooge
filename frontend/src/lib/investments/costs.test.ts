@@ -168,7 +168,7 @@ describe('what investing costs', () => {
 		);
 	});
 
-	it('renders the All years scope badge, Panel info trigger, currency symbol note, debit interest column, and mobile tax share', () => {
+	it('renders the concise currency note, All years scope badge, overflow-x-auto table wrapper, nowrap year cells, debit interest column, and mobile tax share', () => {
 		setLanguage('en');
 		const report: CostsReport = {
 			currency: 'EUR',
@@ -196,13 +196,35 @@ describe('what investing costs', () => {
 			]
 		};
 		const { body } = render(Costs, { props: { costs: report, owner: null } });
-		expect(body).toContain('in €: commissions, tax withheld, and debit interest');
+		expect(body).toContain('Amounts in €');
+		expect(body).not.toContain('What investing cost each year');
 		expect(body).toContain('All years');
 		expect(body).toContain('aria-label="About investment costs"');
+		expect(body).toMatch(/<div[^>]*overflow-x-auto[^>]*>\s*<table/);
+		expect(body).toMatch(/<th scope="row"[^>]*whitespace-nowrap[^>]*>[\s\S]*?2026[\s\S]*?so far/);
+		expect(body).toMatch(/<th scope="row"[^>]*whitespace-nowrap[^>]*>[\s\S]*?All years/);
 		expect(body).toContain('Interest');
 		expect(body).toContain('9.5% of gross');
 		expect(body).toContain('title="Exact: 37.65 €"');
 		expect(body).toContain('commissions 13 €, tax withheld 15 €, interest charged 9 €');
 		expect(body).toContain('decoration-line-strong');
+
+		setLanguage('it');
+		try {
+			const itRender = render(Costs, { props: { costs: report, owner: null } });
+			expect(itRender.body).toContain('Importi in €');
+			expect(itRender.body).toContain('Tutti gli anni');
+			expect(itRender.body).toContain('9.5% sul lordo');
+			expect(itRender.body).toMatch(/<div[^>]*overflow-x-auto[^>]*>\s*<table/);
+		} finally {
+			setLanguage('en');
+		}
+
+		const unavailableRender = render(Costs, {
+			props: { costs: null, unavailable: 'offline', owner: null }
+		});
+		expect(unavailableRender.body).toContain('offline');
+		expect(unavailableRender.body).not.toContain('Amounts in');
+		expect(unavailableRender.body).not.toContain('All years');
 	});
 });

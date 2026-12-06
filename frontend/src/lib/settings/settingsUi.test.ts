@@ -90,16 +90,35 @@ describe('Settings UX architecture invariants', () => {
 		expect(read('routes/settings/benchmarks/+page.svelte')).toContain('<SettingsList as="ol">');
 	});
 
-	it('clarifies browser-local vs scrooge.yaml persistence scopes on Appearance and Currencies', () => {
-		for (const file of [
-			'routes/settings/appearance/+page.svelte',
-			'routes/settings/currencies/+page.svelte'
-		]) {
-			const content = read(file);
-			expect(content, file).toContain('SettingsRow');
-			expect(content, file).toContain('settings.scopeBrowser');
-			expect(content, file).toContain('settings.scopeConfig');
-		}
+	it('clarifies browser-local vs scrooge.yaml persistence scopes on Currencies', () => {
+		const content = read('routes/settings/currencies/+page.svelte');
+		expect(content).toContain('SettingsRow');
+		expect(content).toContain('settings.scopeBrowser');
+		expect(content).toContain('settings.scopeConfig');
+	});
+
+	it('uses accessible RadioGroup swatches, focus-preserving saves, and clean card grammar on Appearance', () => {
+		const appearance = read('routes/settings/appearance/+page.svelte');
+		expect(appearance).toContain('RadioGroup.Root');
+		expect(appearance).toContain('RadioGroup.Item');
+		expect(appearance).toContain('SettingsList');
+		expect(appearance).toContain('SettingsRow');
+		expect(appearance).toContain('Button');
+		expect(appearance).toContain('role="group"');
+		expect(appearance).toContain('aria-labelledby="palette-presets-label"');
+		expect(appearance).toContain('motion-reduce:transform-none');
+		expect(appearance).toContain('motion-reduce:transition-none');
+		expect(appearance).toContain('bg-brand-soft');
+		expect(appearance).not.toContain('bg-brand-soft/40');
+		expect(appearance).not.toContain('opacity-80');
+		expect(appearance).not.toMatch(/disabled=\{[^}]*saving/);
+		expect(appearance).not.toContain('settings.scopeBrowser');
+		expect(appearance).not.toContain('settings.scopeConfig');
+		expect(appearance).not.toContain('settings.preferencesReadOnlyHint');
+
+		const row = read('lib/settings/SettingsRow.svelte');
+		expect(row).toContain('max-w-full min-w-0');
+		expect(row).not.toContain('ml-auto flex shrink-0');
 	});
 
 	it('unifies regex pattern testing via PatternTest in both Rules and People', () => {

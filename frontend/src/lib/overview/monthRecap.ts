@@ -25,6 +25,11 @@ export function hasArrivedAccounts(recap: Pick<MonthRecap, 'arrived'>): boolean 
 	return approximate(recap.arrived) !== 0;
 }
 
+/** Whether the Spending `vs usual` column compares against multiple usual months (YTD > 1 month). */
+export function useYtdVsUsualHint(recap: Pick<MonthRecap, 'ytd' | 'months'>): boolean {
+	return recap.ytd && recap.months > 1;
+}
+
 /**
  * Build the savings-rate popover payload for `MonthSection`.
  * Returns `null` when the period's savings rate is not defined (e.g. income below floor).

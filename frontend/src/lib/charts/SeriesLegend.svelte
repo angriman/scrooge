@@ -108,7 +108,7 @@ or restores all when already isolated, and a "Show all" control resets any activ
 						: undefined}
 					onblur={onhover ? () => onhover(null) : undefined}
 					class={cn(
-						'flex items-center gap-2 rounded-control px-2 py-1 text-small transition-[opacity,background-color] duration-150 select-none hover:bg-sunken motion-reduce:transition-none dark:hover:bg-raised',
+						'flex min-h-11 items-center gap-2 rounded-control px-2 py-1 text-small transition-[opacity,background-color] duration-150 select-none hover:bg-sunken motion-reduce:transition-none sm:min-h-0 dark:hover:bg-raised',
 						!shown && 'opacity-45',
 						isDimmed && 'opacity-50',
 						isHighlighted &&
@@ -158,7 +158,7 @@ or restores all when already isolated, and a "Show all" control resets any activ
 				<button
 					type="button"
 					onclick={() => interaction.reset()}
-					class="flex items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover"
+					class="flex min-h-11 items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover sm:min-h-0"
 				>
 					{t('overview.showAll')}
 				</button>

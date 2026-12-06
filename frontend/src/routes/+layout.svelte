@@ -110,6 +110,7 @@
 			...ours(item.path)
 		}))
 	);
+	const importNav = $derived(ours('/import'));
 	let showProgress = $state(false);
 	$effect(() => {
 		if (!navigating.to) {
@@ -150,13 +151,13 @@
 			></div>
 		{/if}
 		<div
-			class="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-13 md:gap-6"
+			class="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 md:h-13 md:gap-6"
 		>
 			<div class="flex min-w-0 items-center gap-6">
 				<a
 					href={ours('/').href}
 					translate="no"
-					class="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-title font-semibold tracking-tight text-ink transition-colors hover:text-ink/90 md:min-h-0"
+					class="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-title font-semibold tracking-tight text-ink transition-colors hover:text-ink/90 motion-reduce:transition-none md:min-h-0"
 				>
 					<span class="size-2.5 rounded-[3px] bg-brand" aria-hidden="true"></span>
 					scrooge
@@ -168,7 +169,7 @@
 							href={item.href}
 							aria-current={item.current ? 'page' : undefined}
 							class={cn(
-								'relative flex h-13 items-center gap-1.5 px-2.5 text-body whitespace-nowrap transition-colors',
+								'relative flex h-13 items-center gap-1.5 px-2.5 text-body whitespace-nowrap transition-colors motion-reduce:transition-none',
 								item.current
 									? 'font-medium text-ink after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-brand'
 									: 'text-ink-secondary hover:text-ink'
@@ -181,7 +182,7 @@
 				</nav>
 			</div>
 
-			<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+			<div class="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
 				{#if showOwnerPicker}
 					<div class="hidden md:block">
 						<Segmented
@@ -192,13 +193,13 @@
 							onchange={(chosen) => show(here(), { owner: chosen || null })}
 						/>
 					</div>
-					<div class="md:hidden">
+					<div class="min-w-0 md:hidden">
 						<Choice
 							label={t('nav.whoseFigures')}
 							value={ownerLabel}
 							options={peopleLabels}
 							onchange={chooseOwnerByLabel}
-							class="h-11 px-2.5 text-small"
+							class="h-11 max-w-[min(7rem,100%)] px-2.5 text-small"
 						/>
 					</div>
 				{/if}
@@ -208,13 +209,14 @@
 						value={currency}
 						options={data.session.currencies}
 						onchange={(chosen) => show(here(), { currency: chosen })}
+						class="hidden shrink-0 sm:inline-flex"
 					/>
 					<Choice
 						label={t('nav.language')}
 						value={getLanguage().toUpperCase()}
 						options={data.session.languages.map((lang) => lang.toUpperCase())}
 						onchange={chooseLanguage}
-						class="hidden sm:inline-flex"
+						class="hidden shrink-0 sm:inline-flex"
 					/>
 				{/if}
 				<a
@@ -223,7 +225,7 @@
 					title={t('nav.settingsTitle')}
 					aria-current={onSettings ? 'page' : undefined}
 					class={cn(
-						'inline-flex size-11 items-center justify-center rounded-control transition-colors sm:size-8',
+						'inline-flex size-11 shrink-0 items-center justify-center rounded-control transition-colors motion-reduce:transition-none sm:size-8',
 						onSettings
 							? 'bg-brand-soft text-brand'
 							: 'text-ink-secondary hover:bg-sunken hover:text-ink'
@@ -233,22 +235,28 @@
 				</a>
 				{#if !data.session.read_only}
 					<a
-						href={ours('/import').href}
+						href={importNav.href}
 						aria-label={t('nav.importLabel')}
-						class="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-small font-medium text-on-brand transition-colors hover:bg-brand-hover sm:h-8 sm:min-w-0"
+						aria-current={importNav.current ? 'page' : undefined}
+						class={cn(
+							'inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-control px-3 text-small font-medium transition-colors motion-reduce:transition-none sm:h-8 sm:min-w-0',
+							importNav.current
+								? 'bg-brand-soft text-brand ring-1 ring-brand/40 ring-inset'
+								: 'bg-brand text-on-brand hover:bg-brand-hover'
+						)}
 					>
 						<Upload class="size-4" aria-hidden="true" />
 						<span class="hidden sm:inline">{t('nav.import')}</span>
 					</a>
 				{/if}
 				{#if data.session.signing}
-					<form method="post" action="/logout" class="inline-flex">
+					<form method="post" action="/logout" class="inline-flex shrink-0">
 						<input type="hidden" name="token" value={data.session.token} />
 						<button
 							type="submit"
 							aria-label={t('nav.signOut')}
 							title={t('nav.signOut')}
-							class="inline-flex size-11 items-center justify-center rounded-control text-ink-secondary transition-colors hover:bg-sunken hover:text-ink sm:size-8"
+							class="inline-flex size-11 items-center justify-center rounded-control text-ink-secondary transition-colors hover:bg-sunken hover:text-ink motion-reduce:transition-none sm:size-8"
 						>
 							<LogOut class="size-4" aria-hidden="true" />
 						</button>
@@ -285,7 +293,7 @@
 				href={item.href}
 				aria-current={item.current ? 'page' : undefined}
 				class={cn(
-					'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] leading-tight transition-colors',
+					'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[10px] leading-tight transition-colors motion-reduce:transition-none',
 					item.current
 						? 'font-medium text-brand before:absolute before:top-0 before:inset-x-3 before:h-0.5 before:rounded-full before:bg-brand'
 						: 'text-ink-muted hover:text-ink'

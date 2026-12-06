@@ -247,11 +247,14 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(incomeHtml).toContain('RSU');
 		expect(incomeHtml).toContain('3×');
 		expect(incomeHtml).toContain('1×');
-		expect(incomeHtml).toContain('Monthly average over the selected period');
-		expect(incomeHtml).toContain(
+		expect(incomeHtml).toContain('aria-label="Per month"');
+		expect(incomeHtml).toContain('aria-label="vs usual"');
+		expect(incomeHtml).toContain('aria-label="YoY"');
+		expect(incomeHtml).not.toContain('Monthly average over the selected period');
+		expect(incomeHtml).not.toContain(
 			'Compared with the usual month (median of the 12 preceding months)'
 		);
-		expect(incomeHtml).toContain('Compared with the same dates a year earlier');
+		expect(incomeHtml).not.toContain('Compared with the same dates a year earlier');
 		expect(incomeHtml).not.toContain('Per month is the monthly average over the selected period');
 
 		const spendingEn = render(Spending, {
@@ -281,6 +284,9 @@ describe('Income.svelte & Spending.svelte contract', () => {
 			}
 		}).body;
 		expect(spendingIt).toContain('Principali beneficiari');
-		expect(spendingIt).toContain('Media mensile nel periodo selezionato');
+		expect(spendingIt).toContain('aria-label="Al mese"');
+		expect(spendingIt).toContain('aria-label="vs abituale"');
+		expect(spendingIt).toContain('aria-label="a/a"');
+		expect(spendingIt).not.toContain('Media mensile nel periodo selezionato');
 	});
 });
