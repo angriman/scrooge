@@ -17,7 +17,7 @@ what paid the most first, opening its transactions.
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day, month as formatMonth } from '#lib/format/date.js';
 	import { approximate, currencySymbol, money, shortTick } from '#lib/format/number.js';
-	import LogoBadge from '#lib/holdings/LogoBadge.svelte';
+	import Logo from '#lib/holdings/Logo.svelte';
 	import { assetOfInstrumentType } from '#lib/holdings/logos.js';
 	import { payingName } from '#lib/holdings/names.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -635,18 +635,7 @@ what paid the most first, opening its transactions.
 						)}
 					>
 						<span class="flex min-w-0 items-center gap-3">
-							{#if logo}
-								<img
-									src={logo}
-									alt=""
-									width="28"
-									height="28"
-									loading="lazy"
-									class="size-7 shrink-0 rounded-control border border-line bg-panel object-contain p-0.5 dark:border-0 dark:bg-ink"
-								/>
-							{:else}
-								<LogoBadge symbol={holding.symbol ?? holding.key} name={title} {asset} />
-							{/if}
+							<Logo src={logo} symbol={holding.symbol ?? holding.key} name={title} {asset} />
 							<span class="min-w-0">
 								<span class="block truncate font-medium text-ink">{title}</span>
 								{#if hasDesktopMeta || hasTax}
