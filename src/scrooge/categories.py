@@ -621,6 +621,50 @@ def move(path: Path, name: str, group: str) -> None:
         _write(path, moved, income, transfer)
 
 
+def rename_group(path: Path, old: str, new: str) -> None:
+    """Call the editable expense group of key `old` `new` in `path`, keeping its place and
+    leaves untouched."""
+    with yamlfiles.LOCK:
+        expenses, income, transfer = _read(path)
+        old_key = key(old)
+        if old_key in SYSTEM_GROUPS:
+            return
+        renamed = {
+            (new if key(group) == old_key else group): leaves for group, leaves in expenses.items()
+        }
+        _write(path, renamed, income, transfer)
+
+
+def merge_group(path: Path, source: str, target: str) -> None:
+    """Append the leaves of editable expense group `source` onto expense group `target`
+    (deduplicating by key) and drop `source` from `path`."""
+    with yamlfiles.LOCK:
+        expenses, income, transfer = _read(path)
+        source_key, target_key = key(source), key(target)
+        if source_key == target_key or source_key in SYSTEM_GROUPS:
+            return
+        src_name = next((group for group in expenses if key(group) == source_key), None)
+        if src_name is None:
+            return
+        src_leaves = expenses[src_name]
+        merged: dict[str, list[str]] = {
+            group: list(leaves) for group, leaves in expenses.items() if group != src_name
+        }
+        if src_leaves:
+            dest_name = next(
+                (group for group in merged if key(group) == target_key),
+                LABELS_EN.get(target_key, target),
+            )
+            dest = merged.setdefault(dest_name, [])
+            seen = {key(leaf) for leaf in dest}
+            for leaf in src_leaves:
+                leaf_key = key(leaf)
+                if leaf_key not in seen:
+                    dest.append(leaf)
+                    seen.add(leaf_key)
+        _write(path, merged, income, transfer)
+
+
 def _without(expenses: dict[str, list[str]], name: str) -> dict[str, list[str]]:
     """The groups without the leaf of key `name`; a group it leaves empty is left out."""
     kept = {group: [n for n in leaves if key(n) != name] for group, leaves in expenses.items()}

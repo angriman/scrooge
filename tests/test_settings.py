@@ -1144,6 +1144,141 @@ def test_edit_category_rolls_back_db_and_yaml_when_rules_fail(
     assert list((places.database.parent / "backups").iterdir()) == []
 
 
+def test_rename_group_updates_yaml_and_db_atomically_and_permits_own_leaf_name(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    staging.add_category(
+        conn,
+        places.categories_file,
+        name="Loans",
+        side="expenses",
+        group="Debts",
+        allow_new_group=True,
+    )
+    # Renaming a seeded group (including via Italian label) keeps leaf names and rules intact.
+    assert settings.rename_group(conn, places, name="Casa", to="Housing", now=NOW) == 3
+    assert len(list((places.database.parent / "backups").iterdir())) == 1
+    assert _shared(places).read_text(encoding="utf-8") == SHARED
+    assert _own(places).read_text(encoding="utf-8") == OWN
+    loaded = categories.load(places.categories_file)
+    assert categories.Extra("Rent", "expenses", "Housing") in loaded
+    assert categories.GROUP_HOME not in categories.groups(loaded)
+    assert ("housing", "Housing") in {
+        (row["key"], row["name"])
+        for row in conn.execute(
+            "SELECT key, name FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
+        )
+    }
+
+    # Renaming a group to match one of its own leaves (self-named group model) is allowed.
+    assert settings.rename_group(conn, places, name="Debts", to="Loans", now=NOW) == 1
+    assert settings.rename_group(conn, places, name="Gifts", to="Donations", now=NOW) == 2
+    assert categories.Extra("Loans", "expenses", "Loans") in categories.load(places.categories_file)
+    assert categories.Extra("Gifts", "expenses", "Donations") in categories.load(
+        places.categories_file
+    )
+
+    # Renaming a group whose leaf is configured as `unmatched` succeeds (leaf key is unchanged).
+    kept = dataclasses.replace(places, unmatched="Prestiti")
+    assert settings.rename_group(conn, kept, name="Prestiti", to="Borrowing", now=NOW) == 1
+    assert categories.Extra("Prestiti", "expenses", "Borrowing") in categories.load(
+        kept.categories_file
+    )
+
+
+def test_rename_group_initializes_missing_categories_yaml_and_rolls_back_on_error(
+    conn: sqlite3.Connection, places: settings.Places, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    places.categories_file.unlink()
+
+    def boom(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(categories, "rename_group", boom)
+    with pytest.raises(OSError, match="disk full"):
+        settings.rename_group(conn, places, name="Home", to="Housing", now=NOW)
+    assert not places.categories_file.exists()
+    assert list((places.database.parent / "backups").iterdir()) == []
+    assert conn.execute(
+        "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = 'home'"
+    ).fetchone()
+
+    monkeypatch.undo()
+    assert settings.rename_group(conn, places, name="Home", to="Housing", now=NOW) == 3
+    assert places.categories_file.exists()
+    assert categories.Extra("Rent", "expenses", "Housing") in categories.load(
+        places.categories_file
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "to", "problem"),
+    [
+        ("Banking", "Banks", "is built in"),
+        ("Investments", "Investing", "is built in"),
+        ("Banca e broker", "Banks", "is built in"),
+        ("Investimenti", "Investing", "is built in"),
+        ("Unknown", "Other", "no expense group 'Unknown'"),
+        ("Home", "   ", "needs a name"),
+        ("Home", "---", "needs a name"),
+        ("Home", "Casa", "already has that name"),
+        ("Home", "  home  ", "already has that name"),
+        ("Home", "Food", "already a group 'Food': merge into it instead"),
+        ("Home", "Groceries", "already a category 'Groceries'"),
+        ("Home", "Salary", "already a category 'Salary'"),
+        ("Home", "Own transfer", "already a category 'Own transfer'"),
+        ("Home", "Interest charged", "already a category 'Interest charged'"),
+    ],
+)
+def test_rename_group_refuses_invalid_targets(
+    conn: sqlite3.Connection, places: settings.Places, name: str, to: str, problem: str
+) -> None:
+    with pytest.raises(settings.SettingsError, match=problem):
+        settings.rename_group(conn, places, name=name, to=to, now=NOW)
+
+
+def test_merge_group_moves_leaves_including_into_system_groups_and_refuses_invalid(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    # Merging Clothing into Shopping moves its leaf and drops Clothing; rules stay intact.
+    assert settings.merge_group(conn, places, name="Clothing", into="Shopping", now=NOW) == 1
+    loaded = categories.load(places.categories_file)
+    assert categories.GROUP_CLOTHING not in categories.groups(loaded)
+    assert categories.Extra("Clothes", "expenses", "Shopping") in loaded
+    assert _shared(places).read_text(encoding="utf-8") == SHARED
+
+    # Merging an editable group (even one holding `unmatched`) into Banking succeeds.
+    kept = dataclasses.replace(places, unmatched="Prestiti")
+    assert settings.merge_group(conn, kept, name="Prestiti", into="Banking", now=NOW) == 1
+    loaded_bank = categories.load(kept.categories_file)
+    assert "prestiti" not in categories.groups(loaded_bank)
+    assert categories.Extra("Prestiti", "expenses", "Banking") in loaded_bank
+    # Transactions carrying Prestiti now report Banking as their category_parent.
+    rows = query.run(conn, query.Filter(category="prestiti")).rows
+    assert rows
+    assert all(row.category_parent == categories.GROUP_BANKING for row in rows)
+    # Built-in leaves in Banking remain built-in.
+    listed = {
+        (item.key, item.side): item
+        for item in settings.listed_categories(conn, kept.categories_file)
+    }
+    assert listed[categories.FEES, "expenses"].built_in is True
+    assert listed["prestiti", "expenses"].built_in is False
+    assert listed["prestiti", "expenses"].parent == "Banking"
+
+    for bad_name, bad_into, problem in (
+        ("Banking", "Home", "is built in"),
+        ("Investments", "Home", "is built in"),
+        ("Banca e broker", "Home", "is built in"),
+        ("Missing", "Home", "no expense group 'Missing'"),
+        ("Home", "Missing", "no expense group 'Missing'"),
+        ("Home", "Home", "merged into another one"),
+        ("Home", "Casa", "merged into another one"),
+    ):
+        with pytest.raises(settings.SettingsError, match=problem):
+            settings.merge_group(conn, places, name=bad_name, into=bad_into, now=NOW)
+
+
 def test_a_move_past_a_rule_changed_since_is_refused(places: settings.Places) -> None:
     with pytest.raises(settings.SettingsError, match=r"rule 2 of rules\.yaml changed since"):
         settings.move_rule(_seen(places, 1), 1, "an older digest", None)

@@ -1336,6 +1336,8 @@ export interface SettingsCategories {
 	categories: ListedCategory[];
 	/** What a new expense category can go under. */
 	groups: string[];
+	/** Built-in expense groups that cannot be renamed or merged away. */
+	system_groups?: string[];
 	/** What the config gives rows no rule matches: it is not renamed, merged away or removed. */
 	unmatched: string | null;
 	editable: boolean;

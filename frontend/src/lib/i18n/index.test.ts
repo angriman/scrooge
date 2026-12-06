@@ -617,6 +617,28 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Settings expense group editing and quick-add copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.editGroupTitle')).toBe('Edit group');
+		expect(t('settings.editGroupAria', { name: 'Home' })).toBe('Edit group Home');
+		expect(t('settings.quickAddCategoryAria', { section: 'Home' })).toBe('Add category to Home');
+		expect(t('settings.groupNameLabel')).toBe('Group name');
+		expect(t('settings.mergeGroupSectionTitle')).toBe('Merge group into…');
+		expect(t('settings.groupAutoRemoveNote')).toContain('removes the group automatically');
+
+		setLanguage('it');
+		expect(t('settings.editGroupTitle')).toBe('Modifica gruppo');
+		expect(t('settings.editGroupAria', { name: 'Casa' })).toBe('Modifica gruppo Casa');
+		expect(t('settings.quickAddCategoryAria', { section: 'Casa' })).toBe(
+			'Aggiungi categoria in Casa'
+		);
+		expect(t('settings.groupNameLabel')).toBe('Nome gruppo');
+		expect(t('settings.mergeGroupSectionTitle')).toBe('Unisci gruppo in…');
+		expect(t('settings.groupAutoRemoveNote')).toContain('rimosso automaticamente');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

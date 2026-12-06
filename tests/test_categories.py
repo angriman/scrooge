@@ -375,3 +375,58 @@ def test_a_rule_naming_a_category_by_its_italian_name_gives_the_english_one(
     rules = tmp_path / "rules.yaml"
     rules.write_text("rules:\n  - match: KONSUM\n    category: Spesa\n", encoding="utf-8")
     assert load_rules([rules])[0].category == categories.GROCERIES
+
+
+def test_rename_group_and_merge_group_preserve_order_comments_and_leaves(tmp_path: Path) -> None:
+    path = tmp_path / "categories.yaml"
+    path.write_text(HEADER, encoding="utf-8")
+    categories.add(path, Extra("Vet", "expenses", "Pets"))
+    categories.add(path, Extra("Pet food", "expenses", "Pets"))
+
+    # Renaming a group preserves its order, leading comments, and untouched leaf names
+    # (including self-named groups like Eating out).
+    categories.rename_group(path, categories.GROUP_HOME, "Housing")
+    categories.rename_group(path, categories.GROUP_EATING_OUT, "Dining")
+    # System groups are ignored.
+    categories.rename_group(path, categories.GROUP_BANKING, "Banks")
+
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(HEADER + "categories:\n  expenses:\n")
+    loaded = categories.load(path)
+    groups = categories.groups(loaded)
+    assert groups[0] == "housing"
+    assert categories.GROUP_HOME not in groups
+    assert Extra("Rent", "expenses", "Housing") in loaded
+    assert Extra("Eating out", "expenses", "Dining") in loaded
+    assert categories.GROUP_BANKING in groups
+
+    # Merging appends leaves onto target, drops source, and deduplicates by key.
+    categories.add(path, Extra("Clothes", "expenses", "Shopping"))
+    categories.merge_group(path, categories.GROUP_CLOTHING, categories.GROUP_SHOPPING)
+    loaded_after = categories.load(path)
+    assert categories.GROUP_CLOTHING not in categories.groups(loaded_after)
+    shopping_leaves = [e.name for e in loaded_after if e.group_key == categories.GROUP_SHOPPING]
+    assert shopping_leaves == ["Electronics", "Other shopping", "Clothes"]
+
+    # Merging into Banking when absent from YAML creates the canonical English "Banking" key.
+    categories.merge_group(path, "Pets", categories.LABELS_IT[categories.GROUP_BANKING])
+    loaded_bank = categories.load(path)
+    assert "pets" not in categories.groups(loaded_bank)
+    assert Extra("Vet", "expenses", "Banking") in loaded_bank
+    assert Extra("Pet food", "expenses", "Banking") in loaded_bank
+
+    # Merging an empty source group into Investments drops source without writing an empty entry.
+    path.write_text(
+        HEADER + "categories:\n  expenses:\n    Empty: []\n    Food: [Groceries]\n"
+        "  income: []\n  transfer: []\n",
+        encoding="utf-8",
+    )
+    categories.merge_group(path, "Empty", categories.GROUP_INVESTMENTS)
+    cleaned = path.read_text(encoding="utf-8")
+    assert "Empty" not in cleaned
+    assert "Investments" not in cleaned
+    # No-ops: system source, self-merge, unknown source.
+    categories.merge_group(path, categories.GROUP_BANKING, categories.GROUP_FOOD)
+    categories.merge_group(path, categories.GROUP_FOOD, categories.GROUP_FOOD)
+    categories.merge_group(path, "Missing", categories.GROUP_FOOD)
+    assert path.read_text(encoding="utf-8") == cleaned

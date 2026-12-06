@@ -2012,6 +2012,79 @@ def remove_category(conn: sqlite3.Connection, places: Places, *, name: str) -> N
             categories.drop(places.categories_file, name)
 
 
+def _editable_group(
+    places: Places, name: str
+) -> tuple[str, tuple[categories.Extra, ...], categories.Taxonomy, categories.Labels]:
+    """Resolve `name` to an editable expense group key, refusing built-in and missing groups."""
+    extras = categories.load(places.categories_file)
+    tax = categories.taxonomy(extras)
+    label = categories.Labels.of(extras)
+    group_key = categories.key(name)
+    if group_key in categories.SYSTEM_GROUPS:
+        msg = f"{label(group_key)} is built in: it cannot be renamed or merged"
+        raise SettingsError(msg)
+    if group_key not in tax.expenses:
+        msg = f"there is no expense group {name!r}"
+        raise SettingsError(msg)
+    return group_key, extras, tax, label
+
+
+def rename_group(
+    conn: sqlite3.Connection, places: Places, *, name: str, to: str, now: datetime
+) -> int:
+    """Rename the editable expense group `name` to `to` in `categories.yaml` and SQLite,
+    leaving its leaf categories and rules untouched. Returns how many categories sit under it."""
+    with yamlfiles.LOCK:
+        group_key, extras, tax, label = _editable_group(places, name)
+        cleaned = " ".join(to.split())
+        new_key = categories.key(cleaned)
+        if not new_key:
+            msg = "a group needs a name, with a letter or a digit"
+            raise SettingsError(msg)
+        if new_key == group_key:
+            msg = f"{label(group_key)} already has that name"
+            raise SettingsError(msg)
+        if new_key in tax.expenses:
+            msg = f"there is already a group {label(new_key)!r}: merge into it instead"
+            raise SettingsError(msg)
+        own_leaves = set(tax.expenses[group_key])
+        all_leaves = {*categories.names(extras), categories.INTEREST_CHARGED}
+        if new_key in all_leaves and new_key not in own_leaves:
+            msg = f"there is already a category {label(new_key)!r}: choose another group name"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            count = taxonomy.rename_group(conn, group_key, cleaned)
+            categories.rename_group(places.categories_file, group_key, cleaned)
+            return count
+
+        return _with_copy(conn, places, now, act)
+
+
+def merge_group(
+    conn: sqlite3.Connection, places: Places, *, name: str, into: str, now: datetime
+) -> int:
+    """Move every leaf category of editable expense group `name` under expense group `into`
+    (which may be a system group like Banking or Investments) and remove `name`. Returns how
+    many leaf categories moved."""
+    with yamlfiles.LOCK:
+        source_key, _, tax, _ = _editable_group(places, name)
+        target_key = categories.key(into)
+        if target_key not in tax.expenses:
+            msg = f"there is no expense group {into!r}"
+            raise SettingsError(msg)
+        if source_key == target_key:
+            msg = "a group is merged into another one"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            moved = taxonomy.merge_group(conn, source_key, target_key)
+            categories.merge_group(places.categories_file, source_key, target_key)
+            return moved
+
+        return _with_copy(conn, places, now, act)
+
+
 def listed_people(
     conn: sqlite3.Connection,
     counterparties: Mapping[str, Sequence[re.Pattern[str] | str]] | None = None,
