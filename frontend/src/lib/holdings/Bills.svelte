@@ -9,8 +9,10 @@ repayment, the money that comes back first.
 	import { day, dayOfYear, daysBetween } from '#lib/format/date.js';
 	import { approximate, currencySymbol, money, short, signed, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { direction } from '#lib/investments/performance.js';
 	import type { Rung } from '#lib/types.js';
 	import Panel from '#lib/ui/Panel.svelte';
+	import { cn } from '#lib/ui/cn.js';
 
 	interface Props {
 		ladder: Rung[];
@@ -47,6 +49,12 @@ repayment, the money that comes back first.
 				: rung.days === 0
 					? t('bills.today')
 					: t('bills.inDays', { days: rung.days });
+
+	const interestTone = (interest: Rung['interest']) => {
+		if (interest === null) return 'text-ink-muted';
+		const way = direction(interest, 2);
+		return way === 'up' ? 'text-gain' : way === 'down' ? 'text-loss' : 'text-ink-secondary';
+	};
 </script>
 
 <Panel title={t('bills.title')}>
@@ -83,34 +91,49 @@ repayment, the money that comes back first.
 		</div>
 	{/if}
 
-	<table class="mt-4 w-full text-small">
-		<thead class="text-caption text-ink-muted">
-			<tr>
-				<th class="pb-2 text-left font-normal">{t('bills.colRepaid')}</th>
-				<th class="pb-2 text-right font-normal">{t('bills.colFace')}</th>
-				<th class="pb-2 text-right font-normal">{t('bills.colWorthToday')}</th>
-				<th class="pb-2 text-right font-normal">{t('investments.interest')}</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each ladder as rung, index (index)}
-				<tr class="border-t border-line">
-					<td class="py-2">
-						{rung.maturity ? day(rung.maturity) : t('bills.noMaturity')}
-						<span class="block text-caption text-ink-muted">
-							{when(rung)} · {rung.account}{#if people}, {rung.owner}{/if}
-						</span>
-					</td>
-					<td class="py-2 text-right tabular-nums">
-						{money(rung.face, 0)}
-						<span class="text-caption text-ink-muted">{currencySymbol(rung.currency)}</span>
-					</td>
-					<td class="py-2 text-right tabular-nums">{money(rung.value_native)}</td>
-					<td class="py-2 text-right tabular-nums text-gain">
-						{rung.interest === null ? '–' : signed(rung.interest)}
-					</td>
+	<div class="mt-4 overflow-x-auto">
+		<table class="w-full text-small">
+			<thead class="text-caption text-ink-muted">
+				<tr>
+					<th scope="col" class="pb-2 text-left font-normal">{t('bills.colRepaid')}</th>
+					<th scope="col" class="pb-2 pl-3 text-right font-normal whitespace-nowrap"
+						>{t('bills.colFace')}</th
+					>
+					<th scope="col" class="pb-2 pl-3 text-right font-normal whitespace-nowrap"
+						>{t('bills.colWorthToday')}</th
+					>
+					<th scope="col" class="pb-2 pl-3 text-right font-normal whitespace-nowrap"
+						>{t('investments.interest')}</th
+					>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each ladder as rung, index (index)}
+					<tr class="border-t border-line">
+						<td class="py-2">
+							{rung.maturity ? day(rung.maturity) : t('bills.noMaturity')}
+							<span class="block text-caption text-ink-muted">
+								{when(rung)} · {rung.account}{#if people}, {rung.owner}{/if}
+							</span>
+						</td>
+						<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
+							{money(rung.face, 0)}
+							<span class="text-caption text-ink-muted">{currencySymbol(rung.currency)}</span>
+						</td>
+						<td class="py-2 pl-3 text-right whitespace-nowrap tabular-nums"
+							>{money(rung.value_native)}</td
+						>
+						<td
+							class={cn(
+								'py-2 pl-3 text-right whitespace-nowrap tabular-nums',
+								interestTone(rung.interest)
+							)}
+						>
+							{rung.interest === null ? '–' : signed(rung.interest)}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 </Panel>

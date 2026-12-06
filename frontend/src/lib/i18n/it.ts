@@ -133,8 +133,8 @@ export const it: Messages = {
 	'notices.differOne': '1 saldo differisce da quanto indicato negli estratti.',
 	'notices.differMany': '{count} saldi differiscono da quanto indicato negli estratti.',
 	'notices.reviewThem': 'Verifica',
-	'notices.missingCostOne': 'A 1 posizione manca il prezzo di carico.',
-	'notices.missingCostMany': 'A {count} posizioni manca il prezzo di carico.',
+	'notices.missingCostOne': 'A 1 posizione manca il costo di carico.',
+	'notices.missingCostMany': 'A {count} posizioni manca il costo di carico.',
 	'notices.setCostBasis': 'Imposta costo di carico',
 	'notices.uncategorisedFallback': 'Non classificato',
 	'notices.uncategorisedOne': '1 movimento è ancora in {category}.',
@@ -517,7 +517,7 @@ export const it: Messages = {
 		'Le tue posizioni appariranno qui dopo la conferma di un estratto.',
 	'investments.noSecuritiesHeading': 'Nessun titolo',
 	'investments.noSecuritiesBody':
-		'Azioni, ETF, fondi, titoli e opzioni appariranno qui dopo la conferma di un estratto che li contiene.',
+		'Azioni, ETF, fondi, buoni e opzioni appariranno qui dopo la conferma di un estratto che li contiene.',
 	'investments.securitiesTitle': 'Titoli',
 	'investments.ownerSecuritiesTitle': 'Titoli di {owner}',
 	'investments.householdSecuritiesTitle': 'Titoli familiari',
@@ -790,7 +790,7 @@ export const it: Messages = {
 	'holdings.missingCostTitle':
 		'Impossibile ricavare il costo dai movimenti; esclusa da guadagno e rendimento finché non viene impostato.',
 	'holdings.manualCostBadge': 'Costo manuale',
-	'holdings.manualCostTitle': 'Prezzo di carico inserito manualmente.',
+	'holdings.manualCostTitle': 'Costo di carico inserito manualmente.',
 	'holdings.missingCostRowHint': 'Costo di carico mancante — esclusa da guadagno e rendimento',
 	'holdings.missingCostBannerOne':
 		'1 posizione non ha un costo di carico ed è esclusa da guadagno e rendimento totali.',

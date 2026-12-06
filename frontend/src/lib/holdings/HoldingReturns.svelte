@@ -60,11 +60,13 @@ a note under the table tells the two apart.
 		<table class="w-full text-small" aria-labelledby={titleId}>
 			<thead class="text-caption text-ink-muted">
 				<tr>
-					<th class="sticky left-0 bg-panel pb-2 text-left font-normal"
+					<th scope="col" class="sticky left-0 bg-panel pb-2 text-left font-normal"
 						><span class="sr-only">{t('holdings.overSr')}</span></th
 					>
 					{#each columns as column (column.label)}
-						<th class="pb-2 pl-3 text-right font-normal whitespace-nowrap">{column.label}</th>
+						<th scope="col" class="pb-2 pl-3 text-right font-normal whitespace-nowrap"
+							>{column.label}</th
+						>
 					{/each}
 				</tr>
 			</thead>

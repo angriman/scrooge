@@ -18,6 +18,7 @@ much one of them weighs. A tile chosen opens that holding in the list.
 	import type { HeldInstrument } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import { holdingName, mapLabel } from './names.js';
+	import { tileReturnTone } from './returns.js';
 
 	interface Props {
 		holdings: HeldInstrument[];
@@ -69,13 +70,13 @@ much one of them weighs. A tile chosen opens that holding in the list.
 			onclick={() => onchoose(holding)}
 			aria-label={tileLabel}
 			title={tileLabel}
-			class="absolute flex flex-col justify-start overflow-hidden rounded-control border-t-2 text-left transition-[filter] hover:brightness-95 focus-visible:z-10 dark:hover:brightness-125"
+			class="absolute flex flex-col justify-start overflow-hidden rounded-control border-t-2 text-left transition-shadow motion-reduce:transition-none hover:ring-1 hover:ring-line-strong hover:ring-inset focus-visible:z-10"
 			style:left="{tile.x}px"
 			style:top="{tile.y}px"
 			style:width="{tile.w}px"
 			style:height="{tile.h}px"
 			style:border-top-color={color}
-			style:background-color="color-mix(in srgb, {color} 22%, var(--surface-panel))"
+			style:background-color="color-mix(in srgb, {color} 10%, var(--surface-panel))"
 		>
 			{#if tile.w >= 44 && tile.h >= 28}
 				<span class="block px-2 pt-1.5">
@@ -92,7 +93,7 @@ much one of them weighs. A tile chosen opens that holding in the list.
 							<span
 								class={cn(
 									'block text-caption tabular-nums',
-									holding.return_percent.startsWith('-') ? 'text-loss' : 'text-gain'
+									tileReturnTone(holding.return_percent)
 								)}
 							>
 								{signedPercent(holding.return_percent)}

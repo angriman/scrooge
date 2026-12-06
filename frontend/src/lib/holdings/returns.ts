@@ -4,7 +4,7 @@
 // when it is held in several. And the order the list can be sorted in.
 
 import { day } from '#lib/format/date.js';
-import { approximate, difference, percentOf, sum } from '#lib/format/number.js';
+import { approximate, difference, percentOf, signedPercent, sum } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import type {
 	Amount,
@@ -17,6 +17,15 @@ import type {
 /** Fixed-width desktop grid shared by the column header bar and every holding row:
  * holding · share · value · gain/return · chevron. */
 export const HOLDINGS_GRID = 'sm:grid-cols-[minmax(0,1fr)_9rem_7.5rem_10rem_auto]';
+
+/** Text colour role for a treemap tile’s return percentage: neutral for values that round to
+ * `0.0%` (including `-0.01%`), matching `Performance.svelte`. */
+export function tileReturnTone(value: Amount | null): string {
+	if (value === null) return 'text-ink-secondary';
+	const written = signedPercent(value);
+	if (written === '+0.0%') return 'text-ink-secondary';
+	return written.startsWith('+') ? 'text-gain' : 'text-loss';
+}
 
 /** Unique key for one held instrument across currency and asset class. */
 export function holdingKey(holding: Pick<HeldInstrument, 'symbol' | 'currency' | 'asset'>): string {

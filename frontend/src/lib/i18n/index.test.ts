@@ -243,6 +243,10 @@ describe('i18n', () => {
 		expect(t('debt.trailing12mBadge')).toBe('media 12m');
 		expect(t('costs.colInterest')).toBe('Interessi');
 		expect(t('costs.interestChargedLower')).toBe('interessi passivi');
+		expect(t('investments.noSecuritiesBody')).toContain('buoni e opzioni');
+		expect(t('notices.missingCostOne')).toContain('costo di carico');
+		expect(t('notices.missingCostMany', { count: 2 })).toContain('costo di carico');
+		expect(t('holdings.manualCostTitle')).toContain('Costo di carico');
 
 		setLanguage('en');
 	});

@@ -21,7 +21,14 @@ with a segmented toggle between:
 	import { netWorthChartLabel, placeHoverReadout } from '#lib/charts/netWorth.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day, daysBetween } from '#lib/format/date.js';
-	import { currencySymbol, shortSigned, signedPercent, sum } from '#lib/format/number.js';
+	import {
+		currencySymbol,
+		money,
+		shortSigned,
+		signed,
+		signedPercent,
+		sum
+	} from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
@@ -49,6 +56,7 @@ with a segmented toggle between:
 		type Range
 	} from './performance.js';
 	import {
+		attributionOverlayColors,
 		clampTop,
 		contributionAt,
 		isDefaultSelection,
@@ -190,11 +198,12 @@ with a segmented toggle between:
 		return [];
 	});
 	const attrSliceReturns = $derived(new Map(attrSlices.map((slice) => [slice.key, slice.returns])));
+	const attrOverlayColors = $derived(attributionOverlayColors(baselines, attrColors));
 	const attrOverlays = $derived(
 		baselines.map((baseline, index) => ({
 			key: baseline.key,
 			label: baselineLabel(baseline.key),
-			color: benchmarkColor(index),
+			color: attrOverlayColors.get(baseline.key) ?? benchmarkColor(index),
 			values: baseline.values,
 			returns: baseline.returns
 		}))
@@ -277,9 +286,9 @@ with a segmented toggle between:
 		width,
 		height,
 		top: 12,
-		right: 12,
+		right: 64,
 		bottom: 26,
-		left: width < 480 ? 48 : 56
+		left: 12
 	});
 	const twrDrawn = $derived(mode === 'twr' ? twrPlot(series, frame) : null);
 	const absDrawn = $derived(mode === 'absolute' ? absolutePlot(series, frame) : null);
@@ -441,16 +450,16 @@ with a segmented toggle between:
 				}
 			}
 			parts.push(
-				`${t('investments.worthLegend')} ${active.value} ${unit}`,
-				`${t('overview.gain')} ${cumulativeGain(active)} ${unit}`
+				`${t('investments.worthLegend')} ${money(active.value, 0)} ${unit}`,
+				`${t('overview.gain')} ${signed(cumulativeGain(active), 0)} ${unit}`
 			);
 			return parts.filter(Boolean).join(', ');
 		}
 		return [
 			day(active.day),
-			`${t('investments.portfolioValueLegend')} ${active.value} ${unit}`,
-			`${t('investments.netInvestedLegend')} ${active.invested} ${unit}`,
-			`${t('overview.gain')} ${cumulativeGain(active)} ${unit}`
+			`${t('investments.portfolioValueLegend')} ${money(active.value, 0)} ${unit}`,
+			`${t('investments.netInvestedLegend')} ${money(active.invested, 0)} ${unit}`,
+			`${t('overview.gain')} ${signed(cumulativeGain(active), 0)} ${unit}`
 		].join(', ');
 	});
 	const hasToolbarContent = $derived(
@@ -483,74 +492,79 @@ with a segmented toggle between:
 		value={activeValue}
 		{currency}
 		places={0}
-		live
 		busy={loading}
 		amount={deltaAmount}
 		percent={deltaPercent}
-		suffix={deltaSuffix}
 		emptyText={deltaEmptyText}
 		asideText={whenText}
 		fixedHeight
 		class="px-5 pt-5"
 	>
 		{#snippet deltaExtra()}
-			{#if showTwrInfo}
-				<Popover.Root bind:open={twrInfoOpen}>
-					<Popover.Trigger
-						aria-label={t('investments.twrInfoAria')}
-						title={t('investments.twrInfoAria')}
-						class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:size-6"
-					>
-						<Info class="size-3.5" aria-hidden="true" />
-					</Popover.Trigger>
-					<Popover.Portal>
-						<Popover.Content
-							sideOffset={6}
-							align="start"
-							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
-						>
-							<div class="grid gap-1.5 text-caption text-ink-secondary">
-								<p>
-									{t('investments.twrChartNote', {
-										weekly: weekly ? t('investments.weeklyNote') : ''
-									})}
-								</p>
-								{#if baselines.length > 0}
-									<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
-								{/if}
-								{#if sinceNote}
-									<p>{sinceNote}</p>
-								{/if}
-								{#if totals}
-									<dl class="mt-1 grid gap-1 border-t border-line pt-2 tabular-nums">
-										<div class="flex items-baseline justify-between gap-4">
-											<dt class="text-ink-muted">{t('investments.atTheStart')}</dt>
-											<dd class="font-medium text-ink">
-												<Amount value={totals.start} {currency} places={0} />
-											</dd>
-										</div>
-										<div class="flex items-baseline justify-between gap-4">
-											<dt class="text-ink-muted">{t('investments.netFlows')}</dt>
-											<dd class="font-medium text-ink">
-												<Amount value={totals.net_flows} {currency} places={0} sign />
-											</dd>
-										</div>
-										{#if totals.mwr != null}
-											<div class="flex items-baseline justify-between gap-4">
-												<dt class="text-ink-muted" title={mwrPer(totals)}>
-													{t('investments.colMwr')}
-												</dt>
-												<dd class={cn('font-medium', tone(totals.mwr, 1))} title={mwrPer(totals)}>
-													{signedPercent(totals.mwr)}
-												</dd>
-											</div>
+			{#if deltaSuffix || showTwrInfo}
+				<span class="inline-flex max-w-full items-center text-small text-ink-muted">
+					{#if deltaSuffix}
+						<span class="min-w-0">{deltaAmount === null ? `· ${deltaSuffix}` : deltaSuffix}</span>
+					{/if}
+					{#if showTwrInfo}
+						<Popover.Root bind:open={twrInfoOpen}>
+							<Popover.Trigger
+								aria-label={t('investments.twrInfoAria')}
+								title={t('investments.twrInfoAria')}
+								class="-my-2 -mr-3 -ml-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors motion-reduce:transition-none hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:mr-0 sm:ml-1 sm:size-6"
+							>
+								<Info class="size-3.5" aria-hidden="true" />
+							</Popover.Trigger>
+							<Popover.Portal>
+								<Popover.Content
+									sideOffset={6}
+									align="start"
+									class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 shadow-float"
+								>
+									<div class="grid gap-1.5 text-caption text-ink-secondary">
+										<p>
+											{t('investments.twrChartNote', {
+												weekly: weekly ? t('investments.weeklyNote') : ''
+											})}
+										</p>
+										{#if baselines.length > 0}
+											<p>{t('investments.benchmarkPriceNote', { currency: unit })}</p>
 										{/if}
-									</dl>
-								{/if}
-							</div>
-						</Popover.Content>
-					</Popover.Portal>
-				</Popover.Root>
+										{#if sinceNote}
+											<p>{sinceNote}</p>
+										{/if}
+										{#if totals}
+											<dl class="mt-1 grid gap-1 border-t border-line pt-2 tabular-nums">
+												<div class="flex items-baseline justify-between gap-4">
+													<dt class="text-ink-muted">{t('investments.atTheStart')}</dt>
+													<dd class="font-medium text-ink">
+														<Amount value={totals.start} {currency} places={0} />
+													</dd>
+												</div>
+												<div class="flex items-baseline justify-between gap-4">
+													<dt class="text-ink-muted">{t('investments.netFlows')}</dt>
+													<dd class="font-medium text-ink">
+														<Amount value={totals.net_flows} {currency} places={0} sign />
+													</dd>
+												</div>
+												{#if totals.mwr != null}
+													<div class="flex items-baseline justify-between gap-4">
+														<dt class="text-ink-muted">
+															{t('investments.colMwr')} ({mwrPer(totals)})
+														</dt>
+														<dd class={cn('font-medium', tone(totals.mwr, 1))}>
+															{signedPercent(totals.mwr)}
+														</dd>
+													</div>
+												{/if}
+											</dl>
+										{/if}
+									</div>
+								</Popover.Content>
+							</Popover.Portal>
+						</Popover.Root>
+					{/if}
+				</span>
 			{/if}
 		{/snippet}
 	</HeroHeader>
@@ -589,7 +603,10 @@ with a segmented toggle between:
 		</div>
 	</div>
 
-	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+	<div
+		aria-busy={loading}
+		class={cn('transition-opacity motion-reduce:transition-none', loading && 'opacity-60')}
+	>
 		<!-- Contextual secondary toolbar: renders only when populated -->
 		{#if hasToolbarContent}
 			<div class="mt-3 flex flex-col gap-1.5 border-t border-line px-5 pt-3" data-hero-toolbar>
@@ -626,7 +643,7 @@ with a segmented toggle between:
 							{#if token}
 								<button
 									type="button"
-									class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+									class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover disabled:opacity-50 sm:my-0 sm:min-h-0"
 									disabled={fetching}
 									onclick={fetchPrices}
 								>
@@ -658,7 +675,7 @@ with a segmented toggle between:
 							</span>
 							<button
 								type="button"
-								class="font-medium text-brand hover:text-brand-hover"
+								class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 								onclick={() => onmode('twr')}
 							>
 								{t('investments.switchToTwr')}
@@ -679,7 +696,7 @@ with a segmented toggle between:
 									<Popover.Trigger
 										aria-label={t('investments.perfNotesAria')}
 										title={t('investments.perfNotesAria')}
-										class="inline-flex size-11 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors hover:border-line-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:size-7"
+										class="inline-flex size-11 items-center justify-center rounded-control border border-line bg-sunken text-ink-secondary transition-colors motion-reduce:transition-none hover:border-line-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:size-7"
 									>
 										<Info class="size-3.5" aria-hidden="true" />
 									</Popover.Trigger>
@@ -724,7 +741,7 @@ with a segmented toggle between:
 															topOpen = false;
 														}}
 														class={cn(
-															'min-h-11 rounded-control text-small font-medium tabular-nums transition-colors sm:min-h-7',
+															'min-h-11 rounded-control text-small font-medium tabular-nums transition-colors motion-reduce:transition-none sm:min-h-7',
 															top === preset
 																? 'bg-brand text-on-brand'
 																: 'bg-sunken text-ink-secondary hover:text-ink'
@@ -788,7 +805,7 @@ with a segmented toggle between:
 							{#if token}
 								<button
 									type="button"
-									class="font-medium text-brand hover:text-brand-hover disabled:opacity-50"
+									class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover disabled:opacity-50 sm:my-0 sm:min-h-0"
 									disabled={fetching}
 									onclick={fetchPrices}
 								>
@@ -810,7 +827,12 @@ with a segmented toggle between:
 
 		<!-- Open-canvas graph area matching Overview's NetWorthCard proportions -->
 		<div class="mt-4 px-3 sm:px-5">
-			<div class="h-[clamp(220px,38vh,360px)]" data-chart-box>
+			<div
+				class="h-[clamp(220px,38vh,360px)]"
+				data-chart-box
+				bind:clientWidth={width}
+				bind:clientHeight={chartHeight}
+			>
 				{#if !totals}
 					<div class="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
 						{#if !hasIncludedAccounts}
@@ -821,7 +843,7 @@ with a segmented toggle between:
 								<button
 									type="button"
 									onclick={() => onaccounts(null)}
-									class="mt-1 rounded-control bg-brand px-3 py-1.5 text-small font-medium text-on-brand hover:bg-brand-hover"
+									class="mt-1 inline-flex min-h-11 items-center rounded-control bg-brand px-3 py-1.5 text-small font-medium text-on-brand hover:bg-brand-hover sm:min-h-0"
 								>
 									{t('investments.perfUseDefaultAccounts')}
 								</button>
@@ -835,7 +857,7 @@ with a segmented toggle between:
 								<button
 									type="button"
 									onclick={() => onrange('all')}
-									class="mt-2 inline-flex h-11 items-center rounded-control border border-line bg-sunken px-3 text-small font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
+									class="mt-2 inline-flex h-11 items-center rounded-control border border-line bg-sunken px-3 text-small font-medium text-ink transition-colors motion-reduce:transition-none hover:border-line-strong hover:bg-raised sm:h-8"
 								>
 									{t('range.all')}
 								</button>
@@ -851,18 +873,14 @@ with a segmented toggle between:
 							</p>
 							<button
 								type="button"
-								class="mt-2 inline-flex items-center rounded-control border border-line bg-raised px-3 py-1.5 text-small font-medium text-brand transition-colors hover:border-line-strong hover:text-brand-hover"
+								class="mt-2 inline-flex min-h-11 items-center rounded-control border border-line bg-raised px-3 py-1.5 text-small font-medium text-brand transition-colors motion-reduce:transition-none hover:border-line-strong hover:text-brand-hover sm:min-h-0"
 								onclick={() => onmode('absolute')}
 							>
 								{t('investments.switchToAbsolute')}
 							</button>
 						</div>
 					{:else}
-						<div
-							class="relative h-full w-full"
-							bind:clientWidth={width}
-							bind:clientHeight={chartHeight}
-						>
+						<div class="relative h-full w-full">
 							<svg
 								viewBox="0 0 {width} {height}"
 								class="block h-full w-full touch-pan-y select-none rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
@@ -879,7 +897,7 @@ with a segmented toggle between:
 								onkeydown={handleKey}
 								onblur={() => (pointed = null)}
 							>
-								<!-- Horizontal gridlines & left % Y-axis ticks -->
+								<!-- Horizontal gridlines & right % Y-axis ticks -->
 								{#each twrDrawn.returnTicks as tick (tick)}
 									<line
 										x1={frame.left}
@@ -889,7 +907,7 @@ with a segmented toggle between:
 										class="stroke-chart-grid"
 									/>
 									<text
-										x={frame.left - 8}
+										x={width - 8}
 										y={twrDrawn.yReturn(tick) + 4}
 										text-anchor="end"
 										class="fill-ink-muted text-caption"
@@ -1035,15 +1053,9 @@ with a segmented toggle between:
 								</div>
 							{/if}
 						</div>
-
-						<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
 					{/if}
 				{:else if mode === 'absolute' && absDrawn}
-					<div
-						class="relative h-full w-full"
-						bind:clientWidth={width}
-						bind:clientHeight={chartHeight}
-					>
+					<div class="relative h-full w-full">
 						<svg
 							viewBox="0 0 {width} {height}"
 							class="block h-full w-full touch-pan-y select-none rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
@@ -1060,7 +1072,7 @@ with a segmented toggle between:
 							onkeydown={handleKey}
 							onblur={() => (pointed = null)}
 						>
-							<!-- Horizontal gridlines & left currency Y-axis ticks -->
+							<!-- Horizontal gridlines & right currency Y-axis ticks -->
 							{#each absDrawn.valueTicks as tick (tick)}
 								<line
 									x1={frame.left}
@@ -1070,7 +1082,7 @@ with a segmented toggle between:
 									class="stroke-chart-grid"
 								/>
 								<text
-									x={frame.left - 8}
+									x={width - 8}
 									y={absDrawn.yValue(tick) + 4}
 									text-anchor="end"
 									class="fill-ink-muted text-caption"
@@ -1196,8 +1208,6 @@ with a segmented toggle between:
 							</div>
 						{/if}
 					</div>
-
-					<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
 				{:else if mode === 'attribution' && attrSeries.total.length >= 2}
 					<PerformanceChart
 						series={attrSeries}
@@ -1223,6 +1233,9 @@ with a segmented toggle between:
 					</div>
 				{/if}
 			</div>
+			{#if mode !== 'attribution'}
+				<p class="sr-only" aria-live="polite">{liveAnnouncement}</p>
+			{/if}
 		</div>
 
 		<!-- Edge-to-edge legend footer matching Overview's NetWorthCard -->
@@ -1291,7 +1304,8 @@ with a segmented toggle between:
 									<li class="flex items-center gap-1.5 py-1">
 										<span
 											class="h-0 w-3.5 shrink-0 border-t-[1.75px] border-dashed"
-											style:border-color={benchmarkColor(index)}
+											style:border-color={attrOverlayColors.get(baseline.key) ??
+												benchmarkColor(index)}
 											aria-hidden="true"
 										></span>
 										<span
