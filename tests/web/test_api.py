@@ -1090,6 +1090,190 @@ def test_a_change_that_cannot_be_made_says_why(writable: TestClient) -> None:
     assert garbled.status_code == 400
 
 
+def _bulk_household(tmp_path: Path) -> TestClient:
+    """Two owners with committed changeable (expense, income, transfer) and non-changeable rows."""
+    path = tmp_path / "bulk.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        account(
+            "migros",
+            "Migros",
+            "CHF",
+            "1000",
+            spent("-45", day(3), description="HOTEL"),
+            spent("15", day(4), kind=Kind.INCOME, category=categories.SALARY, description="REFUND"),
+            spent("-300", day(5), kind=Kind.INTERNAL, category="", description="CARD DEBIT"),
+        ),
+        owner=OWNER,
+    )
+    close(
+        conn,
+        account(
+            "migros",
+            "Migros",
+            "CHF",
+            "500",
+            spent("-60", day(6), description="TRAIN"),
+            spent(
+                "-200",
+                day(7),
+                kind=Kind.TRANSFER,
+                category=categories.OWN_TRANSFER,
+                description="SAVINGS",
+            ),
+        ),
+        owner=PARTNER,
+    )
+    conn.close()
+    return TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+
+
+def test_bulk_category_edit_updates_multiple_owners_and_mixed_signs_atomically(
+    tmp_path: Path,
+) -> None:
+    bulk = _bulk_household(tmp_path)
+    token = {"X-Token": bulk.get("/api/session").json()["token"]}
+    rows: list[dict[str, object]] = bulk.get("/api/transactions").json()["rows"]
+    lukas_expense = next(r for r in rows if r["owner"] == OWNER and r["description"] == "HOTEL")
+    lukas_income = next(r for r in rows if r["owner"] == OWNER and r["description"] == "REFUND")
+    anna_expense = next(r for r in rows if r["owner"] == PARTNER and r["description"] == "TRAIN")
+    anna_transfer = next(r for r in rows if r["owner"] == PARTNER and r["description"] == "SAVINGS")
+
+    # Bulk-assign single-side expense category across owners & mixed signs (deduping duplicates).
+    sent = {
+        "items": [
+            {"owner": OWNER, "id": lukas_expense["id"]},
+            {"owner": OWNER, "id": lukas_income["id"]},
+            {"owner": PARTNER, "id": anna_expense["id"]},
+            {"owner": PARTNER, "id": anna_expense["id"]},
+        ],
+        "category": categories.GIFTS,
+    }
+    res = bulk.post("/api/transactions/category", json=sent, headers=token)
+    assert res.status_code == 200
+    assert res.json() == {"changed": 3, "errors": []}
+
+    updated = {r["id"]: r for r in bulk.get("/api/transactions").json()["rows"]}
+    assert updated[lukas_expense["id"]]["category"] == "Gifts"
+    assert updated[lukas_expense["id"]]["kind"] == "expense"
+    assert updated[lukas_income["id"]]["category"] == "Gifts"
+    assert updated[lukas_income["id"]]["kind"] == "income"
+    assert updated[anna_expense["id"]]["category"] == "Gifts"
+
+    # Dual-side category ("Fees") resolves per row sign, and transfer converts kind atomically.
+    dual = bulk.post(
+        "/api/transactions/category",
+        json={
+            "items": [
+                {"owner": OWNER, "id": lukas_expense["id"]},
+                {"owner": OWNER, "id": lukas_income["id"]},
+            ],
+            "category": categories.FEES,
+        },
+        headers=token,
+    )
+    assert dual.status_code == 200
+    assert dual.json() == {"changed": 2, "errors": []}
+
+    to_transfer = bulk.post(
+        "/api/transactions/category",
+        json={
+            "items": [
+                {"owner": OWNER, "id": lukas_expense["id"]},
+                {"owner": PARTNER, "id": anna_expense["id"]},
+            ],
+            "category": categories.OWN_TRANSFER,
+        },
+        headers=token,
+    )
+    assert to_transfer.status_code == 200
+    after_transfer = {r["id"]: r for r in bulk.get("/api/transactions").json()["rows"]}
+    assert after_transfer[lukas_expense["id"]]["kind"] == "transfer"
+    assert after_transfer[anna_expense["id"]]["kind"] == "transfer"
+
+    back_to_expense = bulk.post(
+        "/api/transactions/category",
+        json={
+            "items": [{"owner": PARTNER, "id": anna_transfer["id"]}],
+            "category": categories.GROCERIES,
+        },
+        headers=token,
+    )
+    assert back_to_expense.status_code == 200
+    after_back = {r["id"]: r for r in bulk.get("/api/transactions").json()["rows"]}
+    assert after_back[anna_transfer["id"]]["kind"] == "expense"
+    assert after_back[anna_transfer["id"]]["category"] == "Groceries"
+
+
+def test_bulk_category_edit_rolls_back_on_non_changeable_or_wrong_owner_and_validates_items(
+    tmp_path: Path,
+) -> None:
+    bulk = _bulk_household(tmp_path)
+    token = {"X-Token": bulk.get("/api/session").json()["token"]}
+    rows: list[dict[str, object]] = bulk.get("/api/transactions").json()["rows"]
+    lukas_row = next(r for r in rows if r["owner"] == OWNER and r["description"] == "HOTEL")
+    anna_row = next(r for r in rows if r["owner"] == PARTNER and r["description"] == "TRAIN")
+    non_changeable = next(r for r in rows if not r["changeable"])
+
+    before_cat = lukas_row["category"]
+    # Non-changeable row in batch -> 409 and zero partial writes.
+    bad_kind = bulk.post(
+        "/api/transactions/category",
+        json={
+            "items": [
+                {"owner": OWNER, "id": lukas_row["id"]},
+                {"owner": non_changeable["owner"], "id": non_changeable["id"]},
+            ],
+            "category": categories.RENT,
+        },
+        headers=token,
+    )
+    assert bad_kind.status_code == 409
+    assert bad_kind.json()["changed"] == 0
+    after = {r["id"]: r for r in bulk.get("/api/transactions").json()["rows"]}
+    assert after[lukas_row["id"]]["category"] == before_cat
+
+    # Mismatched owner on second item -> 409 and zero partial writes.
+    wrong_owner = bulk.post(
+        "/api/transactions/category",
+        json={
+            "items": [
+                {"owner": OWNER, "id": lukas_row["id"]},
+                {"owner": OWNER, "id": anna_row["id"]},
+            ],
+            "category": categories.RENT,
+        },
+        headers=token,
+    )
+    assert wrong_owner.status_code == 409
+    assert wrong_owner.json()["changed"] == 0
+    after = {r["id"]: r for r in bulk.get("/api/transactions").json()["rows"]}
+    assert after[lukas_row["id"]]["category"] == before_cat
+
+    # Malformed or conflicting payloads -> 400.
+    bad_payloads: list[dict[str, object]] = [
+        {"items": [], "category": categories.RENT},
+        {"items": "not-a-list", "category": categories.RENT},
+        {"items": ["not-a-dict"], "category": categories.RENT},
+        {"items": [{"owner": "", "id": lukas_row["id"]}], "category": categories.RENT},
+        {"items": [{"owner": OWNER, "id": "   "}], "category": categories.RENT},
+        {"items": [{"owner": 123, "id": lukas_row["id"]}], "category": categories.RENT},
+        {
+            "owner": OWNER,
+            "ids": [lukas_row["id"]],
+            "items": [{"owner": OWNER, "id": lukas_row["id"]}],
+            "category": categories.RENT,
+        },
+        {"owner": OWNER, "ids": "not-a-list", "category": categories.RENT},
+    ]
+    for payload in bad_payloads:
+        res = bulk.post("/api/transactions/category", json=payload, headers=token)
+        assert res.status_code == 400, payload
+        assert res.json()["errors"]
+
+
 def test_a_copy_refuses_every_change(database: Path) -> None:
     copy = TestClient(webapp.create_app(database, read_only=True), base_url=SITE)
     session = copy.get("/api/session").json()

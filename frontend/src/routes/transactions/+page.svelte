@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Download from '@lucide/svelte/icons/download';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -6,11 +7,13 @@
 	import { todayIso } from '#lib/format/date.js';
 	import { money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import BulkCategoryDialog from '#lib/transactions/BulkCategoryDialog.svelte';
 	import CategoryDialog from '#lib/transactions/CategoryDialog.svelte';
 	import Context from '#lib/transactions/Context.svelte';
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
 	import Days from '#lib/transactions/Days.svelte';
 	import Filters from '#lib/transactions/Filters.svelte';
+	import SelectionBar from '#lib/transactions/SelectionBar.svelte';
 	import Summary from '#lib/transactions/Summary.svelte';
 	import {
 		formatDetail,
@@ -19,9 +22,20 @@
 		type DetailSide
 	} from '#lib/transactions/detail.js';
 	import { FIELDS, filtered } from '#lib/transactions/filter.js';
+	import {
+		EMPTY_SELECTION,
+		pruneSelection,
+		selectAllLoaded,
+		selectableIds,
+		summarizeSelection,
+		toggleDaySelection,
+		toggleRowSelection,
+		type SelectionState
+	} from '#lib/transactions/selection.js';
 	import type { KnownMerchants, Transaction, Transactions } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import { detailOf, here, pick, setDetail, withQuery } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
@@ -51,13 +65,27 @@
 	let more = $state<Transaction[]>([]);
 	let fetching = $state(false);
 	let shownFor = '';
+	let selection = $state<SelectionState>(EMPTY_SELECTION);
+	let selectionMode = $state(false);
+	let bulkOpen = $state(false);
+	let bulkNotice = $state<string | null>(null);
+	let bulkTrigger = $state<HTMLButtonElement | null>(null);
 	$effect.pre(() => {
 		if (filterKey !== shownFor) {
 			shownFor = filterKey;
 			more = [];
+			selection = EMPTY_SELECTION;
+			selectionMode = false;
+			bulkOpen = false;
+			bulkNotice = null;
 		}
 	});
 	const rows = $derived([...listed.rows, ...more]);
+	const selectableOrder = $derived(session.read_only ? [] : selectableIds(rows));
+	const hasSelectable = $derived(selectableOrder.length > 0);
+	const selectedCount = $derived(session.read_only ? 0 : selection.selected.size);
+	const inSelectionMode = $derived(hasSelectable && (selectionMode || selectedCount > 0));
+	const selectionSummary = $derived(summarizeSelection(rows, selection.selected));
 
 	let unloaded = $state<string | null>(null);
 
@@ -133,12 +161,7 @@
 		void setDetail('detail', null);
 	}
 
-	async function recategorize(row: Transaction, category: string, remember: boolean) {
-		await post(
-			'/api/transactions/category',
-			{ owner: row.owner, ids: [row.id], category, remember },
-			session.token
-		);
+	async function refreshTransactions() {
 		// A row may now fall out of the filter, which moves every page after it: the rows shown
 		// after the first page are fetched again, as many as there were.
 		const shown = more.length;
@@ -146,6 +169,64 @@
 		detailRevision += 1;
 		more = [];
 		if (shown) await fetchMore(Math.min(shown, MOST));
+	}
+
+	async function recategorize(row: Transaction, category: string, remember: boolean) {
+		bulkNotice = null;
+		await post(
+			'/api/transactions/category',
+			{ owner: row.owner, ids: [row.id], category, remember },
+			session.token
+		);
+		await refreshTransactions();
+		selection = pruneSelection(selection, rows);
+	}
+
+	function toggleRow(id: string, shiftKey: boolean) {
+		bulkNotice = null;
+		selection = toggleRowSelection(selection, id, selectableOrder, shiftKey);
+	}
+
+	function toggleDay(dayRows: Transaction[]) {
+		bulkNotice = null;
+		selection = toggleDaySelection(selection, dayRows);
+	}
+
+	function selectAll() {
+		bulkNotice = null;
+		selection = selectAllLoaded(rows);
+	}
+
+	function clearSelection() {
+		selection = EMPTY_SELECTION;
+	}
+
+	function toggleMobileSelect() {
+		bulkNotice = null;
+		if (inSelectionMode) {
+			selectionMode = false;
+			selection = EMPTY_SELECTION;
+			bulkOpen = false;
+		} else {
+			selectionMode = true;
+		}
+	}
+
+	async function bulkRecategorize(category: string) {
+		const items = selectionSummary.items;
+		if (!items.length) return;
+		const result = await post<{ changed: number }>(
+			'/api/transactions/category',
+			{ items, category, remember: false },
+			session.token
+		);
+		selection = EMPTY_SELECTION;
+		selectionMode = false;
+		await refreshTransactions();
+		bulkNotice =
+			result.changed === 1
+				? t('transactions.bulkUpdatedOne')
+				: t('transactions.bulkUpdatedMany', { count: result.changed });
 	}
 
 	// The merchants the Merchant chip offers: asked for once per owner and currency, and again
@@ -189,7 +270,7 @@
 	})}
 	<div class="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
 		<Summary count={listed.count} totals={listed.totals} />
-		<span class="flex shrink-0 items-center gap-4">
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-2 sm:shrink-0 sm:gap-4">
 			{#if cut}
 				<a
 					href={clearHref}
@@ -197,6 +278,16 @@
 				>
 					{t('transactions.clearFilters')}
 				</a>
+			{/if}
+			{#if hasSelectable}
+				<Button
+					variant={inSelectionMode ? 'primary' : 'secondary'}
+					onclick={toggleMobileSelect}
+					aria-pressed={inSelectionMode}
+					class="md:hidden"
+				>
+					{t(inSelectionMode ? 'transactions.doneSelecting' : 'transactions.select')}
+				</Button>
 			{/if}
 			{#if listed.count}
 				<a
@@ -208,7 +299,7 @@
 					{t('transactions.downloadCsv')}
 				</a>
 			{/if}
-		</span>
+		</div>
 	</div>
 
 	<Filters
@@ -238,6 +329,10 @@
 		</div>
 	{/if}
 
+	{#if bulkNotice}
+		<Notice tone="gain" icon={CircleCheck} role="status" class="mt-4">{bulkNotice}</Notice>
+	{/if}
+
 	{#if !listed.count}
 		<section class="mt-6 rounded-panel border border-line bg-panel px-6 py-12 text-center">
 			<h2 class="text-title font-medium text-ink">{t('transactions.noMatchHeading')}</h2>
@@ -260,8 +355,12 @@
 				changeable={!session.read_only}
 				thisYear={Number(today.slice(0, 4))}
 				{activeDetail}
+				selected={selection.selected}
+				{inSelectionMode}
 				ondetail={openDetail}
 				onedit={openEdit}
+				ontoggle={toggleRow}
+				ontoggleday={toggleDay}
 			/>
 			{#if rows.length < listed.count}
 				<div class="mt-4 flex items-center justify-center gap-3 text-small text-ink-secondary">
@@ -278,6 +377,18 @@
 				{#if unloaded}
 					<p class="mt-2 text-center text-small text-loss" role="alert">{unloaded}</p>
 				{/if}
+			{/if}
+			{#if !session.read_only}
+				<SelectionBar
+					{selectedCount}
+					selectableCount={selectableOrder.length}
+					bind:changeTrigger={bulkTrigger}
+					onselectall={selectAll}
+					onclear={clearSelection}
+					onopen={() => {
+						bulkOpen = true;
+					}}
+				/>
 			{/if}
 		</div>
 	{/if}
@@ -310,5 +421,16 @@
 		returnFocus={() => lastEditTrigger}
 		onclose={closeEdit}
 		onsave={recategorize}
+	/>
+
+	<BulkCategoryDialog
+		open={!session.read_only && bulkOpen && selectedCount > 0}
+		summary={selectionSummary}
+		leaves={listed.choices.leaves}
+		returnFocus={() => bulkTrigger}
+		onclose={() => {
+			bulkOpen = false;
+		}}
+		onsave={bulkRecategorize}
 	/>
 {/if}

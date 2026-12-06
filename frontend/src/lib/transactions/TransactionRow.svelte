@@ -16,7 +16,7 @@ details in the side panel; changing a row's category opens a modal dialog.
 	import { cn } from '#lib/ui/cn.js';
 	import { formatDetail, type DetailKind } from './detail.js';
 	import { kindName } from './filter.js';
-	import { ROW_GRID } from './summary.js';
+	import { ROW_GRID, SELECTABLE_ROW_GRID } from './summary.js';
 
 	interface Props {
 		row: Transaction;
@@ -36,10 +36,15 @@ details in the side panel; changing a row's category opens a modal dialog.
 		/** Whether any row in the list uses a multi-character currency code (e.g. `CHF`), keeping
 		 * a wider fixed currency slot so amounts align vertically across rows. */
 		wideCurrency?: boolean;
+		/** Whether this row is currently selected for bulk editing. */
+		selected?: boolean;
+		/** Whether bulk selection mode is active (at least one row selected, or mobile Select mode). */
+		inSelectionMode?: boolean;
 		/** Currently open detail param (`category:...` or `merchant:...`), if any. */
 		activeDetail: string | null;
 		ondetail: (kind: DetailKind, name: string, trigger: HTMLElement) => void;
 		onedit: (row: Transaction, trigger: HTMLElement) => void;
+		ontoggle?: (id: string, shiftKey: boolean) => void;
 	}
 
 	let {
@@ -51,10 +56,15 @@ details in the side panel; changing a row's category opens a modal dialog.
 		hasEditable = changeable,
 		hasOriginals = Boolean(row.original),
 		wideCurrency = true,
+		selected = false,
+		inSelectionMode = false,
 		activeDetail,
 		ondetail,
-		onedit
+		onedit,
+		ontoggle
 	}: Props = $props();
+
+	let shiftPending = false;
 
 	const who = $derived(row.counterparty || row.description);
 	const what = $derived(
@@ -84,13 +94,69 @@ details in the side panel; changing a row's category opens a modal dialog.
 	);
 </script>
 
-<li class="group/row border-t border-line first:border-t-0">
+<li
+	class={cn(
+		'group/row border-t border-line transition-colors first:border-t-0',
+		selected && 'bg-brand-soft/45'
+	)}
+>
 	<div
 		class={cn(
-			'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0 px-3 pt-0 pb-1 md:gap-y-0.5 md:py-1.5',
-			ROW_GRID
+			'grid items-center gap-y-0 px-3 pt-0 pb-1 md:gap-x-3 md:gap-y-0.5 md:py-1.5',
+			hasEditable && inSelectionMode
+				? 'grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-2'
+				: 'grid-cols-[minmax(0,1fr)_auto] gap-x-3',
+			hasEditable ? SELECTABLE_ROW_GRID : ROW_GRID
 		)}
 	>
+		<!-- 0. Selection checkbox (hover/focus-revealed on desktop, explicit Select mode on mobile) -->
+		{#if hasEditable}
+			<div
+				class={cn(
+					'items-center justify-center md:row-span-1 md:flex',
+					inSelectionMode ? 'row-span-2 flex' : 'hidden'
+				)}
+			>
+				{#if row.changeable && changeable}
+					<label
+						onpointerdown={(event) => {
+							shiftPending = event.shiftKey;
+						}}
+						class={cn(
+							'-ml-2 inline-flex size-11 cursor-pointer items-center justify-center rounded-control transition-opacity md:ml-0 md:size-6',
+							inSelectionMode || selected
+								? 'opacity-100'
+								: 'md:opacity-0 md:group-hover/row:opacity-100 md:focus-within:opacity-100'
+						)}
+					>
+						<input
+							type="checkbox"
+							checked={selected}
+							onclick={(event) => {
+								if (event.shiftKey) shiftPending = true;
+							}}
+							onkeydown={(event) => {
+								if (event.key === ' ') shiftPending = event.shiftKey;
+							}}
+							onblur={() => {
+								shiftPending = false;
+							}}
+							onchange={(event) => {
+								const shift = shiftPending;
+								shiftPending = false;
+								ontoggle?.(row.id, shift);
+								event.currentTarget.checked = selected;
+							}}
+							aria-label={t('transactions.selectRowAria', { description: who })}
+							class="size-4 cursor-pointer rounded-[3px] accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-panel"
+						/>
+					</label>
+				{:else}
+					<span class="block size-6" aria-hidden="true"></span>
+				{/if}
+			</div>
+		{/if}
+
 		<!-- 1. Date (desktop column; mobile shows the day header directly above) -->
 		<div class="hidden text-caption whitespace-nowrap text-ink-muted tabular-nums md:block">
 			{dateLabel}

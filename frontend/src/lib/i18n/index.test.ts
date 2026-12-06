@@ -467,6 +467,38 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions bulk selection and category edit copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.select')).toBe('Select');
+		expect(t('transactions.doneSelecting')).toBe('Done');
+		expect(t('transactions.selectedOne')).toBe('1 selected');
+		expect(t('transactions.selectedMany', { count: 5 })).toBe('5 selected');
+		expect(t('transactions.selectAllLoaded')).toBe('Select all loaded');
+		expect(t('transactions.clearSelection')).toBe('Clear');
+		expect(t('transactions.bulkDialogMany', { count: 5 })).toBe('5 transactions selected');
+		expect(t('transactions.bulkScopeOwnersAccounts', { owners: 2, accounts: 3 })).toBe(
+			'Across 2 people and 3 accounts.'
+		);
+		expect(t('transactions.bulkUpdatedOne')).toBe('Updated 1 transaction.');
+		expect(t('transactions.bulkUpdatedMany', { count: 5 })).toBe('Updated 5 transactions.');
+
+		setLanguage('it');
+		expect(t('transactions.select')).toBe('Seleziona');
+		expect(t('transactions.doneSelecting')).toBe('Fine');
+		expect(t('transactions.selectedOne')).toBe('1 selezionato');
+		expect(t('transactions.selectedMany', { count: 5 })).toBe('5 selezionati');
+		expect(t('transactions.selectAllLoaded')).toBe('Seleziona tutti i caricati');
+		expect(t('transactions.clearSelection')).toBe('Deseleziona');
+		expect(t('transactions.bulkDialogMany', { count: 5 })).toBe('5 movimenti selezionati');
+		expect(t('transactions.bulkScopeOwnersAccounts', { owners: 2, accounts: 3 })).toBe(
+			'Su 2 persone e 3 conti.'
+		);
+		expect(t('transactions.bulkUpdatedOne')).toBe('Aggiornato 1 movimento.');
+		expect(t('transactions.bulkUpdatedMany', { count: 5 })).toBe('Aggiornati 5 movimenti.');
+
+		setLanguage('en');
+	});
+
 	test('localizes rule re-application checkbox, status, and remove confirmation copy in EN and IT', () => {
 		setLanguage('en');
 		expect(t('settings.applyRuleToExisting')).toBe('Update existing matching transactions');

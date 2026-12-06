@@ -1953,6 +1953,121 @@ def test_choices_made_together_are_given_all_or_none(
     assert choose_all(conn, []) == 0
 
 
+def test_categorize_many_updates_multiple_owners_atomically_and_rolls_back_on_error(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    lukas_rows = [
+        txn("-45", source_ref="1", description="HOTEL", category=categories.GROCERIES),
+        txn(
+            "15", source_ref="2", description="REFUND", kind=Kind.INCOME, category=categories.SALARY
+        ),
+    ]
+    anna_rows = [
+        txn(
+            "-100",
+            source_ref="1",
+            description="TRAIN",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+    ]
+    staging.stage(
+        conn,
+        batch(
+            statement(
+                "migros", lukas_rows, [CashBalance("Migros", "CHF", Decimal(100), Decimal(70))]
+            )
+        ),
+        NOW,
+    )
+    staging.stage(
+        conn,
+        batch(
+            statement(
+                "migros", anna_rows, [CashBalance("Migros", "CHF", Decimal(200), Decimal(100))]
+            ),
+            owner=PARTNER,
+        ),
+        NOW,
+    )
+    staging.commit(conn, owner=OWNER, now=NOW)
+    staging.commit(conn, owner=PARTNER, now=NOW)
+
+    by_desc = {desc: tid for tid, desc in rows(conn, "SELECT id, description FROM transactions")}
+    assert staging.categorize_many(conn, [], now=LATER) == 0
+
+    shared = tmp_path / "rules.local.yaml"
+    lukas_own = tmp_path / "rules.lukas.yaml"
+    anna_own = tmp_path / "rules.anna.yaml"
+    everyone = [pattern for patterns in PEOPLE.values() for pattern in patterns]
+    lukas_remember = staging.Remember(shared, lukas_own, everyone)
+    anna_remember = staging.Remember(shared, anna_own, everyone)
+
+    # Failure in second owner's batch rolls back first owner's DB update and rule file.
+    before = dump(conn)
+    with pytest.raises(staging.StagingError, match="cannot be given another category"):
+        staging.categorize_many(
+            conn,
+            [
+                (
+                    OWNER,
+                    [staging.Choice((by_desc["HOTEL"],), categories.GIFTS, rule=True, change=True)],
+                    lukas_remember,
+                ),
+                (
+                    PARTNER,
+                    [staging.Choice(("missing-id",), categories.GIFTS, rule=True, change=True)],
+                    anna_remember,
+                ),
+            ],
+            now=LATER,
+        )
+    assert dump(conn) == before
+    assert not list(tmp_path.iterdir())
+
+    # Atomic cross-owner update resolves mixed signs and transfer -> expense per row.
+    changed = staging.categorize_many(
+        conn,
+        [
+            (
+                OWNER,
+                [
+                    staging.Choice(
+                        (by_desc["HOTEL"], by_desc["REFUND"]), categories.GIFTS, change=True
+                    )
+                ],
+                None,
+            ),
+            (
+                PARTNER,
+                [staging.Choice((by_desc["TRAIN"],), categories.GIFTS, change=True)],
+                None,
+            ),
+        ],
+        now=LATER,
+    )
+    assert changed == 3
+    assert category_of(conn, by_desc["HOTEL"]) == (
+        categories.GIFTS,
+        "expenses",
+        "manual",
+        "expense",
+    )
+    assert category_of(conn, by_desc["REFUND"]) == (
+        categories.GIFTS,
+        "expenses",
+        "manual",
+        "income",
+    )
+    assert category_of(conn, by_desc["TRAIN"]) == (
+        categories.GIFTS,
+        "expenses",
+        "manual",
+        "expense",
+    )
+    assert len(rows(conn, "SELECT transaction_id FROM overrides")) == 3
+
+
 def test_rows_of_a_committed_statement_or_of_nobody_are_not_waiting_for_a_category(
     conn: sqlite3.Connection,
 ) -> None:

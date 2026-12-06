@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { Transaction } from '#lib/types.js';
+import type { Headed, Transaction } from '#lib/types.js';
+import BulkCategoryDialog from './BulkCategoryDialog.svelte';
+import Days from './Days.svelte';
+import SelectionBar from './SelectionBar.svelte';
 import TransactionRow from './TransactionRow.svelte';
 
 afterEach(() => {
@@ -222,5 +225,210 @@ describe('TransactionRow recurring CadenceChip rendering', () => {
 		expect(body).not.toContain('border-brand/20');
 		expect(body).not.toContain('Monthly');
 		expect(body).not.toContain('Yearly');
+	});
+});
+
+describe('Transactions bulk selection UI and read-only boundary', () => {
+	const leaves: Headed[] = [
+		{ heading: 'Expenses', names: ['Groceries', 'Travel'] },
+		{ heading: 'Transfers', names: ['Own transfer'] }
+	];
+
+	it('renders hover-revealed row checkboxes only on changeable rows and hides all controls in read-only mode', () => {
+		const writableBody = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ changeable: true }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: true,
+				hasEditable: true,
+				selected: false,
+				inSelectionMode: false,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(writableBody).toContain('type="checkbox"');
+		expect(writableBody).toContain('aria-label="Select Streamio"');
+		expect(writableBody).toContain('md:opacity-0');
+		expect(writableBody).toContain('md:group-hover/row:opacity-100');
+
+		// Non-changeable sibling row renders no checkbox.
+		const tradeBody = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ id: 'tx-2', kind: 'security_trade', changeable: false }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: true,
+				hasEditable: true,
+				selected: false,
+				inSelectionMode: true,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(tradeBody).not.toContain('type="checkbox"');
+
+		// Read-only mode omits checkboxes completely.
+		const readOnlyBody = render(TransactionRow, {
+			props: {
+				row: makeTransaction({ changeable: true }),
+				booking: false,
+				thisYear: 2026,
+				people: false,
+				changeable: false,
+				activeDetail: null,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(readOnlyBody).not.toContain('type="checkbox"');
+	});
+
+	it('renders per-day select-all checkboxes in Days only when in selection mode for editable days', () => {
+		const rows: Transaction[] = [
+			makeTransaction({ id: 't1', date: '2026-09-12', changeable: true }),
+			makeTransaction({ id: 't2', date: '2026-09-11', kind: 'dividends', changeable: false })
+		];
+
+		const idleBody = render(Days, {
+			props: {
+				rows,
+				booking: false,
+				people: false,
+				changeable: true,
+				thisYear: 2026,
+				activeDetail: null,
+				selected: new Set<string>(),
+				inSelectionMode: false,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(idleBody).not.toContain('Select all transactions on');
+
+		const activeBody = render(Days, {
+			props: {
+				rows,
+				booking: false,
+				people: false,
+				changeable: true,
+				thisYear: 2026,
+				activeDetail: null,
+				selected: new Set(['t1']),
+				inSelectionMode: true,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		// Day with changeable row gets a deselect-all checkbox; dividend-only day does not.
+		expect(activeBody).toContain('Deselect all transactions on');
+		expect((activeBody.match(/type="checkbox"/g) ?? []).length).toBe(2);
+
+		const readOnlyBody = render(Days, {
+			props: {
+				rows,
+				booking: false,
+				people: false,
+				changeable: false,
+				thisYear: 2026,
+				activeDetail: null,
+				selected: new Set(['t1']),
+				inSelectionMode: true,
+				ondetail: () => {},
+				onedit: () => {}
+			}
+		}).body;
+		expect(readOnlyBody).not.toContain('type="checkbox"');
+	});
+
+	it('renders sticky SelectionBar only when rows are selected and disables Select all when complete', () => {
+		const emptyBar = render(SelectionBar, {
+			props: {
+				selectedCount: 0,
+				selectableCount: 4,
+				onselectall: () => {},
+				onclear: () => {},
+				onopen: () => {}
+			}
+		}).body;
+		expect(emptyBar.replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('');
+
+		const partialBar = render(SelectionBar, {
+			props: {
+				selectedCount: 2,
+				selectableCount: 4,
+				onselectall: () => {},
+				onclear: () => {},
+				onopen: () => {}
+			}
+		}).body;
+		expect(partialBar).toContain('2 selected');
+		expect(partialBar).toContain('Select all loaded');
+		expect(partialBar).toContain('Clear');
+		expect(partialBar).toContain('Change category');
+		expect(partialBar).toContain('bottom-[calc(4rem+env(safe-area-inset-bottom))]');
+
+		const fullBar = render(SelectionBar, {
+			props: {
+				selectedCount: 4,
+				selectableCount: 4,
+				onselectall: () => {},
+				onclear: () => {},
+				onopen: () => {}
+			}
+		}).body;
+		expect(fullBar).toMatch(/disabled=""[^>]*>(?:<!---->|\s)*Select all loaded/);
+	});
+
+	it('wires BulkCategoryDialog with Dialog, CategorySelect, and localized multi-owner/account scope notes', () => {
+		const dialogSource = readFileSync(
+			new URL('./BulkCategoryDialog.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(dialogSource).toContain(
+			"import CategorySelect from '#lib/import/CategorySelect.svelte';"
+		);
+		expect(dialogSource).toContain("import Dialog from '#lib/ui/Dialog.svelte';");
+		expect(dialogSource).toContain("t('transactions.bulkDialogTitle')");
+		expect(dialogSource).toContain("t('transactions.bulkDialogOne')");
+		expect(dialogSource).toContain("t('transactions.bulkDialogMany'");
+		expect(dialogSource).toContain("t('transactions.bulkScopeOwnersAccounts'");
+		expect(dialogSource).toContain("t('transactions.bulkScopeOwners'");
+		expect(dialogSource).toContain("t('transactions.bulkScopeAccounts'");
+
+		// SSR mounts BitsDialog.Root without throwing (portal body renders client-side).
+		expect(() =>
+			render(BulkCategoryDialog, {
+				props: {
+					open: true,
+					summary: {
+						count: 3,
+						owners: ['Lukas', 'Anna'],
+						accountCount: 3,
+						items: [
+							{ owner: 'Lukas', id: '1' },
+							{ owner: 'Lukas', id: '2' },
+							{ owner: 'Anna', id: '3' }
+						]
+					},
+					leaves,
+					onclose: () => {},
+					onsave: async () => {}
+				}
+			})
+		).not.toThrow();
+
+		// Page wires SelectionBar and BulkCategoryDialog strictly behind !session.read_only.
+		const pageSource = readFileSync(
+			new URL('../../routes/transactions/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(pageSource).toContain('{#if !session.read_only}\n\t\t\t\t<SelectionBar');
+		expect(pageSource).toContain('open={!session.read_only && bulkOpen && selectedCount > 0}');
 	});
 });
