@@ -9,6 +9,8 @@ dialog.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import Info from '@lucide/svelte/icons/info';
+	import { Popover } from 'bits-ui';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
@@ -137,11 +139,6 @@ dialog.
 					through ? t('overview.statementsUpTo', { date: day(through) }) : ''
 				}`
 	);
-	const whenTitle = $derived(
-		!hovered && through
-			? t('overview.asOfWithStatementsTitle', { date: day(lastDay), covered: day(through) })
-			: whenText
-	);
 
 	// What the headline adds up: the fewer names, whether those left out or those kept.
 	const shownTitle = $derived(
@@ -221,10 +218,36 @@ dialog.
 		percent={change?.percent ?? null}
 		suffix={rangePhrase(range, series.first)}
 		asideText={whenText}
-		asideTitle={whenTitle}
 		fixedHeight
 		class="px-5 pt-5"
-	/>
+	>
+		{#snippet deltaExtra()}
+			{#if through}
+				<Popover.Root>
+					<Popover.Trigger
+						type="button"
+						aria-label={t('overview.asOfInfoAria')}
+						class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:size-6"
+					>
+						<Info class="size-3.5" aria-hidden="true" />
+					</Popover.Trigger>
+					<Popover.Portal>
+						<Popover.Content
+							sideOffset={6}
+							collisionPadding={12}
+							align="start"
+							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 text-caption leading-relaxed text-ink-secondary shadow-float"
+						>
+							{t('overview.asOfWithStatementsTitle', {
+								date: day(lastDay),
+								covered: day(through)
+							})}
+						</Popover.Content>
+					</Popover.Portal>
+				</Popover.Root>
+			{/if}
+		{/snippet}
+	</HeroHeader>
 
 	<div
 		class="mt-4 flex flex-col gap-2 px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:h-9 lg:flex-nowrap"
@@ -257,7 +280,10 @@ dialog.
 		</div>
 	</div>
 
-	<div aria-busy={loading} class={cn('transition-opacity', loading && 'opacity-60')}>
+	<div
+		aria-busy={loading}
+		class={cn('transition-opacity motion-reduce:transition-none', loading && 'opacity-60')}
+	>
 		<div class="mt-4 px-3 sm:px-5">
 			<div class="h-[clamp(220px,38vh,360px)]" data-chart-box>
 				{#if error}

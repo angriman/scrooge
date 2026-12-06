@@ -11,6 +11,7 @@ scrolls sideways, the months staying in sight.
 	import { currencySymbol } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Day, NetWorthMonths } from '#lib/types.js';
+	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { filterMonthEnds, frozenNote, noteOf, table, type Way } from './monthEnds.js';
 	import type { Range } from './range.js';
@@ -48,7 +49,7 @@ scrolls sideways, the months staying in sight.
 			<p class="px-3 py-2 text-small text-caution" role="status">{error}</p>
 		{/each}
 		{#if shown.rows.length}
-			<div class="max-h-[60dvh] overflow-auto">
+			<div class="max-h-[60dvh] overflow-auto overscroll-contain">
 				<table class="w-full min-w-max border-separate border-spacing-0 text-small tabular-nums">
 					<thead class="sticky top-0 z-20 bg-panel text-caption text-ink-muted">
 						<tr>
@@ -72,15 +73,19 @@ scrolls sideways, the months staying in sight.
 						<tr>
 							{#each shown.currencies as code, g (code)}
 								{#each shown.columns[g] as column, n (column.key)}
+									{@const hint = noteOf(column.key)}
 									<th
 										scope="col"
 										class={cn(
 											'border-b border-line px-3 py-1.5 text-right font-normal whitespace-nowrap',
 											n === 0 && 'border-l'
 										)}
-										title={noteOf(column.key)}
 									>
-										{column.label}
+										{#if hint}
+											<ColumnHint label={column.label} {hint} align="end" />
+										{:else}
+											{column.label}
+										{/if}
 									</th>
 								{/each}
 							{/each}
@@ -88,7 +93,9 @@ scrolls sideways, the months staying in sight.
 					</thead>
 					<tbody>
 						{#each shown.rows as row (row.month)}
-							<tr class="group hover:bg-sunken dark:hover:bg-raised">
+							<tr
+								class="group hover:bg-sunken [contain-intrinsic-size:auto_2rem] [content-visibility:auto] dark:hover:bg-raised"
+							>
 								<th
 									scope="row"
 									class="sticky left-0 z-10 border-b border-line bg-panel py-1.5 pr-4 pl-3 text-left font-normal whitespace-nowrap text-ink-secondary group-hover:bg-sunken dark:group-hover:bg-raised"
@@ -96,12 +103,12 @@ scrolls sideways, the months staying in sight.
 									<span class="sm:hidden">{row.short}</span>
 									<span class="hidden sm:inline">{row.label}</span>
 									{#if row.partial}
-										<span
+										<ColumnHint
+											label={t('monthEnds.toDate')}
+											hint={t('monthEnds.upTo', { date: day(row.day) })}
+											align="start"
 											class="ml-1 text-caption text-ink-muted"
-											title={t('monthEnds.upTo', { date: day(row.day) })}
-										>
-											{t('monthEnds.toDate')}
-										</span>
+										/>
 									{/if}
 								</th>
 								{#each row.groups as group, g (shown.currencies[g])}

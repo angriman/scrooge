@@ -181,6 +181,7 @@ export const en = {
 	'overview.onDay': 'On {date}',
 	'overview.asOf': 'As of {date}',
 	'overview.statementsUpTo': ' · statements up to {date}',
+	'overview.asOfInfoAria': 'About the valuation and statement dates',
 	'overview.asOfWithStatementsTitle':
 		'Valued as of {date} using latest market prices and FX rates; all monthly account statements are imported through {covered}.',
 	'overview.partsShownAria': 'Parts shown on the chart',
@@ -220,6 +221,7 @@ export const en = {
 	'overview.currencySr': 'Currency',
 	'overview.valueSr': 'Value',
 	'overview.ofNetWorth': 'Of net worth',
+	'overview.shareOfNetWorth': '{percent} of net worth',
 	'overview.ofCash': 'Of cash',
 	'overview.noCash': 'No cash held.',
 	'overview.worthSubject': 'This net worth breakdown',
@@ -265,7 +267,7 @@ export const en = {
 	'monthSection.new': 'new',
 	'monthSection.asUsual': 'as usual',
 	'monthSection.otherCategories': 'Other categories',
-	'monthSection.seeCashFlow': 'Cash flow →',
+	'monthSection.seeCashFlow': 'Cash flow',
 	'monthSection.nothingSpent': 'Nothing was spent this month.',
 	'monthSection.nothingSpentYtd': 'Nothing was spent so far this year.',
 

@@ -79,7 +79,9 @@ export function noticeLines(
 			kind: 'staged',
 			tone: 'waiting',
 			text,
-			action: { label: t('notices.commitThem'), href: links.importing(waiting.owner) }
+			action: options.readOnly
+				? undefined
+				: { label: t('notices.commitThem'), href: links.importing(waiting.owner) }
 		});
 	}
 	for (const account of attention.behind) {
@@ -92,7 +94,10 @@ export function noticeLines(
 			kind: 'behind',
 			tone: 'caution',
 			text,
-			action: { label: t('notices.import'), href: links.importing(account.owner) }
+			// A read-only replica has no `/import` route (404): omit the import link.
+			action: options.readOnly
+				? undefined
+				: { label: t('notices.import'), href: links.importing(account.owner) }
 		});
 	}
 	if (attention.differ) {

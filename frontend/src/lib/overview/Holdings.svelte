@@ -106,7 +106,7 @@ panel on the Investments page (or the Pensions section for Pillar 3a holdings).
 			<p class="py-8 text-center text-body text-ink-muted">{t('overview.noHoldings')}</p>
 		</div>
 	{:else}
-		<ul class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
+		<ul class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2">
 			{#each shown as holding (holdingKey(holding))}
 				{@const key = holdingKey(holding)}
 				{@const active = selected === key}

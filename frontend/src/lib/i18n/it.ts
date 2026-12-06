@@ -186,6 +186,7 @@ export const it: Messages = {
 	'overview.onDay': 'Al {date}',
 	'overview.asOf': 'Al {date}',
 	'overview.statementsUpTo': ' · estratti fino al {date}',
+	'overview.asOfInfoAria': 'Informazioni sulle date di valutazione e degli estratti',
 	'overview.asOfWithStatementsTitle':
 		'Valutato al {date} con gli ultimi prezzi e cambi di mercato; gli estratti di tutti i conti mensili sono importati fino al {covered}.',
 	'overview.partsShownAria': 'Voci mostrate nel grafico',
@@ -225,6 +226,7 @@ export const it: Messages = {
 	'overview.currencySr': 'Valuta',
 	'overview.valueSr': 'Valore',
 	'overview.ofNetWorth': 'Sul patrimonio',
+	'overview.shareOfNetWorth': '{percent} del patrimonio netto',
 	'overview.ofCash': 'Sulla cassa',
 	'overview.noCash': 'Nessun saldo di cassa.',
 	'overview.worthSubject': 'Questo dettaglio del patrimonio',
@@ -270,7 +272,7 @@ export const it: Messages = {
 	'monthSection.new': 'nuovo',
 	'monthSection.asUsual': 'nella media',
 	'monthSection.otherCategories': 'Altre categorie',
-	'monthSection.seeCashFlow': 'Flussi di cassa →',
+	'monthSection.seeCashFlow': 'Flussi di cassa',
 	'monthSection.nothingSpent': 'Nessuna spesa in questo mese.',
 	'monthSection.nothingSpentYtd': 'Nessuna spesa finora quest’anno.',
 

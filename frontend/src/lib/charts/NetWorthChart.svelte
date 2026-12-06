@@ -25,10 +25,12 @@ together with its legend item.
 	import { cn } from '#lib/ui/cn.js';
 	import {
 		canHighlightSlices,
+		divergingSeriesPaths,
 		orderHoverReadoutRows,
 		placeHoverReadout,
 		pruneSliceKey,
 		resolveActiveSlice,
+		resolveScrubIndex,
 		stackEdgeValue,
 		togglePinnedSlice,
 		type HoverReadoutItem
@@ -105,7 +107,8 @@ together with its legend item.
 	let rootRef = $state<HTMLDivElement>();
 	let hoveredSlice = $state<string | null>(null);
 	let focusedSlice = $state<string | null>(null);
-	let statusAnnouncement = $state('');
+	let scrubbedIndex = $state<number | null>(null);
+	let pinStatusAnnouncement = $state('');
 	let readoutWidth = $state(168);
 	let readoutHeight = $state(96);
 
@@ -167,13 +170,26 @@ together with its legend item.
 	// LayerChart's state: what is under the pointer.
 	let context = $state<ChartState<Day>>();
 
+	$effect.pre(() => {
+		void days;
+		scrubbedIndex = null;
+	});
+
 	// Guard against stale tooltip data left behind when the displayed range or series changes.
-	const activeDay = $derived.by((): Day | null => {
+	const pointerDay = $derived.by((): Day | null => {
 		const data = context?.tooltip.data;
 		if (!data || !days.length) return null;
 		const found = days[data.index - days[0].index];
 		return found && found.day === data.day ? found : null;
 	});
+
+	const scrubbedDay = $derived(
+		scrubbedIndex !== null && scrubbedIndex >= 0 && scrubbedIndex < days.length
+			? days[scrubbedIndex]
+			: null
+	);
+
+	const activeDay = $derived(scrubbedDay ?? pointerDay);
 
 	$effect(() => {
 		hovered = activeDay;
@@ -363,14 +379,56 @@ together with its legend item.
 		};
 	});
 
+	const scrubAnnouncement = $derived.by(() => {
+		if (!scrubbedDay || !hoverView) return '';
+		const activeRow =
+			resolvedSlice !== null
+				? hoverView.readoutRows.find((row) => row.key === resolvedSlice)
+				: undefined;
+		const segments = [hoverView.dateText, `${totalLabel} ${hoverView.totalText}`];
+		if (activeRow) {
+			segments.push(`${activeRow.label} ${formatSliceValue(activeRow.rawValue)}`);
+		}
+		return segments.join(', ');
+	});
+
+	const liveAnnouncement = $derived(scrubAnnouncement || pinStatusAnnouncement);
+
+	function computeStackPaths(chart: ChartState<Day>) {
+		if (days.length < 2 || parts.length === 0 || chart.width <= 0 || chart.height <= 0) {
+			return null;
+		}
+		const xs = days.map((row) => Number(chart.xScale(row.date)));
+		const seriesInput = parts.map((part) => ({
+			key: part.name,
+			values: days.map((row) => part.values[row.index] ?? 0)
+		}));
+		return divergingSeriesPaths(xs, seriesInput, (value) => Number(chart.yScale(value)));
+	}
+
 	function togglePin(key: string) {
 		const next = togglePinnedSlice(visibleKeys, pinned, key);
 		if (next === pinned) return;
 		pinned = next;
-		statusAnnouncement =
+		pinStatusAnnouncement =
 			next !== null
 				? t('chart.slicePinnedStatus', { name: nameOf(next) })
 				: t('chart.sliceUnpinnedStatus');
+	}
+
+	function handleScrubKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && scrubbedIndex === null) return;
+		const next = resolveScrubIndex(event.key, scrubbedIndex, days.length);
+		if (next === undefined) return;
+		event.preventDefault();
+		if (event.key === 'Escape') {
+			event.stopPropagation();
+		}
+		scrubbedIndex = next;
+		if (next !== null) {
+			pinStatusAnnouncement = '';
+			context?.tooltip.hide();
+		}
 	}
 
 	function handleSliceKeydown(key: string, event: KeyboardEvent) {
@@ -390,7 +448,7 @@ together with its legend item.
 			return;
 		}
 		pinned = null;
-		statusAnnouncement = t('chart.sliceUnpinnedStatus');
+		pinStatusAnnouncement = t('chart.sliceUnpinnedStatus');
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
@@ -398,7 +456,7 @@ together with its legend item.
 			const hadPin = pinned !== null;
 			pinned = null;
 			focusedSlice = null;
-			if (hadPin) statusAnnouncement = t('chart.sliceUnpinnedStatus');
+			if (hadPin) pinStatusAnnouncement = t('chart.sliceUnpinnedStatus');
 		}
 	}
 
@@ -415,15 +473,41 @@ together with its legend item.
 		const clearHover = () => {
 			hoveredSlice = null;
 		};
+		const clearScrub = () => {
+			if (scrubbedIndex !== null) scrubbedIndex = null;
+		};
 		node.addEventListener('pointerleave', clearHover);
-		return () => node.removeEventListener('pointerleave', clearHover);
+		node.addEventListener('pointermove', clearScrub);
+		node.addEventListener('pointerdown', clearScrub);
+		return () => {
+			node.removeEventListener('pointerleave', clearHover);
+			node.removeEventListener('pointermove', clearScrub);
+			node.removeEventListener('pointerdown', clearScrub);
+		};
 	});
 </script>
 
 <svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
-<div bind:this={rootRef} class={className}>
-	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
+<div bind:this={rootRef} class={cn('relative', className)}>
+	<span class="sr-only" role="status" aria-live="polite">{liveAnnouncement}</span>
+	{#if days.length > 0}
+		<div
+			role="slider"
+			tabindex="0"
+			data-chart-scrub
+			aria-label={label}
+			aria-valuemin={0}
+			aria-valuemax={days.length - 1}
+			aria-valuenow={scrubbedIndex ?? days.length - 1}
+			aria-valuetext={scrubAnnouncement || undefined}
+			onkeydown={handleScrubKeydown}
+			onblur={() => {
+				scrubbedIndex = null;
+			}}
+			class="pointer-events-none absolute inset-0 rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+		></div>
+	{/if}
 	<AreaChart
 		bind:context
 		data={days}
@@ -458,51 +542,71 @@ together with its legend item.
 		}}
 	>
 		{#snippet marks({ context: chart })}
+			{@const stackPaths = parts.length > 0 ? computeStackPaths(chart) : null}
 			{#each chart.series.visibleSeries as s (s.key)}
 				{@const interactive = sliceHighlightEnabled && parts.length > 0}
 				{@const isPinned = interactive && pinned === s.key}
 				{@const isDimmed = interactive && resolvedSlice !== null && resolvedSlice !== s.key}
-				<Area
-					seriesKey={s.key}
-					fillOpacity={parts.length > 0 ? 0.62 : 0.18}
-					opacity={isDimmed ? 0.28 : 1}
-					line={{
-						strokeWidth: 1.25,
-						opacity: isDimmed ? 0.28 : 1,
-						class:
-							'stroke-panel pointer-events-none transition-opacity duration-150 motion-reduce:transition-none'
-					}}
-					data-chart-slice={interactive ? s.key : undefined}
-					role={interactive ? 'button' : undefined}
-					tabindex={interactive ? 0 : undefined}
-					aria-pressed={interactive ? isPinned : undefined}
-					aria-label={interactive
-						? isPinned
-							? t('chart.sliceUnpin', { name: nameOf(s.key) })
-							: t('chart.slicePin', { name: nameOf(s.key) })
-						: undefined}
-					class={cn(
-						'transition-opacity duration-150 motion-reduce:transition-none',
-						interactive &&
-							'cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
-					)}
-					onpointerenter={interactive ? () => (hoveredSlice = s.key) : undefined}
-					onpointerleave={interactive
-						? () => {
-								if (hoveredSlice === s.key) hoveredSlice = null;
-							}
-						: undefined}
-					onclick={interactive ? () => togglePin(s.key) : undefined}
-					onfocus={interactive ? (event: FocusEvent) => handleSliceFocus(s.key, event) : undefined}
-					onblur={interactive
-						? () => {
-								if (focusedSlice === s.key) focusedSlice = null;
-							}
-						: undefined}
-					onkeydown={interactive
-						? (event: KeyboardEvent) => handleSliceKeydown(s.key, event)
-						: undefined}
-				/>
+				{#if parts.length > 0}
+					{@const paths = stackPaths?.get(s.key)}
+					<Area
+						seriesKey={s.key}
+						pathData={paths?.area ?? ''}
+						line={false}
+						fillOpacity={0.62}
+						opacity={isDimmed ? 0.28 : 1}
+						data-chart-slice={interactive ? s.key : undefined}
+						role={interactive ? 'button' : undefined}
+						tabindex={interactive ? 0 : undefined}
+						aria-pressed={interactive ? isPinned : undefined}
+						aria-label={interactive
+							? isPinned
+								? t('chart.sliceUnpin', { name: nameOf(s.key) })
+								: t('chart.slicePin', { name: nameOf(s.key) })
+							: undefined}
+						class={cn(
+							'transition-opacity duration-150 motion-reduce:transition-none',
+							interactive &&
+								'cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+						)}
+						onpointerenter={interactive ? () => (hoveredSlice = s.key) : undefined}
+						onpointerleave={interactive
+							? () => {
+									if (hoveredSlice === s.key) hoveredSlice = null;
+								}
+							: undefined}
+						onclick={interactive ? () => togglePin(s.key) : undefined}
+						onfocus={interactive
+							? (event: FocusEvent) => handleSliceFocus(s.key, event)
+							: undefined}
+						onblur={interactive
+							? () => {
+									if (focusedSlice === s.key) focusedSlice = null;
+								}
+							: undefined}
+						onkeydown={interactive
+							? (event: KeyboardEvent) => handleSliceKeydown(s.key, event)
+							: undefined}
+					/>
+					{#if paths?.line}
+						<path
+							d={paths.line}
+							fill="none"
+							stroke-width={1.25}
+							opacity={isDimmed ? 0.28 : 1}
+							class="stroke-panel pointer-events-none transition-opacity duration-150 motion-reduce:transition-none"
+						/>
+					{/if}
+				{:else}
+					<Area
+						seriesKey={s.key}
+						y0={() => 0}
+						y1={(row: Day) => total[row.index]}
+						line={false}
+						fillOpacity={0.18}
+						class="transition-opacity duration-150 motion-reduce:transition-none"
+					/>
+				{/if}
 			{/each}
 		{/snippet}
 		{#snippet aboveMarks()}
@@ -513,6 +617,12 @@ together with its legend item.
 				<Spline
 					y={(row: Day) => line[row.index]}
 					class="pointer-events-none fill-none stroke-ink/80 stroke-[1.5]"
+				/>
+			{:else if series.parts.length === 0 && days.length > 0}
+				<Spline
+					y={(row: Day) => total[row.index]}
+					stroke={color}
+					class="pointer-events-none fill-none stroke-[1.75]"
 				/>
 			{/if}
 			{#each overlayLines as overlay (overlay.key)}

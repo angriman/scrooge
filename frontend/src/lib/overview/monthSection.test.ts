@@ -116,6 +116,9 @@ describe('MonthSection.svelte rendering', () => {
 		// Preserves Spending right-aligned vs usual clickable ColumnHint with concise aria-label
 		expect(body).toContain('aria-label="vs usual"');
 		expect(body).not.toContain('Compared with the usual month (median of the 12 preceding months)');
+		// Arrow glyph sits outside localized copy as aria-hidden and loading wrapper respects reduced motion.
+		expect(body).toContain('Cash flow<span aria-hidden="true">→</span>');
+		expect(body).toContain('motion-reduce:transition-none');
 	});
 
 	it('includes New accounts in the attribution footer only when arrived is non-zero', () => {
@@ -172,5 +175,6 @@ describe('MonthSection.svelte rendering', () => {
 		expect(body).toContain('Nuovi conti:');
 		expect(body).toContain('Mercati e altro:');
 		expect(body).toContain('vs abituale');
+		expect(body).toContain('Flussi di cassa<span aria-hidden="true">→</span>');
 	});
 });

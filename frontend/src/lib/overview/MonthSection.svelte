@@ -214,7 +214,10 @@ read as complete.
 
 	<div
 		aria-busy={loading}
-		class={cn('grid grid-cols-1 gap-4 transition-opacity lg:grid-cols-2', loading && 'opacity-60')}
+		class={cn(
+			'grid grid-cols-1 gap-4 transition-opacity motion-reduce:transition-none lg:grid-cols-2',
+			loading && 'opacity-60'
+		)}
 	>
 		<Panel title={t('monthSection.movedTitle')} class="flex flex-col">
 			{#if recap.moved !== null}
@@ -416,9 +419,9 @@ read as complete.
 				{/if}
 				<a
 					href={cashFlowHref}
-					class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
+					class="-my-2 inline-flex min-h-11 items-center gap-1 font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
 				>
-					{t('monthSection.seeCashFlow')}
+					{t('monthSection.seeCashFlow')}<span aria-hidden="true">→</span>
 				</a>
 			</div>
 		</Panel>

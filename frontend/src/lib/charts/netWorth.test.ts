@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
 	canHighlightSlices,
+	divergingSeriesPaths,
 	netWorthChartLabel,
 	orderHoverReadoutRows,
 	placeHoverReadout,
 	pruneSliceKey,
 	resolveActiveSlice,
+	resolveScrubIndex,
 	stackEdgeValue,
 	togglePinnedSlice,
 	type HoverReadoutItem
@@ -234,5 +236,104 @@ describe('slice highlight and pin state helpers', () => {
 		expect(pruneSliceKey(visible, 'Bills')).toBe('Bills');
 		expect(pruneSliceKey(['Cash', 'ETFs'], 'Bills')).toBeNull();
 		expect(pruneSliceKey(['Bills'], 'Bills')).toBeNull();
+	});
+});
+
+describe('divergingSeriesPaths', () => {
+	// Simple linear scale: y = 100 - value (so 0 -> 100, +10 -> 90, -10 -> 110).
+	const yOf = (value: number) => 100 - value;
+
+	it('anchors zero points to their stack baseline so mid-series activations never drop to zero', () => {
+		const xs = [0, 10, 20, 30];
+		const paths = divergingSeriesPaths(
+			xs,
+			[
+				{ key: 'Cash', values: [0, 20, 20, 20] },
+				{ key: 'Stocks', values: [0, 0, 10, 15] }
+			],
+			yOf
+		);
+
+		const stocks = paths.get('Stocks')!;
+		// On day 1 (x=10), Stocks is 0 but sits on top of Cash=20 (y=80), never y=100 (0).
+		expect(stocks.area).toBe('M10,80L20,70L30,65L30,80L20,80L10,80Z');
+		// Outer-edge separator tracks y1 (top of positive stack): 80 -> 70 -> 65.
+		expect(stocks.line).toBe('M10,80L20,70L30,65');
+		expect(stocks.line).not.toContain(',100');
+	});
+
+	it('splits positive and negative sign crossings into disjoint subpaths without crossing y = 0', () => {
+		const xs = [0, 10, 20, 30];
+		const paths = divergingSeriesPaths(
+			xs,
+			[
+				{ key: 'Bills', values: [50, 50, 50, 50] },
+				{ key: 'Options', values: [10, 10, -5, -8] }
+			],
+			yOf
+		);
+
+		const options = paths.get('Options')!;
+		// Positive layer: days 0..1 pinned down to Bills=50 (y=50) at day 2.
+		// Negative layer: days 2..3 pinned up to 0 (y=100) at day 1.
+		// Two separate M...Z polygons and two separate M... outer-edge lines (y1 for +, y0 for -).
+		expect(options.area.match(/M/g)).toHaveLength(2);
+		expect(options.area).toBe(
+			'M0,40L10,40L20,50L20,50L10,50L0,50ZM10,100L20,100L30,100L30,108L20,105L10,100Z'
+		);
+		expect(options.line).toBe('M0,40L10,40L20,50M10,100L20,105L30,108');
+	});
+
+	it('handles a 1-day negative dip cleanly on both sides of zero without vertical seams', () => {
+		const xs = [0, 10, 20];
+		const paths = divergingSeriesPaths(
+			xs,
+			[
+				{ key: 'Cash', values: [20, -5, 10] },
+				{ key: 'Bills', values: [30, 30, 30] }
+			],
+			yOf
+		);
+
+		const cash = paths.get('Cash')!;
+		// Positive layer has two runs (day 0 pinched to day 1; day 2 pinched from day 1).
+		// Negative layer has a 1-day dip on day 1 pinched between days 0 and 2.
+		expect(cash.area).toBe(
+			'M0,80L10,100L10,100L0,100ZM10,100L20,90L20,100L10,100ZM0,100L10,100L20,100L20,100L10,105L0,100Z'
+		);
+		expect(cash.line).toBe('M0,80L10,100M10,100L20,90M0,100L10,105L20,100');
+	});
+
+	it('returns empty paths for all-zero series, fewer than two days, or non-finite coordinates', () => {
+		const zeroOnly = divergingSeriesPaths([0, 10, 20], [{ key: 'Empty', values: [0, 0, 0] }], yOf);
+		expect(zeroOnly.get('Empty')).toEqual({ area: '', line: '' });
+
+		const singleDay = divergingSeriesPaths([0], [{ key: 'Cash', values: [100] }], yOf);
+		expect(singleDay.get('Cash')).toEqual({ area: '', line: '' });
+
+		const nonFinite = divergingSeriesPaths(
+			[0, Number.NaN],
+			[{ key: 'Cash', values: [10, 20] }],
+			yOf
+		);
+		expect(nonFinite.get('Cash')).toEqual({ area: '', line: '' });
+	});
+});
+
+describe('resolveScrubIndex', () => {
+	it('steps with arrows, jumps with Home/End, clears with Escape, and ignores other keys', () => {
+		expect(resolveScrubIndex('ArrowLeft', null, 5)).toBe(4);
+		expect(resolveScrubIndex('ArrowLeft', 4, 5)).toBe(3);
+		expect(resolveScrubIndex('ArrowLeft', 0, 5)).toBe(0);
+
+		expect(resolveScrubIndex('ArrowRight', null, 5)).toBe(0);
+		expect(resolveScrubIndex('ArrowRight', 0, 5)).toBe(1);
+		expect(resolveScrubIndex('ArrowRight', 4, 5)).toBe(4);
+
+		expect(resolveScrubIndex('Home', 3, 5)).toBe(0);
+		expect(resolveScrubIndex('End', 1, 5)).toBe(4);
+		expect(resolveScrubIndex('Escape', 2, 5)).toBeNull();
+		expect(resolveScrubIndex('Enter', 2, 5)).toBeUndefined();
+		expect(resolveScrubIndex('ArrowLeft', null, 0)).toBeUndefined();
 	});
 });
