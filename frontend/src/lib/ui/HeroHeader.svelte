@@ -15,7 +15,7 @@ Portfolio, and Investments Securities visually aligned without shifting height o
 		id: string;
 		title: string;
 		headingTag?: 'h1' | 'h2';
-		/** Visual weight of the headline figure: `hero` (36px) for page leads, `section` (24px) for secondary cards. */
+		/** Visual weight of the headline figure: `hero` (40px) for page leads, `section` (28px) for secondary cards. */
 		prominence?: 'hero' | 'section';
 		value: AmountValue | null;
 		currency: string;
@@ -102,7 +102,10 @@ Portfolio, and Investments Securities visually aligned without shifting height o
 				{@render controls()}
 			</div>
 		</header>
-		<div aria-busy={busy || undefined} class={cn('mt-3 transition-opacity', busy && 'opacity-60')}>
+		<div
+			aria-busy={busy || undefined}
+			class={cn('mt-3 transition-opacity motion-reduce:transition-none', busy && 'opacity-60')}
+		>
 			{@render headline('', '')}
 		</div>
 	</div>

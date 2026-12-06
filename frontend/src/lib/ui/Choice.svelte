@@ -26,17 +26,17 @@ One choice of many in a menu: a currency. Typing a letter jumps to it.
 	<Select.Trigger
 		aria-label={label}
 		class={cn(
-			'inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 text-small text-ink hover:border-line-strong sm:h-8',
+			'inline-flex h-11 max-w-full items-center gap-1.5 rounded-control border border-line bg-sunken px-2.5 text-small text-ink hover:border-line-strong sm:h-8',
 			className
 		)}
 	>
-		{value}
-		<ChevronDown class="size-3.5 text-ink-secondary" aria-hidden="true" />
+		<span class="min-w-0 truncate">{value}</span>
+		<ChevronDown class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 	</Select.Trigger>
 	<Select.Portal>
 		<Select.Content
 			sideOffset={4}
-			class="z-50 min-w-(--bits-select-anchor-width) overflow-y-auto overscroll-contain rounded-control border border-line bg-raised p-1 shadow-float data-[state=open]:animate-in data-[state=open]:fade-in-0"
+			class="z-50 max-h-72 min-w-(--bits-select-anchor-width) overflow-y-auto overscroll-contain rounded-control border border-line bg-raised p-1 shadow-float data-[state=open]:animate-in data-[state=open]:fade-in-0"
 		>
 			<Select.Viewport>
 				{#each items as item (item.value)}
@@ -47,7 +47,7 @@ One choice of many in a menu: a currency. Typing a letter jumps to it.
 					>
 						{#snippet children({ selected })}
 							{item.label}
-							{#if selected}<Check class="size-3.5 text-brand" aria-hidden="true" />{/if}
+							{#if selected}<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />{/if}
 						{/snippet}
 					</Select.Item>
 				{/each}
