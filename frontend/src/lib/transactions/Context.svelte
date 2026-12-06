@@ -13,7 +13,7 @@ now. A month pointed at is said in full beneath.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { TransactionsContext } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
-	import { contextValueText, draw, flow } from './context.js';
+	import { barIndexAt, contextValueText, draw, flow } from './context.js';
 
 	interface Props {
 		context: TransactionsContext;
@@ -32,11 +32,12 @@ now. A month pointed at is said in full beneath.
 		merchant: t('transactions.kindMerchant'),
 		account: t('transactions.kindAccount')
 	});
-	const HEIGHT = 64;
+	const chartHeight = $derived(embedded ? 96 : 64);
 
 	let width = $state(480);
+	let svgEl = $state<SVGSVGElement | null>(null);
 	const drawn = $derived(
-		draw(context.months, context.usual, context.partial, width, HEIGHT, context.net)
+		draw(context.months, context.usual, context.partial, width, chartHeight, context.net)
 	);
 	const first = $derived(context.months[0]);
 	const last = $derived(context.months.at(-1));
@@ -62,7 +63,17 @@ now. A month pointed at is said in full beneath.
 	}
 
 	let shown = $state<number | null>(null);
+	$effect.pre(() => {
+		void context;
+		shown = null;
+	});
 	const pointed = $derived(shown === null ? null : context.months[shown]);
+
+	function inspect(event: PointerEvent) {
+		if (!svgEl || drawn.bars.length === 0) return;
+		const rect = svgEl.getBoundingClientRect();
+		shown = barIndexAt(event.clientX - rect.left, rect.width, drawn.bars.length);
+	}
 
 	function handleChartKey(event: KeyboardEvent) {
 		const count = drawn.bars.length;
@@ -103,8 +114,11 @@ now. A month pointed at is said in full beneath.
 				<div bind:clientWidth={width}>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<svg
-						viewBox="0 0 {width} {HEIGHT}"
-						class="block h-16 w-full touch-pan-y overflow-visible rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+						bind:this={svgEl}
+						viewBox="0 0 {width} {chartHeight}"
+						class="block {embedded
+							? 'h-24'
+							: 'h-16'} w-full touch-pan-y overflow-visible rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
 						role={drawn.bars.length > 1 ? 'slider' : 'img'}
 						tabindex={drawn.bars.length > 1 ? 0 : undefined}
 						aria-label={t('transactions.contextChartAria', {
@@ -119,24 +133,15 @@ now. A month pointed at is said in full beneath.
 						aria-valuetext={drawn.bars.length > 1 && told
 							? contextValueText(told.month, told.amount, context.currency)
 							: undefined}
+						onpointerdown={inspect}
+						onpointermove={inspect}
+						onpointerleave={() => (shown = null)}
+						onpointercancel={() => (shown = null)}
 						onkeydown={handleChartKey}
 						onblur={() => (shown = null)}
 					>
 						{#each drawn.bars as bar, index (bar.month)}
-							<g
-								role="presentation"
-								onpointerdown={() => (shown = index)}
-								onpointerenter={() => (shown = index)}
-								onpointerleave={() => (shown = null)}
-								opacity={shown === null || shown === index ? 1 : 0.45}
-							>
-								<rect
-									x={bar.x - (width / drawn.bars.length - bar.width) / 2}
-									y="0"
-									width={width / drawn.bars.length}
-									height={HEIGHT}
-									fill="transparent"
-								/>
+							<g opacity={shown === null || shown === index ? 1 : 0.45}>
 								{#if bar.height > 0}
 									<rect
 										x={bar.x}
@@ -154,8 +159,8 @@ now. A month pointed at is said in full beneath.
 						<line
 							x1="0"
 							x2={width}
-							y1={Math.min(drawn.zero, HEIGHT - 0.5)}
-							y2={Math.min(drawn.zero, HEIGHT - 0.5)}
+							y1={Math.min(drawn.zero, chartHeight - 0.5)}
+							y2={Math.min(drawn.zero, chartHeight - 0.5)}
 							class="stroke-line"
 						/>
 						{#if drawn.usual !== null}
@@ -181,7 +186,7 @@ now. A month pointed at is said in full beneath.
 				</div>
 
 				<p
-					class="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small text-ink-secondary"
+					class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-ink-secondary"
 					aria-live="polite"
 				>
 					<span>
@@ -212,43 +217,45 @@ now. A month pointed at is said in full beneath.
 							/>
 						{/if}
 					</span>
-					<span class="inline-flex items-baseline gap-1.5">
+					<span class="inline-flex items-center gap-1.5">
 						<span
-							class="inline-block w-3 border-t border-dashed border-ink-secondary"
+							class="inline-block w-3 shrink-0 border-t border-dashed border-ink-secondary"
 							aria-hidden="true"
 						></span>
-						{#if context.usual === null}
-							{t('transactions.contextUsualUnknown')}
-						{:else if context.net}
-							{@const usual = flow(context.usual)}
-							{@const usualLower = t(
-								context.usual.startsWith('-')
-									? 'transactions.contextTakenOutLower'
-									: 'transactions.contextPutAsideLower'
-							)}
-							{t('transactions.contextUsualNet', { flow: usualLower })}
-							<Amount
-								value={usual.amount}
-								currency={context.currency}
-								places={0}
-								class="text-body text-ink"
-							/>
-						{:else}
-							{t('transactions.contextUsual')}
-							<Amount
-								value={context.usual}
-								currency={context.currency}
-								places={0}
-								class="text-body text-ink"
-							/>
-						{/if}
+						<span>
+							{#if context.usual === null}
+								{t('transactions.contextUsualUnknown')}
+							{:else if context.net}
+								{@const usual = flow(context.usual)}
+								{@const usualLower = t(
+									context.usual.startsWith('-')
+										? 'transactions.contextTakenOutLower'
+										: 'transactions.contextPutAsideLower'
+								)}
+								{t('transactions.contextUsualNet', { flow: usualLower })}
+								<Amount
+									value={usual.amount}
+									currency={context.currency}
+									places={0}
+									class="text-body text-ink"
+								/>
+							{:else}
+								{t('transactions.contextUsual')}
+								<Amount
+									value={context.usual}
+									currency={context.currency}
+									places={0}
+									class="text-body text-ink"
+								/>
+							{/if}
+						</span>
 					</span>
 				</p>
 			</div>
 
 			{#if context.merchants?.length}
-				<div>
-					<h3 class="text-caption text-ink-muted">
+				<div class={embedded ? 'border-t border-line pt-4' : undefined}>
+					<h3 class="text-small font-medium text-ink-secondary">
 						{t(context.earned ? 'transactions.mostCameFrom' : 'transactions.mostSpentAt')}
 					</h3>
 					<ul class="mt-1 divide-y divide-line">
@@ -258,7 +265,7 @@ now. A month pointed at is said in full beneath.
 									<button
 										type="button"
 										onclick={() => onmerchant(payee.name)}
-										class="flex min-h-11 w-full items-center gap-3 rounded-control px-1.5 py-2 text-left hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
+										class="-mx-1.5 flex min-h-11 w-[calc(100%+0.75rem)] items-center gap-3 rounded-control px-1.5 py-2 text-left hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
 										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
 										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
@@ -272,7 +279,7 @@ now. A month pointed at is said in full beneath.
 								{:else}
 									<a
 										href={merchant?.(payee.name)}
-										class="flex min-h-11 items-center gap-3 rounded-control px-1 py-2 hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
+										class="-mx-1.5 flex min-h-11 items-center gap-3 rounded-control px-1.5 py-2 hover:bg-sunken sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
 										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
 										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>

@@ -108,7 +108,8 @@ describe('i18n', () => {
 		expect(t('common.yoyTitle')).toBe('Compared with the same dates a year earlier');
 		expect(t('cashflow.tabTopPayees')).toBe('Top payees');
 		expect(t('cashflow.colPayee')).toBe('Payee');
-		expect(t('cashflow.viewMerchantTransactions')).toBe('See transactions for this payee');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('See transactions for this merchant');
+		expect(t('transactions.backToCategory', { category: 'Salary' })).toBe('Back to Salary');
 
 		setLanguage('it');
 		expect(t('cashflow.colPerMonth')).toBe('Al mese');
@@ -124,7 +125,8 @@ describe('i18n', () => {
 		expect(t('common.yoyTitle')).toBe('Rispetto alle stesse date un anno prima');
 		expect(t('cashflow.tabTopPayees')).toBe('Beneficiari');
 		expect(t('cashflow.colPayee')).toBe('Beneficiario');
-		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo beneficiario');
+		expect(t('cashflow.viewMerchantTransactions')).toBe('Vedi movimenti di questo esercente');
+		expect(t('transactions.backToCategory', { category: 'Stipendio' })).toBe('Torna a Stipendio');
 
 		setLanguage('en');
 	});
@@ -412,6 +414,8 @@ describe('i18n', () => {
 
 		setLanguage('en');
 		expect(t('settings.peopleTypedAccount')).toBe('Manual balances');
+		expect(t('settings.consolidateRulesButton')).toBe('Move all into main rules');
+		expect(t('settings.consolidatingRules')).toBe('Moving…');
 		expect(t('settings.chooseGroup')).toBe('Choose a group…');
 		expect(t('settings.chooseRulePlace')).toBe('Choose where…');
 		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
@@ -424,6 +428,8 @@ describe('i18n', () => {
 
 		setLanguage('it');
 		expect(t('settings.peopleTypedAccount')).toBe('Saldi manuali');
+		expect(t('settings.consolidateRulesButton')).toBe('Sposta tutte nelle regole principali');
+		expect(t('settings.consolidatingRules')).toBe('Spostamento…');
 		expect(t('settings.frozenNote')).toContain('2º pilastro');
 		expect(t('settings.frozenQuickPickHint')).toContain('Clicca');
 		expect(t('settings.peopleSampleLabel')).toContain('(facoltativo)');

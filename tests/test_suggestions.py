@@ -159,6 +159,36 @@ def test_a_rule_of_the_owners_own_that_was_wrong_is_corrected_there(
     assert offered.file == places.own(OWNER)
 
 
+def test_single_person_suggests_shared_file_even_when_row_names_owner(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    shared = tmp_path / "rules.yaml"
+    shared.write_text("rules:\n  - {match: BAKERY, category: Groceries}\n", encoding="utf-8")
+    single = Places([shared], {OWNER: PEOPLE[OWNER]})
+    ids = stage(conn)
+    change(conn, [ids["6"]], categories.EATING_OUT)
+    (offered,) = suggestions.suggest(conn, single, OWNER, [ids["6"]])
+    assert offered.file == shared
+    suggestions.add(conn, single, OWNER, ids["6"])
+    assert not single.own(OWNER).exists()
+    assert classification.load_rules([shared])[0].category == categories.EATING_OUT
+
+
+def test_single_person_overrides_leftover_personal_rule_in_personal_file(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    shared = tmp_path / "rules.yaml"
+    shared.write_text("rules:\n  - {match: BAKERY, category: Groceries}\n", encoding="utf-8")
+    single = Places([shared], {OWNER: PEOPLE[OWNER]})
+    single.own(OWNER).write_text(
+        "rules:\n  - {match: BAKERY, category: Dentist}\n", encoding="utf-8"
+    )
+    ids = stage(conn)
+    change(conn, [ids["1"]], categories.GIFTS)
+    (offered,) = suggestions.suggest(conn, single, OWNER, [ids["1"]])
+    assert offered.file == single.own(OWNER)
+
+
 def test_no_rule_makes_money_with_the_other_person_a_transfer(
     conn: sqlite3.Connection, places: Places
 ) -> None:

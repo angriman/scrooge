@@ -12,7 +12,12 @@
 	import Days from '#lib/transactions/Days.svelte';
 	import Filters from '#lib/transactions/Filters.svelte';
 	import Summary from '#lib/transactions/Summary.svelte';
-	import { formatDetail, parseDetail, type DetailKind } from '#lib/transactions/detail.js';
+	import {
+		formatDetail,
+		parseDetail,
+		type DetailKind,
+		type DetailSide
+	} from '#lib/transactions/detail.js';
 	import { FIELDS, filtered } from '#lib/transactions/filter.js';
 	import type { KnownMerchants, Transaction, Transactions } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -92,22 +97,39 @@
 	// SidePanel state for category and merchant details, backed by URL query param `detail`.
 	const rawDetail = $derived(detailOf(here(), 'detail'));
 	const detail = $derived(parseDetail(rawDetail));
+	let detailSide = $state<DetailSide | null>(null);
 	let lastDetailTrigger = $state<HTMLElement | null>(null);
 	let detailRevision = $state(0);
 	let resolvedDetailName = $state<string | null>(null);
+
+	$effect.pre(() => {
+		if (!detail) detailSide = null;
+	});
 
 	const activeDetail = $derived(
 		detail ? formatDetail(detail.kind, resolvedDetailName ?? detail.name) : null
 	);
 
-	function openDetail(kind: DetailKind, name: string, trigger?: HTMLElement | null) {
+	function openDetail(
+		kind: DetailKind,
+		name: string,
+		trigger?: HTMLElement | null,
+		side: DetailSide | null = null
+	) {
 		if (trigger) lastDetailTrigger = trigger;
 		const encoded = formatDetail(kind, name);
 		const sameTarget = rawDetail === encoded || activeDetail === encoded;
-		void setDetail('detail', sameTarget ? null : encoded);
+		if (sameTarget && detailSide === side) {
+			detailSide = null;
+			void setDetail('detail', null);
+			return;
+		}
+		detailSide = side;
+		void setDetail('detail', encoded);
 	}
 
 	function closeDetail() {
+		detailSide = null;
 		void setDetail('detail', null);
 	}
 
@@ -265,6 +287,7 @@
 		{owner}
 		currency={headerCurrency}
 		language={session.language}
+		side={detailSide}
 		revision={detailRevision}
 		bind:resolvedName={resolvedDetailName}
 		actionHref={(kind, name) =>
@@ -276,7 +299,8 @@
 			)}
 		returnFocus={() => lastDetailTrigger}
 		onclose={closeDetail}
-		onmerchant={(name) => openDetail('merchant', name)}
+		onmerchant={(name, side) => openDetail('merchant', name, null, side)}
+		oncategory={(name, side) => openDetail('category', name, null, side)}
 	/>
 
 	<CategoryDialog

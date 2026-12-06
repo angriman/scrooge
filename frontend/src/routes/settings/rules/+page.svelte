@@ -12,19 +12,21 @@
 	import {
 		addRuleTargets,
 		addedRulePayload,
-		byFile,
 		changes,
 		defaultRuleFile,
 		draftOf,
 		edited,
 		fileNote,
 		fileTitle,
+		isFlatSingleRules,
 		moveTargets,
 		moved,
 		movedTo,
 		ruleKey,
 		seen,
+		visibleRuleGroups,
 		type Draft,
+		type FileRules,
 		type NewRuleDraft
 	} from '#lib/settings/rules.js';
 	import type { Rule } from '#lib/types.js';
@@ -40,12 +42,16 @@
 
 	const token = $derived(data.session.token);
 	const rules = $derived(data.rules);
-	const files = $derived(byFile(rules.files, rules.rules));
-	const addTargets = $derived(addRuleTargets(rules.files));
+	const singlePerson = $derived(rules.people.length <= 1);
+	const groups = $derived(visibleRuleGroups(rules.files, rules.rules, singlePerson));
+	const flat = $derived(isFlatSingleRules(groups, singlePerson));
+	const addTargets = $derived(addRuleTargets(rules.files, singlePerson));
 
-	// Reorder state (inline up/down moves)
+	// Reorder and consolidation state
 	let movingKey = $state<string | null>(null);
 	let moveError = $state<{ key: string; message: string } | null>(null);
+	let consolidating = $state(false);
+	let consolidateError = $state<string | null>(null);
 
 	// Dialog state
 	type RuleModal =
@@ -78,13 +84,13 @@
 	const returnFocus = () => triggerRef;
 
 	const moveFileChoices = $derived(
-		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files) : []
+		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files, singlePerson) : []
 	);
 
 	function openAdd() {
 		triggerRef = addButtonRef;
 		addDraft = {
-			file: defaultRuleFile(rules.files, ''),
+			file: defaultRuleFile(addTargets, ''),
 			match: '',
 			category: '',
 			direction: '',
@@ -103,7 +109,7 @@
 	}
 
 	function openEdit(rule: Rule, trigger: HTMLElement | null) {
-		if (movingKey !== null) return;
+		if (movingKey !== null || consolidating) return;
 		triggerRef = trigger;
 		editDraft = draftOf(rule);
 		problem = null;
@@ -111,16 +117,16 @@
 	}
 
 	function openMoveFile(rule: Rule, trigger: HTMLElement | null) {
-		if (movingKey !== null) return;
+		if (movingKey !== null || consolidating) return;
 		triggerRef = trigger;
-		const targets = moveTargets(rule, rules.files);
+		const targets = moveTargets(rule, rules.files, singlePerson);
 		moveDestination = targets.length === 1 ? targets[0].key : '';
 		problem = null;
 		modal = { kind: 'move-file', rule };
 	}
 
 	function openRemove(rule: Rule, trigger: HTMLElement | null) {
-		if (movingKey !== null) return;
+		if (movingKey !== null || consolidating) return;
 		triggerRef = trigger;
 		problem = null;
 		modal = { kind: 'confirm-remove', rule };
@@ -143,6 +149,7 @@
 			}
 			modal = null;
 			moveError = null;
+			consolidateError = null;
 			await invalidate('api:settings:rules');
 		} finally {
 			busy = false;
@@ -183,7 +190,7 @@
 		trigger: HTMLButtonElement | null
 	) {
 		const key = ruleKey(rule);
-		if (movingKey !== null) return;
+		if (movingKey !== null || consolidating) return;
 		const wasFocused = trigger !== null && document.activeElement === trigger;
 		const targetKey = `${rule.file}#${rule.position + by}`;
 		movingKey = key;
@@ -213,7 +220,51 @@
 			movingKey = null;
 		}
 	}
+
+	async function consolidateRules(trigger: HTMLButtonElement | null) {
+		if (consolidating || movingKey !== null) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
+		consolidating = true;
+		consolidateError = null;
+		try {
+			const done = await send('/api/settings/rules/consolidate', {}, token);
+			if (!done.ok) {
+				consolidateError = errorMessage(done) ?? t('api.changeRefused');
+				return;
+			}
+			moveError = null;
+			await invalidate('api:settings:rules');
+			if (wasFocused) {
+				await tick();
+				(addButtonRef ?? testButtonRef)?.focus();
+			}
+		} finally {
+			consolidating = false;
+		}
+	}
 </script>
+
+{#snippet ruleList(group: FileRules, listClass = '')}
+	<SettingsList class={listClass}>
+		{#each group.rules as rule, index (ruleKey(rule))}
+			{@const key = ruleKey(rule)}
+			<RuleRow
+				{rule}
+				canMoveFile={moveTargets(rule, rules.files, singlePerson).length > 0}
+				editable={rules.editable}
+				first={index === 0}
+				last={index === group.rules.length - 1}
+				moving={movingKey !== null || consolidating}
+				error={moveError?.key === key ? moveError.message : null}
+				ontry={(el) => openTest(rule.match, rule.direction, el)}
+				onedit={(el) => openEdit(rule, el)}
+				onmoveto={(el) => openMoveFile(rule, el)}
+				onmove={(by, el) => void moveInFile(rule, by, group.rules[index + by], el)}
+				onremove={(el) => openRemove(rule, el)}
+			/>
+		{/each}
+	</SettingsList>
+{/snippet}
 
 <svelte:head>
 	<title>{t('settings.subpageTitle', { section: t('settings.sectionRules') })}</title>
@@ -239,41 +290,52 @@
 		<p class="mb-2 text-small text-caution" role="status">{error}</p>
 	{/each}
 
-	{#if !files.length}
+	{#if !groups.length}
 		<p class="text-body text-ink-secondary">{t('settings.noRulesFiles')}</p>
+	{:else if flat}
+		{#if groups[0].rules.length}
+			{@render ruleList(groups[0])}
+		{:else}
+			<p class="text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
+		{/if}
+	{:else}
+		<div class="flex flex-col gap-5">
+			{#each groups as group (group.file.key)}
+				{@const showConsolidate =
+					singlePerson && rules.editable && group.file.owner !== null && group.rules.length > 0}
+				<section>
+					{#if showConsolidate}
+						<div class="flex flex-wrap items-start justify-between gap-2">
+							<div class="min-w-0">
+								<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
+								<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
+							</div>
+							<Button
+								variant="secondary"
+								aria-busy={consolidating || undefined}
+								onclick={(event) => void consolidateRules(event.currentTarget)}
+							>
+								{consolidating
+									? t('settings.consolidatingRules')
+									: t('settings.consolidateRulesButton')}
+							</Button>
+						</div>
+						{#if consolidateError}
+							<p class="mt-1.5 text-small text-loss" role="alert">{consolidateError}</p>
+						{/if}
+					{:else}
+						<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
+						<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
+					{/if}
+					{#if group.rules.length}
+						{@render ruleList(group, 'mt-2')}
+					{:else}
+						<p class="mt-1.5 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
+					{/if}
+				</section>
+			{/each}
+		</div>
 	{/if}
-
-	<div class="flex flex-col gap-5">
-		{#each files as group (group.file.key)}
-			<section>
-				<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
-				<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
-				{#if group.rules.length}
-					<SettingsList class="mt-2">
-						{#each group.rules as rule, index (ruleKey(rule))}
-							{@const key = ruleKey(rule)}
-							<RuleRow
-								{rule}
-								canMoveFile={moveTargets(rule, rules.files).length > 0}
-								editable={rules.editable}
-								first={index === 0}
-								last={index === group.rules.length - 1}
-								moving={movingKey !== null}
-								error={moveError?.key === key ? moveError.message : null}
-								ontry={(el) => openTest(rule.match, rule.direction, el)}
-								onedit={(el) => openEdit(rule, el)}
-								onmoveto={(el) => openMoveFile(rule, el)}
-								onmove={(by, el) => void moveInFile(rule, by, group.rules[index + by], el)}
-								onremove={(el) => openRemove(rule, el)}
-							/>
-						{/each}
-					</SettingsList>
-				{:else}
-					<p class="mt-1.5 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
-				{/if}
-			</section>
-		{/each}
-	</div>
 
 	{#if !rules.editable && !data.session.read_only}
 		<p class="mt-4 text-caption text-ink-muted">{t('settings.rulesNoConfigHint')}</p>

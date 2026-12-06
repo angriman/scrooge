@@ -124,6 +124,13 @@ describe('Settings UX architecture invariants', () => {
 		expect(rulesPage).not.toContain('rulesNoteOwner');
 		expect(rulesPage).not.toContain('moveRuleToAria');
 		expect(rulesPage).toContain('settings.rulesNoConfigHint');
+		expect(rulesPage).toContain('isFlatSingleRules');
+		expect(rulesPage).toContain('visibleRuleGroups');
+		expect(rulesPage).toContain('/api/settings/rules/consolidate');
+		expect(rulesPage).toContain('settings.consolidateRulesButton');
+		expect(rulesPage).toContain('settings.consolidatingRules');
+		expect(rulesPage).toContain('aria-busy={consolidating || undefined}');
+		expect(rulesPage).not.toMatch(/disabled=\{[^}]*consolidating/);
 	});
 
 	it('preserves keyboard focus during live saves and reorders across Settings subpages', () => {
@@ -181,8 +188,13 @@ describe('Settings UX architecture invariants', () => {
 
 		const categoryRow = read('lib/settings/CategoryRow.svelte');
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).toContain('align="center"');
+		expect(categoryRow).toContain('sm:min-h-8');
 		expect(categoryRow).toContain('stackActions={hasActions}');
 		expect(categoryRow).toContain('[content-visibility:auto]');
+		const actionsIndex = categoryRow.indexOf('{#snippet actions()}');
+		expect(actionsIndex).toBeGreaterThan(-1);
+		expect(categoryRow.indexOf("t('settings.builtInBadge')")).toBeGreaterThan(actionsIndex);
 
 		const patternTest = read('lib/settings/PatternTest.svelte');
 		expect(patternTest).toContain('overscroll-contain');

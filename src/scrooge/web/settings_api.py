@@ -174,12 +174,20 @@ def _seen(request: Request, sent: dict[str, object]) -> settings.Seen:
     return settings.Seen(file.path, position, _text(sent, "version"))
 
 
+def _allow_target(request: Request, target: settings.RulesFile) -> None:
+    """Refuse adding or moving rules into a personal file when only one person is configured."""
+    if target.owner is not None and len(_people(request)) <= 1 and _shared(request):
+        msg = "personal rules files are only used when more than one person is configured"
+        raise settings.SettingsError(msg)
+
+
 async def _add_rule(request: Request) -> Response:
     """Add a rule to a configured rules file: `{"file", "match", "category", "direction",
     "first"}`."""
 
     def act(sent: dict[str, object]) -> None:
         target = _file(request, _text(sent, "file"))
+        _allow_target(request, target)
         raw_first = sent.get("first", False)
         if not isinstance(raw_first, bool):
             msg = "Send 'first' as true or false."
@@ -241,12 +249,33 @@ async def _move_rule_file(request: Request) -> Response:
     def act(sent: dict[str, object]) -> None:
         seen = _seen(request, sent)
         target = _file(request, _text(sent, "to"))
+        _allow_target(request, target)
         settings.move_rule_to(
             seen,
             target.path,
             _categories_file(request),
             first=target.owner is None,
         )
+
+    return await _change(request, act)
+
+
+async def _consolidate_rules(request: Request) -> Response:
+    """Move every rule from the single configured person's personal file into the main rules
+    file and remove the personal file."""
+
+    def act(_sent: dict[str, object]) -> dict[str, object]:
+        people = _people(request)
+        shared = _shared(request)
+        if len(people) != 1:
+            msg = "rules can only be consolidated when a single person is configured"
+            raise settings.SettingsError(msg)
+        if not shared:
+            msg = "there is no main rules file to move rules into"
+            raise settings.SettingsError(msg)
+        personal = classification.personal_file(shared[0], people[0])
+        moved = settings.consolidate_rules(personal, shared[0], _categories_file(request))
+        return {"moved": moved}
 
     return await _change(request, act)
 
@@ -1115,6 +1144,12 @@ routes = [
     Route("/rules/remove", _remove_rule, methods=["POST"], name="api_settings_rules_remove"),
     Route("/rules/move", _move_rule, methods=["POST"], name="api_settings_rules_move"),
     Route("/rules/file", _move_rule_file, methods=["POST"], name="api_settings_rules_file"),
+    Route(
+        "/rules/consolidate",
+        _consolidate_rules,
+        methods=["POST"],
+        name="api_settings_rules_consolidate",
+    ),
     Route("/categories", _listed_categories, name="api_settings_categories"),
     Route(
         "/categories/unmatched",

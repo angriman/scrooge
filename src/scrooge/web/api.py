@@ -2168,7 +2168,16 @@ def _transactions_context(request: Request) -> Response:
     if asked.errors:
         return _refused(asked.errors)
     errors: list[str] = []
-    empty = context.Context(asked.kind, asked.name, asked.currency, False, (), None, None, None)
+    empty = context.Context(
+        asked.kind,
+        asked.name,
+        asked.currency,
+        asked.kind != "account" and asked.side == "income",
+        (),
+        None,
+        None,
+        None,
+    )
     with db.reading(request.app.state.database) as conn:
         try:
             shown = wire.unless_rate_missing(

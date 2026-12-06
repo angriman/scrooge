@@ -376,6 +376,147 @@ def test_a_change_needs_the_token_and_a_writable_database(site: Site) -> None:
     assert "ANNA MEIER" in (site.folder / "rules.lukas.yaml").read_text(encoding="utf-8")
 
 
+def _single_app(site: Site, **kwargs: Any) -> TestClient:
+    one = {OWNER: PEOPLE[OWNER]}
+    rules = webapp.Rules(site.folder / "rules.yaml", one)
+    imports = dataclasses.replace(site.setup, people=one)
+    return site.app(imports=imports, rules=rules, **kwargs)
+
+
+def test_single_person_rules_listing_and_target_guards(site: Site) -> None:
+    own = site.folder / "rules.lukas.yaml"
+    client = _single_app(site)
+
+    # Missing or empty personal file is omitted from GET /api/settings/rules.
+    own.unlink()
+    clean = client.get("/api/settings/rules").json()
+    assert clean["people"] == [OWNER]
+    assert clean["files"] == [{"key": "rules.yaml", "owner": None}]
+    assert clean["errors"] == []
+
+    own.write_text("rules:\n", encoding="utf-8")
+    assert client.get("/api/settings/rules").json()["files"] == [
+        {"key": "rules.yaml", "owner": None}
+    ]
+
+    # Broken personal YAML is still reported as an error.
+    own.write_text("rules: [\n", encoding="utf-8")
+    broken = client.get("/api/settings/rules").json()
+    assert [f["key"] for f in broken["files"]] == ["rules.lukas.yaml", "rules.yaml"]
+    assert len(broken["errors"]) == 1
+    assert "rules.lukas.yaml" in broken["errors"][0]
+
+    # Leftover personal rules remain visible, cannot be targeted by add/move,
+    # and moving the last rule out collapses the listing back to rules.yaml.
+    own.write_text(OWN, encoding="utf-8")
+    listed = client.get("/api/settings/rules").json()
+    assert [f["key"] for f in listed["files"]] == ["rules.lukas.yaml", "rules.yaml"]
+
+    add_own = _post(
+        site,
+        "rules/add",
+        {"file": "rules.lukas.yaml", "match": "CAFE", "category": "Eating out"},
+        client,
+    )
+    assert add_own.status_code == 409
+    assert "more than one person" in add_own.json()["errors"][0]
+
+    shared_rule = next(r for r in listed["rules"] if r["file"] == "rules.yaml")
+    move_to_own = _post(
+        site,
+        "rules/file",
+        {
+            "file": shared_rule["file"],
+            "position": shared_rule["position"],
+            "version": shared_rule["version"],
+            "to": "rules.lukas.yaml",
+        },
+        client,
+    )
+    assert move_to_own.status_code == 409
+    assert "more than one person" in move_to_own.json()["errors"][0]
+
+    own_rule = next(r for r in listed["rules"] if r["file"] == "rules.lukas.yaml")
+    move_to_shared = _post(
+        site,
+        "rules/file",
+        {
+            "file": own_rule["file"],
+            "position": own_rule["position"],
+            "version": own_rule["version"],
+            "to": "rules.yaml",
+        },
+        client,
+    )
+    assert move_to_shared.status_code == 200
+    assert client.get("/api/settings/rules").json()["files"] == [
+        {"key": "rules.yaml", "owner": None}
+    ]
+
+
+def test_consolidate_rules_endpoint_moves_rules_and_enforces_guards(site: Site) -> None:
+    own = site.folder / "rules.lukas.yaml"
+    shared = site.folder / "rules.yaml"
+    own.write_text(
+        "rules:\n"
+        "  - {match: 'FIRST RULE', category: Gifts}  # keep me\n"
+        "  - {match: 'SECOND RULE', category: Groceries}\n",
+        encoding="utf-8",
+    )
+    client = _single_app(site)
+
+    # Auth, CSRF, origin, read-only, missing rules config, invalid JSON, and multi-person guards.
+    assert client.post("/api/settings/rules/consolidate", json={}).status_code == 403
+    assert (
+        client.post(
+            "/api/settings/rules/consolidate",
+            json={},
+            headers={"x-token": site.token, "origin": "https://example.com"},
+        ).status_code
+        == 403
+    )
+    readonly = _single_app(site, read_only=True)
+    assert _post(site, "rules/consolidate", {}, readonly).status_code == 403
+    assert _post(site, "rules/consolidate", {}, site.app()).status_code == 404
+    assert _post(site, "rules/consolidate", [1], client).status_code == 400
+    assert _post(site, "rules/consolidate", {}, site.client).status_code == 409  # multi-person
+    no_shared = site.app(
+        imports=dataclasses.replace(site.setup, people={OWNER: PEOPLE[OWNER]}, rules=()),
+        rules=webapp.Rules(shared, {OWNER: PEOPLE[OWNER]}),
+    )
+    assert _post(site, "rules/consolidate", {}, no_shared).status_code == 409
+
+    # Rollback error returns 409 and leaves both files untouched.
+    bad = "rules:\n  - {match: 'BROKEN', category: NoSuchCategory}\n"
+    before_shared = shared.read_text(encoding="utf-8")
+    own.write_text(bad, encoding="utf-8")
+    failed = _post(site, "rules/consolidate", {}, client)
+    assert failed.status_code == 409
+    assert own.read_text(encoding="utf-8") == bad
+    assert shared.read_text(encoding="utf-8") == before_shared
+
+    # Successful consolidation prepends rules in order, preserves comments, and deletes own file.
+    own.write_text(
+        "rules:\n"
+        "  - {match: 'FIRST RULE', category: Gifts}  # keep me\n"
+        "  - {match: 'SECOND RULE', category: Groceries}\n",
+        encoding="utf-8",
+    )
+    done = _post(site, "rules/consolidate", {}, client)
+    assert done.status_code == 200
+    assert done.json() == {"moved": 2, "errors": []}
+    assert not own.exists()
+    assert "# keep me" in shared.read_text(encoding="utf-8")
+    after = client.get("/api/settings/rules").json()
+    assert after["files"] == [{"key": "rules.yaml", "owner": None}]
+    assert [r["match"] for r in after["rules"][:2]] == ["FIRST RULE", "SECOND RULE"]
+
+    # Calling consolidate again when personal file is gone returns 409.
+    again = _post(site, "rules/consolidate", {}, client)
+    assert again.status_code == 409
+    assert "has no rules to move" in again.json()["errors"][0]
+
+
 def test_the_categories_are_listed_with_their_rows(site: Site) -> None:
     sent = site.client.get("/api/settings/categories").json()
     listed = {(c["name"], c["side"]): c for c in sent["categories"]}
