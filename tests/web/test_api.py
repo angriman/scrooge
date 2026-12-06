@@ -1510,7 +1510,7 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     assert (to_sep["first"], to_sep["last"]) == ("2025-07-01", "2026-09-30")
 
 
-def test_cash_flow_caps_prior_calendar_years_at_two_before_all(tmp_path: Path) -> None:
+def test_cash_flow_lists_all_prior_calendar_years_before_all(tmp_path: Path) -> None:
     path = tmp_path / "scrooge.db"
     conn = db.connect(path)
     db.migrate(conn, NOW)
@@ -1537,9 +1537,39 @@ def test_cash_flow_caps_prior_calendar_years_at_two_before_all(tmp_path: Path) -
     local = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
 
     sent = local.get("/api/cashflow").json()
-    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y", "2025", "2024", "All"]
-    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "2024", "all"]
-    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "2024", "all"]
+    assert [r["label"] for r in sent["ranges"]] == [
+        "1M",
+        "6M",
+        "YTD",
+        "1Y",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "All",
+    ]
+    assert [r["key"] for r in sent["ranges"]] == [
+        "1m",
+        "6m",
+        "ytd",
+        "1y",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "all",
+    ]
+    assert [r["range"] for r in sent["ranges"]] == [
+        "1m",
+        "6m",
+        "ytd",
+        "1y",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "all",
+    ]
 
     y2025 = local.get("/api/cashflow", params={"range": "2025"}).json()
     assert (y2025["first"], y2025["last"], y2025["report"]["totals"]["spent"]) == (
@@ -1552,6 +1582,21 @@ def test_cash_flow_caps_prior_calendar_years_at_two_before_all(tmp_path: Path) -
         "2024-01-01",
         "2024-12-31",
         "200.00",
+    )
+    # Gap year within history returns zeroed totals without inverting dates.
+    y2023 = local.get("/api/cashflow", params={"range": "2023"}).json()
+    assert (
+        y2023["first"],
+        y2023["last"],
+        y2023["report"]["totals"]["income"],
+        y2023["report"]["totals"]["spent"],
+    ) == ("2023-01-01", "2023-12-31", "0.00", "0.00")
+    # Partial first year clamps `first` to the first statement month.
+    y2022 = local.get("/api/cashflow", params={"range": "2022"}).json()
+    assert (y2022["first"], y2022["last"], y2022["report"]["totals"]["spent"]) == (
+        "2022-09-01",
+        "2022-12-31",
+        "100.00",
     )
 
 

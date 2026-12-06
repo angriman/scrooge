@@ -5,6 +5,7 @@ import { load } from '../../routes/+page.js';
 import type { NetWorth, Session } from '#lib/types.js';
 import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
+import { filterMonthEnds, monthEndsCsv } from './monthEnds.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
 const heroHeaderSource = readFileSync(new URL('../ui/HeroHeader.svelte', import.meta.url), 'utf8');
@@ -452,12 +453,75 @@ describe('Overview range isolation & legacy performance redirect', () => {
 		expect(holdingHref('/app/investments', with1m, stock)).not.toContain('range=');
 	});
 
-	it('preserves calendar-year deep links via resolveRange without highlighting a range pill', () => {
+	it('unlocks past calendar years via RangePicker and filters MonthEnds + CSV for older years', () => {
 		expect(pageSource).toContain(
 			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'
 		);
-		expect(source).toContain("ranges.some((option) => option.value === range) ? range : ''");
+		expect(source).toContain("import RangePicker from '#lib/ui/RangePicker.svelte';");
+		expect(source).toContain('const years = $derived(rangeYears(series.first, lastDay));');
+		expect(source).toContain(
+			'ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)'
+		);
+		expect(source).toContain('<RangePicker');
 		expect(source).toContain('value={selectedRange}');
+
+		const multiYearMonths = {
+			currencies: ['CHF'],
+			months: [
+				{
+					month: '2026-08',
+					day: '2026-08-31',
+					partial: false,
+					values: {
+						CHF: {
+							total: '20000.00',
+							change: '500.00',
+							percent: '2.56',
+							liquid: '15000.00',
+							frozen: '5000.00',
+							arrived: null
+						}
+					}
+				},
+				{
+					month: '2023-12',
+					day: '2023-12-31',
+					partial: false,
+					values: {
+						CHF: {
+							total: '12000.00',
+							change: '400.00',
+							percent: '3.45',
+							liquid: '10000.00',
+							frozen: '2000.00',
+							arrived: null
+						}
+					}
+				},
+				{
+					month: '2023-06',
+					day: '2023-06-30',
+					partial: false,
+					values: {
+						CHF: {
+							total: '11600.00',
+							change: null,
+							percent: null,
+							liquid: '9600.00',
+							frozen: '2000.00',
+							arrived: null
+						}
+					}
+				}
+			],
+			errors: []
+		};
+		const filtered2023 = filterMonthEnds(multiYearMonths, '2023', '2026-08-31');
+		expect(filtered2023.months.map((m) => m.month)).toEqual(['2023-12', '2023-06']);
+		const csv = monthEndsCsv(filtered2023, 'CHF');
+		expect(csv).toContain('2023-12,2023-12-31,12000.00');
+		expect(csv).toContain('2023-06,2023-06-30,11600.00');
+		expect(csv).not.toContain('2026-08');
 	});
 });
 

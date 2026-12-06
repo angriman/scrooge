@@ -11,13 +11,15 @@ get immediate access to the explanation.
 	interface Props {
 		label: string;
 		hint: string;
+		/** Optional concrete figure summary shown prominently above `hint` inside the popover. */
+		summary?: string;
 		/** Optional accessible name for the trigger button (defaults to `label`). */
 		infoLabel?: string;
 		align?: 'start' | 'center' | 'end';
 		class?: string;
 	}
 
-	let { label, hint, infoLabel, align = 'end', class: className }: Props = $props();
+	let { label, hint, summary, infoLabel, align = 'end', class: className }: Props = $props();
 </script>
 
 <Popover.Root>
@@ -40,7 +42,12 @@ get immediate access to the explanation.
 			{align}
 			class="z-50 max-w-72 rounded-panel border border-line bg-raised p-3 text-left text-caption leading-relaxed font-normal text-ink-secondary shadow-float"
 		>
-			{hint}
+			{#if summary}
+				<p class="font-medium text-ink tabular-nums">{summary}</p>
+				<p class="mt-1">{hint}</p>
+			{:else}
+				{hint}
+			{/if}
 		</Popover.Content>
 	</Popover.Portal>
 </Popover.Root>

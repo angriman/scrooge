@@ -1,13 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Saved } from '#lib/types.js';
 import Lead from './Lead.svelte';
-import { summarizeLead } from './lead.js';
+import { priorPeriodLabel, summarizeLead, yoyPercentSummary, yoyPointsSummary } from './lead.js';
 
 const source = readFileSync(new URL('./Lead.svelte', import.meta.url), 'utf8');
 const columnSource = readFileSync(new URL('./LeadColumn.svelte', import.meta.url), 'utf8');
+const incomeSource = readFileSync(new URL('./Income.svelte', import.meta.url), 'utf8');
+const spendingSource = readFileSync(new URL('./Spending.svelte', import.meta.url), 'utf8');
+const cashflowPageSource = readFileSync(
+	new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+	'utf8'
+);
 
 function makeSaved(overrides: Partial<Saved> = {}): Saved {
 	return {
@@ -295,40 +302,50 @@ describe('summarizeLead', () => {
 		// Spent fell from 65% to 50% of income (-15.0 pts -> gain)
 		expect(improved.spentOfIncomeYoY).toEqual({
 			points: '-15.0000',
+			prior: '65.0000',
 			formatted: '−15.0',
 			tone: 'text-gain'
 		});
 		// Saved rose from 35% to 50% of income (+15.0 pts -> gain)
 		expect(improved.savedOfIncomeYoY).toEqual({
 			points: '15.0',
+			prior: '35.0',
 			formatted: '+15.0',
 			tone: 'text-gain'
 		});
 		// Spent fell from 81.25% to 60% of salary (-21.25 -> -21.2 half-even -> gain)
 		expect(improved.spentOfSalaryYoY).toEqual({
 			points: '-21.2500',
+			prior: '81.2500',
 			formatted: '−21.2',
 			tone: 'text-gain'
 		});
 		// Saved rose from 43.75% to 60% of salary (+16.25 -> +16.2 half-even -> gain)
 		expect(improved.savedOfSalaryYoY).toEqual({
 			points: '16.25',
+			prior: '43.75',
 			formatted: '+16.2',
 			tone: 'text-gain'
 		});
 		// Income +20% (gain), Spent -8% (gain), Saved +71% (gain)
 		expect(improved.incomeChange).toEqual({
 			change: '20',
+			prior: '10000.00',
+			delta: '2000.00',
 			formatted: '+20%',
 			tone: 'text-gain'
 		});
 		expect(improved.spentChange).toEqual({
 			change: '-8',
+			prior: '6500.00',
+			delta: '-500.00',
 			formatted: '−8%',
 			tone: 'text-gain'
 		});
 		expect(improved.savedChange).toEqual({
 			change: '71',
+			prior: '3500.00',
+			delta: '2500.00',
 			formatted: '+71%',
 			tone: 'text-gain'
 		});
@@ -343,6 +360,8 @@ describe('summarizeLead', () => {
 		expect(worsened.spentChange?.tone).toBe('text-loss');
 		expect(worsened.savedChange).toEqual({
 			change: '-42',
+			prior: '6000.00',
+			delta: '-2500.00',
 			formatted: '−42%',
 			tone: 'text-loss'
 		});
@@ -388,6 +407,8 @@ describe('summarizeLead', () => {
 		});
 		expect(summarizeLead(currentDeficit, priorSurplus).savedChange).toEqual({
 			change: '-150',
+			prior: '2000.00',
+			delta: '-3000.00',
 			formatted: '−150%',
 			tone: 'text-loss'
 		});
@@ -440,34 +461,94 @@ describe('summarizeLead', () => {
 
 		expect(summary.spentOfIncomeYoY).toEqual({
 			points: '-0.0200',
+			prior: '40.0200',
 			formatted: '0.0',
 			tone: 'text-ink-secondary'
 		});
 		expect(summary.savedOfIncomeYoY).toEqual({
 			points: '0.02',
+			prior: '59.98',
 			formatted: '0.0',
 			tone: 'text-ink-secondary'
 		});
 		expect(summary.spentOfSalaryYoY).toEqual({
 			points: '-0.0200',
+			prior: '40.0200',
 			formatted: '0.0',
 			tone: 'text-ink-secondary'
 		});
 		expect(summary.incomeChange).toEqual({
 			change: '0',
+			prior: '10000.00',
+			delta: '0.00',
 			formatted: '0%',
 			tone: 'text-ink-secondary'
 		});
 		expect(summary.spentChange).toEqual({
 			change: '0',
+			prior: '4002.00',
+			delta: '-2.00',
 			formatted: '0%',
 			tone: 'text-ink-secondary'
 		});
 		expect(summary.savedChange).toEqual({
 			change: '0',
+			prior: '5998.00',
+			delta: '2.00',
 			formatted: '0%',
 			tone: 'text-ink-secondary'
 		});
+	});
+});
+
+describe('YoY popover concrete prior-year formatting', () => {
+	it('labels prior-year ranges cleanly across single-year, rolling two-year, clamped, and fallback spans', () => {
+		setLanguage('en');
+		expect(priorPeriodLabel('2026-01-01', null, '2026-09-30')).toBe('2025');
+		expect(priorPeriodLabel('2025-01-01', '2025-12-31', '2026-09-30')).toBe('2024');
+		expect(priorPeriodLabel('2025-10-01', null, '2026-09-30')).toBe('2024–2025');
+		// Clamps last > through to through
+		expect(priorPeriodLabel('2026-01-01', '2026-12-31', '2026-09-30')).toBe('2025');
+		expect(priorPeriodLabel(null, null, null)).toBe('Year earlier');
+		expect(priorPeriodLabel('2026-10-01', '2026-09-01', null)).toBe('Year earlier');
+
+		setLanguage('it');
+		try {
+			expect(priorPeriodLabel(null, null, null)).toBe('Anno prima');
+			expect(priorPeriodLabel('2026-01-01', null, '2026-09-30')).toBe('2025');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('formats headline YoY prior amounts and signed currency deltas without +0, and share prior percentages', () => {
+		expect(yoyPercentSummary({ prior: '82400.00', delta: '4120.00' }, 'CHF', '2025')).toBe(
+			'2025: 82’400 Fr. · +4’120 Fr.'
+		);
+		expect(yoyPercentSummary({ prior: '2000.00', delta: '-3000.00' }, 'EUR', '2025')).toBe(
+			'2025: 2’000 € · −3’000 €'
+		);
+		expect(yoyPercentSummary({ prior: '10000.00', delta: '0.00' }, 'EUR', '2025')).toBe(
+			'2025: 10’000 € · 0 €'
+		);
+		expect(yoyPercentSummary({ prior: '10000.00', delta: '0.20' }, 'EUR', '2025')).toBe(
+			'2025: 10’000 € · 0 €'
+		);
+		expect(yoyPercentSummary({ prior: '10000.00', delta: '-0.20' }, 'EUR', '2025')).toBe(
+			'2025: 10’000 € · 0 €'
+		);
+		try {
+			setCurrencyDisplay('code');
+			expect(yoyPercentSummary({ prior: '82400.00', delta: '4120.00' }, 'CHF', '2024–2025')).toBe(
+				'2024–2025: 82’400 CHF · +4’120 CHF'
+			);
+		} finally {
+			setCurrencyDisplay('symbol');
+		}
+
+		expect(yoyPointsSummary({ prior: '65.0000' }, '2025')).toBe('2025: 65.0%');
+		expect(yoyPointsSummary({ prior: '43.75' }, '2024–2025')).toBe('2024–2025: 43.8%');
+		expect(yoyPointsSummary({ prior: '35.0' }, 'Anno prima')).toBe('Anno prima: 35.0%');
 	});
 });
 
@@ -520,7 +601,28 @@ describe('Lead.svelte contract', () => {
 		const hintMatches = columnSource.match(/hint=\{t\('common\.yoyTitle'\)\}/g) ?? [];
 		expect(hintMatches).toHaveLength(2);
 		expect(columnSource).toContain('hint={row.labelTitle}');
+		expect(columnSource).toContain(
+			'summary={yoyPercentSummary(change, currency, resolvedPriorLabel)}'
+		);
+		expect(columnSource).toContain('summary={yoyPointsSummary(row.yoy, resolvedPriorLabel)}');
 		expect(columnSource).not.toContain('title=');
+
+		// Cash Flow page adopts RangePicker and passes concrete date bounds into Lead.
+		expect(cashflowPageSource).toContain('<RangePicker');
+		expect(cashflowPageSource).toContain('splitOfferedRanges(flow.ranges)');
+		expect(cashflowPageSource).toContain('first={flow.first}');
+		expect(cashflowPageSource).toContain('last={flow.last}');
+		expect(cashflowPageSource).toContain('through={report.through}');
+
+		// Income and Spending keep valid non-nested row <button> markup.
+		for (const listSource of [incomeSource, spendingSource]) {
+			const rowButtons = listSource.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+			expect(rowButtons.length).toBeGreaterThan(0);
+			for (const chunk of rowButtons) {
+				expect(chunk.match(/<button\b/g)).toHaveLength(1);
+				expect(chunk).not.toContain('<ColumnHint');
+			}
+		}
 
 		expect(source).toContain('bg-ink-muted');
 		expect(source).toContain('bg-gain');

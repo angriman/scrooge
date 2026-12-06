@@ -13,7 +13,7 @@ direct scroll anchor.
 	import type { Amount as Figure, Day, MeasuredAccount, PensionsReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import {
 		changeOf,
@@ -21,6 +21,7 @@ direct scroll anchor.
 		measuredOver,
 		overLabel,
 		rangeChoices,
+		rangeYears,
 		shownRange,
 		totals as pensionTotals
 	} from './pensions.js';
@@ -67,6 +68,7 @@ direct scroll anchor.
 		hasPensions ? overLabel(pensionRows[0], shownPensionRange) : ''
 	);
 	const pensionRanges = $derived(hasPensions ? rangeChoices(pensionRows) : []);
+	const pensionYears = $derived(hasPensions ? rangeYears(pensionRows) : []);
 	const pensionUntil = $derived(
 		hasPensions ? measuredOver(pensionRows[0], shownPensionRange).until : null
 	);
@@ -118,10 +120,11 @@ direct scroll anchor.
 	>
 		{#snippet actions()}
 			{#if picker && hasPensions && onrange}
-				<Segmented
+				<RangePicker
 					label={t('pensions.changeOverAria')}
 					value={shownPensionRange}
-					options={pensionRanges}
+					presets={pensionRanges}
+					years={pensionYears}
 					onchange={onrange}
 				/>
 			{:else if !hasBrokers && pensions?.day}

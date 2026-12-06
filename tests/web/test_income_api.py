@@ -18,6 +18,7 @@ from tests.test_payouts import (
     CUSIP,
     DIVIDEND,
     END,
+    INTEREST,
     ISIN,
     LUKAS,
     LUKAS_FUND,
@@ -93,9 +94,9 @@ def test_the_last_twelve_months_are_sent_unless_a_range_is_asked(client: TestCli
     accounts = [(h["name"], h["owner"]) for h in shown["holdings"] if h["account"]]
     assert accounts == [("IBKR USD", None), ("Migros", None)]
     assert list(sent["logos"]) == ["ACME"]
-    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y", "All"]
-    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "all"]
-    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "all"]
+    assert [r["label"] for r in sent["ranges"]] == ["1M", "6M", "YTD", "1Y", "2025", "All"]
+    assert [r["key"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "all"]
+    assert [r["range"] for r in sent["ranges"]] == ["1m", "6m", "ytd", "1y", "2025", "all"]
 
 
 def test_a_range_is_compared_with_the_year_before_and_the_last_twelve_months_sent(
@@ -235,3 +236,49 @@ def test_income_clamps_ranges_to_the_first_statement_month(client: TestClient) -
     ]
     assert to_only_earlier["first"] <= to_only_earlier["last"]
     assert (to_only_earlier["months"], to_only_earlier["holdings"]) == ([], [])
+
+
+def test_income_lists_all_prior_calendar_years_and_filters_older_years(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, CLOSED_AT)
+    bank = {"account": "Migros", "currency": "CHF", "source_file": "migros.csv"}
+    rows = [
+        paid(amount, date(year, 6, 15), str(year), "Interest", **INTEREST, **bank)
+        for year, amount in ((2022, "10"), (2024, "20"), (2025, "30"), (2026, "40"))
+    ]
+    close(conn, OWNER, (date(2022, 6, 1), date(2026, 6, 30)), date(2026, 6, 30), ("migros", rows))
+    conn.close()
+    local = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+
+    sent = local.get("/api/income", params={"owner": OWNER}).json()
+    assert [r["key"] for r in sent["ranges"]] == [
+        "1m",
+        "6m",
+        "ytd",
+        "1y",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "all",
+    ]
+    y2022 = local.get("/api/income", params={"owner": OWNER, "range": "2022"}).json()["income"]
+    assert (y2022["first"], y2022["last"], y2022["totals"]["interest"]) == (
+        "2022-06-01",
+        "2022-12-31",
+        "10.00",
+    )
+    y2023 = local.get("/api/income", params={"owner": OWNER, "range": "2023"}).json()["income"]
+    assert (y2023["first"], y2023["last"], y2023["totals"]["net"], y2023["holdings"]) == (
+        "2023-01-01",
+        "2023-12-31",
+        "0.00",
+        [],
+    )
+    y2024 = local.get("/api/income", params={"owner": OWNER, "range": "2024"}).json()["income"]
+    assert (y2024["first"], y2024["last"], y2024["totals"]["interest"]) == (
+        "2024-01-01",
+        "2024-12-31",
+        "20.00",
+    )

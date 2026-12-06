@@ -5,7 +5,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
-	import { leadRangeLabel, rangePillLabel } from '#lib/cashflow/names.js';
+	import { leadRangeLabel } from '#lib/cashflow/names.js';
 	import Bills from '#lib/holdings/Bills.svelte';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
@@ -42,7 +42,7 @@
 	import PerformancePending from '#lib/investments/PerformancePending.svelte';
 	import { follow, type FirstPortfolioPerf, type Settled } from '#lib/investments/streamed.js';
 	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
-	import { choose as choosePreset, chosen as presetOf } from '#lib/period.js';
+	import { choose as choosePreset, chosen as presetOf, splitOfferedRanges } from '#lib/period.js';
 	import type {
 		HeldInstrument,
 		InvestmentPerformance,
@@ -53,6 +53,7 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { detailOf, here, oneOf, setDetail, show } from '#lib/view.js';
@@ -316,14 +317,19 @@
 		])
 	]);
 
-	const perfRanges = $derived(
-		returns.rangeOptions(
-			portfolioReport?.history_first ?? perfReport?.history_first ?? null,
-			portfolioReport?.history_last ?? perfReport?.history_last ?? null
-		)
+	const perfHistoryFirst = $derived(
+		portfolioReport?.history_first ?? perfReport?.history_first ?? null
 	);
+	const perfHistoryLast = $derived(
+		portfolioReport?.history_last ?? perfReport?.history_last ?? null
+	);
+	const perfRanges = $derived(returns.rangeOptions(perfHistoryFirst, perfHistoryLast));
+	const perfYears = $derived(returns.rangeYears(perfHistoryFirst, perfHistoryLast));
 	const perfSelectedRange = $derived(
-		perfRanges.some((option) => option.value === range) ? range : ''
+		perfRanges.some((option) => option.value === range) ||
+			(perfYears as readonly string[]).includes(range)
+			? range
+			: ''
 	);
 
 	function handleCompare(next: string | null) {
@@ -377,6 +383,7 @@
 	}
 
 	const ranges = $derived(data.income?.ranges ?? []);
+	const incomeRanges = $derived(splitOfferedRanges(ranges));
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
 	const showHero = $derived(
 		Boolean(
@@ -496,10 +503,11 @@
 			)}
 	/>
 	{#if view === 'payouts' && ranges.length}
-		<Segmented
+		<RangePicker
 			label={t('overview.rangeAria')}
 			value={chosen}
-			options={ranges.map((item) => ({ value: item.key, label: rangePillLabel(item) }))}
+			presets={incomeRanges.presets}
+			years={incomeRanges.years}
 			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
 		/>
 	{/if}
@@ -562,6 +570,7 @@
 			report={portfolioReport}
 			{range}
 			ranges={perfRanges}
+			years={perfYears}
 			selectedRange={perfSelectedRange}
 			mode={heroMode}
 			onmode={(chosenMode) =>

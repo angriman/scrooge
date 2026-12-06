@@ -4,7 +4,15 @@ import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { MeasuredAccount, Pension, PensionChange, PensionsReport } from '#lib/types.js';
 import AccountsBreakdown from './AccountsBreakdown.svelte';
-import { changeOf, described, overLabel, rangeChoices, shownRange, totals } from './pensions.js';
+import {
+	changeOf,
+	described,
+	overLabel,
+	rangeChoices,
+	rangeYears,
+	shownRange,
+	totals
+} from './pensions.js';
 
 const NOTHING: PensionChange = {
 	since: '2025-09-30',
@@ -91,6 +99,20 @@ describe('the range', () => {
 	it('is offered as the time picker offers it, over the history the pensions have', () => {
 		expect(rangeChoices([THREE_A]).map((o) => o.value)).toEqual(['1m', '6m', 'ytd', '1y', 'all']);
 		expect(rangeChoices([]).map((o) => o.value)).toEqual(['1m', '6m', 'ytd', '1y']);
+		expect(rangeYears([THREE_A, FUND])).toEqual(['2025']);
+		expect(rangeYears([])).toEqual([]);
+		// Omits years missing from any pension's measured changes map.
+		const multiYear: Pension = {
+			...THREE_A,
+			changes: {
+				...THREE_A.changes,
+				all: { ...NOTHING, since: '2022-12-31', until: '2026-09-30' },
+				'2024': THREE_A.changes['2025'],
+				'2023': THREE_A.changes['2025']
+			}
+		};
+		expect(rangeYears([multiYear])).toEqual(['2025', '2024', '2023']);
+		expect(rangeYears([multiYear, FUND])).toEqual(['2025']);
 	});
 });
 
@@ -201,5 +223,22 @@ describe('the group', () => {
 		// Mobile pension row stacks colored return % over balance instead of repeating returnInline in prose.
 		expect(body).not.toContain('return +11.7%');
 		expect(body).toMatch(/text-right sm:hidden[\s\S]*?\+11\.7%[\s\S]*?2’345/);
+
+		// Pension-only card with picker=true renders RangePicker with past calendar years and handles Pillar 2 before its first certificate.
+		const pensionOnly = render(AccountsBreakdown, {
+			props: {
+				accounts: [],
+				currency: 'CHF',
+				people: true,
+				since: null,
+				pensions: { currency: 'CHF', day: '2026-09-30', pensions: [THREE_A, FUND] },
+				range: '2025',
+				picker: true,
+				onrange: () => {}
+			}
+		}).body;
+		expect(pensionOnly).toContain('aria-label="Calendar year: 2025"');
+		expect(pensionOnly).toContain('border-brand/40 bg-brand-soft font-medium text-ink');
+		expect(pensionOnly).toContain('change not known');
 	});
 });

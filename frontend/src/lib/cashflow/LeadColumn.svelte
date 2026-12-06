@@ -33,12 +33,19 @@ pill), and optional explanatory footnotes.
 	import Amount from '#lib/ui/Amount.svelte';
 	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import type { DeltaTone, PercentDelta } from './lead.js';
+	import {
+		yoyPercentSummary,
+		yoyPointsSummary,
+		type DeltaTone,
+		type PercentDelta
+	} from './lead.js';
 
 	interface Props {
 		label: string;
 		value: string;
 		currency: string;
+		/** Concrete prior-year prefix for YoY popovers (`2025`, `2024–2025`, or `Year earlier`). */
+		priorLabel?: string;
 		valueClass?: string;
 		change?: PercentDelta | null;
 		rows?: LeadMetricRow[];
@@ -49,11 +56,14 @@ pill), and optional explanatory footnotes.
 		label,
 		value,
 		currency,
+		priorLabel,
 		valueClass = 'text-ink',
 		change = null,
 		rows = [],
 		notes
 	}: Props = $props();
+
+	const resolvedPriorLabel = $derived(priorLabel ?? t('cashflow.priorYearLabel'));
 
 	const headlinePillTone = (tone: DeltaTone) =>
 		tone === 'text-gain'
@@ -79,6 +89,7 @@ pill), and optional explanatory footnotes.
 		{#if change !== null}
 			<ColumnHint
 				label={t('common.yoyPct', { pct: change.formatted })}
+				summary={yoyPercentSummary(change, currency, resolvedPriorLabel)}
 				hint={t('common.yoyTitle')}
 				align="end"
 				class={cn(
@@ -102,6 +113,7 @@ pill), and optional explanatory footnotes.
 						{#if row.yoy !== null}
 							<ColumnHint
 								label={t('common.yoyPoints', { points: row.yoy.formatted })}
+								summary={yoyPointsSummary(row.yoy, resolvedPriorLabel)}
 								hint={t('common.yoyTitle')}
 								align="end"
 								class={cn(

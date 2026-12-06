@@ -639,6 +639,22 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes range year selector and prior-year fallback in EN and IT', () => {
+		setLanguage('en');
+		expect(t('range.year')).toBe('Year');
+		expect(t('range.yearAria')).toBe('Calendar year');
+		expect(t('range.yearAria').toLowerCase()).toContain(t('range.year').toLowerCase());
+		expect(t('cashflow.priorYearLabel')).toBe('Year earlier');
+
+		setLanguage('it');
+		expect(t('range.year')).toBe('Anno');
+		expect(t('range.yearAria')).toBe('Anno solare');
+		expect(t('range.yearAria').toLowerCase()).toContain(t('range.year').toLowerCase());
+		expect(t('cashflow.priorYearLabel')).toBe('Anno prima');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

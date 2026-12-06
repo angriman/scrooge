@@ -6,7 +6,9 @@ import {
 	chosen,
 	isRange,
 	parseRange,
+	pastYears,
 	resolveRange,
+	splitOfferedRanges,
 	standardRangeOptions,
 	type Preset
 } from './period.js';
@@ -153,5 +155,66 @@ describe('choose', () => {
 	});
 	it('clears the address for a key not offered', () => {
 		expect(choose(OFFERED, 'Someday', 'ytd')).toEqual({ from: null, to: null, range: null });
+	});
+});
+
+describe('pastYears and splitOfferedRanges', () => {
+	it('returns empty for single-year, missing, or reversed bounds and reverse-chronological years otherwise', () => {
+		expect(pastYears('2026-01-15', '2026-09-30')).toEqual([]);
+		expect(pastYears(null, '2026-09-30')).toEqual([]);
+		expect(pastYears('2024-01-01', null)).toEqual([]);
+		expect(pastYears('2027-01-01', '2026-09-30')).toEqual([]);
+		expect(pastYears('2023-06-01', '2026-09-30')).toEqual(['2025', '2024', '2023']);
+		expect(pastYears('2014-03-01', '2026-09-30')).toEqual([
+			'2025',
+			'2024',
+			'2023',
+			'2022',
+			'2021',
+			'2020',
+			'2019',
+			'2018',
+			'2017',
+			'2016',
+			'2015',
+			'2014'
+		]);
+	});
+
+	it('splits API-offered ranges into localized presets and descending calendar years', () => {
+		const apiRanges = [
+			{ key: '1m', label: '1M', from: '2026-09', to: '', range: '1m' },
+			{ key: '6m', label: '6M', from: '2026-04', to: '', range: '6m' },
+			{ key: 'ytd', label: 'YTD', from: '2026', to: '', range: 'ytd' },
+			{ key: '1y', label: '1Y', from: '2025-10', to: '', range: '1y' },
+			{ key: '2022', label: '2022', from: '2022', to: '2022', range: '2022' },
+			{ key: '2025', label: '2025', from: '2025', to: '2025', range: '2025' },
+			{ key: '2024', label: '2024', from: '2024', to: '2024', range: '2024' },
+			{ key: '2023', label: '2023', from: '2023', to: '2023', range: '2023' },
+			{ key: 'all', label: 'All', from: '2022', to: '', range: 'all' }
+		];
+		expect(splitOfferedRanges(apiRanges)).toEqual({
+			presets: [
+				{ value: '1m', label: '1M' },
+				{ value: '6m', label: '6M' },
+				{ value: 'ytd', label: 'YTD' },
+				{ value: '1y', label: '1Y' },
+				{ value: 'all', label: 'All' }
+			],
+			years: ['2025', '2024', '2023', '2022']
+		});
+
+		setLanguage('it');
+		try {
+			expect(splitOfferedRanges(apiRanges).presets.map((o) => o.label)).toEqual([
+				'1M',
+				'6M',
+				'YTD',
+				'1A',
+				'Tutto'
+			]);
+		} finally {
+			setLanguage('en');
+		}
 	});
 });

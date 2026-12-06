@@ -7,7 +7,8 @@ import {
 	rangeLabel,
 	rangeOptions,
 	rangePhrase,
-	rangeWindow
+	rangeWindow,
+	rangeYears
 } from './range.js';
 
 describe('ranges', () => {
@@ -75,6 +76,8 @@ describe('ranges', () => {
 			'1y',
 			'all'
 		]);
+		expect(rangeYears('2026-01-01', '2026-09-30')).toEqual([]);
+		expect(rangeYears('2022-03-01', '2026-09-30')).toEqual(['2025', '2024', '2023', '2022']);
 	});
 	it('localizes range labels and pills in Italian', () => {
 		setLanguage('it');

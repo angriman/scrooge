@@ -1992,17 +1992,13 @@ async def _quiet(request: Request) -> Response:
     return JSONResponse({"owner": owner, "account": account, "errors": []})
 
 
-def _ranges(through: date, start: int, *, include_years: bool = False) -> list[dict[str, str]]:
+def _ranges(through: date, start: int) -> list[dict[str, str]]:
     """The standardized ranges offered, as `from` and `to` take them: 1M, 6M, YTD, 1Y,
-    optionally up to two earlier calendar years of the statements (Cash Flow), and All
+    every earlier calendar year of the statements in reverse chronological order, and All
     when statements reach before the current year."""
     six = analysis.add_months(through, -5)
     twelve = analysis.add_months(through, -11)
-    years = (
-        range(through.year - 1, max(start, through.year - 2) - 1, -1)
-        if include_years and start < through.year
-        else ()
-    )
+    years = range(through.year - 1, start - 1, -1)
     return [
         {"key": "1m", "label": "1M", "from": f"{through:%Y-%m}", "to": "", "range": "1m"},
         {"key": "6m", "label": "6M", "from": f"{six:%Y-%m}", "to": "", "range": "6m"},
@@ -2108,9 +2104,7 @@ def _cashflow(request: Request) -> Response:
             "first": wire.day(first),
             "last": wire.day(last),
             "by": asked.grouping.value,
-            "ranges": (
-                _ranges(through, earliest.year, include_years=True) if through and earliest else []
-            ),
+            "ranges": _ranges(through, earliest.year) if through and earliest else [],
             "errors": list(errs),
         }
     )

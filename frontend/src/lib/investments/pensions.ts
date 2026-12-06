@@ -7,7 +7,7 @@ import { addDays, day } from '#lib/format/date.js';
 import { currencySymbol, difference, money, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { rangeOptions } from '#lib/overview/range.js';
-import type { Range, RangeOption } from '#lib/period.js';
+import { pastYears, type Range, type RangeOption, type YearRange } from '#lib/period.js';
 import type { Amount, Pension, PensionChange } from '#lib/types.js';
 import { DEFAULT_RANGE, over } from './performance.js';
 
@@ -41,6 +41,15 @@ export function overLabel(pension: Pension, range: Range): string {
 export function rangeChoices(pensions: readonly Pension[]): RangeOption[] {
 	const all = pensions[0]?.changes.all;
 	return all ? rangeOptions(addDays(all.since, 1), all.until) : rangeOptions();
+}
+
+/** Past calendar years every pension has measured changes for, newest first. */
+export function rangeYears(pensions: readonly Pension[]): YearRange[] {
+	const all = pensions[0]?.changes.all;
+	if (!all) return [];
+	return pastYears(addDays(all.since, 1), all.until).filter((year) =>
+		pensions.every((pension) => Boolean(pension.changes[year]))
+	);
 }
 
 /** What is said under an account's name: whose it is, when both people's are listed; its

@@ -13,7 +13,7 @@
 	import Spending from '#lib/cashflow/Spending.svelte';
 	import Table from '#lib/cashflow/Table.svelte';
 	import WhoPaid from '#lib/cashflow/WhoPaid.svelte';
-	import { leadRangeLabel, partColors, rangeName, rangePillLabel } from '#lib/cashflow/names.js';
+	import { leadRangeLabel, partColors, rangeName } from '#lib/cashflow/names.js';
 	import { anyRecurring, merchantRecurrences } from '#lib/cashflow/recurring.js';
 	import { cashflowCsv } from '#lib/cashflow/table.js';
 	import { downloadCsv } from '#lib/format/csv.js';
@@ -28,11 +28,12 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
+	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { choose, chosen as presetOf } from '#lib/period.js';
+	import { choose, chosen as presetOf, splitOfferedRanges } from '#lib/period.js';
 	import { detailOf, here, isTableOpen, oneOf, setDetail, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
@@ -93,6 +94,7 @@
 
 	// The range asked for: one offered, by its ends or by the period another page chose; none
 	// asked is the year to date.
+	const flowRanges = $derived(splitOfferedRanges(flow.ranges));
 	const chosen = $derived(presetOf(flow.ranges, page.url, 'ytd'));
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
@@ -146,10 +148,11 @@
 
 {#if flow.ranges.length}
 	<div class="mb-4 flex justify-end">
-		<Segmented
+		<RangePicker
 			label={t('overview.rangeAria')}
 			value={chosen}
-			options={flow.ranges.map((range) => ({ value: range.key, label: rangePillLabel(range) }))}
+			presets={flowRanges.presets}
+			years={flowRanges.years}
 			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
 		/>
 	</div>
@@ -174,6 +177,9 @@
 		yearBefore={report.year_before}
 		currency={report.currency}
 		range={leadRange}
+		first={flow.first}
+		last={flow.last}
+		through={report.through}
 		paidBack={report.paid_back}
 		salaryMetrics={data.session.ui.cashflow_salary_metrics}
 	/>
