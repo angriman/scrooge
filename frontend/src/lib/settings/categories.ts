@@ -2,10 +2,15 @@
 // each can be merged into.
 
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { Headed, ListedCategory } from '#lib/types.js';
+import type { CategorySide, Headed, ListedCategory } from '#lib/types.js';
 
 export interface Section {
+	/** Stable unique key distinguishing expense groups from flat side headings (`group|...` vs `side|...`). */
+	key: string;
 	heading: string;
+	side: CategorySide;
+	/** True for expense group sections; false for flat sides (`income`, `transfer`). */
+	isGroup: boolean;
 	categories: ListedCategory[];
 }
 
@@ -127,14 +132,50 @@ export function removeBlockReason(
 }
 
 /** The categories under their headings: each top-level expense category, then income, then
- * money between accounts. */
+ * money between accounts. Keyed by `group|...` vs `side|...` so an expense group named like a
+ * flat side heading never collides with Income or Between accounts. */
 export function sections(listed: readonly ListedCategory[]): Section[] {
-	const found = new Map<string, ListedCategory[]>();
+	const found = new Map<string, Section>();
 	for (const category of listed) {
-		const heading = category.parent ?? t(SIDE_KEYS[category.side]);
-		found.set(heading, [...(found.get(heading) ?? []), category]);
+		const isGroup = category.side === 'expenses' && category.parent !== null;
+		const heading = isGroup ? category.parent! : t(SIDE_KEYS[category.side]);
+		const key = isGroup ? `group|${heading}` : `side|${category.side}`;
+		const existing = found.get(key);
+		if (existing) {
+			existing.categories.push(category);
+		} else {
+			found.set(key, { key, heading, side: category.side, isGroup, categories: [category] });
+		}
 	}
-	return [...found].map(([heading, categories]) => ({ heading, categories }));
+	return [...found.values()];
+}
+
+/** Whether a section is a user-editable expense group (neither a flat side nor a system group). */
+export function isEditableGroup(
+	section: Pick<Section, 'heading' | 'isGroup'>,
+	systemGroups: readonly string[] = []
+): boolean {
+	return section.isGroup && !systemGroups.includes(section.heading);
+}
+
+/** Concise metadata subtitle for the Edit group dialog (`1 category` / `3 categories`). */
+export function groupDialogMeta(count: number): string {
+	return count === 1
+		? t('settings.groupCategoriesOne')
+		: t('settings.groupCategoriesMany', { count });
+}
+
+/** Other expense groups that `group` can be merged into (including system groups like Banking). */
+export function groupMergeChoices(groups: readonly string[], group: string): string[] {
+	return groups.filter((candidate) => candidate !== group);
+}
+
+/** Confirmation message when merging expense group `source` (with `count` categories) into `target`. */
+export function groupMergeConfirmMessage(source: string, count: number, target: string): string {
+	if (count === 1) {
+		return t('settings.confirmMergeGroupOne', { source, target });
+	}
+	return t('settings.confirmMergeGroupMany', { count, source, target });
 }
 
 /** A category's key among all: a name is on both sides at times (Trading). */

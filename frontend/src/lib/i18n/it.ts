@@ -1686,6 +1686,21 @@ export const it: Messages = {
 	'settings.confirmMergeTitle': 'Unire {name}?',
 	'settings.confirmRemoveCategoryTitle': 'Rimuovere {name}?',
 	'settings.categoryMergeTargetLabel': 'Categoria di destinazione',
+	'settings.editGroupTitle': 'Modifica gruppo',
+	'settings.editGroupAria': 'Modifica gruppo {name}',
+	'settings.quickAddCategoryAria': 'Aggiungi categoria in {section}',
+	'settings.groupNameLabel': 'Nome gruppo',
+	'settings.groupCategoriesOne': '1 categoria',
+	'settings.groupCategoriesMany': '{count} categorie',
+	'settings.mergeGroupSectionTitle': 'Unisci gruppo in…',
+	'settings.chooseGroupPlaceholder': 'Scegli un gruppo…',
+	'settings.confirmMergeGroupTitle': 'Unire {name}?',
+	'settings.confirmMergeGroupOne':
+		'Spostare 1 categoria da {source} in {target}? Il gruppo {source} verrà poi rimosso.',
+	'settings.confirmMergeGroupMany':
+		'Spostare tutte le {count} categorie da {source} in {target}? Il gruppo {source} verrà poi rimosso.',
+	'settings.groupAutoRemoveNote':
+		'Rimuovendo o spostando tutte le categorie fuori da un gruppo, il gruppo viene rimosso automaticamente.',
 	'settings.addRuleButton': 'Aggiungi regola',
 	'settings.addRuleDialogTitle': 'Aggiungi regola',
 	'settings.editRuleDialogTitle': 'Modifica regola',

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { tick } from 'svelte';
 	import { invalidate, invalidateAll } from '$app/navigation';
@@ -13,8 +14,12 @@
 		buildCategoryEditPayload,
 		categoryDialogMeta,
 		categoryKey,
+		groupDialogMeta,
+		groupMergeChoices,
+		groupMergeConfirmMessage,
 		initialEditGroup,
 		isCategoryEditValid,
+		isEditableGroup,
 		mergeConfirmMessage,
 		mergeInto,
 		mergeable,
@@ -23,7 +28,8 @@
 		renamable,
 		resolveGroupInput,
 		sections,
-		unmatchedOptions
+		unmatchedOptions,
+		type Section
 	} from '#lib/settings/categories.js';
 	import type { ListedCategory } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -53,7 +59,9 @@
 		| { kind: 'add' }
 		| { kind: 'edit'; category: ListedCategory }
 		| { kind: 'confirm-merge'; category: ListedCategory; target: string }
-		| { kind: 'confirm-remove'; category: ListedCategory };
+		| { kind: 'confirm-remove'; category: ListedCategory }
+		| { kind: 'edit-group'; group: string; count: number }
+		| { kind: 'confirm-merge-group'; group: string; count: number; target: string };
 
 	let modal = $state<CategoryModal | null>(null);
 	let triggerRef = $state<HTMLElement | null>(null);
@@ -72,7 +80,10 @@
 	let editNewGroup = $state('');
 	let mergeTarget = $state('');
 
-	const returnFocus = () => triggerRef;
+	let editGroupName = $state('');
+	let mergeGroupTarget = $state('');
+
+	const returnFocus = () => (triggerRef?.isConnected ? triggerRef : addButtonRef);
 
 	const addValid = $derived(
 		Boolean(addName.trim()) &&
@@ -104,11 +115,28 @@
 			: false
 	);
 
+	const editGroupValid = $derived(
+		modal?.kind === 'edit-group' ? Boolean(editGroupName.trim()) : false
+	);
+	const editGroupMergeChoices = $derived(
+		modal?.kind === 'edit-group' ? groupMergeChoices(listed.groups, modal.group) : []
+	);
+
 	function openAdd() {
 		triggerRef = addButtonRef;
 		addName = '';
 		addSide = 'expenses';
 		addGroup = OWN_GROUP_OPTION;
+		addNewGroup = '';
+		problem = null;
+		modal = { kind: 'add' };
+	}
+
+	function openAddForSection(section: Section, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		addName = '';
+		addSide = section.side;
+		addGroup = section.isGroup ? section.heading : OWN_GROUP_OPTION;
 		addNewGroup = '';
 		problem = null;
 		modal = { kind: 'add' };
@@ -122,6 +150,14 @@
 		mergeTarget = '';
 		problem = null;
 		modal = { kind: 'edit', category };
+	}
+
+	function openEditGroup(section: Section, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		editGroupName = section.heading;
+		mergeGroupTarget = '';
+		problem = null;
+		modal = { kind: 'edit-group', group: section.heading, count: section.categories.length };
 	}
 
 	function closeModal() {
@@ -199,11 +235,34 @@
 		await runChange('categories/edit', payload);
 	}
 
+	async function submitRenameGroup(event: SubmitEvent) {
+		event.preventDefault();
+		if (modal?.kind !== 'edit-group' || busy || !editGroupValid) return;
+		const nextName = editGroupName.trim();
+		if (nextName === modal.group) {
+			closeModal();
+			return;
+		}
+		await runChange('categories/groups/rename', { name: modal.group, to: nextName });
+	}
+
 	function continueMerge(event: SubmitEvent) {
 		event.preventDefault();
 		if (modal?.kind !== 'edit' || !mergeTarget || busy) return;
 		problem = null;
 		modal = { kind: 'confirm-merge', category: modal.category, target: mergeTarget };
+	}
+
+	function continueMergeGroup(event: SubmitEvent) {
+		event.preventDefault();
+		if (modal?.kind !== 'edit-group' || !mergeGroupTarget || busy) return;
+		problem = null;
+		modal = {
+			kind: 'confirm-merge-group',
+			group: modal.group,
+			count: modal.count,
+			target: mergeGroupTarget
+		};
 	}
 
 	function continueRemove() {
@@ -215,6 +274,11 @@
 	async function confirmMerge() {
 		if (modal?.kind !== 'confirm-merge' || busy) return;
 		await runChange('categories/merge', { name: modal.category.name, into: modal.target });
+	}
+
+	async function confirmMergeGroup() {
+		if (modal?.kind !== 'confirm-merge-group' || busy) return;
+		await runChange('categories/groups/merge', { name: modal.group, into: modal.target });
 	}
 
 	async function confirmRemove() {
@@ -278,9 +342,40 @@
 		{/each}
 
 		<div class="flex flex-col gap-4">
-			{#each sections(listed.categories) as section (section.heading)}
+			{#each sections(listed.categories) as section (section.key)}
+				{@const canEditGroup = listed.editable && isEditableGroup(section, listed.system_groups)}
 				<section>
-					<h3 class="mb-1.5 text-caption font-medium text-ink-secondary">{section.heading}</h3>
+					<div class="mb-1.5 flex items-center justify-between gap-2">
+						<h3 class="min-w-0 truncate text-caption font-medium text-ink-secondary">
+							{section.heading}
+						</h3>
+						{#if listed.editable}
+							<div class="flex shrink-0 items-center gap-0.5">
+								{#if canEditGroup}
+									<Button
+										variant="ghost"
+										size="icon"
+										aria-label={t('settings.editGroupAria', { name: section.heading })}
+										title={t('settings.editGroupTitle')}
+										onclick={(event) => openEditGroup(section, event.currentTarget)}
+									>
+										<Pencil class="size-4" aria-hidden="true" />
+									</Button>
+								{/if}
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={t('settings.quickAddCategoryAria', {
+										section: section.heading
+									})}
+									title={t('settings.addCategoryButton')}
+									onclick={(event) => openAddForSection(section, event.currentTarget)}
+								>
+									<Plus class="size-4" aria-hidden="true" />
+								</Button>
+							</div>
+						{/if}
+					</div>
 					<SettingsList>
 						{#each section.categories as category (categoryKey(category))}
 							<CategoryRow
@@ -507,5 +602,86 @@
 	error={problem}
 	{returnFocus}
 	onconfirm={confirmRemove}
+	oncancel={closeModal}
+/>
+
+<Dialog
+	open={modal?.kind === 'edit-group'}
+	title={t('settings.editGroupTitle')}
+	description={modal?.kind === 'edit-group' ? groupDialogMeta(modal.count) : undefined}
+	dismissible={!busy}
+	onclose={closeModal}
+	{returnFocus}
+>
+	{#if modal?.kind === 'edit-group'}
+		<form onsubmit={submitRenameGroup} class="flex flex-col gap-4">
+			<Field label={t('settings.groupNameLabel')}>
+				<input
+					bind:value={editGroupName}
+					required
+					maxlength="60"
+					disabled={busy}
+					class={controlClass({ className: 'w-full' })}
+				/>
+			</Field>
+			{#if problem}
+				<p class="text-small text-loss" role="alert">{problem}</p>
+			{/if}
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" disabled={busy} onclick={closeModal}>
+					{t('accounts.cancel')}
+				</Button>
+				<Button type="submit" variant="primary" disabled={busy || !editGroupValid}>
+					{busy ? t('settings.saving') : t('settings.save')}
+				</Button>
+			</div>
+		</form>
+
+		<div class="mt-5 flex flex-col gap-4 border-t border-line pt-5">
+			{#if editGroupMergeChoices.length > 0}
+				<form onsubmit={continueMergeGroup} class="flex flex-col gap-2">
+					<label for="edit-group-merge-target" class="text-caption font-medium text-ink-secondary">
+						{t('settings.mergeGroupSectionTitle')}
+					</label>
+					<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+						<select
+							id="edit-group-merge-target"
+							bind:value={mergeGroupTarget}
+							disabled={busy}
+							class={controlClass({ className: 'w-full sm:flex-1' })}
+						>
+							<option value="">{t('settings.chooseGroupPlaceholder')}</option>
+							{#each editGroupMergeChoices as group (group)}
+								<option value={group}>{group}</option>
+							{/each}
+						</select>
+						<Button type="submit" variant="secondary" disabled={busy || !mergeGroupTarget}>
+							{t('settings.merge')}
+						</Button>
+					</div>
+				</form>
+			{/if}
+
+			<p class="text-caption text-ink-muted">
+				{t('settings.groupAutoRemoveNote')}
+			</p>
+		</div>
+	{/if}
+</Dialog>
+
+<ConfirmDialog
+	open={modal?.kind === 'confirm-merge-group'}
+	title={modal?.kind === 'confirm-merge-group'
+		? t('settings.confirmMergeGroupTitle', { name: modal.group })
+		: ''}
+	message={modal?.kind === 'confirm-merge-group'
+		? groupMergeConfirmMessage(modal.group, modal.count, modal.target)
+		: ''}
+	confirmLabel={t('settings.merge')}
+	tone="danger"
+	{busy}
+	error={problem}
+	{returnFocus}
+	onconfirm={confirmMergeGroup}
 	oncancel={closeModal}
 />

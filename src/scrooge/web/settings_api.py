@@ -379,6 +379,7 @@ def _listed_categories(request: Request) -> Response:
         {
             "categories": [wire.listed_category(category) for category in listed],
             "groups": [label(group) for group in categories.groups(extras)],
+            "system_groups": [label(group) for group in categories.SYSTEM_EXPENSE_GROUPS],
             "unmatched": label(categories.key(unmatched)) if unmatched else None,
             "editable": _editable(request),
             "unmatched_editable": _config_editable(request),
@@ -456,16 +457,18 @@ def _rows_after(
     request: Request,
     change: Callable[..., int],
     fields: dict[str, str],
+    *,
+    count_key: str = "rows",
 ) -> Callable[[dict[str, object]], object]:
-    """What a change of a category does with what was sent: `fields` maps each argument of
-    `change` to the field it is sent in. The answer says how many rows it concerned."""
+    """What a change of a category or group does with what was sent: `fields` maps each argument
+    of `change` to the field it is sent in. The answer says how many items it concerned."""
 
     def act(sent: dict[str, object]) -> object:
         given = {argument: _text(sent, field) for argument, field in fields.items()}
 
         def run(conn: sqlite3.Connection) -> object:
-            rows = change(conn, _places(request), now=request.app.state.clock(), **given)
-            return {"rows": rows}
+            count = change(conn, _places(request), now=request.app.state.clock(), **given)
+            return {count_key: count}
 
         return _writing(request, run)
 
@@ -488,6 +491,22 @@ async def _move_category(request: Request) -> Response:
     """Put an added expense category under another top-level category: `{"name", "under"}`."""
     fields = {"name": "name", "under": "under"}
     return await _change(request, _rows_after(request, settings.move_category, fields))
+
+
+async def _rename_group(request: Request) -> Response:
+    """Rename an editable expense group without touching its leaves: `{"name", "to"}`."""
+    fields = {"name": "name", "to": "to"}
+    return await _change(
+        request, _rows_after(request, settings.rename_group, fields, count_key="categories")
+    )
+
+
+async def _merge_group(request: Request) -> Response:
+    """Move all leaves of an editable expense group into another group: `{"name", "into"}`."""
+    fields = {"name": "name", "into": "into"}
+    return await _change(
+        request, _rows_after(request, settings.merge_group, fields, count_key="categories")
+    )
 
 
 async def _remove_category(request: Request) -> Response:
@@ -1274,6 +1293,18 @@ routes = [
     Route("/categories/merge", _merge_category, methods=["POST"], name="api_settings_merge"),
     Route("/categories/move", _move_category, methods=["POST"], name="api_settings_move"),
     Route("/categories/remove", _remove_category, methods=["POST"], name="api_settings_remove"),
+    Route(
+        "/categories/groups/rename",
+        _rename_group,
+        methods=["POST"],
+        name="api_settings_group_rename",
+    ),
+    Route(
+        "/categories/groups/merge",
+        _merge_group,
+        methods=["POST"],
+        name="api_settings_group_merge",
+    ),
     Route("/people", _listed_people, name="api_settings_people"),
     Route("/people/test", _test_person_pattern, name="api_settings_people_test"),
     Route(

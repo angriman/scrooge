@@ -106,6 +106,46 @@ def drop(conn: sqlite3.Connection, name: str) -> None:
         _drop_if_empty(conn, group)
 
 
+def rename_group(conn: sqlite3.Connection, old: str, new: str) -> int:
+    """Call the non-system top-level expense group of key `old` `new`, leaving child leaves
+    untouched. Returns how many leaf categories sit under that group."""
+    found = conn.execute(
+        "SELECT count(*) FROM categories c JOIN categories p ON p.id = c.parent_id "
+        "WHERE p.side = 'expenses' AND p.parent_id IS NULL AND p.key = ? "
+        "AND p.key NOT IN (SELECT value FROM json_each(?))",
+        (old, _groups()),
+    ).fetchone()
+    conn.execute(
+        "UPDATE categories SET name = ?2, key = ?4 "
+        "WHERE side = 'expenses' AND parent_id IS NULL AND key = ?1 "
+        "AND key NOT IN (SELECT value FROM json_each(?3))",
+        (old, new, _groups(), categories.key(new)),
+    )
+    return int(found[0])
+
+
+def merge_group(conn: sqlite3.Connection, source: str, target: str) -> int:
+    """Move every leaf category under the non-system expense group `source` to expense group
+    `target`, and drop the empty `source` group row. Returns how many leaf categories moved."""
+    src_row = conn.execute(
+        "SELECT id FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = ? "
+        "AND key NOT IN (SELECT value FROM json_each(?))",
+        (source, _groups()),
+    ).fetchone()
+    dst_row = conn.execute(
+        "SELECT id FROM categories WHERE side = 'expenses' AND parent_id IS NULL AND key = ?",
+        (target,),
+    ).fetchone()
+    if src_row is None or dst_row is None or int(src_row["id"]) == int(dst_row["id"]):
+        return 0
+    src_id, dst_id = int(src_row["id"]), int(dst_row["id"])
+    moved = conn.execute(
+        "UPDATE categories SET parent_id = ? WHERE parent_id = ?", (dst_id, src_id)
+    ).rowcount
+    _drop_if_empty(conn, src_id)
+    return moved
+
+
 def _drop_if_empty(conn: sqlite3.Connection, group: int) -> None:
     """Take out the top-level category `group` when it was added and has nothing under it."""
     conn.execute(

@@ -1659,6 +1659,21 @@ export const en = {
 	'settings.confirmMergeTitle': 'Merge {name}?',
 	'settings.confirmRemoveCategoryTitle': 'Remove {name}?',
 	'settings.categoryMergeTargetLabel': 'Target category',
+	'settings.editGroupTitle': 'Edit group',
+	'settings.editGroupAria': 'Edit group {name}',
+	'settings.quickAddCategoryAria': 'Add category to {section}',
+	'settings.groupNameLabel': 'Group name',
+	'settings.groupCategoriesOne': '1 category',
+	'settings.groupCategoriesMany': '{count} categories',
+	'settings.mergeGroupSectionTitle': 'Merge group into…',
+	'settings.chooseGroupPlaceholder': 'Choose a group…',
+	'settings.confirmMergeGroupTitle': 'Merge {name}?',
+	'settings.confirmMergeGroupOne':
+		'Move 1 category from {source} into {target}? {source} will then be removed.',
+	'settings.confirmMergeGroupMany':
+		'Move all {count} categories from {source} into {target}? {source} will then be removed.',
+	'settings.groupAutoRemoveNote':
+		'Removing or moving all categories out of a group removes the group automatically.',
 	'settings.addRuleButton': 'Add rule',
 	'settings.addRuleDialogTitle': 'Add rule',
 	'settings.editRuleDialogTitle': 'Edit rule',

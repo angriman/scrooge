@@ -766,6 +766,94 @@ def test_categories_edit_and_add_new_group_endpoints(site: Site) -> None:
     )
 
 
+def test_categories_group_rename_merge_and_system_groups_endpoints(site: Site) -> None:
+    listed = site.client.get("/api/settings/categories").json()
+    assert listed["system_groups"] == ["Banking", "Investments"]
+
+    # Rename an editable expense group; Cash Flow and Transactions immediately reflect it.
+    renamed = _post(site, "categories/groups/rename", {"name": "Food", "to": "Groceries & food"})
+    assert renamed.status_code == 200
+    assert renamed.json() == {"categories": 1, "errors": []}
+
+    after_rename = site.client.get("/api/settings/categories").json()
+    assert "Groceries & food" in after_rename["groups"]
+    assert "Food" not in after_rename["groups"]
+    assert any(
+        c["name"] == "Groceries" and c["parent"] == "Groceries & food"
+        for c in after_rename["categories"]
+    )
+    txns = site.client.get("/api/transactions", params={"category": "Groceries"}).json()
+    assert txns["rows"]
+    assert all(row["category"] == "Groceries" for row in txns["rows"])
+    filter_headings = [group["heading"] for group in txns["choices"]["leaves"]]
+    assert "Groceries & food" in filter_headings
+    assert "Food" not in filter_headings
+    cf = site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).json()
+    expense_groups = {g["name"] for g in cf["report"]["categories"]}
+    assert "Groceries & food" in expense_groups
+    assert "Food" not in expense_groups
+
+    # Merge the renamed group into Shopping; leaf Groceries moves under Shopping.
+    merged = _post(
+        site, "categories/groups/merge", {"name": "Groceries & food", "into": "Shopping"}
+    )
+    assert merged.status_code == 200
+    assert merged.json() == {"categories": 1, "errors": []}
+    after_merge = site.client.get("/api/settings/categories").json()
+    assert "Groceries & food" not in after_merge["groups"]
+    assert any(
+        c["name"] == "Groceries" and c["parent"] == "Shopping" for c in after_merge["categories"]
+    )
+
+    # Validation, domain refusals, read-only, missing token, and unconfigured rules boundaries.
+    assert _post(site, "categories/groups/rename", {"name": "Home", "to": 123}).status_code == 400
+    assert _post(site, "categories/groups/merge", {"name": "Home", "into": 123}).status_code == 400
+    assert (
+        _post(site, "categories/groups/rename", {"name": "Banking", "to": "Banks"}).status_code
+        == 409
+    )
+    assert (
+        _post(site, "categories/groups/merge", {"name": "Investments", "into": "Home"}).status_code
+        == 409
+    )
+    assert (
+        _post(
+            site,
+            "categories/groups/rename",
+            {"name": "Home", "to": "Housing"},
+            _app(site, read_only=True),
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(
+            site,
+            "categories/groups/merge",
+            {"name": "Home", "into": "Shopping"},
+            _app(site, read_only=True),
+        ).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/settings/categories/groups/rename", json={"name": "Home", "to": "Housing"}
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(
+            site, "categories/groups/rename", {"name": "Home", "to": "Housing"}, site.app()
+        ).status_code
+        == 404
+    )
+    assert (
+        _post(
+            site, "categories/groups/merge", {"name": "Home", "into": "Shopping"}, site.app()
+        ).status_code
+        == 404
+    )
+
+
 def test_settings_api_uses_the_chosen_language(site: Site) -> None:
     setup = dataclasses.replace(site.setup, unmatched=categories.UNSORTED)
     rules = webapp.Rules(site.folder / "rules.yaml", PEOPLE)
@@ -789,6 +877,10 @@ def test_settings_api_uses_the_chosen_language(site: Site) -> None:
     assert cats_json["unmatched"] == categories.LABELS_IT[categories.UNSORTED]
     assert (cats_json["unmatched"], "expenses") in listed
     assert categories.LABELS_IT[categories.GROUP_FOOD] in cats_json["groups"]
+    assert cats_json["system_groups"] == [
+        categories.LABELS_IT[categories.GROUP_BANKING],
+        categories.LABELS_IT[categories.GROUP_INVESTMENTS],
+    ]
 
     cur_json = client.get("/api/settings/currencies").json()
     assert cur_json["language"] == "it"

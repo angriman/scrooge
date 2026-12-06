@@ -159,7 +159,15 @@ describe('Settings UX architecture invariants', () => {
 		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
 		expect(categories).toContain("{#if modal?.kind === 'add'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit'}");
+		expect(categories).toContain("{#if modal?.kind === 'edit-group'}");
+		expect(categories).toContain("kind: 'confirm-merge-group'");
 		expect(categories).toContain("runChange('categories/edit'");
+		expect(categories).toContain("runChange('categories/groups/rename'");
+		expect(categories).toContain("runChange('categories/groups/merge'");
+		expect(categories).toContain('isEditableGroup');
+		expect(categories).toContain('settings.quickAddCategoryAria');
+		expect(categories).toContain('settings.editGroupAria');
+		expect(categories).toContain('settings.groupAutoRemoveNote');
 		expect(categories).toContain('NEW_GROUP_OPTION');
 		expect(categories).not.toContain("kind: 'rename'");
 		expect(categories).not.toContain("kind: 'move'");

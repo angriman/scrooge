@@ -7,8 +7,12 @@ import {
 	buildCategoryEditPayload,
 	categoryDialogMeta,
 	categoryKey,
+	groupDialogMeta,
+	groupMergeChoices,
+	groupMergeConfirmMessage,
 	initialEditGroup,
 	isCategoryEditValid,
+	isEditableGroup,
 	mergeable,
 	mergeConfirmMessage,
 	mergeInto,
@@ -270,6 +274,74 @@ describe('Edit category dialog helpers', () => {
 			);
 			expect(removeBlockReason(prestiti, 'Prestiti')).toBe(
 				'Usata come predefinita per i movimenti senza regola — cambiala prima qui sopra.'
+			);
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('Expense group editing helpers', () => {
+	it('keeps an expense group named like a side heading separate from Income and Transfer', () => {
+		const withSameName = [
+			category('Side hustle costs', 'expenses', 'Income', { built_in: false }),
+			category('Salary', 'income'),
+			category('Own transfer', 'transfer')
+		];
+		const grouped = sections(withSameName);
+		expect(grouped.map((s) => [s.key, s.heading, s.side, s.isGroup])).toEqual([
+			['group|Income', 'Income', 'expenses', true],
+			['side|income', 'Income', 'income', false],
+			['side|transfer', 'Between accounts', 'transfer', false]
+		]);
+		expect(grouped[0].categories.map((c) => c.name)).toEqual(['Side hustle costs']);
+		expect(grouped[1].categories.map((c) => c.name)).toEqual(['Salary']);
+	});
+
+	it('identifies editable expense groups accurately in English and Italian', () => {
+		const grouped = sections(LISTED);
+		expect(grouped.map((s) => [s.heading, isEditableGroup(s, ['Banking', 'Investments'])])).toEqual(
+			[
+				['Food', true],
+				['Investments', false],
+				['Prestiti', true],
+				['Income', false],
+				['Between accounts', false]
+			]
+		);
+
+		const itBanking = { heading: 'Banca e broker', isGroup: true };
+		const itHome = { heading: 'Casa', isGroup: true };
+		const systemIt = ['Banca e broker', 'Investimenti'];
+		expect(isEditableGroup(itBanking, systemIt)).toBe(false);
+		expect(isEditableGroup(itHome, systemIt)).toBe(true);
+	});
+
+	it('formats group dialog metadata, merge target choices, and merge confirmation in EN and IT', () => {
+		setLanguage('en');
+		expect(groupDialogMeta(1)).toBe('1 category');
+		expect(groupDialogMeta(3)).toBe('3 categories');
+		expect(groupMergeChoices(['Home', 'Clothing', 'Shopping', 'Banking'], 'Clothing')).toEqual([
+			'Home',
+			'Shopping',
+			'Banking'
+		]);
+		expect(groupMergeConfirmMessage('Clothing', 1, 'Shopping')).toBe(
+			'Move 1 category from Clothing into Shopping? Clothing will then be removed.'
+		);
+		expect(groupMergeConfirmMessage('Clothing', 3, 'Shopping')).toBe(
+			'Move all 3 categories from Clothing into Shopping? Clothing will then be removed.'
+		);
+
+		setLanguage('it');
+		try {
+			expect(groupDialogMeta(1)).toBe('1 categoria');
+			expect(groupDialogMeta(3)).toBe('3 categorie');
+			expect(groupMergeConfirmMessage('Abbigliamento', 1, 'Acquisti')).toBe(
+				'Spostare 1 categoria da Abbigliamento in Acquisti? Il gruppo Abbigliamento verrà poi rimosso.'
+			);
+			expect(groupMergeConfirmMessage('Abbigliamento', 3, 'Acquisti')).toBe(
+				'Spostare tutte le 3 categorie da Abbigliamento in Acquisti? Il gruppo Abbigliamento verrà poi rimosso.'
 			);
 		} finally {
 			setLanguage('en');

@@ -100,3 +100,64 @@ def test_a_group_made_by_moving_a_category_is_the_last_of_the_expenses(
     ranks = store.category_ranks(conn)
     assert _tops(ranks, "expenses") == [*categories.EXPENSE_GROUPS, "debts"]
     assert ranks.top("debts", "expenses") < ranks.top(categories.SALARY, "income")
+
+
+def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None:
+    store.seed_categories(conn, (*categories.seed(), Extra("Pet food", "expenses", "Pets")))
+    # Renaming an editable group updates only the top-level expense row, not child leaves.
+    assert taxonomy.rename_group(conn, categories.GROUP_EATING_OUT, "Dining") == 1
+    assert taxonomy.rename_group(conn, categories.GROUP_HOME, "Housing") == 3
+    # System groups are untouched and report 0.
+    assert taxonomy.rename_group(conn, categories.GROUP_BANKING, "Banks") == 0
+
+    tops = {
+        row["key"]: row["name"]
+        for row in conn.execute(
+            "SELECT key, name FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
+        )
+    }
+    assert tops["dining"] == "Dining"
+    assert tops["housing"] == "Housing"
+    assert categories.GROUP_HOME not in tops
+    assert categories.GROUP_EATING_OUT not in tops
+    assert tops[categories.GROUP_BANKING] == "Banking"
+    # Self-named leaf Eating out stays intact under its renamed parent Dining.
+    leaf_row = conn.execute(
+        "SELECT c.key, c.name, p.key AS parent_key FROM categories c "
+        "JOIN categories p ON p.id = c.parent_id "
+        "WHERE c.side = 'expenses' AND c.key = ?",
+        (categories.EATING_OUT,),
+    ).fetchone()
+    assert (leaf_row["key"], leaf_row["name"], leaf_row["parent_key"]) == (
+        categories.EATING_OUT,
+        "Eating out",
+        "dining",
+    )
+
+    # Merging reparents child leaves and drops the empty source group (including into Banking).
+    assert taxonomy.merge_group(conn, categories.GROUP_CLOTHING, categories.GROUP_SHOPPING) == 1
+    assert taxonomy.merge_group(conn, "pets", categories.GROUP_BANKING) == 1
+    # No-op branches: system source, unknown source/target, self-merge.
+    assert taxonomy.merge_group(conn, categories.GROUP_BANKING, "housing") == 0
+    assert taxonomy.merge_group(conn, "missing", "housing") == 0
+    assert taxonomy.merge_group(conn, "housing", "missing") == 0
+    assert taxonomy.merge_group(conn, "housing", "housing") == 0
+
+    parents = {
+        row["key"]: row["parent_key"]
+        for row in conn.execute(
+            "SELECT c.key, p.key AS parent_key FROM categories c "
+            "JOIN categories p ON p.id = c.parent_id WHERE c.side = 'expenses'"
+        )
+    }
+    assert parents[categories.CLOTHES] == categories.GROUP_SHOPPING
+    assert parents["pet_food"] == categories.GROUP_BANKING
+    assert parents[categories.FEES] == categories.GROUP_BANKING
+    remaining_groups = {
+        row["key"]
+        for row in conn.execute(
+            "SELECT key FROM categories WHERE side = 'expenses' AND parent_id IS NULL"
+        )
+    }
+    assert categories.GROUP_CLOTHING not in remaining_groups
+    assert "pets" not in remaining_groups
