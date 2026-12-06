@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { MonthRecap } from '#lib/types.js';
 import MonthSection from './MonthSection.svelte';
-import { hasArrivedAccounts, savingsRateDetails, showTwelveMonthRate } from './monthRecap.js';
+import {
+	hasArrivedAccounts,
+	savingsRateDetails,
+	showTwelveMonthRate,
+	useYtdVsUsualHint
+} from './monthRecap.js';
 
 function makeRecap(overrides: Partial<MonthRecap> = {}): MonthRecap {
 	return {
@@ -85,6 +90,13 @@ describe('monthRecap helpers', () => {
 		expect(hasArrivedAccounts({ arrived: '2500.00' })).toBe(true);
 		expect(hasArrivedAccounts({ arrived: '-100.00' })).toBe(true);
 	});
+
+	it('uses the multi-month YTD vs-usual hint only when YTD spans more than one month', () => {
+		expect(useYtdVsUsualHint({ ytd: false, months: 1 })).toBe(false);
+		expect(useYtdVsUsualHint({ ytd: true, months: 1 })).toBe(false);
+		expect(useYtdVsUsualHint({ ytd: true, months: 2 })).toBe(true);
+		expect(useYtdVsUsualHint({ ytd: true, months: 12 })).toBe(true);
+	});
 });
 
 describe('MonthSection.svelte rendering', () => {
@@ -101,9 +113,9 @@ describe('MonthSection.svelte rendering', () => {
 		// No legacy 3-column KPI grid or hover-only title tooltip in the footer
 		expect(body).not.toContain('sm:grid-cols-3');
 		expect(body).not.toContain('title="Trailing 12-month rolling savings rate');
-		// Preserves Spending right-aligned vs usual clickable ColumnHint
-		expect(body).toContain('vs usual');
-		expect(body).toContain('Compared with the usual month (median of the 12 preceding months)');
+		// Preserves Spending right-aligned vs usual clickable ColumnHint with concise aria-label
+		expect(body).toContain('aria-label="vs usual"');
+		expect(body).not.toContain('Compared with the usual month (median of the 12 preceding months)');
 	});
 
 	it('includes New accounts in the attribution footer only when arrived is non-zero', () => {
@@ -128,7 +140,7 @@ describe('MonthSection.svelte rendering', () => {
 		expect(body).not.toContain('Markets and other:');
 	});
 
-	it('uses YTD vs-usual explanation when full-year YTD spans multiple months', () => {
+	it('renders full-year YTD rate and keeps closed ColumnHint aria-label concise', () => {
 		const fullYearYtd = makeRecap({
 			ytd: true,
 			months: 12,
@@ -138,11 +150,13 @@ describe('MonthSection.svelte rendering', () => {
 			rate: '45.0',
 			rate_year: '45.0'
 		});
+		expect(useYtdVsUsualHint(fullYearYtd)).toBe(true);
 		const { body } = render(MonthSection, {
 			props: { recap: fullYearYtd }
 		});
 		expect(body).toContain('(45%)');
-		expect(body).toContain(
+		expect(body).toContain('aria-label="vs usual"');
+		expect(body).not.toContain(
 			'Compared with 12 usual months (each category’s median of the 12 preceding months)'
 		);
 	});

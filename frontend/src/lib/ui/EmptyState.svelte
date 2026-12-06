@@ -14,7 +14,7 @@ imported (`importCta`), the button that goes to `/import`.
 		level?: 'h1' | 'h2';
 	}
 
-	let { heading, body, importCta = false, level = 'h1' }: Props = $props();
+	let { heading, body, importCta = false, level = 'h2' }: Props = $props();
 </script>
 
 <section class="rounded-lead border border-line bg-panel px-6 py-16 text-center">

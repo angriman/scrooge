@@ -20,18 +20,34 @@ describe('SidePanel scroll lock', () => {
 });
 
 describe('shouldKeepSidePanelOpen', () => {
-	const fakeTarget = (matched: boolean) =>
+	const fakeTarget = (matchedSelector: string | null) =>
 		({
-			closest: (selector: string) => (matched && selector.includes('aria-haspopup') ? {} : null)
+			closest: (selector: string) => {
+				if (!matchedSelector) return null;
+				const parts = selector.split(',').map((part) => part.trim());
+				return parts.includes(matchedSelector) ? {} : null;
+			}
 		}) as unknown as EventTarget;
 
 	it('returns false for null or non-element targets and plain page elements', () => {
 		expect(shouldKeepSidePanelOpen(null)).toBe(false);
 		expect(shouldKeepSidePanelOpen({} as EventTarget)).toBe(false);
-		expect(shouldKeepSidePanelOpen(fakeTarget(false))).toBe(false);
+		expect(shouldKeepSidePanelOpen(fakeTarget(null))).toBe(false);
+		expect(shouldKeepSidePanelOpen(fakeTarget('main'))).toBe(false);
 	});
 
-	it('returns true when clicking another side-panel trigger or nested modal/popover', () => {
-		expect(shouldKeepSidePanelOpen(fakeTarget(true))).toBe(true);
+	it.each([
+		'[aria-haspopup="dialog"]',
+		'[data-sidepanel-trigger]',
+		'[role="dialog"]',
+		'[role="alertdialog"]',
+		'[data-popover-content]',
+		'[data-dialog-content]',
+		'[data-dialog-overlay]',
+		'[data-alert-dialog-overlay]',
+		'[data-select-content]',
+		'[data-dropdown-menu-content]'
+	])('returns true when clicking inside %s', (selector) => {
+		expect(shouldKeepSidePanelOpen(fakeTarget(selector))).toBe(true);
 	});
 });
