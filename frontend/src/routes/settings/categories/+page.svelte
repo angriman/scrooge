@@ -8,9 +8,20 @@
 	import CategoryRow from '#lib/settings/CategoryRow.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import {
+		NEW_GROUP_OPTION,
+		OWN_GROUP_OPTION,
+		buildCategoryEditPayload,
+		categoryDialogMeta,
 		categoryKey,
+		initialEditGroup,
+		isCategoryEditValid,
 		mergeConfirmMessage,
 		mergeInto,
+		mergeable,
+		otherExpenseGroups,
+		removeBlockReason,
+		renamable,
+		resolveGroupInput,
 		sections,
 		unmatchedOptions
 	} from '#lib/settings/categories.js';
@@ -40,9 +51,7 @@
 	// Dialog state (at most one active dialog at a time — never stacked portals).
 	type CategoryModal =
 		| { kind: 'add' }
-		| { kind: 'rename'; category: ListedCategory }
-		| { kind: 'move'; category: ListedCategory }
-		| { kind: 'merge'; category: ListedCategory }
+		| { kind: 'edit'; category: ListedCategory }
 		| { kind: 'confirm-merge'; category: ListedCategory; target: string }
 		| { kind: 'confirm-remove'; category: ListedCategory };
 
@@ -55,56 +64,64 @@
 	// Form drafts
 	let addName = $state('');
 	let addSide = $state<ListedCategory['side']>('expenses');
-	let addGroup = $state('');
-	let renameTo = $state('');
-	let moveUnder = $state('');
+	let addGroup = $state(OWN_GROUP_OPTION);
+	let addNewGroup = $state('');
+
+	let editName = $state('');
+	let editGroup = $state(OWN_GROUP_OPTION);
+	let editNewGroup = $state('');
 	let mergeTarget = $state('');
 
 	const returnFocus = () => triggerRef;
 
-	const moveGroups = $derived.by(() => {
-		if (modal?.kind !== 'move') return [];
-		const parent = modal.category.parent;
-		return listed.groups.filter((group) => group !== parent);
-	});
+	const addValid = $derived(
+		Boolean(addName.trim()) &&
+			(addSide !== 'expenses' || addGroup !== NEW_GROUP_OPTION || Boolean(addNewGroup.trim()))
+	);
+
+	const editCanRename = $derived(
+		modal?.kind === 'edit' ? renamable(modal.category, listed.unmatched) : false
+	);
+	const editCanMerge = $derived(
+		modal?.kind === 'edit' ? mergeable(modal.category, listed.unmatched) : false
+	);
+	const editGroups = $derived(
+		modal?.kind === 'edit' ? otherExpenseGroups(listed.groups, modal.category) : []
+	);
 	const mergeChoices = $derived(
-		modal?.kind === 'merge' ? mergeInto(listed.categories, modal.category) : []
+		modal?.kind === 'edit' && editCanMerge ? mergeInto(listed.categories, modal.category) : []
+	);
+	const editRemoveBlock = $derived(
+		modal?.kind === 'edit' ? removeBlockReason(modal.category, listed.unmatched) : null
+	);
+	const editValid = $derived(
+		modal?.kind === 'edit'
+			? isCategoryEditValid(
+					modal.category,
+					{ name: editName, group: editGroup, newGroup: editNewGroup },
+					listed.unmatched
+				)
+			: false
 	);
 
 	function openAdd() {
 		triggerRef = addButtonRef;
 		addName = '';
 		addSide = 'expenses';
-		addGroup = '';
+		addGroup = OWN_GROUP_OPTION;
+		addNewGroup = '';
 		problem = null;
 		modal = { kind: 'add' };
 	}
 
-	function openRename(category: ListedCategory, trigger: HTMLElement | null) {
+	function openEdit(category: ListedCategory, trigger: HTMLElement | null) {
 		triggerRef = trigger;
-		renameTo = category.name;
-		problem = null;
-		modal = { kind: 'rename', category };
-	}
-
-	function openMove(category: ListedCategory, trigger: HTMLElement | null) {
-		triggerRef = trigger;
-		moveUnder = '';
-		problem = null;
-		modal = { kind: 'move', category };
-	}
-
-	function openMerge(category: ListedCategory, trigger: HTMLElement | null) {
-		triggerRef = trigger;
+		editName = category.name;
+		editGroup = initialEditGroup(category);
+		editNewGroup = '';
 		mergeTarget = '';
 		problem = null;
-		modal = { kind: 'merge', category };
-	}
-
-	function openRemove(category: ListedCategory, trigger: HTMLElement | null) {
-		triggerRef = trigger;
-		problem = null;
-		modal = { kind: 'confirm-remove', category };
+		modal = { kind: 'edit', category };
 	}
 
 	function closeModal() {
@@ -157,35 +174,42 @@
 
 	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
-		if (!addName.trim() || busy) return;
+		if (!addValid || busy) return;
+		const group = addSide === 'expenses' ? resolveGroupInput(addGroup, addNewGroup, '') : '';
+		if (group === null) return;
 		await runChange('categories/add', {
 			name: addName,
 			side: addSide,
-			group: addSide === 'expenses' ? addGroup : ''
+			group
 		});
 	}
 
-	async function submitRename(event: SubmitEvent) {
+	async function submitEdit(event: SubmitEvent) {
 		event.preventDefault();
-		if (modal?.kind !== 'rename' || busy) return;
-		if (renameTo.trim() === modal.category.name) {
-			modal = null;
+		if (modal?.kind !== 'edit' || busy || !editValid) return;
+		const payload = buildCategoryEditPayload(
+			modal.category,
+			{ name: editName, group: editGroup, newGroup: editNewGroup },
+			listed.unmatched
+		);
+		if (payload === null) {
+			closeModal();
 			return;
 		}
-		await runChange('categories/rename', { name: modal.category.name, to: renameTo });
-	}
-
-	async function submitMove(event: SubmitEvent) {
-		event.preventDefault();
-		if (modal?.kind !== 'move' || !moveUnder || busy) return;
-		await runChange('categories/move', { name: modal.category.name, under: moveUnder });
+		await runChange('categories/edit', payload);
 	}
 
 	function continueMerge(event: SubmitEvent) {
 		event.preventDefault();
-		if (modal?.kind !== 'merge' || !mergeTarget || busy) return;
+		if (modal?.kind !== 'edit' || !mergeTarget || busy) return;
 		problem = null;
 		modal = { kind: 'confirm-merge', category: modal.category, target: mergeTarget };
+	}
+
+	function continueRemove() {
+		if (modal?.kind !== 'edit' || editRemoveBlock !== null || busy) return;
+		problem = null;
+		modal = { kind: 'confirm-remove', category: modal.category };
 	}
 
 	async function confirmMerge() {
@@ -261,13 +285,9 @@
 						{#each section.categories as category (categoryKey(category))}
 							<CategoryRow
 								{category}
-								canMerge={mergeInto(listed.categories, category).length > 0}
 								unmatched={listed.unmatched}
 								editable={listed.editable}
-								onrename={(el) => openRename(category, el)}
-								onmove={(el) => openMove(category, el)}
-								onmerge={(el) => openMerge(category, el)}
-								onremove={(el) => openRemove(category, el)}
+								onedit={(el) => openEdit(category, el)}
 							/>
 						{/each}
 					</SettingsList>
@@ -313,12 +333,25 @@
 						disabled={busy}
 						class={controlClass({ className: 'w-full' })}
 					>
-						<option value="">{t('import.ownGroupOption')}</option>
+						<option value={OWN_GROUP_OPTION}>{t('import.ownGroupOption')}</option>
 						{#each listed.groups as each (each)}
 							<option value={each}>{each}</option>
 						{/each}
+						<option value={NEW_GROUP_OPTION}>{t('settings.newGroupOption')}</option>
 					</select>
 				</Field>
+				{#if addGroup === NEW_GROUP_OPTION}
+					<Field label={t('settings.newGroupNameLabel')}>
+						<input
+							bind:value={addNewGroup}
+							required
+							maxlength="60"
+							placeholder={t('settings.newGroupPlaceholder')}
+							disabled={busy}
+							class={controlClass({ className: 'w-full' })}
+						/>
+					</Field>
+				{/if}
 			{/if}
 			{#if problem}
 				<p class="text-small text-loss" role="alert">{problem}</p>
@@ -327,7 +360,7 @@
 				<Button variant="secondary" disabled={busy} onclick={closeModal}>
 					{t('accounts.cancel')}
 				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !addName.trim()}>
+				<Button type="submit" variant="primary" disabled={busy || !addValid}>
 					{busy ? t('import.adding') : t('import.addCategoryButton')}
 				</Button>
 			</div>
@@ -336,69 +369,54 @@
 </Dialog>
 
 <Dialog
-	open={modal?.kind === 'rename'}
-	title={t('settings.renameCategoryTitle')}
-	description={modal?.kind === 'rename' ? modal.category.name : undefined}
+	open={modal?.kind === 'edit'}
+	title={t('settings.editCategoryTitle')}
+	description={modal?.kind === 'edit' ? categoryDialogMeta(modal.category) : undefined}
 	dismissible={!busy}
 	onclose={closeModal}
 	{returnFocus}
 >
-	{#if modal?.kind === 'rename'}
-		<form onsubmit={submitRename} class="flex flex-col gap-4">
-			<Field label={t('settings.categoryNewNameLabel')}>
+	{#if modal?.kind === 'edit'}
+		<form onsubmit={submitEdit} class="flex flex-col gap-4">
+			<Field
+				label={t('import.categoryNameLabel')}
+				hint={!editCanRename ? t('settings.unmatchedRenameHint') : undefined}
+			>
 				<input
-					bind:value={renameTo}
+					bind:value={editName}
 					required
 					maxlength="60"
-					disabled={busy}
-					aria-label={t('settings.newNameAria', { name: modal.category.name })}
+					disabled={busy || !editCanRename}
 					class={controlClass({ className: 'w-full' })}
 				/>
 			</Field>
-			{#if problem}
-				<p class="text-small text-loss" role="alert">{problem}</p>
-			{/if}
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !renameTo.trim()}>
-					{busy ? t('settings.saving') : t('settings.rename')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
-
-<Dialog
-	open={modal?.kind === 'move'}
-	title={t('settings.moveCategoryTitle')}
-	description={modal?.kind === 'move'
-		? t('settings.putUnder', { name: modal.category.name })
-		: undefined}
-	dismissible={!busy}
-	onclose={closeModal}
-	{returnFocus}
->
-	{#if modal?.kind === 'move'}
-		<form onsubmit={submitMove} class="flex flex-col gap-4">
-			<Field label={t('settings.categoryParentLabel')}>
-				<select
-					bind:value={moveUnder}
-					disabled={busy}
-					class={controlClass({ className: 'w-full' })}
-				>
-					<option value="">{t('settings.chooseGroup')}</option>
-					{#if modal.category.parent !== modal.category.name}
-						<option value={modal.category.name}>{t('settings.ownGroup')}</option>
-					{/if}
-					{#each moveGroups as group (group)}
-						{#if group !== modal.category.name}
+			{#if modal.category.side === 'expenses'}
+				<Field label={t('import.categoryGroupLabel')}>
+					<select
+						bind:value={editGroup}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value={OWN_GROUP_OPTION}>{t('settings.ownGroup')}</option>
+						{#each editGroups as group (group)}
 							<option value={group}>{group}</option>
-						{/if}
-					{/each}
-				</select>
-			</Field>
+						{/each}
+						<option value={NEW_GROUP_OPTION}>{t('settings.newGroupOption')}</option>
+					</select>
+				</Field>
+				{#if editGroup === NEW_GROUP_OPTION}
+					<Field label={t('settings.newGroupNameLabel')}>
+						<input
+							bind:value={editNewGroup}
+							required
+							maxlength="60"
+							placeholder={t('settings.newGroupPlaceholder')}
+							disabled={busy}
+							class={controlClass({ className: 'w-full' })}
+						/>
+					</Field>
+				{/if}
+			{/if}
 			{#if problem}
 				<p class="text-small text-loss" role="alert">{problem}</p>
 			{/if}
@@ -406,44 +424,55 @@
 				<Button variant="secondary" disabled={busy} onclick={closeModal}>
 					{t('accounts.cancel')}
 				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !moveUnder}>
-					{busy ? t('settings.saving') : t('settings.move')}
+				<Button type="submit" variant="primary" disabled={busy || !editValid}>
+					{busy ? t('settings.saving') : t('settings.save')}
 				</Button>
 			</div>
 		</form>
-	{/if}
-</Dialog>
 
-<Dialog
-	open={modal?.kind === 'merge'}
-	title={t('settings.mergeCategoryTitle')}
-	description={modal?.kind === 'merge'
-		? t('settings.mergeInto', { name: modal.category.name })
-		: undefined}
-	dismissible={!busy}
-	onclose={closeModal}
-	{returnFocus}
->
-	{#if modal?.kind === 'merge'}
-		<form onsubmit={continueMerge} class="flex flex-col gap-4">
-			<Field label={t('settings.categoryMergeTargetLabel')}>
-				<CategorySelect
-					bind:value={mergeTarget}
-					leaves={mergeChoices}
-					label={t('settings.categoryMergeTargetLabel')}
-					disabled={busy}
-					class="w-full"
-				/>
-			</Field>
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !mergeTarget}>
-					{t('settings.mergeContinue')}
+		<div class="mt-5 flex flex-col gap-5 border-t border-line pt-5">
+			{#if editCanMerge && mergeChoices.length > 0}
+				<form onsubmit={continueMerge} class="flex flex-col gap-2">
+					<label
+						for="edit-category-merge-target"
+						class="text-caption font-medium text-ink-secondary"
+					>
+						{t('settings.mergeCategorySectionTitle')}
+					</label>
+					<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+						<CategorySelect
+							id="edit-category-merge-target"
+							bind:value={mergeTarget}
+							leaves={mergeChoices}
+							label={t('settings.categoryMergeTargetLabel')}
+							disabled={busy}
+							class="w-full sm:flex-1"
+						/>
+						<Button type="submit" variant="secondary" disabled={busy || !mergeTarget}>
+							{t('settings.merge')}
+						</Button>
+					</div>
+				</form>
+			{/if}
+
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<div class="min-w-0 flex-1">
+					<p class="text-caption font-medium text-ink-secondary">
+						{t('settings.removeCategorySectionTitle')}
+					</p>
+					<p class="mt-0.5 text-caption text-ink-muted">
+						{editRemoveBlock ?? t('settings.removeCategoryHint')}
+					</p>
+				</div>
+				<Button
+					variant="danger"
+					disabled={busy || editRemoveBlock !== null}
+					onclick={continueRemove}
+				>
+					{t('accounts.remove')}
 				</Button>
 			</div>
-		</form>
+		</div>
 	{/if}
 </Dialog>
 

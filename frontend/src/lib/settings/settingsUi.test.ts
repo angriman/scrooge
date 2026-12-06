@@ -158,7 +158,12 @@ describe('Settings UX architecture invariants', () => {
 		const categories = read('routes/settings/categories/+page.svelte');
 		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
 		expect(categories).toContain("{#if modal?.kind === 'add'}");
-		expect(categories).not.toMatch(/<select[^>]*aria-label=\{t\('settings\.putUnder'/);
+		expect(categories).toContain("{#if modal?.kind === 'edit'}");
+		expect(categories).toContain("runChange('categories/edit'");
+		expect(categories).toContain('NEW_GROUP_OPTION');
+		expect(categories).not.toContain("kind: 'rename'");
+		expect(categories).not.toContain("kind: 'move'");
+		expect(categories).not.toContain("kind: 'merge'");
 		expect(categories).toContain('settings.categoriesNoConfigHint');
 
 		const logos = read('routes/settings/logos/+page.svelte');
@@ -190,7 +195,9 @@ describe('Settings UX architecture invariants', () => {
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
 		expect(categoryRow).toContain('align="center"');
 		expect(categoryRow).toContain('sm:min-h-8');
-		expect(categoryRow).toContain('stackActions={hasActions}');
+		expect(categoryRow).toContain('stackActions={false}');
+		expect(categoryRow).toContain('settings.editCategoryAria');
+		expect(categoryRow).not.toContain('grid-cols-[repeat(4');
 		expect(categoryRow).toContain('[content-visibility:auto]');
 		const actionsIndex = categoryRow.indexOf('{#snippet actions()}');
 		expect(actionsIndex).toBeGreaterThan(-1);

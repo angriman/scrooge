@@ -416,7 +416,7 @@ describe('i18n', () => {
 		expect(t('settings.peopleTypedAccount')).toBe('Manual balances');
 		expect(t('settings.consolidateRulesButton')).toBe('Move all into main rules');
 		expect(t('settings.consolidatingRules')).toBe('Moving…');
-		expect(t('settings.chooseGroup')).toBe('Choose a group…');
+		expect(t('settings.newGroupOption')).toBe('New group…');
 		expect(t('settings.chooseRulePlace')).toBe('Choose where…');
 		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
 		expect(t('settings.logosReplaceAria', { symbol: 'VWRL' })).toContain(t('holdings.logoReplace'));
@@ -434,7 +434,7 @@ describe('i18n', () => {
 		expect(t('settings.frozenQuickPickHint')).toContain('Clicca');
 		expect(t('settings.peopleSampleLabel')).toContain('(facoltativo)');
 		expect(t('settings.instrumentsUnpricedLabel')).toContain('non più quotato');
-		expect(t('settings.chooseGroup')).toBe('Scegli un gruppo…');
+		expect(t('settings.newGroupOption')).toBe('Nuovo gruppo…');
 		expect(t('settings.chooseRulePlace')).toBe('Scegli dove…');
 		expect(t('settings.logosAddAria', { symbol: 'VWRL' })).toContain(t('holdings.logoAdd'));
 		expect(t('settings.logosReplaceAria', { symbol: 'VWRL' })).toContain(t('holdings.logoReplace'));

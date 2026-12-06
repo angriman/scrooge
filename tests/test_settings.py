@@ -1024,6 +1024,126 @@ def test_a_move_that_cannot_be_made_says_why(
         settings.move_category(conn, places, name=name, under=under, now=NOW)
 
 
+def test_edit_category_renames_moves_and_combines_atomically(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    # No-op creates 0 backup copies and returns carried rows.
+    assert settings.edit_category(conn, places, name="Prestiti", now=NOW) == 1
+    assert (
+        settings.edit_category(
+            conn, places, name="Prestiti", to="  Prestiti ", under="Prestiti", now=NOW
+        )
+        == 1
+    )
+    assert not (places.database.parent / "backups").exists()
+
+    # Combined rename + move into an existing group runs in 1 transaction with 1 backup copy.
+    rows = settings.edit_category(
+        conn, places, name="Prestiti", to=" Loans ", under=categories.GROUP_HOME, now=NOW
+    )
+    assert rows == 1
+    assert ("Anna Meier", "Loans") in _categories_of(conn)
+    assert "category: Loans" in _own(places).read_text(encoding="utf-8")
+    added = categories.load(places.categories_file)
+    assert categories.Extra("Loans", "expenses", "Home") in added
+    assert "prestiti" not in categories.groups(added)
+    assert len(list((places.database.parent / "backups").iterdir())) == 1
+
+    # Move non-own-group category into own group while renaming it.
+    assert (
+        settings.edit_category(conn, places, name="Loans", to="Debts", under="Debts", now=NOW) == 1
+    )
+    assert categories.Extra("Debts", "expenses", "Debts") in categories.load(places.categories_file)
+
+    # Rename an own-group category with a sibling leaf while keeping own group: sibling stays.
+    staging.add_category(
+        conn, places.categories_file, name="Car loan", side="expenses", group="Debts"
+    )
+    assert (
+        settings.edit_category(
+            conn, places, name="Debts", to="Borrowing", under="Borrowing", now=NOW
+        )
+        == 1
+    )
+    after_sibling = categories.load(places.categories_file)
+    assert categories.Extra("Borrowing", "expenses", "Borrowing") in after_sibling
+    assert categories.Extra("Car loan", "expenses", "Borrowing") in after_sibling
+
+    # Move into a brand-new group name (move-only) and rename an income category (rename-only).
+    assert settings.edit_category(conn, places, name="Borrowing", under=" Finance ", now=NOW) == 1
+    assert categories.Extra("Borrowing", "expenses", "Finance") in categories.load(
+        places.categories_file
+    )
+    staging.add_category(conn, places.categories_file, name="Mance", side="income", group="")
+    assert settings.edit_category(conn, places, name="Mance", to="Tips", now=NOW) == 0
+    assert categories.Extra("Tips", "income") in categories.load(places.categories_file)
+
+
+def test_edit_category_handles_localized_labels_and_unmatched_move(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    # Unchanged localized Italian label ("Spesa") does not collide with key "groceries".
+    assert (
+        settings.edit_category(conn, places, name="Spesa", to="Spesa", under="Casa", now=NOW) == 2
+    )
+    assert categories.Extra("Groceries", "expenses", "Home") in categories.load(
+        places.categories_file
+    )
+    # Explicit rename from English label to Italian alias of the same key is still rejected.
+    with pytest.raises(settings.SettingsError, match="already a category 'Groceries'"):
+        settings.edit_category(conn, places, name="Groceries", to="Spesa", now=NOW)
+
+    # Unmatched expense category cannot be renamed, but can still be moved to another group.
+    kept = dataclasses.replace(places, unmatched="Prestiti")
+    with pytest.raises(settings.SettingsError, match="change it there first"):
+        settings.edit_category(conn, kept, name="Prestiti", to="Loans", now=NOW)
+    assert (
+        settings.edit_category(conn, kept, name="Prestiti", to="Prestiti", under="Home", now=NOW)
+        == 1
+    )
+    assert categories.Extra("Prestiti", "expenses", "Home") in categories.load(kept.categories_file)
+
+
+@pytest.mark.parametrize(
+    ("wanted", "problem"),
+    [
+        ((categories.FEES, "Commissioni", None), "is built in"),
+        (("Nothing", "Other", None), "no category 'Nothing'"),
+        (("Prestiti", "  ", None), "needs a name"),
+        (("Prestiti", categories.GROCERIES, None), "already a category 'Groceries'"),
+        (("Mance", None, categories.GROUP_HOME), "is income"),
+        ((categories.OWN_TRANSFER, None, categories.GROUP_HOME), "is a transfer"),
+        (("Shipping", None, " "), "which top-level category"),
+        (("Shipping", None, categories.GROCERIES), "a category of its own"),
+    ],
+)
+def test_edit_category_refuses_invalid_changes(
+    conn: sqlite3.Connection,
+    places: settings.Places,
+    wanted: tuple[str, str | None, str | None],
+    problem: str,
+) -> None:
+    name, to, under = wanted
+    staging.add_category(conn, places.categories_file, name="Mance", side="income", group="")
+    with pytest.raises(settings.SettingsError, match=problem):
+        settings.edit_category(conn, places, name=name, to=to, under=under, now=NOW)
+
+
+def test_edit_category_rolls_back_db_and_yaml_when_rules_fail(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    before = places.categories_file.read_text(encoding="utf-8")
+    _shared(places).write_text("rules: [{match: a, category: Groceries}]\n", encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="could not be changed"):
+        settings.edit_category(
+            conn, places, name="Prestiti", to="Mutuo", under=categories.GROUP_HOME, now=NOW
+        )
+    assert ("Anna Meier", "Prestiti") in _categories_of(conn)
+    assert places.categories_file.read_text(encoding="utf-8") == before
+    assert _own(places).read_text(encoding="utf-8") == OWN
+    assert list((places.database.parent / "backups").iterdir()) == []
+
+
 def test_a_move_past_a_rule_changed_since_is_refused(places: settings.Places) -> None:
     with pytest.raises(settings.SettingsError, match=r"rule 2 of rules\.yaml changed since"):
         settings.move_rule(_seen(places, 1), 1, "an older digest", None)
