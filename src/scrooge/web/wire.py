@@ -1062,8 +1062,14 @@ def recurring_payments(shown: recurring.Recurring) -> JSON:
     }
 
 
-def transactions_context(shown: Context, balance: Decimal | None, label: categories.Labels) -> JSON:
+def transactions_context(
+    shown: Context,
+    balance: Decimal | None,
+    label: categories.Labels,
+    kept: Mapping[int, str] | None = None,
+) -> JSON:
     """`shown` as `/api/transactions/context` sends it; `balance` is an account's, now."""
+    originals = kept or {}
     return {
         "kind": shown.kind,
         "name": label(shown.name) if shown.kind == "category" else shown.name,
@@ -1084,6 +1090,13 @@ def transactions_context(shown: Context, balance: Decimal | None, label: categor
             for merchant in shown.merchants
         ],
         "balance": number(balance),
+        "transactions": None
+        if shown.transactions is None
+        else [
+            transaction(row, None, label, None if row.file is None else originals.get(row.file))
+            for row in shown.transactions
+        ],
+        "total_transactions": shown.total_transactions,
     }
 
 

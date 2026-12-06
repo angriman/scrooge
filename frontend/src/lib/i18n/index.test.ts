@@ -455,6 +455,10 @@ describe('i18n', () => {
 		expect(t('transactions.summaryIn')).toBe('In');
 		expect(t('transactions.summaryOut')).toBe('Out');
 		expect(t('transactions.summaryNet')).toBe('Net');
+		expect(t('transactions.latestTitle')).toBe('Latest transactions');
+		expect(t('transactions.latestEmpty')).toBe('No transactions yet.');
+		expect(t('transactions.latestAll')).toBe('See all transactions');
+		expect(t('transactions.latestAllCount', { count: 14 })).toBe('See all 14 transactions');
 
 		setLanguage('it');
 		expect(t('transactions.chipDirection')).toBe('Direzione');
@@ -463,6 +467,10 @@ describe('i18n', () => {
 		expect(t('transactions.summaryIn')).toBe('Entrate');
 		expect(t('transactions.summaryOut')).toBe('Uscite');
 		expect(t('transactions.summaryNet')).toBe('Netto');
+		expect(t('transactions.latestTitle')).toBe('Ultimi movimenti');
+		expect(t('transactions.latestEmpty')).toBe('Nessun movimento.');
+		expect(t('transactions.latestAll')).toBe('Vedi tutti i movimenti');
+		expect(t('transactions.latestAllCount', { count: 14 })).toBe('Vedi tutti i 14 movimenti');
 
 		setLanguage('en');
 	});

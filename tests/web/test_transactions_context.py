@@ -7,7 +7,7 @@ from starlette.testclient import TestClient
 
 from scrooge import categories
 from scrooge.models import Kind
-from scrooge.storage import db, store
+from scrooge.storage import db, originals, store
 from scrooge.web import app as webapp
 from tests.storage.helpers import OWNER, PARTNER, txn
 from tests.web.builders import BUILT, SITE, close
@@ -102,6 +102,8 @@ def test_a_category_is_its_last_two_years_its_usual_month_and_its_merchants(
             {"name": "Coop Bern", "amount": "30.00", "count": 1},
         ],
         "balance": None,
+        "transactions": None,
+        "total_transactions": None,
         "errors": [],
     }
 
@@ -119,9 +121,31 @@ def test_a_merchant_is_named_as_the_cash_flow_names_it(client: TestClient) -> No
         "100.00",
     )
     assert (sent["merchants"], sent["balance"]) == (None, None)
+    assert sent["total_transactions"] == 14
+    txns = sent["transactions"]
+    assert isinstance(txns, list)
+    assert len(txns) == 8
+    assert (txns[0]["date"], txns[0]["amount"], txns[0]["category"], txns[0]["owner"]) == (
+        "2026-08-05",
+        "-100",
+        "Groceries",
+        OWNER,
+    )
+    # Localized category label in Italian.
+    italian = asked(client, owner=OWNER, merchant="Konsum Zuerich", lang="it")
+    assert isinstance(italian["transactions"], list)
+    assert italian["transactions"][0]["category"] == "Spesa"
     # Both people together: Anna's too, and no usual month before twelve of hers.
     both = asked(client, merchant="Konsum Zuerich")
-    assert (both["this_month"], both["usual"]) == ("160.00", None)
+    assert (both["this_month"], both["usual"], both["total_transactions"]) == ("160.00", None, 15)
+    assert isinstance(both["transactions"], list)
+    assert [(row["date"], row["owner"], row["amount"]) for row in both["transactions"][:2]] == [
+        ("2026-08-12", PARTNER, "-60"),
+        ("2026-08-05", OWNER, "-100"),
+    ]
+    # Unknown merchant returns empty transactions list and 0 total.
+    unknown = asked(client, owner=OWNER, merchant="Nowhere")
+    assert (unknown["transactions"], unknown["total_transactions"]) == ([], 0)
 
 
 def test_an_account_is_its_net_flow_and_what_it_holds(client: TestClient) -> None:
@@ -132,6 +156,7 @@ def test_an_account_is_its_net_flow_and_what_it_holds(client: TestClient) -> Non
     assert months[18] == {"month": "2026-03", "amount": "-8.00"}
     assert (sent["net"], sent["earned"]) == (True, False)
     assert (sent["balance"], sent["merchants"], sent["usual"]) == ("-16.00", None, "0.00")
+    assert (sent["transactions"], sent["total_transactions"]) == (None, None)
     # The salary less the shops: money put aside every month.
     shop = asked(client, owner=OWNER, account="Migros")
     assert (shop["usual"], shop["this_month"]) == ("5900.00", "5870.00")
@@ -356,23 +381,58 @@ def test_context_api_income_payer_and_dual_side_merchant(tmp_path: Path) -> None
 
     # Income-only payer works both without and with side=income.
     payer_auto = asked(app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH")
-    assert (payer_auto["earned"], payer_auto["this_month"]) == (True, "5200.00")
+    assert (payer_auto["earned"], payer_auto["this_month"], payer_auto["total_transactions"]) == (
+        True,
+        "5200.00",
+        1,
+    )
+    assert isinstance(payer_auto["transactions"], list)
+    assert payer_auto["transactions"][0]["amount"] == "5200"
     payer_explicit = asked(app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH", side="income")
-    assert (payer_explicit["earned"], payer_explicit["this_month"]) == (True, "5200.00")
+    assert (
+        payer_explicit["earned"],
+        payer_explicit["this_month"],
+        payer_explicit["total_transactions"],
+    ) == (True, "5200.00", 1)
+    payer_expenses = asked(
+        app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH", side="expenses"
+    )
+    assert (payer_expenses["transactions"], payer_expenses["total_transactions"]) == ([], 0)
 
     # Dual-side merchant defaults to spending and disambiguates via side param.
     dual_default = asked(app_client, owner=OWNER, merchant="Dual Party")
-    assert (dual_default["earned"], dual_default["this_month"]) == (False, "60.00")
+    assert (
+        dual_default["earned"],
+        dual_default["this_month"],
+        dual_default["total_transactions"],
+    ) == (False, "60.00", 1)
+    assert isinstance(dual_default["transactions"], list)
+    assert dual_default["transactions"][0]["amount"] == "-60"
     dual_income = asked(app_client, owner=OWNER, merchant="Dual Party", side="income")
-    assert (dual_income["earned"], dual_income["this_month"]) == (True, "250.00")
+    assert (
+        dual_income["earned"],
+        dual_income["this_month"],
+        dual_income["total_transactions"],
+    ) == (True, "250.00", 1)
+    assert isinstance(dual_income["transactions"], list)
+    assert dual_income["transactions"][0]["amount"] == "250"
     dual_expenses = asked(app_client, owner=OWNER, merchant="Dual Party", side="expenses")
-    assert (dual_expenses["earned"], dual_expenses["this_month"]) == (False, "60.00")
+    assert (
+        dual_expenses["earned"],
+        dual_expenses["this_month"],
+        dual_expenses["total_transactions"],
+    ) == (False, "60.00", 1)
 
-    # Missing-rate fallback preserves earned=True when side=income is asked for a merchant.
+    # Missing-rate fallback preserves earned=True and keeps transactions=None.
     missing = asked(
         app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH", side="income", currency="GBP"
     )
-    assert (missing["earned"], missing["months"]) == (True, [])
+    assert (
+        missing["earned"],
+        missing["months"],
+        missing["transactions"],
+        missing["total_transactions"],
+    ) == (True, [], None, None)
     assert missing["errors"]
 
 
@@ -445,3 +505,44 @@ def test_multi_currency_parent_account_filter_and_context(tmp_path: Path) -> Non
         "-90.00",
         "-90.00",
     )
+
+
+def test_merchant_context_links_kept_originals_and_works_in_read_only_mode(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    close(
+        conn,
+        OWNER,
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        ("migros", [txn("-42", date=date(2026, 8, 15), source_ref="1", counterparty=SHOP)]),
+    )
+    file_id, digest = conn.execute("SELECT id, sha256 FROM statement_files").fetchone()
+    conn.close()
+
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+    before = asked(app_client, owner=OWNER, merchant="Konsum Zuerich")
+    assert isinstance(before["transactions"], list)
+    assert before["transactions"][0]["original"] is None
+
+    folder = originals.folder_of(path)
+    folder.mkdir()
+    (folder / f"{digest}.csv").write_bytes(b"statement bytes")
+
+    after = asked(app_client, owner=OWNER, merchant="Konsum Zuerich")
+    assert isinstance(after["transactions"], list)
+    original_url = after["transactions"][0]["original"]
+    assert isinstance(original_url, str)
+    assert original_url.endswith(f"/statements/{file_id}/original")
+    download = app_client.get(f"/statements/{file_id}/original")
+    assert download.status_code == 200
+    assert download.content == b"statement bytes"
+
+    # Read-only mode serves merchant context transactions normally.
+    ro_client = TestClient(webapp.create_app(path, read_only=True), base_url=SITE)
+    ro_sent = asked(ro_client, owner=OWNER, merchant="Konsum Zuerich")
+    assert ro_sent["total_transactions"] == 1
+    assert isinstance(ro_sent["transactions"], list)
+    assert ro_sent["transactions"][0]["amount"] == "-42"

@@ -5,7 +5,7 @@ import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { TransactionsContext } from '#lib/types.js';
+import type { Transaction, TransactionsContext } from '#lib/types.js';
 import Context from './Context.svelte';
 import { barIndexAt, contextValueText, draw, flow } from './context.js';
 
@@ -221,5 +221,173 @@ describe('contextValueText and Context component', () => {
 		expect(source).toContain('onpointermove={inspect}');
 		expect(source).toContain('onpointercancel={() => (shown = null)}');
 		expect(source).toContain('$effect.pre(() => {\n\t\tvoid context;\n\t\tshown = null;\n\t});');
+	});
+
+	function makeTransaction(overrides: Partial<Transaction> = {}): Transaction {
+		return {
+			id: 'tx-1',
+			owner: 'Lukas',
+			account: 'Migros',
+			date: '2026-08-12',
+			booking_date: '2026-08-12',
+			amount: '-45.50',
+			currency: 'CHF',
+			description: 'Groceries purchase',
+			counterparty: 'FRISCHMARKT ZENTRUM',
+			kind: 'expense',
+			category: 'Groceries',
+			category_parent: 'Food',
+			file: 1,
+			original: '/statements/1/original',
+			recurring: null,
+			changeable: true,
+			merchant: 'FRISCHMARKT ZENTRUM',
+			category_context: true,
+			...overrides
+		};
+	}
+
+	it('renders Latest transactions in embedded merchant view matching HoldingDetails grammar', () => {
+		const rows: Transaction[] = [
+			makeTransaction({ id: 'tx-1', amount: '-45.50', original: '/statements/1/original' }),
+			makeTransaction({
+				id: 'tx-2',
+				owner: 'Anna',
+				account: 'Revolut CHF',
+				date: '2026-08-09',
+				amount: '20.00',
+				counterparty: '',
+				description: 'Bottle deposit refund',
+				category: 'Groceries',
+				original: null
+			}),
+			makeTransaction({
+				id: 'tx-3',
+				date: '2026-08-01',
+				amount: '-10.00',
+				kind: 'transfer',
+				category: null,
+				original: null
+			})
+		];
+		const merchantContext = makeContext({
+			kind: 'merchant',
+			name: 'FRISCHMARKT ZENTRUM',
+			net: false,
+			balance: null,
+			merchants: null,
+			transactions: rows,
+			total_transactions: 12
+		});
+
+		const household = render(Context, {
+			props: {
+				context: merchantContext,
+				embedded: true,
+				people: true,
+				transactionsHref: '/app/transactions?merchant=FRISCHMARKT+ZENTRUM'
+			}
+		}).body;
+		const plain = (html: string) =>
+			html
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.replace(/<[^>]+>/g, ' ')
+				.replace(/\s+/g, ' ');
+		const householdText = plain(household);
+
+		expect(household).toContain('border-t border-line pt-4');
+		expect(householdText).toContain('Latest transactions');
+		expect(householdText).toContain('See all 12 transactions');
+		expect(household).toContain('href="/app/transactions?merchant=FRISCHMARKT+ZENTRUM"');
+		expect(householdText).toContain('FRISCHMARKT ZENTRUM');
+		expect(householdText).toContain('Bottle deposit refund');
+		expect(householdText).toContain('12 Aug 2026 · Groceries · Migros, Lukas');
+		expect(householdText).toContain('9 Aug 2026 · Groceries · Revolut CHF, Anna');
+		expect(householdText).toContain('1 Aug 2026 · Transfers · Migros, Lukas');
+		expect(household).toContain('text-ink');
+		expect(household).toContain('text-gain');
+		expect(household).toContain('text-ink-secondary');
+		// Flush mobile tap target for original statement download link only on tx-1.
+		expect(household).toContain('href="/statements/1/original"');
+		expect(household).toContain('-mr-3.5');
+		expect(household).toContain('min-h-11 min-w-11');
+		expect(household).toContain('sm:mr-0');
+		expect(household.match(/data-sveltekit-reload/g)?.length).toBe(1);
+
+		// Single-person mode hides owner, and exact count shows "See all transactions".
+		const single = render(Context, {
+			props: {
+				context: { ...merchantContext, total_transactions: rows.length },
+				embedded: true,
+				people: false,
+				transactionsHref: '/app/transactions?merchant=FRISCHMARKT+ZENTRUM'
+			}
+		}).body;
+		const singleText = plain(single);
+		expect(singleText).toContain('See all transactions');
+		expect(singleText).not.toContain('See all 3 transactions');
+		expect(singleText).toContain('12 Aug 2026 · Groceries · Migros');
+		expect(singleText).not.toContain('Migros, Lukas');
+	});
+
+	it('handles empty merchant transactions, standalone suppression, Italian copy, and ContextPanel wiring', () => {
+		const emptyMerchant = makeContext({
+			kind: 'merchant',
+			name: 'Nowhere',
+			net: false,
+			balance: null,
+			merchants: null,
+			transactions: [],
+			total_transactions: 0
+		});
+
+		const emptyBody = render(Context, {
+			props: {
+				context: emptyMerchant,
+				embedded: true,
+				transactionsHref: '/app/transactions?merchant=Nowhere'
+			}
+		}).body;
+		expect(emptyBody).toContain('Latest transactions');
+		expect(emptyBody).toContain('No transactions yet.');
+		expect(emptyBody).not.toContain('See all');
+
+		// Standalone Context omits Latest transactions even when transactions are present.
+		const standalone = render(Context, {
+			props: {
+				context: {
+					...emptyMerchant,
+					transactions: [makeTransaction()],
+					total_transactions: 1
+				},
+				embedded: false
+			}
+		}).body;
+		expect(standalone).not.toContain('Latest transactions');
+
+		// Italian localization for header, count link, and empty copy.
+		setLanguage('it');
+		const italian = render(Context, {
+			props: {
+				context: {
+					...emptyMerchant,
+					transactions: [makeTransaction()],
+					total_transactions: 12
+				},
+				embedded: true,
+				transactionsHref: '/app/transactions?merchant=Nowhere'
+			}
+		}).body;
+		expect(italian).toContain('Ultimi movimenti');
+		expect(italian).toContain('Vedi tutti i 12 movimenti');
+
+		const italianEmpty = render(Context, {
+			props: { context: emptyMerchant, embedded: true }
+		}).body;
+		expect(italianEmpty).toContain('Nessun movimento.');
+
+		const panelSource = readFileSync(resolve(here, 'ContextPanel.svelte'), 'utf8');
+		expect(panelSource).toContain('people = false');
+		expect(panelSource).toContain('transactionsHref={href}');
 	});
 });

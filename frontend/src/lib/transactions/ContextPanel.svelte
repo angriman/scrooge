@@ -31,6 +31,8 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		raw: string | null;
 		/** Active owner filter, or null for the household. */
 		owner: string | null;
+		/** Whether multiple owners are shown together (append owner to merchant transaction metadata). */
+		people?: boolean;
 		/** Currency to display context amounts in. */
 		currency: string;
 		/** Active UI language; changing it triggers a fresh fetch for translated category names. */
@@ -61,6 +63,7 @@ side/revision changes, and links straight to the matching filtered Transactions 
 	let {
 		raw,
 		owner,
+		people = false,
 		currency,
 		language,
 		side = null,
@@ -248,7 +251,13 @@ side/revision changes, and links straight to the matching filtered Transactions 
 				: undefined}
 			aria-busy={detailLoading || undefined}
 		>
-			<Context context={panelContext} embedded onmerchant={handleMerchant} />
+			<Context
+				context={panelContext}
+				embedded
+				{people}
+				transactionsHref={href}
+				onmerchant={handleMerchant}
+			/>
 		</div>
 	{/if}
 </SidePanel>
