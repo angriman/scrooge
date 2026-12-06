@@ -22,14 +22,25 @@ MODULES = sorted(
 REGISTERED: tuple[Source | CertificateSource, ...] = (*router.SOURCES, *router.CERTIFICATES)
 
 
-def _sample_texts(name: str) -> list[str]:
-    """The redacted fixtures of a source, as the router hands them over: text, no PDF."""
-    files = sorted((FIXTURES / name).iterdir())
+def _sample_texts(source: Source | CertificateSource) -> list[str]:
+    """The redacted fixtures of a source, as the router hands them over: text, no PDF; in the
+    source's `fallback_encoding` when they are no UTF-8."""
+    files = sorted((FIXTURES / source.name).iterdir())
+    fallback = source.fallback_encoding if isinstance(source, Source) else None
     return [
-        file.read_text(encoding="utf-8-sig")
+        _decoded(file.read_bytes(), fallback)
         for file in files
         if file.name != "expected.json" and file.suffix != ".pdf"
     ]
+
+
+def _decoded(data: bytes, fallback: str | None) -> str:
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if fallback is None:
+            raise
+        return data.decode(fallback)
 
 
 def _read_alike(one: Source | CertificateSource, other: Source | CertificateSource) -> bool:
@@ -57,7 +68,7 @@ def test_the_router_knows_no_source_without_a_module() -> None:
 def test_each_source_recognises_its_fixtures_and_no_one_else_does(
     source: Source | CertificateSource,
 ) -> None:
-    texts = _sample_texts(source.name)
+    texts = _sample_texts(source)
     assert texts, f"tests/fixtures/{source.name}/ has no redacted statement"
     rivals = [other for other in REGISTERED if _read_alike(other, source)]
     for text in texts:

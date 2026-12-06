@@ -24,7 +24,7 @@ repos:
         name: block statements outside tests/fixtures
         entry: Real statements must not be committed. Redacted fixtures go under tests/fixtures/.
         language: fail
-        files: \.(csv|tsv|pdf)$
+        files: \.(csv|tsv|pdf|sta|mt940|940)$
         exclude: ^tests/fixtures/
 
   - repo: https://github.com/mrtazz/checkmake

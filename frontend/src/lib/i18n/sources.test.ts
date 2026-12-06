@@ -12,6 +12,7 @@ const EXPECTED: Record<string, { en: string; it: string }> = {
 	revolut: { en: 'Revolut account statement', it: 'Estratto conto Revolut' },
 	revolut_savings: { en: 'Revolut Savings statement', it: 'Estratto Revolut Savings' },
 	wise: { en: 'Wise account statement', it: 'Estratto conto Wise' },
+	mt940: { en: 'MT940 bank statement', it: 'Estratto conto MT940' },
 	swisscard: { en: 'Swisscard statement', it: 'Estratto Swisscard' },
 	finpension: { en: 'finpension pillar 3a transactions', it: 'Movimenti finpension pilastro 3a' },
 	tastytrade: { en: 'Tastytrade transactions', it: 'Movimenti Tastytrade' },
@@ -25,7 +26,7 @@ const EXPECTED: Record<string, { en: string; it: string }> = {
 };
 
 describe('sourceLabel', () => {
-	it('resolves all 12 canonical extractor sources in English and Italian', () => {
+	it('resolves all 13 canonical extractor sources in English and Italian', () => {
 		expect(Object.keys(SOURCE_KEYS).sort()).toEqual(Object.keys(EXPECTED).sort());
 
 		setLanguage('en');
