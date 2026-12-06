@@ -19,7 +19,12 @@
 	import { downloadCsv } from '#lib/format/csv.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
-	import { formatDetail, parseDetail, type DetailKind } from '#lib/transactions/detail.js';
+	import {
+		formatDetail,
+		parseDetail,
+		type DetailKind,
+		type DetailSide
+	} from '#lib/transactions/detail.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -45,12 +50,12 @@
 	// SidePanel state for category and merchant details, backed by URL query param `detail`.
 	const rawDetail = $derived(detailOf(here(), 'detail'));
 	const detail = $derived(parseDetail(rawDetail));
-	let detailSide = $state<'expenses' | 'income' | null>(null);
+	let detailSide = $state<DetailSide | null>(null);
 	let lastDetailTrigger = $state<HTMLElement | null>(null);
 	let resolvedDetailName = $state<string | null>(null);
 
 	$effect.pre(() => {
-		if (!detail || detail.kind !== 'category') detailSide = null;
+		if (!detail) detailSide = null;
 	});
 
 	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
@@ -66,19 +71,18 @@
 		kind: DetailKind,
 		name: string,
 		trigger?: HTMLElement | null,
-		side: 'expenses' | 'income' | null = null
+		side: DetailSide | null = null
 	) {
 		if (trigger) lastDetailTrigger = trigger;
 		const encoded = formatDetail(kind, name);
-		const nextSide = kind === 'category' ? side : null;
 		const sameTarget =
 			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
-		if (sameTarget && detailSide === nextSide) {
+		if (sameTarget && detailSide === side) {
 			detailSide = null;
 			void setDetail('detail', null);
 			return;
 		}
-		detailSide = nextSide;
+		detailSide = side;
 		void setDetail('detail', encoded);
 	}
 
@@ -251,7 +255,7 @@
 			selectedCategory={selectedSpendingCategory}
 			{selectedMerchant}
 			onselectCategory={(name, trigger) => openDetail('category', name, trigger, 'expenses')}
-			onselectMerchant={(name, trigger) => openDetail('merchant', name, trigger)}
+			onselectMerchant={(name, trigger) => openDetail('merchant', name, trigger, 'expenses')}
 		/>
 	</div>
 
@@ -298,6 +302,7 @@
 		actionIcon="link"
 		returnFocus={() => lastDetailTrigger}
 		onclose={closeDetail}
-		onmerchant={(name) => openDetail('merchant', name)}
+		onmerchant={(name, side) => openDetail('merchant', name, null, side)}
+		oncategory={(name, side) => openDetail('category', name, null, side)}
 	/>
 {/if}

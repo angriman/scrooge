@@ -3,10 +3,10 @@ rows when they are cut to exactly one of them.
 
 For a category or a merchant the rows are those the cash-flow page counts, each converted at
 the rate of its own day into one currency (plan decision 34), and are read as the cash flow
-reads them: for a category of expenses or a merchant, money spent, a refund lowering it; for a
-category of income, money earned. A merchant is named as the cash flow names it
-(`query.merchant`). An account is its net flow instead: money moved into it less money moved
-out, each row converted at the rate of its day. Moves between one's own accounts and
+reads them: for a category of expenses or a spending merchant, money spent, a refund lowering it;
+for a category of income or an income payer, money earned. A merchant is named as the cash flow
+names it (`query.merchant`). An account is its net flow instead: money moved into it less money
+moved out, each row converted at the rate of its day. Moves between one's own accounts and
 exchanges count, and so do income and expenses (a salary, a purchase). What the money in it
 earned or cost is left out: dividends, interest received or paid, fees, tax withheld and the
 results of trading are a return, not money put in. So is buying and selling securities, a
@@ -103,10 +103,11 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
     side: str | None = None,
 ) -> Context:
     """`name`, a category, a merchant or an account (`kind`), of `owner` or of everyone, month
-    by month in `currency`. When `side` (`expenses` or `income`) is given for a category, it
-    decides whether the category is read as spending or income (for keys on both sides, such
-    as `uncategorized`). Raises `query.QueryError` for an owner, an account or a category
-    the database does not have; a merchant nothing was paid to is only empty."""
+    by month in `currency`. When `side` (`expenses` or `income`) is given for a category or
+    merchant, it decides whether the rows are read as spending or income (for keys on both sides,
+    such as `uncategorized`, or counterparties that are both paid and received from). Raises
+    `query.QueryError` for an owner, an account or a category the database does not have; a
+    merchant nothing was paid to or received from is only empty."""
     if kind not in KINDS:
         msg = f"{kind!r} is not one of {', '.join(KINDS)}"
         raise ValueError(msg)
@@ -123,10 +124,10 @@ def run(  # noqa: PLR0913  # what to look up, whose, in what currency, and optio
     )
     if kind == "category":  # named by its key or its label
         name = query.category_key(conn, name)
-    earned = kind == "category" and _is_earned(conn, name, side)
     # Every counted row, so that the months known are those of the history, not only those
     # of the rows that match.
     found = analysis.rows(conn, owner, currency, lambda _: True)
+    earned = _earned_for(conn, found, kind, name, side)
     if found.through is None:
         return Context(kind, name, currency, earned, (), None, None, None)
     last = found.through.replace(day=1)
@@ -185,6 +186,44 @@ def balance(
     return sum(found, Decimal(0)) if found else None
 
 
+def _folded(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def _earned_for(
+    conn: sqlite3.Connection,
+    found: analysis.Rows,
+    kind: str,
+    name: str,
+    side: str | None,
+) -> bool:
+    """Whether `kind`/`name` sums money earned rather than spent."""
+    if kind == "category":
+        return _is_earned(conn, name, side)
+    if kind == "merchant":
+        return _merchant_earned(found, name, side)
+    return False
+
+
+def _merchant_earned(found: analysis.Rows, name: str, side: str | None) -> bool:
+    """Whether a merchant's context counts money earned rather than spent: explicit `side`
+    wins; otherwise a merchant with income rows and no spending rows is read as earned."""
+    if side is not None:
+        return side == _EARNED
+    if found.through is None:
+        return False
+    folded = _folded(name)
+    has_income = False
+    for each in found.rows:
+        if each.day > found.through or spending.merchant(each.row).casefold() != folded:
+            continue
+        if spending.is_expense(each.row):
+            return False
+        if income.is_income(each.row):
+            has_income = True
+    return has_income
+
+
 def _is_earned(conn: sqlite3.Connection, category: str, side: str | None = None) -> bool:
     """Whether `category` is one of income: what it adds up to is then money earned. When
     `side` is given, it overrides the default lookup (useful for keys on both sides)."""
@@ -198,10 +237,13 @@ def _is_earned(conn: sqlite3.Connection, category: str, side: str | None = None)
 
 def _matches(kind: str, name: str, *, earned: bool) -> Callable[[Counted], bool]:
     """Which counted rows `name` adds up, as the cash flow counts them."""
-    if earned:
-        return lambda row: income.is_income(row) and name in (row.top, row.leaf)
     if kind == "category":
+        if earned:
+            return lambda row: income.is_income(row) and name in (row.top, row.leaf)
         return lambda row: spending.is_expense(row) and name in (row.top, row.leaf)
+    if earned:
+        folded = _folded(name)
+        return lambda row: income.is_income(row) and spending.merchant(row).casefold() == folded
     return spending.spent_at(name)
 
 

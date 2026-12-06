@@ -317,6 +317,63 @@ def test_context_api_disambiguates_dual_side_category_with_side_param(tmp_path: 
     assert (earned["earned"], earned["this_month"]) == (True, "90.00")
 
 
+def test_context_api_income_payer_and_dual_side_merchant(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "5200",
+            date=date(2026, 8, 25),
+            source_ref="1",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+            counterparty="ACME SWITZERLAND GMBH",
+        ),
+        txn(
+            "-60",
+            date=date(2026, 8, 4),
+            source_ref="2",
+            kind=Kind.EXPENSE,
+            category=categories.GROCERIES,
+            counterparty="Dual Party",
+        ),
+        txn(
+            "250",
+            date=date(2026, 8, 15),
+            source_ref="3",
+            kind=Kind.INCOME,
+            category=categories.SALARY,
+            counterparty="Dual Party",
+        ),
+    ]
+    close(conn, OWNER, span, ("migros", rows))
+    conn.close()
+    app_client = TestClient(webapp.create_app(path), base_url=SITE)
+
+    # Income-only payer works both without and with side=income.
+    payer_auto = asked(app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH")
+    assert (payer_auto["earned"], payer_auto["this_month"]) == (True, "5200.00")
+    payer_explicit = asked(app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH", side="income")
+    assert (payer_explicit["earned"], payer_explicit["this_month"]) == (True, "5200.00")
+
+    # Dual-side merchant defaults to spending and disambiguates via side param.
+    dual_default = asked(app_client, owner=OWNER, merchant="Dual Party")
+    assert (dual_default["earned"], dual_default["this_month"]) == (False, "60.00")
+    dual_income = asked(app_client, owner=OWNER, merchant="Dual Party", side="income")
+    assert (dual_income["earned"], dual_income["this_month"]) == (True, "250.00")
+    dual_expenses = asked(app_client, owner=OWNER, merchant="Dual Party", side="expenses")
+    assert (dual_expenses["earned"], dual_expenses["this_month"]) == (False, "60.00")
+
+    # Missing-rate fallback preserves earned=True when side=income is asked for a merchant.
+    missing = asked(
+        app_client, owner=OWNER, merchant="ACME SWITZERLAND GMBH", side="income", currency="GBP"
+    )
+    assert (missing["earned"], missing["months"]) == (True, [])
+    assert missing["errors"]
+
+
 def test_multi_currency_parent_account_filter_and_context(tmp_path: Path) -> None:
     path = tmp_path / "scrooge.db"
     conn = db.connect(path)

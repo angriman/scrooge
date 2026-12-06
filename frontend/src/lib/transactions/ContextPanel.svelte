@@ -5,15 +5,26 @@ URL `detail` target with out-of-order response protection, re-fetches on owner/c
 side/revision changes, and links straight to the matching filtered Transactions view.
 -->
 <script lang="ts">
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Filter from '@lucide/svelte/icons/filter';
+	import { untrack } from 'svelte';
 	import { get } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { TransactionsContext } from '#lib/types.js';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Context from './Context.svelte';
-	import { parseDetail, type DetailKind, type DetailTarget } from './detail.js';
+	import {
+		drillIntoMerchant,
+		EMPTY_DRILL,
+		parseDetail,
+		syncDrillState,
+		type DetailKind,
+		type DetailSide,
+		type DetailTarget,
+		type DrillState
+	} from './detail.js';
 
 	interface Props {
 		/** Raw `detail` URL query parameter (`category:...` or `merchant:...`), or null when closed. */
@@ -24,8 +35,8 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		currency: string;
 		/** Active UI language; changing it triggers a fresh fetch for translated category names. */
 		language: string;
-		/** Optional category side (`expenses` or `income`) for dual-side categories. */
-		side?: 'expenses' | 'income' | null;
+		/** Optional side (`expenses` or `income`) for dual-side categories or merchants. */
+		side?: DetailSide | null;
 		/** Incrementing counter to force a re-fetch after a mutation (e.g. recategorizing a row). */
 		revision?: number;
 		/** Builds the filtered transactions URL for the currently shown category or merchant. */
@@ -39,7 +50,9 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		/** Called when the panel closes. */
 		onclose: () => void;
 		/** Called when clicking a top merchant inside category context to switch the panel to it. */
-		onmerchant: (name: string) => void;
+		onmerchant: (name: string, side: DetailSide | null) => void;
+		/** Called when clicking the back link from a drilled-in merchant to return to its category. */
+		oncategory?: (name: string, side: DetailSide | null) => void;
 		/** Bindable resolved canonical/localized name for keeping row highlights synced across
 		 * language switches. */
 		resolvedName?: string | null;
@@ -58,11 +71,25 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		returnFocus,
 		onclose,
 		onmerchant,
+		oncategory,
 		resolvedName = $bindable(null)
 	}: Props = $props();
 
 	const detail = $derived(parseDetail(raw));
-	const effectiveSide = $derived(detail?.kind === 'category' ? side : null);
+	let drill = $state<DrillState>(EMPTY_DRILL);
+
+	$effect.pre(() => {
+		const next = syncDrillState(
+			untrack(() => drill),
+			raw,
+			side
+		);
+		if (next !== untrack(() => drill)) drill = next;
+	});
+
+	const effectiveSide = $derived(
+		detail ? (side ?? (raw === drill.merchantRaw ? drill.origin?.side : null) ?? null) : null
+	);
 	const fetchKey = $derived(raw ? (effectiveSide ? `${raw}|${effectiveSide}` : raw) : null);
 
 	let detailContext = $state<TransactionsContext | null>(null);
@@ -94,7 +121,7 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		if (currentOwner) params.set('owner', currentOwner);
 		params.set('currency', currentCurrency);
 		params.set(target.kind, target.name);
-		if (target.kind === 'category' && currentSide) params.set('side', currentSide);
+		if (currentSide) params.set('side', currentSide);
 		get<TransactionsContext>(fetch, '/api/transactions/context', params)
 			.then((sent) => {
 				if (seq !== detailSeq) return;
@@ -122,14 +149,15 @@ side/revision changes, and links straight to the matching filtered Transactions 
 	);
 	const panelContext = $derived(panelContextMatches ? detailContext : null);
 	const panelTitle = $derived(panelContext?.name ?? panelDetail?.name ?? '');
-	const panelDescription = $derived.by(() => {
-		if (!panelDetail) return undefined;
-		const kindLabel =
-			panelDetail.kind === 'category'
-				? t('transactions.kindCategory')
-				: t('transactions.kindMerchant');
-		return `${kindLabel}, ${t('transactions.lastTwoYears')}`;
-	});
+	const panelKindLabel = $derived(
+		panelDetail
+			? t(
+					panelDetail.kind === 'category'
+						? 'transactions.kindCategory'
+						: 'transactions.kindMerchant'
+				)
+			: ''
+	);
 	const href = $derived(
 		panelDetail && panelTitle ? actionHref(panelDetail.kind, panelTitle) : null
 	);
@@ -143,45 +171,84 @@ side/revision changes, and links straight to the matching filtered Transactions 
 		);
 	});
 
+	function handleMerchant(name: string) {
+		const nextSide: DetailSide | null =
+			effectiveSide ?? (panelContext ? (panelContext.earned ? 'income' : 'expenses') : null);
+		if (raw && panelDetail?.kind === 'category' && panelTitle) {
+			drill = drillIntoMerchant(raw, panelTitle, name, nextSide);
+		}
+		onmerchant(name, nextSide);
+	}
+
+	function handleBack() {
+		if (!drill.origin || !oncategory) return;
+		const { name, side: targetSide } = drill.origin;
+		drill = EMPTY_DRILL;
+		oncategory(name, targetSide);
+	}
+
 	$effect(() => {
 		resolvedName = detail ? (panelContext?.name ?? detail.name) : null;
 	});
 </script>
 
-<SidePanel
-	open={Boolean(detail)}
-	title={panelTitle}
-	description={panelDescription}
-	subject={fetchKey}
-	{onclose}
-	{returnFocus}
->
+<SidePanel open={Boolean(detail)} title={panelTitle} subject={fetchKey} {onclose} {returnFocus}>
+	{#snippet meta()}
+		{#if panelDetail}
+			<span class="flex flex-wrap items-center gap-1.5">
+				<span class="text-ink-secondary">{panelKindLabel}</span>
+				<span aria-hidden="true">·</span>
+				<span>{t('transactions.lastTwoYears')}</span>
+			</span>
+		{/if}
+	{/snippet}
+
+	{#if drill.origin && panelDetail?.kind === 'merchant' && oncategory}
+		<div class="mb-2">
+			<button
+				type="button"
+				onclick={handleBack}
+				class="-ml-1.5 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control px-1.5 text-small text-ink-secondary transition-colors hover:bg-sunken hover:text-ink motion-reduce:transition-none sm:min-h-0 sm:py-1 dark:hover:bg-raised"
+			>
+				<ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="truncate">
+					{t('transactions.backToCategory', { category: drill.origin.name })}
+				</span>
+			</button>
+		</div>
+	{/if}
+
 	{#if href && panelDetail}
 		<div class="mb-4">
 			<a
 				{href}
-				class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-raised px-3 text-small text-ink hover:border-line-strong sm:h-8"
+				class="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control border border-line bg-sunken px-3 py-2 text-small text-ink transition-colors hover:border-line-strong hover:bg-raised motion-reduce:transition-none sm:h-8 sm:min-h-0 sm:py-0"
 			>
 				{#if actionIcon === 'link'}
-					<ArrowUpRight class="size-3.5 text-ink-secondary" aria-hidden="true" />
+					<ArrowUpRight class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 				{:else}
-					<Filter class="size-3.5 text-ink-secondary" aria-hidden="true" />
+					<Filter class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
 				{/if}
-				{label}
+				<span>{label}</span>
 			</a>
 		</div>
 	{/if}
 
 	{#if detailLoading && !panelContext}
-		<p class="text-small text-ink-secondary">{t('transactions.detailLoading')}</p>
+		<p class="text-small text-ink-secondary" aria-busy="true">{t('transactions.detailLoading')}</p>
 	{:else if detailError}
 		<p class="flex items-start gap-2 text-small text-loss" role="alert">
 			<CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 			{detailError}
 		</p>
 	{:else if panelContext}
-		<div class={detailLoading ? 'opacity-60 transition-opacity' : undefined}>
-			<Context context={panelContext} embedded {onmerchant} />
+		<div
+			class={detailLoading
+				? 'opacity-60 transition-opacity motion-reduce:transition-none'
+				: undefined}
+			aria-busy={detailLoading || undefined}
+		>
+			<Context context={panelContext} embedded onmerchant={handleMerchant} />
 		</div>
 	{/if}
 </SidePanel>
