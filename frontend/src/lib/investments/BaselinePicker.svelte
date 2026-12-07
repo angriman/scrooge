@@ -62,7 +62,7 @@
 			aria-label={triggerAria}
 			title={disabled && disabledTitle ? disabledTitle : buttonLabel}
 			class={cn(
-				'inline-flex h-11 items-center gap-1 rounded-control border px-2 text-small transition-colors motion-reduce:transition-none sm:h-8',
+				'inline-flex h-11 items-center gap-1 rounded-control border px-2 text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
 				disabled
 					? 'cursor-not-allowed border-line bg-sunken text-ink-muted opacity-60'
 					: selected.length === 0
@@ -87,14 +87,14 @@
 								{@const active = selectedSet.has(option.key)}
 								{@const label = baselineLabel(option.key)}
 								<li
-									class="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
+									class="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"
 								>
 									<button
 										type="button"
 										role="checkbox"
 										aria-checked={active}
 										onclick={() => toggle(option.key)}
-										class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left text-small sm:min-h-0"
+										class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0"
 									>
 										<span
 											class={cn(
@@ -120,7 +120,7 @@
 										type="button"
 										aria-label={t('baselines.onlyAria', { name: label })}
 										onclick={() => selectOnly(option.key)}
-										class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover sm:min-h-0 sm:min-w-0"
+										class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
 									>
 										{t('baselines.only')}
 									</button>
@@ -135,7 +135,7 @@
 						type="button"
 						disabled={selected.length === 0}
 						onclick={clearAll}
-						class="inline-flex min-h-11 shrink-0 items-center px-2 text-small font-medium text-brand hover:text-brand-hover disabled:text-ink-muted sm:min-h-0 sm:px-0"
+						class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 text-small font-medium text-brand transition-colors motion-reduce:transition-none hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:text-ink-muted sm:min-h-0 sm:min-w-0 sm:px-0"
 					>
 						{t('baselines.clear')}
 					</button>

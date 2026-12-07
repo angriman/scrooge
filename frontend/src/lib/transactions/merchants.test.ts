@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { KnownMerchant } from '#lib/types.js';
-import { fold, narrow, offered, typedName } from './merchants.js';
+import MerchantPicker from './MerchantPicker.svelte';
+import { fold, narrow, offered, tokenizeText, typedName } from './merchants.js';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 const known = (...names: string[]): KnownMerchant[] =>
 	names.map((name, index) => ({
@@ -85,5 +93,57 @@ describe('what is typed, as a merchant of its own', () => {
 		expect(typedName(merchants, '  ')).toBeNull();
 		expect(typedName(merchants, 'coop  BERN')).toBeNull();
 		expect(typedName(merchants, 'Cafe Zurich')).toBeNull();
+	});
+});
+
+describe('shared text tokenization and MerchantPicker accessibility', () => {
+	it('tokenizes text across spaces and /, &, - separators while folding accents', () => {
+		expect(tokenizeText('Crédit Agricole / Wise-EUR & Co')).toEqual([
+			'credit',
+			'agricole',
+			'wise',
+			'eur',
+			'co'
+		]);
+		expect(tokenizeText('   ')).toEqual([]);
+		expect(tokenizeText('/ & -')).toEqual([]);
+	});
+
+	it('clamps MerchantPicker list height, adds an accessible clear button, and avoids label-wrapped buttons', () => {
+		const pickerSource = readFileSync(new URL('./MerchantPicker.svelte', import.meta.url), 'utf8');
+		const markup = pickerSource.slice(pickerSource.indexOf('</script>'));
+
+		expect(pickerSource).toContain('--bits-popover-content-available-height');
+		expect(pickerSource).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain');
+		expect(pickerSource).not.toContain('max-h-72');
+		expect(pickerSource).toContain("t('transactions.pickerClearSearch')");
+		expect(pickerSource).toContain('size-11');
+		expect(pickerSource).toContain('sm:size-7');
+		expect(pickerSource).toContain('focusIfFinePointer');
+		expect(pickerSource).toContain("event.key === 'Enter'");
+		expect(pickerSource).toContain('event.stopPropagation()');
+		expect(pickerSource).toContain('focus-visible:outline-none');
+		expect(pickerSource).toContain('focus-visible:ring-2');
+		expect(pickerSource).toContain('focus-visible:ring-focus');
+		expect(pickerSource).toContain('motion-reduce:transition-none');
+		expect(markup).not.toMatch(/<label[\s>]/);
+
+		const load = () =>
+			new Promise<never>(() => {
+				// stay pending in SSR
+			});
+		const enBody = render(MerchantPicker, {
+			props: { current: '', load, onpick: () => {} }
+		}).body;
+		expect(enBody).toContain('placeholder="Who was paid…"');
+		expect(enBody).toContain('aria-label="Who was paid, as the cash flow names them"');
+		expect(enBody).not.toContain('aria-label="Clear search"');
+
+		setLanguage('it');
+		const itBody = render(MerchantPicker, {
+			props: { current: '', load, onpick: () => {} }
+		}).body;
+		expect(itBody).toContain('placeholder="Cerca esercente…"');
+		expect(itBody).toContain('aria-label="Esercente o beneficiario"');
 	});
 });

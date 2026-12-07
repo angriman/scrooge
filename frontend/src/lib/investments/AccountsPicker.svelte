@@ -100,7 +100,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 			aria-label={t('investments.perfAccountsAria')}
 			title={accountsLabel}
 			class={cn(
-				'inline-flex h-11 shrink-0 items-center gap-1 rounded-control border px-2 text-small transition-colors motion-reduce:transition-none sm:h-8',
+				'inline-flex h-11 shrink-0 items-center gap-1 rounded-control border px-2 text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
 				isDefault
 					? 'border-line bg-sunken text-ink hover:border-line-strong'
 					: 'border-brand/40 bg-brand-soft text-ink'
@@ -124,7 +124,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 						{@const isExpanded = hasSubs && Boolean(expanded[choice.key])}
 						<li>
 							<div
-								class="flex items-center justify-between gap-1 rounded-control px-2 py-1.5 hover:bg-sunken dark:hover:bg-panel"
+								class="flex items-center justify-between gap-1 rounded-control px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"
 							>
 								{#if hasSubs}
 									<button
@@ -135,7 +135,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 											{ account: displayName }
 										)}
 										onclick={() => (expanded[choice.key] = !isExpanded)}
-										class="-ml-2 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-control text-ink-muted hover:text-ink sm:-ml-1 sm:size-6 sm:min-h-0 sm:min-w-0"
+										class="-ml-2 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-control text-ink-muted transition-colors motion-reduce:transition-none hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:-ml-1 sm:size-6 sm:min-h-0 sm:min-w-0"
 									>
 										<ChevronDown
 											class={cn(
@@ -151,7 +151,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 									role="checkbox"
 									aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}
 									onclick={() => toggleAccount(choice)}
-									class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left text-small sm:min-h-0"
+									class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0"
 								>
 									<span
 										class={cn(
@@ -180,7 +180,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 									type="button"
 									aria-label="{t('investments.perfAccountOnly')}: {displayName}"
 									onclick={() => selectOnlyAccount(choice)}
-									class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover sm:min-h-0 sm:min-w-0"
+									class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
 								>
 									{t('investments.perfAccountOnly')}
 								</button>
@@ -189,14 +189,14 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 								<ul class="mt-0.5 ml-5 grid gap-0.5 border-l border-line pl-2">
 									{#each subs as sub (sub.key)}
 										<li
-											class="flex items-center justify-between gap-2 rounded-control px-2 py-1 hover:bg-sunken dark:hover:bg-panel"
+											class="flex items-center justify-between gap-2 rounded-control px-2 py-1 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"
 										>
 											<button
 												type="button"
 												role="checkbox"
 												aria-checked={sub.included}
 												onclick={() => toggleSubAccount(sub.key)}
-												class="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-small sm:min-h-0"
+												class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0"
 											>
 												<span
 													class={cn(
@@ -217,7 +217,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 												type="button"
 												aria-label="{t('investments.perfAccountOnly')}: {sub.name}"
 												onclick={() => selectOnlySubAccount(sub.key)}
-												class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand hover:bg-brand-soft hover:text-brand-hover sm:min-h-0 sm:min-w-0"
+												class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
 											>
 												{t('investments.perfAccountOnly')}
 											</button>
@@ -235,7 +235,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 						type="button"
 						disabled={isDefault}
 						onclick={selectDefault}
-						class="inline-flex min-h-11 items-center px-2 font-medium text-brand hover:text-brand-hover disabled:text-ink-muted sm:min-h-0 sm:px-0"
+						class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 font-medium text-brand transition-colors motion-reduce:transition-none hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:text-ink-muted sm:min-h-0 sm:min-w-0 sm:px-0"
 					>
 						{t('investments.perfAccountsDefault')}
 					</button>
@@ -243,7 +243,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 						type="button"
 						disabled={isAll}
 						onclick={selectAll}
-						class="inline-flex min-h-11 items-center px-2 font-medium text-brand hover:text-brand-hover disabled:text-ink-muted sm:min-h-0 sm:px-0"
+						class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 font-medium text-brand transition-colors motion-reduce:transition-none hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:text-ink-muted sm:min-h-0 sm:min-w-0 sm:px-0"
 					>
 						{t('investments.perfAccountsAll')}
 					</button>

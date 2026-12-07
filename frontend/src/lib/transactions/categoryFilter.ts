@@ -4,7 +4,7 @@
 
 import type { CategorySide, Headed } from '#lib/types.js';
 import { groupIdFor, inferSide, type SideLabels } from './categoryPicker.js';
-import { fold } from './merchants.js';
+import { fold, tokenizeText } from './merchants.js';
 
 /** Separator used to build unique `Command.Item` values (`${heading}^@${name}`). Avoids `\u0000`,
  * which `CSS.escape()` replaces with `\uFFFD` during Bits UI selector lookup. */
@@ -19,8 +19,6 @@ export interface BuildCategoryFilterOptions {
 	 * `false`. */
 	markParentGroups?: boolean;
 }
-
-const TOKEN_SPLIT = /[\s/&\-]+/;
 
 export interface CategoryFilterEntry {
 	/** Unique composite value for Bits UI `Command.Item`. */
@@ -52,11 +50,7 @@ export function categoryItemValue(heading: string, name: string): string {
 }
 
 /** Split `text` into accent-folded tokens across whitespace and `/`, `&`, `-` separators. */
-export function tokenizeCategoryText(text: string): string[] {
-	const folded = fold(text);
-	if (!folded) return [];
-	return folded.split(TOKEN_SPLIT).filter(Boolean);
-}
+export const tokenizeCategoryText = tokenizeText;
 
 function groupSearchTerms(side: CategorySide, heading: string, label: string): string[] {
 	const candidates = [label, heading];

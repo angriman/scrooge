@@ -5,6 +5,8 @@ import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount, PortfolioPerformanceReport } from '#lib/types.js';
 import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
+import AccountsPicker from './AccountsPicker.svelte';
+import BaselinePicker from './BaselinePicker.svelte';
 import PerformanceHero from './PerformanceHero.svelte';
 import PerformancePending from './PerformancePending.svelte';
 import {
@@ -830,5 +832,78 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(chartHtml).toContain('aria-valuemax="2"');
 		expect(chartHtml).toContain('aria-label="Portfolio attribution"');
 		expect(chartHtml.match(/aria-live="polite"/g)).toHaveLength(1);
+	});
+
+	it('enforces focus-visible rings, motion hygiene, and mobile touch targets in AccountsPicker and BaselinePicker', () => {
+		const accountsSource = readFileSync(
+			new URL('./AccountsPicker.svelte', import.meta.url),
+			'utf8'
+		);
+		const baselineSource = readFileSync(
+			new URL('./BaselinePicker.svelte', import.meta.url),
+			'utf8'
+		);
+
+		// AccountsPicker: Trigger, expand chevron, parent checkbox, parent Only, sub checkbox, sub Only, Default, All = 8 focusable buttons.
+		expect(
+			accountsSource.match(
+				/focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/g
+			)?.length
+		).toBe(8);
+		expect(accountsSource.match(/motion-reduce:transition-none/g)?.length).toBeGreaterThanOrEqual(
+			10
+		);
+		expect(accountsSource).toContain('min-h-11 min-w-11');
+
+		// BaselinePicker: Trigger, checkbox, Only, Clear = 4 focusable buttons.
+		expect(
+			baselineSource.match(
+				/focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/g
+			)?.length
+		).toBe(4);
+		expect(baselineSource.match(/motion-reduce:transition-none/g)?.length).toBeGreaterThanOrEqual(
+			6
+		);
+		expect(baselineSource).toContain('min-h-11 min-w-11');
+
+		const accountsHtml = render(AccountsPicker, {
+			props: {
+				choices: [
+					{
+						key: 'Lukas:IBKR',
+						owner: 'Lukas',
+						name: 'IBKR',
+						kind: 'investment',
+						accounts: ['IBKR CHF', 'IBKR USD'],
+						default_included: true,
+						included: true
+					}
+				],
+				multiplePeople: false,
+				onchange: () => {}
+			}
+		}).body;
+		expect(accountsHtml).toContain(
+			'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus'
+		);
+		expect(accountsHtml).toContain('motion-reduce:transition-none');
+
+		const baselineHtml = render(BaselinePicker, {
+			props: {
+				options: [
+					{
+						key: 'VT',
+						kind: 'custom',
+						symbols: ['VT']
+					}
+				],
+				selected: [],
+				onchange: () => {}
+			}
+		}).body;
+		expect(baselineHtml).toContain(
+			'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus'
+		);
+		expect(baselineHtml).toContain('motion-reduce:transition-none');
 	});
 });
