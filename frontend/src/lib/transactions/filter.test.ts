@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import Filters from './Filters.svelte';
+import KindPicker from './KindPicker.svelte';
 import {
 	FIELDS,
 	accountsName,
@@ -15,8 +16,12 @@ import {
 	isFlagEnabled,
 	kindName,
 	matchesPeriodPreset,
+	parseKinds,
 	periodName,
 	periods,
+	serializeKinds,
+	toggleKind,
+	validateAmountDraft,
 	validatePeriodDraft
 } from './filter.js';
 
@@ -339,5 +344,254 @@ describe('the filter of the transactions page', () => {
 		}).body;
 		expect(activeIt).toContain('Spesa');
 		expect(activeIt).toContain('Cancella filtro categoria');
+	});
+
+	it('parses, serializes, orders, and toggles multi-select kinds cleanly', () => {
+		const canonical = ['expense', 'income', 'interest', 'dividend', 'tax'];
+
+		expect(parseKinds(null)).toEqual([]);
+		expect(parseKinds(undefined)).toEqual([]);
+		expect(parseKinds('')).toEqual([]);
+		expect(parseKinds('   ')).toEqual([]);
+		expect(parseKinds(',,,')).toEqual([]);
+		expect(parseKinds('dividend,interest,tax')).toEqual(['dividend', 'interest', 'tax']);
+		expect(parseKinds(' dividend , , dividend , tax ')).toEqual(['dividend', 'tax']);
+
+		expect(kindName('dividend, ,dividend,tax')).toBe('Dividends, Taxes');
+		expect(kindName(',,,')).toBe('');
+		expect(kindName('   ')).toBe('');
+
+		expect(serializeKinds([], canonical)).toBeNull();
+		expect(serializeKinds([' ', ''], canonical)).toBeNull();
+		expect(serializeKinds(['tax', 'dividend', 'interest'], canonical)).toBe(
+			'interest,dividend,tax'
+		);
+		expect(serializeKinds(['tax', 'dividend', 'custom_kind'], ['expense', 'dividend'])).toBe(
+			'dividend,tax,custom_kind'
+		);
+
+		expect(toggleKind(undefined, 'dividend', canonical)).toBe('dividend');
+		expect(toggleKind('dividend,interest,tax', 'dividend', canonical)).toBe('interest,tax');
+		expect(toggleKind('tax', 'interest', canonical)).toBe('interest,tax');
+		expect(toggleKind('dividend', 'dividend', canonical)).toBeNull();
+		expect(toggleKind('dividend', '   ', canonical)).toBe('dividend');
+		expect(toggleKind('', '   ', canonical)).toBeNull();
+
+		setLanguage('it');
+		expect(kindName('dividend, ,dividend,tax')).toBe('Dividendi, Ritenute');
+	});
+
+	it('validates amount draft bounds with decimal precision and rejects inverted or malformed inputs', () => {
+		expect(validateAmountDraft('', '')).toEqual({
+			ok: true,
+			min: '',
+			max: '',
+			minInvalid: false,
+			maxInvalid: false,
+			error: null
+		});
+		expect(validateAmountDraft('250', '')).toEqual({
+			ok: true,
+			min: '250',
+			max: '',
+			minInvalid: false,
+			maxInvalid: false,
+			error: null
+		});
+		expect(validateAmountDraft('', '500')).toEqual({
+			ok: true,
+			min: '',
+			max: '500',
+			minInvalid: false,
+			maxInvalid: false,
+			error: null
+		});
+		expect(validateAmountDraft('100', '100')).toMatchObject({ ok: true, error: null });
+		expect(validateAmountDraft('100.00', '100')).toMatchObject({ ok: true, error: null });
+		expect(validateAmountDraft('0', '0')).toMatchObject({ ok: true, error: null });
+		expect(validateAmountDraft(' 1’250.50 ', ' 2,000 ')).toEqual({
+			ok: true,
+			min: "1'250.50",
+			max: '2,000',
+			minInvalid: false,
+			maxInvalid: false,
+			error: null
+		});
+
+		// Inverted bounds (including grouped thousands and > 53-bit precision decimals).
+		expect(validateAmountDraft('500', '100')).toEqual({
+			ok: false,
+			min: '500',
+			max: '100',
+			minInvalid: true,
+			maxInvalid: true,
+			error: 'invertedRange'
+		});
+		expect(validateAmountDraft('1’500', '900')).toEqual({
+			ok: false,
+			min: "1'500",
+			max: '900',
+			minInvalid: true,
+			maxInvalid: true,
+			error: 'invertedRange'
+		});
+		expect(validateAmountDraft('0.01', '0')).toMatchObject({
+			ok: false,
+			minInvalid: true,
+			maxInvalid: true,
+			error: 'invertedRange'
+		});
+		expect(validateAmountDraft('10000000000000000.01', '10000000000000000.00')).toMatchObject({
+			ok: false,
+			minInvalid: true,
+			maxInvalid: true,
+			error: 'invertedRange'
+		});
+		expect(validateAmountDraft('10000000000000000.00', '10000000000000000.01')).toMatchObject({
+			ok: true,
+			error: null
+		});
+
+		// Malformed inputs flag only the invalid bound(s) with invalidAmount.
+		expect(validateAmountDraft('abc', '100')).toEqual({
+			ok: false,
+			min: 'abc',
+			max: '100',
+			minInvalid: true,
+			maxInvalid: false,
+			error: 'invalidAmount'
+		});
+		expect(validateAmountDraft('100', '-50')).toEqual({
+			ok: false,
+			min: '100',
+			max: '-50',
+			minInvalid: false,
+			maxInvalid: true,
+			error: 'invalidAmount'
+		});
+		expect(validateAmountDraft('12.', '.50')).toEqual({
+			ok: false,
+			min: '12.',
+			max: '.50',
+			minInvalid: true,
+			maxInvalid: true,
+			error: 'invalidAmount'
+		});
+	});
+
+	it('renders KindPicker checkboxes, Only actions, and Clear footer in EN and IT', () => {
+		const kinds = ['expense', 'income', 'interest', 'dividend', 'tax'];
+
+		const multiEn = render(KindPicker, {
+			props: {
+				current: 'dividend,interest,tax',
+				kinds,
+				onchange: () => {},
+				onclose: () => {}
+			}
+		}).body;
+		expect(multiEn).toContain('aria-label="Transaction kinds"');
+		expect(multiEn.match(/role="checkbox"[^>]*aria-checked="true"/g)).toHaveLength(3);
+		expect(multiEn.match(/role="checkbox"[^>]*aria-checked="false"/g)).toHaveLength(2);
+		expect(multiEn).toContain('aria-label="Show only Dividends"');
+		expect(multiEn).toContain('>Only<');
+		expect(multiEn).toContain('3 selected');
+		expect(multiEn).toContain('>Clear<');
+
+		const singleEn = render(KindPicker, {
+			props: { current: 'dividend', kinds, onchange: () => {}, onclose: () => {} }
+		}).body;
+		expect(singleEn.match(/role="checkbox"[^>]*aria-checked="true"/g)).toHaveLength(1);
+		expect(singleEn).toContain('1 selected');
+		expect(singleEn).toContain('>Clear<');
+
+		for (const emptyCurrent of ['', ',,,']) {
+			const emptyEn = render(KindPicker, {
+				props: { current: emptyCurrent, kinds, onchange: () => {}, onclose: () => {} }
+			}).body;
+			expect(emptyEn.match(/role="checkbox"[^>]*aria-checked="true"/g)).toBeNull();
+			expect(emptyEn.match(/role="checkbox"[^>]*aria-checked="false"/g)).toHaveLength(5);
+			expect(emptyEn).not.toContain('>Clear<');
+			expect(emptyEn).not.toContain('selected');
+		}
+
+		setLanguage('it');
+		const multiIt = render(KindPicker, {
+			props: {
+				current: 'dividend,interest,tax',
+				kinds,
+				onchange: () => {},
+				onclose: () => {}
+			}
+		}).body;
+		expect(multiIt).toContain('aria-label="Tipi di movimento"');
+		expect(multiIt.match(/role="checkbox"[^>]*aria-checked="true"/g)).toHaveLength(3);
+		expect(multiIt).toContain('aria-label="Mostra solo Dividendi"');
+		expect(multiIt).toContain('>Solo<');
+		expect(multiIt).toContain('3 selezionati');
+		expect(multiIt).toContain('>Cancella<');
+
+		const singleIt = render(KindPicker, {
+			props: { current: 'dividend', kinds, onchange: () => {}, onclose: () => {} }
+		}).body;
+		expect(singleIt).toContain('1 selezionato');
+	});
+
+	it('wires KindPicker, amount range validation, and scrooge-ui accessibility into Filters', () => {
+		const pickerSource = readFileSync(new URL('./KindPicker.svelte', import.meta.url), 'utf8');
+		const filtersSource = readFileSync(new URL('./Filters.svelte', import.meta.url), 'utf8');
+
+		expect(pickerSource).toContain('role="checkbox"');
+		expect(pickerSource).toContain('aria-checked={active}');
+		expect(pickerSource).toContain('min-h-11');
+		expect(pickerSource).toContain('min-w-11');
+		expect(pickerSource).toContain('focus:outline-none');
+		expect(pickerSource).toContain('focus-visible:ring-2');
+		expect(pickerSource).toContain('focus-visible:ring-focus');
+		expect(pickerSource).toContain('motion-reduce:transition-none');
+		expect(pickerSource).toContain('overscroll-contain');
+
+		expect(filtersSource).toContain('<KindPicker');
+		expect(filtersSource).toContain('validateAmountDraft');
+		expect(filtersSource).toContain('novalidate');
+		expect(filtersSource).toContain('role="alert"');
+		expect(filtersSource).toContain('aria-invalid={minInvalid');
+		expect(filtersSource).toContain('aria-invalid={maxInvalid');
+		expect(filtersSource).toContain('aria-describedby=');
+		expect(filtersSource).toContain('border-loss ring-1 ring-loss/40');
+
+		const baseProps = {
+			accounts: ['Migros', 'Revolut'],
+			categories: [],
+			kinds: ['expense', 'income', 'interest', 'dividend', 'tax'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		const multiKindEn = render(Filters, {
+			props: { ...baseProps, values: { kind: 'dividend,interest,tax' } }
+		}).body;
+		expect(multiKindEn).toContain('Dividends, Interest, Taxes');
+		expect(multiKindEn).toContain('Clear kind');
+
+		const blankKindEn = render(Filters, {
+			props: { ...baseProps, values: { kind: ',,,' } }
+		}).body;
+		expect(blankKindEn).not.toContain('Clear kind');
+
+		setLanguage('it');
+		const multiKindIt = render(Filters, {
+			props: { ...baseProps, values: { kind: 'dividend,interest,tax' } }
+		}).body;
+		expect(multiKindIt).toContain('Dividendi, Interessi, Ritenute');
+		expect(multiKindIt).toContain('Cancella filtro tipo');
 	});
 });
