@@ -56,6 +56,7 @@ def test_a_month_is_how_net_worth_moved_and_what_was_saved_of_it(
     assert (shown.moved, shown.other) == (D("-127.50"), D("22.50"))
     assert shown.missing == ()
     assert (shown.earlier, shown.later) == (date(2026, 8, 1), None)
+    assert (shown.first_month, shown.last_month) == (date(2026, 8, 1), SEPTEMBER)
 
 
 def test_income_and_spending_are_those_of_the_analysis(conn: sqlite3.Connection) -> None:
@@ -180,10 +181,11 @@ def test_latest_month_stops_at_statements_even_when_prices_go_further(
     shown = recap.run(conn, currency="CHF")
     assert shown is not None
     assert (shown.month, shown.last, shown.later) == (SEPTEMBER, date(2026, 9, 30), None)
+    assert (shown.first_month, shown.last_month) == (date(2026, 8, 1), SEPTEMBER)
     # Asking for a future month covered only by prices clamps to the latest statement month.
     clamped = recap.run(conn, currency="CHF", month=date(2026, 11, 1))
     assert clamped is not None
-    assert (clamped.month, clamped.later) == (SEPTEMBER, None)
+    assert (clamped.month, clamped.later, clamped.last_month) == (SEPTEMBER, None, SEPTEMBER)
 
 
 def test_typed_figure_extends_latest_data_month(conn: sqlite3.Connection) -> None:
@@ -298,6 +300,8 @@ def test_ytd_multi_year_computes_bridge_rates_and_scaled_usual(
         True,
     )
     assert (ytd.earlier, ytd.later) == (None, None)
+    # History starts on Dec 31 2024 (eve of Jan 2025 opening balance) through Mar 2026.
+    assert (ytd.first_month, ytd.last_month) == (date(2024, 12, 1), date(2026, 3, 1))
     # Dec 31 2025 balance: 10000 + 12 * 4900 = 68800; Mar 31 2026: 68800 + 3 * 4850 = 83350.
     assert (ytd.before_day, ytd.before, ytd.after, ytd.moved) == (
         date(2025, 12, 31),
@@ -426,3 +430,26 @@ def test_ytd_single_day_history_reconciles_zero_move(conn: sqlite3.Connection) -
     assert ytd.before is not None
     assert ytd.other is not None
     assert ytd.before + ytd.arrived + ytd.income - ytd.spent + ytd.other == ytd.after
+    assert (ytd.first_month, ytd.last_month) == (OCTOBER, OCTOBER)
+
+
+def test_history_month_bounds_scope_to_owner(conn: sqlite3.Connection) -> None:
+    close(conn, account("migros", "Migros", "CHF", "1000"), owner="Lukas", month=SEPTEMBER)
+    close(
+        conn,
+        account("migros", "Migros", "CHF", "1000", month=OCTOBER),
+        owner="Lukas",
+        month=OCTOBER,
+    )
+    staging.type_balance(
+        conn, owner="Anna", account="Vault", day=date(2026, 10, 15), amount=D("500"), currency="CHF"
+    )
+    everyone = recap.run(conn, currency="CHF")
+    lukas = recap.run(conn, owner="Lukas", currency="CHF")
+    anna = recap.run(conn, owner="Anna", currency="CHF")
+    assert everyone is not None
+    assert lukas is not None
+    assert anna is not None
+    assert (everyone.first_month, everyone.last_month) == (date(2026, 8, 1), OCTOBER)
+    assert (lukas.first_month, lukas.last_month) == (date(2026, 8, 1), OCTOBER)
+    assert (anna.first_month, anna.last_month) == (OCTOBER, OCTOBER)

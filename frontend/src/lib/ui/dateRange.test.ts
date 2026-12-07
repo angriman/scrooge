@@ -2,6 +2,7 @@ import { CalendarDate } from '@internationalized/date';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
+import DateRangeForm from './DateRangeForm.svelte';
 import DateRangePicker from './DateRangePicker.svelte';
 import {
 	calendarMonthName,
@@ -10,9 +11,11 @@ import {
 	expandBound,
 	formatIsoDay,
 	fromCalendarRange,
+	hydratePeriodBounds,
 	isLeapYear,
 	parseIsoDay,
-	toCalendarRange
+	toCalendarRange,
+	validatePeriodDraft
 } from './dateRange.js';
 
 afterEach(() => {
@@ -103,6 +106,43 @@ describe('dateRange pure helpers', () => {
 		expect(calendarMonthName(1, 'it')).toBe('Gennaio');
 		expect(calendarMonthName(9, 'it')).toBe('Settembre');
 	});
+
+	it('hydrates compact bounds and validates ISO-day drafts cleanly', () => {
+		expect(hydratePeriodBounds('2025', '2025')).toEqual({
+			from: '2025-01-01',
+			to: '2025-12-31'
+		});
+		expect(hydratePeriodBounds('', '2024-02')).toEqual({
+			from: '',
+			to: '2024-02-29'
+		});
+		expect(validatePeriodDraft('', '')).toEqual({
+			ok: true,
+			from: '',
+			to: '',
+			fromInvalid: false,
+			toInvalid: false,
+			error: null
+		});
+		expect(validatePeriodDraft('2026-02-30', '2026-03-01')).toMatchObject({
+			ok: false,
+			fromInvalid: true,
+			toInvalid: false,
+			error: 'invalidFrom'
+		});
+		expect(validatePeriodDraft('2026-03-01', '2025-02-29')).toMatchObject({
+			ok: false,
+			fromInvalid: false,
+			toInvalid: true,
+			error: 'invalidTo'
+		});
+		expect(validatePeriodDraft('2026-10-15', '2026-10-01')).toMatchObject({
+			ok: false,
+			fromInvalid: true,
+			toInvalid: true,
+			error: 'invertedRange'
+		});
+	});
 });
 
 describe('DateRangePicker.svelte SSR rendering', () => {
@@ -168,5 +208,44 @@ describe('DateRangePicker.svelte SSR rendering', () => {
 		expect(body).toContain('>Lunedì<');
 		expect(body).toContain('>Domenica<');
 		expect(body).toContain('data-bound-end=""');
+	});
+});
+
+describe('DateRangeForm.svelte SSR rendering', () => {
+	it('renders hydrated ISO-day inputs, clear buttons, and custom submit label in EN and IT', () => {
+		const enBody = render(DateRangeForm, {
+			props: {
+				from: '2025-04',
+				to: '2025-06',
+				today: '2026-09-30',
+				submitLabel: 'Apply range',
+				onapply: () => {}
+			}
+		}).body;
+		expect(enBody).toContain('value="2025-04-01"');
+		expect(enBody).toContain('value="2025-06-30"');
+		expect(enBody).not.toMatch(/<input[^>]*type="date"/);
+		expect(enBody).toContain('Clear From date');
+		expect(enBody).toContain('Clear To date');
+		expect(enBody).toContain('Apply range');
+		expect(enBody).toContain('h-11');
+		expect(enBody).toContain('focus-visible:ring-2');
+		expect(enBody).toContain('motion-reduce:transition-none');
+
+		setLanguage('it');
+		const itBody = render(DateRangeForm, {
+			props: {
+				from: '2025-04-01',
+				to: '',
+				today: '2026-09-30',
+				submitLabel: 'Applica periodo',
+				onapply: () => {}
+			}
+		}).body;
+		expect(itBody).toContain('value="2025-04-01"');
+		expect(itBody).toContain('placeholder="AAAA-MM-GG"');
+		expect(itBody).toContain('Cancella data iniziale');
+		expect(itBody).not.toContain('Cancella data finale');
+		expect(itBody).toContain('Applica periodo');
 	});
 });

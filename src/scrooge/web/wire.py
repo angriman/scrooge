@@ -347,6 +347,8 @@ def month(shown: recap.Recap, label: categories.Labels) -> JSON:
         "missing": [account(line) for line in shown.missing],
         "earlier": _month(shown.earlier),
         "later": _month(shown.later),
+        "first_month": _month(shown.first_month),
+        "last_month": _month(shown.last_month),
     }
 
 

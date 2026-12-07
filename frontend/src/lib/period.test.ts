@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
+	applyCustomRange,
 	BASE_RANGES,
 	choose,
 	chosen,
+	isCustomRangeActive,
 	isRange,
 	parseRange,
 	pastYears,
@@ -216,5 +218,70 @@ describe('pastYears and splitOfferedRanges', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('isCustomRangeActive and applyCustomRange', () => {
+	it('activates only for explicit custom from/to URLs, never for matched presets or invalid ?range=', () => {
+		expect(isCustomRangeActive(OFFERED, at('?from=2025-07-01&to=2025-07-31'), 'ytd')).toBe(true);
+		expect(isCustomRangeActive(OFFERED, at('?from=2025-08-01'), 'ytd')).toBe(true);
+		expect(isCustomRangeActive(OFFERED, at('?to=2025-09-30'), 'ytd')).toBe(true);
+		expect(isCustomRangeActive(OFFERED, at('?from=2025-01-01&to=2025-12-31'), 'ytd')).toBe(true);
+
+		// Matched presets, literal offered years, default URL, whitespace, and invalid ?range= are NOT custom.
+		expect(isCustomRangeActive(OFFERED, at(''), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?range=ytd'), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?range=2025'), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?from=2025&to=2025'), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?range=3m'), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?range=2024'), 'ytd')).toBe(false);
+		expect(isCustomRangeActive(OFFERED, at('?from=%20&to=%20'), 'ytd')).toBe(false);
+	});
+
+	it('resets on empty bounds, canonicalizes offered full calendar years, and preserves custom/open bounds', () => {
+		expect(applyCustomRange(OFFERED, '', '', 'ytd')).toEqual({
+			from: null,
+			to: null,
+			range: null
+		});
+		expect(applyCustomRange(OFFERED, null, null, 'ytd')).toEqual({
+			from: null,
+			to: null,
+			range: null
+		});
+
+		// Closed offered calendar year canonicalizes to ?range=YYYY.
+		expect(applyCustomRange(OFFERED, '2025-01-01', '2025-12-31', 'ytd')).toEqual({
+			from: null,
+			to: null,
+			range: '2025'
+		});
+		expect(applyCustomRange(OFFERED, '2025', '2025', 'ytd')).toEqual({
+			from: null,
+			to: null,
+			range: '2025'
+		});
+
+		// Current/unoffered calendar years, partial spans, and open-ended bounds remain from/to.
+		expect(applyCustomRange(OFFERED, '2026-01-01', '2026-12-31', 'ytd')).toEqual({
+			from: '2026-01-01',
+			to: '2026-12-31',
+			range: null
+		});
+		expect(applyCustomRange(OFFERED, '2025-04-01', '2025-06-30', 'ytd')).toEqual({
+			from: '2025-04-01',
+			to: '2025-06-30',
+			range: null
+		});
+		expect(applyCustomRange(OFFERED, '2025-01-01', '', 'ytd')).toEqual({
+			from: '2025-01-01',
+			to: null,
+			range: null
+		});
+		expect(applyCustomRange(OFFERED, '', '2025-12-31', 'ytd')).toEqual({
+			from: null,
+			to: '2025-12-31',
+			range: null
+		});
 	});
 });

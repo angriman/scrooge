@@ -141,3 +141,73 @@ export function calendarYears(
 export function calendarMonthName(month: number, language: Language = getLanguage()): string {
 	return FULL_MONTHS[language][month - 1] ?? String(month);
 }
+
+/** Expand URL period bounds (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) to concrete ISO days for the
+ * calendar and text fields while preserving open-ended empty bounds. */
+export function hydratePeriodBounds(from: string, to: string): { from: string; to: string } {
+	return {
+		from: expandBound(from, 'start'),
+		to: expandBound(to, 'end')
+	};
+}
+
+export type PeriodValidationError = 'invalidFrom' | 'invalidTo' | 'invertedRange';
+
+export interface PeriodDraftValidation {
+	ok: boolean;
+	from: string;
+	to: string;
+	fromInvalid: boolean;
+	toInvalid: boolean;
+	error: PeriodValidationError | null;
+}
+
+/** Validate manual `From` / `To` ISO-day draft inputs: empty bounds are allowed (open-ended),
+ * impossible calendar dates (e.g. `2026-02-30`) and `From > To` are rejected. */
+export function validatePeriodDraft(from: string, to: string): PeriodDraftValidation {
+	const cleanFrom = from.trim();
+	const cleanTo = to.trim();
+	const parsedFrom = cleanFrom ? parseIsoDay(cleanFrom) : null;
+	const parsedTo = cleanTo ? parseIsoDay(cleanTo) : null;
+	const fromInvalid = Boolean(cleanFrom && !parsedFrom);
+	const toInvalid = Boolean(cleanTo && !parsedTo);
+
+	if (fromInvalid) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: true,
+			toInvalid,
+			error: 'invalidFrom'
+		};
+	}
+	if (toInvalid) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: false,
+			toInvalid: true,
+			error: 'invalidTo'
+		};
+	}
+	if (parsedFrom && parsedTo && parsedFrom.compare(parsedTo) > 0) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: true,
+			toInvalid: true,
+			error: 'invertedRange'
+		};
+	}
+	return {
+		ok: true,
+		from: cleanFrom,
+		to: cleanTo,
+		fromInvalid: false,
+		toInvalid: false,
+		error: null
+	};
+}

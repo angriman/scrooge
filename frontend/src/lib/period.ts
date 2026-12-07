@@ -171,3 +171,51 @@ export function choose(
 	if (!one || one.key === byDefault) return { from: null, to: null, range: null };
 	return { from: one.from, to: one.to || null, range: null };
 }
+
+const FULL_YEAR_START = /^(\d{4})-01-01$/;
+
+/** Whether the address carries an explicit custom `from`/`to` span that does not match any
+ * offered preset or calendar year (distinct from unrecognized `?range=` values). */
+export function isCustomRangeActive(
+	offered: readonly Preset[],
+	url: Address,
+	byDefault: string = offered[0]?.key ?? ''
+): boolean {
+	const from = (url.searchParams.get('from') ?? '').trim();
+	const to = (url.searchParams.get('to') ?? '').trim();
+	if (!from && !to) return false;
+	return chosen(offered, url, byDefault) === '';
+}
+
+/** URL query changes for submitting custom `from`/`to` bounds: resets to the page default when
+ * both bounds are empty, canonicalizes exact offered presets or closed offered calendar years
+ * (`YYYY-01-01..YYYY-12-31`) back to `?range=YYYY`, and preserves partial/current-year/open-ended
+ * spans as `from`/`to`. */
+export function applyCustomRange(
+	offered: readonly Preset[],
+	from: string | null,
+	to: string | null,
+	byDefault: string = offered[0]?.key ?? ''
+): Record<string, string | null> {
+	const cleanFrom = from?.trim() || null;
+	const cleanTo = to?.trim() || null;
+	if (!cleanFrom && !cleanTo) {
+		return { from: null, to: null, range: null };
+	}
+	const literal = offered.find(
+		(one) => one.from === (cleanFrom ?? '') && one.to === (cleanTo ?? '')
+	);
+	if (literal) {
+		return choose(offered, literal.key, byDefault);
+	}
+	if (cleanFrom && cleanTo) {
+		const yearMatch = FULL_YEAR_START.exec(cleanFrom);
+		if (yearMatch && cleanTo === `${yearMatch[1]}-12-31`) {
+			const offeredYear = offered.find((one) => one.key === yearMatch[1]);
+			if (offeredYear) {
+				return choose(offered, offeredYear.key, byDefault);
+			}
+		}
+	}
+	return { from: cleanFrom, to: cleanTo, range: null };
+}

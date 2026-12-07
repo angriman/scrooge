@@ -6,6 +6,8 @@
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { leadRangeLabel } from '#lib/cashflow/names.js';
+	import { customSubRangeLabel } from '#lib/cashflow/overTime.js';
+	import { todayIso } from '#lib/format/date.js';
 	import Bills from '#lib/holdings/Bills.svelte';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
@@ -42,7 +44,13 @@
 	import PerformancePending from '#lib/investments/PerformancePending.svelte';
 	import { follow, type FirstPortfolioPerf, type Settled } from '#lib/investments/streamed.js';
 	import { createLatestRunner, type LatestRunner } from '#lib/overview/lazy.js';
-	import { choose as choosePreset, chosen as presetOf, splitOfferedRanges } from '#lib/period.js';
+	import {
+		applyCustomRange,
+		choose as choosePreset,
+		chosen as presetOf,
+		isCustomRangeActive,
+		splitOfferedRanges
+	} from '#lib/period.js';
 	import type {
 		HeldInstrument,
 		InvestmentPerformance,
@@ -385,6 +393,18 @@
 	const ranges = $derived(data.income?.ranges ?? []);
 	const incomeRanges = $derived(splitOfferedRanges(ranges));
 	const chosen = $derived(presetOf(ranges, page.url, DEFAULT_RANGE));
+	const isCustomIncome = $derived(
+		view === 'payouts' && isCustomRangeActive(ranges, page.url, DEFAULT_RANGE)
+	);
+	const customIncomeLabel = $derived(
+		isCustomIncome && data.income?.income
+			? customSubRangeLabel(
+					data.income.income.first,
+					data.income.income.last,
+					data.income.income.through
+				)
+			: null
+	);
 	const showHero = $derived(
 		Boolean(
 			portfolioReport &&
@@ -508,7 +528,17 @@
 			value={chosen}
 			presets={incomeRanges.presets}
 			years={incomeRanges.years}
+			class="justify-start sm:justify-end"
 			onchange={(key) => show(here(), choosePreset(ranges, key, DEFAULT_RANGE))}
+			custom={{
+				active: isCustomIncome,
+				from: page.url.searchParams.get('from') ?? '',
+				to: page.url.searchParams.get('to') ?? '',
+				today: data.income?.income?.through ?? todayIso(),
+				label: customIncomeLabel,
+				onapply: ({ from, to }) => show(here(), applyCustomRange(ranges, from, to, DEFAULT_RANGE)),
+				onreset: () => show(here(), { from: null, to: null, range: null })
+			}}
 		/>
 	{/if}
 </div>

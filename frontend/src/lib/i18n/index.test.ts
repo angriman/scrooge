@@ -855,6 +855,44 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes custom range picker and Overview month-jump popover copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('range.custom')).toBe('Custom…');
+		expect(t('range.customAria')).toBe('Custom range');
+		expect(t('range.customAria').toLowerCase()).toContain(
+			t('range.custom').replace('…', '').toLowerCase()
+		);
+		expect(t('range.applyCustom')).toBe('Apply range');
+		expect(t('range.resetCustomAria')).toBe('Reset custom range');
+		expect(t('range.upToDay', { date: '30 Jun 2023' })).toBe('Up to 30 Jun 2023');
+		expect(t('monthSection.jumpAria', { month: 'November 2026' })).toBe(
+			'Jump to month: November 2026'
+		);
+		expect(t('monthSection.previousYear')).toBe('Previous year');
+		expect(t('monthSection.nextYear')).toBe('Next year');
+		expect(t('monthSection.selectYear')).toBe('Select year');
+		expect(t('monthSection.monthsGridAria', { year: 2026 })).toBe('Months in 2026');
+
+		setLanguage('it');
+		expect(t('range.custom')).toBe('Personalizzato…');
+		expect(t('range.customAria')).toBe('Periodo personalizzato');
+		expect(t('range.customAria').toLowerCase()).toContain(
+			t('range.custom').replace('…', '').toLowerCase()
+		);
+		expect(t('range.applyCustom')).toBe('Applica periodo');
+		expect(t('range.resetCustomAria')).toBe('Ripristina periodo personalizzato');
+		expect(t('range.upToDay', { date: '30 Giu 2023' })).toBe('Fino al 30 Giu 2023');
+		expect(t('monthSection.jumpAria', { month: 'Novembre 2026' })).toBe(
+			'Vai al mese: Novembre 2026'
+		);
+		expect(t('monthSection.previousYear')).toBe('Anno precedente');
+		expect(t('monthSection.nextYear')).toBe('Anno successivo');
+		expect(t('monthSection.selectYear')).toBe('Seleziona anno');
+		expect(t('monthSection.monthsGridAria', { year: 2026 })).toBe('Mesi del 2026');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

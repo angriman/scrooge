@@ -970,11 +970,20 @@ describe('period drill-down helpers', () => {
 		);
 		expect(customSubRangeLabel('2026-09-01', null, '2026-09-15')).toBe('1 Sep – 15 Sep 2026');
 		expect(customSubRangeLabel('2026-08-01', null, null)).toBe('Since 1 Aug 2026');
+		expect(customSubRangeLabel(null, '2023-06-30', '2026-09-30')).toBe('Up to 30 Jun 2023');
+		expect(customSubRangeLabel(null, '2023-06-30', null)).toBe('Up to 30 Jun 2023');
+		expect(customSubRangeLabel('2026-10-01', '2026-10-31', '2026-09-30')).toBe('Oct 2026');
+		expect(customSubRangeLabel('2026-10-05', '2026-10-20', '2026-09-30')).toBe(
+			'5 Oct – 20 Oct 2026'
+		);
+		expect(customSubRangeLabel(null, null, '2026-09-30')).toBeNull();
 		expect(customSubRangeLabel(null, null, null)).toBeNull();
 
 		setLanguage('it');
 		try {
 			expect(customSubRangeLabel('2025-07-01', '2025-07-31', '2026-09-30')).toBe('Lug 2025');
+			expect(customSubRangeLabel(null, '2023-06-30', '2026-09-30')).toBe('Fino al 30 Giu 2023');
+			expect(customSubRangeLabel('2026-10-01', '2026-10-31', '2026-09-30')).toBe('Ott 2026');
 			expect(
 				periodContextLabel(
 					{ name: '2025-Q3', first: '2025-08-01', last: '2025-09-30' },

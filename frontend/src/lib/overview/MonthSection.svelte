@@ -6,12 +6,14 @@ says whether every account's statements cover it, so that a month still missing 
 read as complete.
 -->
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleDashed from '@lucide/svelte/icons/circle-dashed';
 	import { Popover } from 'bits-ui';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import MonthBridge from '#lib/charts/MonthBridge.svelte';
 	import { addDays, dayOfYear, monthName } from '#lib/format/date.js';
@@ -19,7 +21,10 @@ read as complete.
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { RecapMode } from '#lib/overview/lazy.js';
 	import {
+		clampPickerYear,
 		hasArrivedAccounts,
+		monthGridCells,
+		monthHistoryBounds,
 		savingsRateDetails,
 		useYtdVsUsualHint
 	} from '#lib/overview/monthRecap.js';
@@ -29,7 +34,7 @@ read as complete.
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { here, withQuery } from '#lib/view.js';
+	import { here, withQuery, type Address } from '#lib/view.js';
 
 	interface Props {
 		recap: MonthRecap;
@@ -39,6 +44,8 @@ read as complete.
 		onmode?: (mode: RecapMode) => void;
 		/** Shallowly switch to an adjacent month on unmodified primary click. */
 		onmonth?: (month: string) => void;
+		/** Current address for adjacent-month links (defaults to `here()`). */
+		url?: Address;
 		/** Link target for the Spending card footer CTA (preserves owner/currency when supplied). */
 		cashFlowHref?: string;
 		/** Whether `% of salary` metrics are enabled (from `scrooge.yaml`). */
@@ -54,6 +61,7 @@ read as complete.
 		mode,
 		onmode,
 		onmonth,
+		url,
 		cashFlowHref = resolve('/cashflow'),
 		salaryMetrics = true,
 		loading = false,
@@ -103,12 +111,34 @@ read as complete.
 		month
 			? {
 					month,
-					href: withQuery(here(), { month, recap: null }),
+					href: withQuery(url ?? here(), { month, recap: null }),
 					label: t(key, { month: monthName(month) })
 				}
 			: null;
 	const earlier = $derived(step(recap.earlier, 'monthSection.earlierMonth'));
 	const later = $derived(step(recap.later, 'monthSection.laterMonth'));
+
+	const bounds = $derived(monthHistoryBounds(recap));
+	const canJump = $derived(!recap.ytd && Boolean(onmonth) && bounds.multiMonth);
+	const activeYear = $derived(Number(recap.month.slice(0, 4)));
+	let jumpOpen = $state(false);
+	let pickerYear = $state(untrack(() => activeYear));
+
+	$effect(() => {
+		if (!canJump && jumpOpen) {
+			jumpOpen = false;
+		}
+		const target = clampPickerYear(jumpOpen ? pickerYear : activeYear, bounds);
+		if (pickerYear !== target) pickerYear = target;
+	});
+
+	const monthCells = $derived(monthGridCells(pickerYear, recap.month, bounds));
+
+	function jumpToMonth(target: string) {
+		jumpOpen = false;
+		if (target === recap.month) return;
+		onmonth?.(target);
+	}
 
 	function chooseMonth(event: MouseEvent, month: string) {
 		if (
@@ -146,16 +176,119 @@ read as complete.
 			{:else}
 				{#each [earlier, null, later] as link, index (index)}
 					{#if index === 1}
-						<h2 id="month-title" class="px-1 text-heading font-medium text-ink">
-							{heading}
-						</h2>
+						{#if canJump}
+							<h2 id="month-title" class="text-heading font-medium text-ink">
+								<Popover.Root
+									bind:open={jumpOpen}
+									onOpenChange={(open) => {
+										if (open) pickerYear = clampPickerYear(activeYear, bounds);
+									}}
+								>
+									<Popover.Trigger
+										type="button"
+										data-month-jump-trigger
+										aria-label={t('monthSection.jumpAria', { month: heading })}
+										class="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-control px-2 text-heading font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-8 sm:px-1.5 dark:hover:bg-raised"
+									>
+										<span>{heading}</span>
+										<ChevronDown class="size-4 shrink-0 text-ink-muted" aria-hidden="true" />
+									</Popover.Trigger>
+									<Popover.Portal>
+										<Popover.Content
+											sideOffset={6}
+											collisionPadding={12}
+											align="start"
+											class="z-50 max-h-[min(24rem,var(--bits-popover-content-available-height))] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-3 shadow-float"
+										>
+											<div class="mb-2.5 flex items-center justify-between gap-1.5">
+												{#if bounds.years.length > 1}
+													<button
+														type="button"
+														disabled={pickerYear <= bounds.years[0]}
+														aria-label={t('monthSection.previousYear')}
+														onclick={() => (pickerYear = Math.max(bounds.years[0], pickerYear - 1))}
+														class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-sunken hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-40 sm:size-8"
+													>
+														<ChevronLeft class="size-4" aria-hidden="true" />
+													</button>
+													<div class="relative min-w-0 flex-1">
+														<select
+															aria-label={t('monthSection.selectYear')}
+															value={String(pickerYear)}
+															onchange={(event) => (pickerYear = Number(event.currentTarget.value))}
+															class="h-11 w-full appearance-none rounded-control border border-line bg-sunken pr-7 pl-2.5 text-center text-small font-medium text-ink tabular-nums transition-colors motion-reduce:transition-none hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8"
+														>
+															{#each bounds.years as year (year)}
+																<option value={String(year)}>{year}</option>
+															{/each}
+														</select>
+														<ChevronDown
+															class="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-ink-secondary"
+															aria-hidden="true"
+														/>
+													</div>
+													<button
+														type="button"
+														disabled={pickerYear >= bounds.years[bounds.years.length - 1]}
+														aria-label={t('monthSection.nextYear')}
+														onclick={() =>
+															(pickerYear = Math.min(
+																bounds.years[bounds.years.length - 1],
+																pickerYear + 1
+															))}
+														class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-sunken hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-40 sm:size-8"
+													>
+														<ChevronRight class="size-4" aria-hidden="true" />
+													</button>
+												{:else}
+													<p
+														class="w-full text-center text-small font-medium text-ink tabular-nums"
+													>
+														{pickerYear}
+													</p>
+												{/if}
+											</div>
+											<div
+												role="group"
+												aria-label={t('monthSection.monthsGridAria', { year: pickerYear })}
+												class="grid grid-cols-3 gap-1"
+											>
+												{#each monthCells as cell (cell.month)}
+													<button
+														type="button"
+														disabled={cell.disabled}
+														aria-label={cell.ariaLabel}
+														aria-current={cell.active ? 'date' : undefined}
+														onclick={() => jumpToMonth(cell.month)}
+														class={cn(
+															'inline-flex h-11 items-center justify-center rounded-control px-2 text-small tabular-nums transition-colors motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
+															cell.active
+																? 'bg-brand font-medium text-on-brand hover:bg-brand-hover'
+																: cell.disabled
+																	? 'cursor-not-allowed text-ink-muted/40'
+																	: 'cursor-pointer text-ink hover:bg-brand-soft'
+														)}
+													>
+														{cell.label}
+													</button>
+												{/each}
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+							</h2>
+						{:else}
+							<h2 id="month-title" class="px-1 text-heading font-medium text-ink">
+								{heading}
+							</h2>
+						{/if}
 					{:else if link}
 						<a
 							href={link.href}
 							aria-label={link.label}
 							data-sveltekit-reset="false"
 							onclick={(event) => chooseMonth(event, link.month)}
-							class="grid size-11 place-items-center rounded-control text-ink-secondary hover:bg-sunken hover:text-ink sm:size-8 dark:hover:bg-raised"
+							class="grid size-11 place-items-center rounded-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:size-8 dark:hover:bg-raised"
 						>
 							{#if index === 0}<ChevronLeft class="size-4" aria-hidden="true" />{:else}<ChevronRight
 									class="size-4"

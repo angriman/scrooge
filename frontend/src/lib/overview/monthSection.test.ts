@@ -1,14 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { MonthRecap } from '#lib/types.js';
 import MonthSection from './MonthSection.svelte';
 import {
+	clampPickerYear,
 	hasArrivedAccounts,
+	monthGridCells,
+	monthHistoryBounds,
 	savingsRateDetails,
 	showTwelveMonthRate,
 	useYtdVsUsualHint
 } from './monthRecap.js';
+
+const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
 
 function makeRecap(overrides: Partial<MonthRecap> = {}): MonthRecap {
 	return {
@@ -97,6 +103,106 @@ describe('monthRecap helpers', () => {
 		expect(useYtdVsUsualHint({ ytd: true, months: 2 })).toBe(true);
 		expect(useYtdVsUsualHint({ ytd: true, months: 12 })).toBe(true);
 	});
+
+	it('derives month history bounds across single-month, single-year, multi-year, and fallback fixtures', () => {
+		expect(
+			monthHistoryBounds({
+				month: '2026-09',
+				earlier: null,
+				later: null,
+				first_month: '2026-09',
+				last_month: '2026-09'
+			})
+		).toEqual({ first: '2026-09', last: '2026-09', years: [2026], multiMonth: false });
+
+		expect(
+			monthHistoryBounds({
+				month: '2026-06',
+				earlier: '2026-05',
+				later: '2026-07',
+				first_month: '2026-04',
+				last_month: '2026-09'
+			})
+		).toEqual({ first: '2026-04', last: '2026-09', years: [2026], multiMonth: true });
+
+		const multiYear = monthHistoryBounds({
+			month: '2026-03',
+			earlier: '2026-02',
+			later: null,
+			first_month: '2024-09',
+			last_month: '2026-03'
+		});
+		expect(multiYear).toEqual({
+			first: '2024-09',
+			last: '2026-03',
+			years: [2024, 2025, 2026],
+			multiMonth: true
+		});
+		expect(clampPickerYear(2020, multiYear)).toBe(2024);
+		expect(clampPickerYear(2025, multiYear)).toBe(2025);
+		expect(clampPickerYear(2030, multiYear)).toBe(2026);
+
+		// Fallback when first_month/last_month are omitted (legacy/owner-narrowed fixtures).
+		expect(
+			monthHistoryBounds({
+				month: '2026-09',
+				earlier: '2026-08',
+				later: null
+			})
+		).toEqual({ first: '2026-08', last: '2026-09', years: [2026], multiMonth: true });
+
+		expect(
+			monthHistoryBounds({
+				month: '2026-09',
+				earlier: null,
+				later: null
+			})
+		).toEqual({ first: '2026-09', last: '2026-09', years: [2026], multiMonth: false });
+	});
+
+	it('builds localized 12-month grid cells disabling out-of-history months and preserving WCAG Label-in-Name', () => {
+		const bounds = { first: '2024-09', last: '2026-03' };
+
+		// Partial start year (2024): Jan..Aug disabled, Sep..Dec enabled.
+		const startYear = monthGridCells(2024, '2026-03', bounds);
+		expect(startYear).toHaveLength(12);
+		expect(startYear.filter((cell) => !cell.disabled).map((cell) => cell.month)).toEqual([
+			'2024-09',
+			'2024-10',
+			'2024-11',
+			'2024-12'
+		]);
+		expect(startYear.some((cell) => cell.active)).toBe(false);
+
+		// Full middle year (2025): all 12 enabled.
+		const middleYear = monthGridCells(2025, '2026-03', bounds);
+		expect(middleYear.every((cell) => !cell.disabled)).toBe(true);
+
+		// Partial end year (2026): Jan..Mar enabled, Mar active, Apr..Dec disabled.
+		const endYear = monthGridCells(2026, '2026-03', bounds);
+		expect(endYear.filter((cell) => !cell.disabled).map((cell) => cell.month)).toEqual([
+			'2026-01',
+			'2026-02',
+			'2026-03'
+		]);
+		expect(endYear.find((cell) => cell.active)?.month).toBe('2026-03');
+		for (const cell of endYear) {
+			expect(cell.ariaLabel.toLowerCase()).toContain(cell.label.toLowerCase());
+		}
+
+		setLanguage('it');
+		const italian = monthGridCells(2026, '2026-03', bounds);
+		expect(italian[0]).toMatchObject({ month: '2026-01', label: 'Gen', ariaLabel: 'Gennaio 2026' });
+		expect(italian[2]).toMatchObject({
+			month: '2026-03',
+			label: 'Mar',
+			ariaLabel: 'Marzo 2026',
+			active: true
+		});
+		for (const cell of italian) {
+			expect(cell.ariaLabel.toLowerCase()).toContain(cell.label.toLowerCase());
+		}
+	});
 });
 
 describe('MonthSection.svelte rendering', () => {
@@ -176,5 +282,69 @@ describe('MonthSection.svelte rendering', () => {
 		expect(body).toContain('Mercati e altro:');
 		expect(body).toContain('vs abituale');
 		expect(body).toContain('Flussi di cassa<span aria-hidden="true">→</span>');
+	});
+
+	it('keeps heading non-interactive for single-month, YTD, or missing onmonth, and renders quick-jump Popover for multi-month history in EN and IT', () => {
+		const multiMonthRecap = makeRecap({
+			month: '2026-09',
+			earlier: '2026-08',
+			later: null,
+			first_month: '2024-09',
+			last_month: '2026-09'
+		});
+
+		// Single-month history stays plain h2 even with onmonth.
+		const singleMonth = render(MonthSection, {
+			props: {
+				recap: makeRecap({ first_month: '2026-09', last_month: '2026-09' }),
+				onmonth: () => {}
+			}
+		}).body;
+		expect(singleMonth).toContain('<h2 id="month-title"');
+		expect(singleMonth).toContain('September 2026');
+		expect(singleMonth).not.toContain('data-month-jump-trigger');
+
+		// YTD mode stays plain h2 even when history spans multiple months.
+		const ytdMode = render(MonthSection, {
+			props: {
+				recap: { ...multiMonthRecap, ytd: true, months: 9, earlier: null, later: null },
+				onmonth: () => {}
+			}
+		}).body;
+		expect(ytdMode).toContain('2026 YTD');
+		expect(ytdMode).not.toContain('data-month-jump-trigger');
+
+		const testUrl = new URL('http://scrooge.test/app');
+
+		// Multi-month without onmonth stays non-interactive.
+		const withoutCallback = render(MonthSection, {
+			props: { recap: multiMonthRecap, url: testUrl }
+		}).body;
+		expect(withoutCallback).not.toContain('data-month-jump-trigger');
+
+		// Multi-month with onmonth renders interactive Popover trigger inside h2 alongside adjacent arrows.
+		const interactiveEn = render(MonthSection, {
+			props: { recap: multiMonthRecap, url: testUrl, onmonth: () => {} }
+		}).body;
+		expect(interactiveEn).toContain('<h2 id="month-title"');
+		expect(interactiveEn).toContain('data-month-jump-trigger');
+		expect(interactiveEn).toContain('aria-label="Jump to month: September 2026"');
+		expect(interactiveEn).toContain('aria-label="Earlier month: August 2026"');
+		expect(interactiveEn).toContain('min-h-11');
+		expect(interactiveEn).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+
+		setLanguage('it');
+		const interactiveIt = render(MonthSection, {
+			props: { recap: multiMonthRecap, url: testUrl, onmonth: () => {} }
+		}).body;
+		expect(interactiveIt).toContain('data-month-jump-trigger');
+		expect(interactiveIt).toContain('aria-label="Vai al mese: Settembre 2026"');
+		expect(interactiveIt).toContain('aria-label="Mese precedente: Agosto 2026"');
+
+		// Popover constraints and accessibility hygiene in source.
+		expect(monthSectionSource).toContain('w-[min(17rem,calc(100vw-2rem))]');
+		expect(monthSectionSource).toContain('collisionPadding={12}');
+		expect(monthSectionSource).toContain('overscroll-contain');
+		expect(monthSectionSource).toContain('onOpenChange=');
 	});
 });

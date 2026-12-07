@@ -80,6 +80,8 @@ class Recap:
     ytd: bool = False  # True for year-to-date recap instead of a single month
     months: int = 1  # calendar months covered (1 for a month; 1..12 for YTD)
     before_day: date | None = None  # eve of the period, or first day of history in mid-year YTD
+    first_month: date | None = None  # earliest selectable month in this scope (its first day)
+    last_month: date | None = None  # latest selectable month in this scope (its first day)
 
     @property
     def over(self) -> bool:
@@ -265,4 +267,6 @@ def from_worth(  # noqa: PLR0913  # connection, net worth, owner/period, and opt
         ytd=ytd,
         months=month_count,
         before_day=before_day,
+        first_month=first,
+        last_month=latest,
     )
