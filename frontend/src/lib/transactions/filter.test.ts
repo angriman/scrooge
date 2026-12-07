@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
@@ -299,5 +300,44 @@ describe('the filter of the transactions page', () => {
 			activeIt.match(/<button[^>]*>[\s\S]*?Escludi trasferimenti[\s\S]*?<\/button>/)?.[0] ?? '';
 		expect(itBtn).toContain('aria-pressed="true"');
 		expect(itBtn).toContain('bg-brand-soft');
+	});
+
+	it('wires searchable CategoryFilterPicker into the Category chip with localized active/clear labels', () => {
+		const filtersSource = readFileSync(new URL('./Filters.svelte', import.meta.url), 'utf8');
+		expect(filtersSource).toContain('<CategoryFilterPicker');
+		expect(filtersSource).toContain('contentClass="flex flex-col overflow-hidden"');
+		expect(filtersSource).toContain('<PeriodPicker');
+
+		const baseProps = {
+			accounts: ['Migros', 'Revolut'],
+			categories: [
+				{ heading: 'Food', names: ['Food', 'Groceries'] },
+				{ heading: 'Income', names: ['Salary'] }
+			],
+			kinds: ['expense', 'income'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		const activeEn = render(Filters, {
+			props: { ...baseProps, values: { category: 'Groceries' } }
+		}).body;
+		expect(activeEn).toContain('Groceries');
+		expect(activeEn).toContain('Clear category');
+
+		setLanguage('it');
+		const activeIt = render(Filters, {
+			props: { ...baseProps, values: { category: 'Spesa' } }
+		}).body;
+		expect(activeIt).toContain('Spesa');
+		expect(activeIt).toContain('Cancella filtro categoria');
 	});
 });

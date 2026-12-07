@@ -600,6 +600,8 @@ describe('i18n', () => {
 	test('localizes Transactions CategoryPicker search, navigation, and inline creation copy in EN and IT', () => {
 		setLanguage('en');
 		expect(t('transactions.pickerSearchPlaceholder')).toBe('Search categories…');
+		expect(t('transactions.categoryFilterListAria')).toBe('Categories');
+		expect(t('transactions.categoryFilterGroupHint')).toBe('Group');
 		expect(t('transactions.pickerBackToGroups')).toBe('Groups');
 		expect(t('transactions.pickerNewInGroup', { group: 'Food' })).toBe('New category in Food');
 		expect(t('transactions.pickerNewGroup')).toBe('New group…');
@@ -607,6 +609,8 @@ describe('i18n', () => {
 
 		setLanguage('it');
 		expect(t('transactions.pickerSearchPlaceholder')).toBe('Cerca categorie…');
+		expect(t('transactions.categoryFilterListAria')).toBe('Categorie');
+		expect(t('transactions.categoryFilterGroupHint')).toBe('Gruppo');
 		expect(t('transactions.pickerBackToGroups')).toBe('Gruppi');
 		expect(t('transactions.pickerNewInGroup', { group: 'Alimentari' })).toBe(
 			'Nuova categoria in Alimentari'
