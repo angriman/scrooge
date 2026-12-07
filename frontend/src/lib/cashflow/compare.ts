@@ -1,7 +1,7 @@
 // Pure exact-decimal calculations, sorting, colour assignment, chart layout, and CSV export
 // for the multi-year Cash Flow Compare view.
 
-import { benchmarkColor, incomeGroupName } from '#lib/design/data.js';
+import { color, incomeGroupName, type Slot } from '#lib/design/data.js';
 import { csvNumber, toCsv, type CsvCell } from '#lib/format/csv.js';
 import { dayOfYear, fullMonth, shortMonth } from '#lib/format/date.js';
 import { approximate, difference, money, percentOf, signed, sum } from '#lib/format/number.js';
@@ -9,6 +9,7 @@ import { t } from '#lib/i18n/index.svelte.js';
 import type {
 	Amount,
 	CashFlowCompareReport,
+	CompareAlign,
 	CompareCell,
 	CompareCutoff,
 	CompareIncomeSource,
@@ -24,6 +25,18 @@ export type CompareUnit = 'total' | 'monthly';
 export type CompareMetric = 'saved' | 'spent' | 'income';
 export type CompareChartMode = 'cumulative' | 'monthly';
 export type CompareSpendingSort = 'largest' | 'increase' | 'decrease' | 'pct';
+
+/** Non-focus year colour slots: warm amber for baseline (high complementary contrast against
+ * indigo `--brand` in both Night and Alpine), then sky, lime, coral, violet, sand, magenta,
+ * slate for older years. */
+const COMPARE_YEAR_SLOTS: readonly Slot[] = [2, 3, 4, 8, 5, 6, 1, 7];
+
+/** Shared fixed column classes so all three Compare tables (Summary, Income, Spending) align
+ * every year column and Change column on the exact same vertical x-coordinates across desktop
+ * and 390px mobile. */
+export const COMPARE_YEAR_COL_WIDTH = 'w-[4.125rem] sm:w-32';
+export const COMPARE_SINGLE_YEAR_COL_WIDTH = 'w-[5.5rem] sm:w-32';
+export const COMPARE_CHANGE_COL_WIDTH = 'w-[4.625rem] sm:w-36';
 
 export interface FocusBaseline {
 	focus: number | null;
@@ -78,6 +91,91 @@ const ZERO_CELL: CompareCell = { amount: '0.00', count: 0 };
 /** Resolve `?view=...` on `/cashflow`: `'compare'` only when explicitly requested, else `'overview'`. */
 export function resolveCashflowView(raw: string | null): CashflowView {
 	return raw === 'compare' ? 'compare' : 'overview';
+}
+
+/** Resolve `?unit=...` on Cash Flow Compare: `'monthly'` only when requested, else `'total'`. */
+export function resolveCompareUnit(raw: string | null): CompareUnit {
+	return raw === 'monthly' ? 'monthly' : 'total';
+}
+
+/** Resolve `?sort=...` on Cash Flow Compare Spending matrix. */
+export function resolveCompareSort(raw: string | null): CompareSpendingSort {
+	if (raw === 'increase' || raw === 'decrease' || raw === 'pct') return raw;
+	return 'largest';
+}
+
+/** Parse an integer calendar-year URL parameter, returning `null` if absent or invalid. */
+export function parseCompareYearParam(raw: string | null): number | null {
+	if (!raw || !/^\d{4}$/.test(raw)) return null;
+	return Number(raw);
+}
+
+/** Whether the alignment switcher (`Same period` | `Full years`) actually changes anything.
+ * Hidden when only 1 year exists or when the latest statement already covers Dec 31 (`full`). */
+export function showAlignSwitcher(
+	report: Pick<CashFlowCompareReport, 'default_align' | 'years'>
+): boolean {
+	return report.years.length > 1 && report.default_align === 'ytd';
+}
+
+/** Whether a year column header should show its `{months} mo` sublabel.
+ * In `full` mode every partial year (`< 12 mo`) shows it; in `ytd` mode all years normally share
+ * the same YTD cutoff already stated in the subtitle, so only genuinely shorter outlier years
+ * carry a sublabel. */
+export function shouldShowMonthSublabel(
+	year: CompareYear,
+	report: Pick<CashFlowCompareReport, 'align' | 'years'>
+): boolean {
+	if (report.align === 'full') return year.partial;
+	if (report.years.length < 2) return false;
+	const maxMonths = Math.max(...report.years.map((y) => y.months));
+	return year.months < maxMonths;
+}
+
+/** Whether the active comparison compares unequal month counts in `Full years` + `Totals` mode. */
+export function hasUnequalPairMonths(
+	align: CompareAlign,
+	unit: CompareUnit,
+	focus: CompareYear | null,
+	baseline: CompareYear | null
+): boolean {
+	return (
+		align === 'full' &&
+		unit === 'total' &&
+		focus !== null &&
+		baseline !== null &&
+		focus.months !== baseline.months
+	);
+}
+
+/** True when `value` rounds to zero at whole-currency display precision. */
+export function isRoundedZero(value: Amount): boolean {
+	return money(value, 0) === '0';
+}
+
+/** True when `value` displays as a negative whole-currency number (prevents `-0.20` tinting red). */
+export function isRoundedNegative(value: Amount): boolean {
+	return !isRoundedZero(value) && value.startsWith('-');
+}
+
+/** Magnitude (absolute value) of an exact decimal string for unsigned `Deficit` display. */
+export function absAmount(value: Amount): Amount {
+	return value.startsWith('-') ? value.slice(1) : value;
+}
+
+/** Compact 2-digit year with typographic apostrophe (`’26`) for narrow 390px mobile headers. */
+export function shortYear(year: number): string {
+	return `’${String(year).slice(-2)}`;
+}
+
+/** Whether a year column is part of the active mobile comparison pair (or the sole year). */
+export function isMobileVisibleYear(
+	year: number,
+	focusYear: number | null,
+	baselineYear: number | null
+): boolean {
+	if (baselineYear === null) return year === focusYear;
+	return year === focusYear || year === baselineYear;
 }
 
 /** Resolve `(focus, baseline)` calendar years from chronological `years`.
@@ -187,9 +285,10 @@ export function comparePointsDelta(
 	return { points, formatted, tone };
 }
 
-/** Canonical token colour per calendar year: `focus` wears `var(--brand)`, `baseline` (when
- * distinct) wears the first benchmark slot (`var(--data-3)`), and earlier years cycle through
- * remaining `BENCHMARK_SLOTS` in reverse chronological order. */
+/** Canonical token colour per calendar year: `focus` wears `var(--brand)` (indigo), `baseline`
+ * (when distinct) wears `var(--data-2)` (warm amber for crisp complementary contrast in both
+ * Night and Alpine), and earlier years cycle through remaining slots in reverse chronological
+ * order. */
 export function yearColorMap(
 	years: readonly number[],
 	focusYear: number | null,
@@ -201,11 +300,11 @@ export function yearColorMap(
 	}
 	let slot = 0;
 	if (baselineYear !== null && baselineYear !== focusYear && years.includes(baselineYear)) {
-		map.set(baselineYear, benchmarkColor(slot++));
+		map.set(baselineYear, color(COMPARE_YEAR_SLOTS[slot++ % COMPARE_YEAR_SLOTS.length]));
 	}
 	const rest = [...years].filter((y) => !map.has(y)).sort((a, b) => b - a);
 	for (const y of rest) {
-		map.set(y, benchmarkColor(slot++));
+		map.set(y, color(COMPARE_YEAR_SLOTS[slot++ % COMPARE_YEAR_SLOTS.length]));
 	}
 	return map;
 }
@@ -236,35 +335,29 @@ export function groupCompareIncome(
 	return groups;
 }
 
-/** Sort spending categories by largest focus amount, biggest dollar increase, biggest dollar
- * decrease, or largest absolute percent change (keeping deterministic tie-breakers). */
-export function sortSpendingCategories(
-	categories: readonly CompareSpendingCategory[],
+/** Sort spending categories or subcategory leaves by largest focus amount, biggest increase,
+ * biggest decrease, or largest absolute percent change (keeping deterministic tie-breakers). */
+export function sortSpendingRows<
+	T extends { key: string; years: Readonly<Record<string, CompareCell>> }
+>(
+	rows: readonly T[],
 	focusYear: number | null,
 	baselineYear: number | null,
 	monthsByYear: ReadonlyMap<number, number>,
 	unit: CompareUnit,
 	sort: CompareSpendingSort
-): CompareSpendingCategory[] {
-	if (focusYear === null) return [...categories];
+): T[] {
+	if (focusYear === null) return [...rows];
 	const focusMonths = monthsByYear.get(focusYear) ?? 1;
 	const baseMonths = baselineYear !== null ? (monthsByYear.get(baselineYear) ?? 1) : 1;
 
-	const indexed = categories.map((category, index) => {
-		const focusAmt = displayAmount(
-			cellForYear(category.years, focusYear).amount,
-			focusMonths,
-			unit
-		);
+	const indexed = rows.map((row, index) => {
+		const focusAmt = displayAmount(cellForYear(row.years, focusYear).amount, focusMonths, unit);
 		const focusNum = approximate(focusAmt);
 		let deltaNum = 0;
 		let pctAbs: number | null = null;
 		if (baselineYear !== null) {
-			const baseAmt = displayAmount(
-				cellForYear(category.years, baselineYear).amount,
-				baseMonths,
-				unit
-			);
+			const baseAmt = displayAmount(cellForYear(row.years, baselineYear).amount, baseMonths, unit);
 			const diff = difference(focusAmt, baseAmt);
 			deltaNum = approximate(diff);
 			if (approximate(baseAmt) > 0) {
@@ -272,7 +365,7 @@ export function sortSpendingCategories(
 				pctAbs = pct !== null ? Math.abs(approximate(pct)) : null;
 			}
 		}
-		return { category, index, focusNum, deltaNum, pctAbs };
+		return { row, index, focusNum, deltaNum, pctAbs };
 	});
 
 	indexed.sort((a, b) => {
@@ -296,7 +389,20 @@ export function sortSpendingCategories(
 		return Math.abs(b.deltaNum) - Math.abs(a.deltaNum) || a.index - b.index;
 	});
 
-	return indexed.map((entry) => entry.category);
+	return indexed.map((entry) => entry.row);
+}
+
+/** Sort spending categories by largest focus amount, biggest dollar increase, biggest dollar
+ * decrease, or largest absolute percent change (keeping deterministic tie-breakers). */
+export function sortSpendingCategories(
+	categories: readonly CompareSpendingCategory[],
+	focusYear: number | null,
+	baselineYear: number | null,
+	monthsByYear: ReadonlyMap<number, number>,
+	unit: CompareUnit,
+	sort: CompareSpendingSort
+): CompareSpendingCategory[] {
+	return sortSpendingRows(categories, focusYear, baselineYear, monthsByYear, unit, sort);
 }
 
 /** Pick the exact decimal string from a `CompareMonthPoint` for `(metric, mode)`. */
@@ -431,7 +537,19 @@ export function compareAlignmentSubtitle(
 	return anyPartial ? t('cashflow.compareSpanFullPartial') : t('cashflow.compareSpanFull');
 }
 
-/** Short label for a year's covered date span when partial (e.g. `Aug–Dec`, `Jan–Jul`, or `2025`). */
+/** Short partial-year span label (e.g. `Oct–Dec`, `Jan–Sep`, or `Jul` for a single month), or
+ * `undefined` when the year is complete. */
+export function compareYearSpanNote(year: CompareYear): string | undefined {
+	if (!year.partial) return undefined;
+	const startMonth = Number(year.first.slice(5, 7));
+	const endMonth = Number(year.last.slice(5, 7));
+	return startMonth === endMonth
+		? shortMonth(startMonth)
+		: `${shortMonth(startMonth)}–${shortMonth(endMonth)}`;
+}
+
+/** Short label for a year's covered date span when partial (e.g. `2024 · Aug–Dec`, `2024 · Jul`,
+ * `2026 · 1 Jan – 31 Jul`, or `2025`). */
 export function compareYearContextLabel(year: CompareYear, cutoff: CompareCutoff | null): string {
 	if (!year.partial) return String(year.year);
 	const startMonth = Number(year.first.slice(5, 7));
@@ -439,7 +557,8 @@ export function compareYearContextLabel(year: CompareYear, cutoff: CompareCutoff
 	if (startMonth === 1 && cutoff && endMonth === cutoff.month) {
 		return `${year.year} · ${dayOfYear(year.first)} – ${dayOfYear(year.last)}`;
 	}
-	return `${year.year} · ${shortMonth(startMonth)}–${shortMonth(endMonth)}`;
+	const span = compareYearSpanNote(year);
+	return span ? `${year.year} · ${span}` : String(year.year);
 }
 
 /** Format a single month label for chart readouts (`July` in monthly mode, `Through July` in
@@ -532,18 +651,28 @@ export function compareCsv(
 	const incomeSec = t('cashflow.compareCsvIncome');
 	const spendingSec = t('cashflow.compareCsvSpending');
 
+	const activeIncomeGroups = GROUPS.filter((g) =>
+		yearList.some((y) => approximate(y.income_groups[g] ?? '0') !== 0)
+	);
+	const hasSalaryRate = salaryMetrics && yearList.some((y) => y.totals.rate_salary !== null);
+
 	const rows: CsvCell[][] = [
 		amountRow(summarySec, '', t('cashflow.moneyIn'), (y) => y.totals.income),
-		...(salaryMetrics
-			? [amountRow(summarySec, '', t('cashflow.salary'), (y) => y.totals.work)]
-			: []),
+		...activeIncomeGroups.map((group) =>
+			amountRow(
+				summarySec,
+				t('cashflow.moneyIn'),
+				incomeGroupName(group),
+				(y) => y.income_groups[group] ?? '0.00'
+			)
+		),
 		amountRow(summarySec, '', t('cashflow.spent'), (y) => y.totals.spent),
 		...(yearList.some((y) => approximate(y.paid_back) !== 0)
 			? [amountRow(summarySec, '', t('cashflow.comparePaidBackRow'), (y) => y.paid_back)]
 			: []),
 		amountRow(summarySec, '', t('cashflow.saved'), (y) => y.totals.saved),
 		rateRow(summarySec, t('cashflow.colPctIncome'), (y) => y.totals.rate),
-		...(salaryMetrics
+		...(hasSalaryRate
 			? [rateRow(summarySec, t('cashflow.colPctSalary'), (y) => y.totals.rate_salary)]
 			: [])
 	];

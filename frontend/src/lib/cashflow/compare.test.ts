@@ -8,6 +8,7 @@ import CompareControls from './CompareControls.svelte';
 import CompareMatrix from './CompareMatrix.svelte';
 import CompareSummary from './CompareSummary.svelte';
 import {
+	absAmount,
 	buildCompareChartModel,
 	compareAlignmentSubtitle,
 	compareCsv,
@@ -15,16 +16,32 @@ import {
 	compareMonthHeading,
 	comparePointsDelta,
 	compareYearContextLabel,
+	compareYearSpanNote,
 	displayAmount,
 	divideExact,
 	groupCompareIncome,
+	hasUnequalPairMonths,
+	isMobileVisibleYear,
+	isRoundedNegative,
+	isRoundedZero,
 	niceTicks,
+	parseCompareYearParam,
 	resolveCashflowView,
+	resolveCompareSort,
+	resolveCompareUnit,
 	resolveFocusBaseline,
+	shortYear,
+	shouldShowMonthSublabel,
+	showAlignSwitcher,
 	sortSpendingCategories,
+	sortSpendingRows,
 	yearColorMap
 } from './compare.js';
 
+const pageSource = readFileSync(
+	new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+	'utf8'
+);
 const controlsSource = readFileSync(new URL('./CompareControls.svelte', import.meta.url), 'utf8');
 const summarySource = readFileSync(new URL('./CompareSummary.svelte', import.meta.url), 'utf8');
 const chartSource = readFileSync(new URL('./CompareChart.svelte', import.meta.url), 'utf8');
@@ -250,6 +267,63 @@ describe('view and year pair resolution', () => {
 			baseline: 2025
 		});
 	});
+
+	it('resolves URL params, alignment visibility, month sublabels, unequal months, and rounding helpers', () => {
+		expect(resolveCompareUnit('monthly')).toBe('monthly');
+		expect(resolveCompareUnit('total')).toBe('total');
+		expect(resolveCompareUnit(null)).toBe('total');
+		expect(resolveCompareSort('increase')).toBe('increase');
+		expect(resolveCompareSort('decrease')).toBe('decrease');
+		expect(resolveCompareSort('pct')).toBe('pct');
+		expect(resolveCompareSort('bad')).toBe('largest');
+		expect(parseCompareYearParam('2025')).toBe(2025);
+		expect(parseCompareYearParam('25')).toBeNull();
+		expect(parseCompareYearParam(null)).toBeNull();
+
+		const ytdReport = makeReport();
+		expect(showAlignSwitcher(ytdReport)).toBe(true);
+		expect(showAlignSwitcher({ ...ytdReport, default_align: 'full' })).toBe(false);
+		expect(showAlignSwitcher({ ...ytdReport, years: [makeYear(2026)] })).toBe(false);
+
+		// YTD with outlier shorter year (5 mo vs 7 mo) flags only the outlier; equal YTD suppresses all.
+		expect(shouldShowMonthSublabel(ytdReport.years[0], ytdReport)).toBe(true);
+		expect(shouldShowMonthSublabel(ytdReport.years[1], ytdReport)).toBe(false);
+		const equalYtd = makeReport({ years: [makeYear(2025), makeYear(2026)] });
+		expect(shouldShowMonthSublabel(equalYtd.years[0], equalYtd)).toBe(false);
+		expect(shouldShowMonthSublabel(equalYtd.years[1], equalYtd)).toBe(false);
+		// Full mode flags partial years only.
+		const fullReport = makeReport({
+			align: 'full',
+			years: [
+				makeYear(2025, { months: 12, partial: false }),
+				makeYear(2026, { months: 7, partial: true })
+			]
+		});
+		expect(shouldShowMonthSublabel(fullReport.years[0], fullReport)).toBe(false);
+		expect(shouldShowMonthSublabel(fullReport.years[1], fullReport)).toBe(true);
+
+		expect(hasUnequalPairMonths('full', 'total', fullReport.years[1], fullReport.years[0])).toBe(
+			true
+		);
+		expect(hasUnequalPairMonths('full', 'monthly', fullReport.years[1], fullReport.years[0])).toBe(
+			false
+		);
+		expect(hasUnequalPairMonths('ytd', 'total', fullReport.years[1], fullReport.years[0])).toBe(
+			false
+		);
+
+		expect(isRoundedZero('-0.20')).toBe(true);
+		expect(isRoundedNegative('-0.20')).toBe(false);
+		expect(isRoundedNegative('-1.00')).toBe(true);
+		expect(absAmount('-500.00')).toBe('500.00');
+		expect(absAmount('500.00')).toBe('500.00');
+
+		expect(isMobileVisibleYear(2024, 2026, 2025)).toBe(false);
+		expect(isMobileVisibleYear(2025, 2026, 2025)).toBe(true);
+		expect(isMobileVisibleYear(2026, 2026, 2025)).toBe(true);
+		expect(isMobileVisibleYear(2026, 2026, null)).toBe(true);
+		expect(shortYear(2026)).toBe('’26');
+	});
 });
 
 describe('exact BigInt division, unit normalization, and deltas', () => {
@@ -319,11 +393,11 @@ describe('exact BigInt division, unit normalization, and deltas', () => {
 });
 
 describe('sorting, canonical colors, chart model, and CSV export', () => {
-	it('assigns canonical design-system tokens for years without hardcoded colors', () => {
+	it('assigns canonical design-system tokens for years with warm amber baseline contrast', () => {
 		const map = yearColorMap([2024, 2025, 2026], 2026, 2025);
 		expect(map.get(2026)).toBe('var(--brand)');
-		expect(map.get(2025)).toBe('var(--data-3)');
-		expect(map.get(2024)).toBe('var(--data-2)');
+		expect(map.get(2025)).toBe('var(--data-2)');
+		expect(map.get(2024)).toBe('var(--data-3)');
 		for (const value of map.values()) {
 			expect(value.startsWith('var(--')).toBe(true);
 		}
@@ -379,6 +453,17 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 				(c) => c.key
 			)
 		).toEqual(['travel', 'food', 'home']);
+		// Subcategory leaves also respect active Spending sort (Utilities +14% > Rent +3%).
+		expect(
+			sortSpendingRows(
+				report.spending_categories[0].leaves,
+				2026,
+				2025,
+				months,
+				'total',
+				'pct'
+			).map((l) => l.key)
+		).toEqual(['utilities', 'rent']);
 	});
 
 	it('builds cumulative and monthly chart models including negative values and hidden series', () => {
@@ -443,6 +528,14 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 		);
 		expect(compareYearContextLabel(report.years[0], report.cutoff)).toBe('2024 · Aug–Dec');
 		expect(compareYearContextLabel(report.years[2], report.cutoff)).toBe('2026 · 1 Jan – 31 Jul');
+		const singleMonthYear = makeYear(2024, {
+			first: '2024-07-01',
+			last: '2024-07-15',
+			months: 1,
+			partial: true
+		});
+		expect(compareYearSpanNote(singleMonthYear)).toBe('Jul');
+		expect(compareYearContextLabel(singleMonthYear, null)).toBe('2024 · Jul');
 		expect(compareMonthHeading(7, 'cumulative')).toBe('Through July');
 		expect(compareMonthHeading(7, 'monthly')).toBe('July');
 
@@ -466,9 +559,14 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 		expect(lines[0]).toBe(
 			'Section,Group,Item,Currency,2024,2025,2026,Change (2025 to 2026),% change'
 		);
-		// Exact unrounded values without thousand separators
+		// Exact unrounded values without thousand separators, matching UI income groups
 		expect(
 			lines.some((l) => l.startsWith('Summary,,Money in,EUR,25000.00,40000.00,42000.00,2000.00,5'))
+		).toBe(true);
+		expect(
+			lines.some((l) =>
+				l.startsWith('Summary,Money in,Work,EUR,25000.00,36000.00,37800.00,1800.00,5')
+			)
 		).toBe(true);
 		expect(lines.some((l) => l.startsWith('Summary,,% of salary,%,40.0,50.0,55.6,5.6,'))).toBe(
 			true
@@ -499,9 +597,10 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 });
 
 describe('Compare UI components SSR & Scrooge UI contract', () => {
-	it('enforces open-canvas chart, clickable ColumnHint, zero cursor-help, and non-nested buttons', () => {
+	it('enforces open-canvas chart, clickable ColumnHint, captions, shared grid, non-nested buttons, and safe direct-load init order', () => {
 		for (const src of [controlsSource, summarySource, chartSource, matrixSource]) {
 			expect(src).not.toContain('cursor-help');
+			expect(src).not.toContain('text-[0.7rem]');
 			const buttons = src.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
 			for (const chunk of buttons) {
 				expect(chunk.match(/<button\b/g)).toHaveLength(1);
@@ -510,15 +609,23 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 		}
 		expect(summarySource).toContain('<ColumnHint');
 		expect(summarySource).toContain('overflow-x-auto');
+		expect(summarySource).toContain('<caption class="sr-only">');
+		expect(summarySource).toContain('COMPARE_YEAR_COL_WIDTH');
 		expect(matrixSource).toContain('<ColumnHint');
 		expect(matrixSource).toContain('overflow-x-auto');
+		expect(matrixSource).toContain('<caption class="sr-only">');
+		expect(matrixSource).toContain('COMPARE_YEAR_COL_WIDTH');
 		expect(chartSource).toContain('aria-live="polite"');
 		expect(chartSource).toContain('role="slider"');
 		expect(chartSource).toContain('SeriesLegend');
 		expect(chartSource).not.toContain('bg-sunken border');
+		// Guard against TDZ crash on direct `/cashflow?view=compare` navigation.
+		expect(pageSource.indexOf('let returnTarget')).toBeLessThan(
+			pageSource.indexOf("if (view !== 'overview')")
+		);
 	});
 
-	it('renders multi-year summary, chart, and matrices with Change column and controls', () => {
+	it('renders multi-year summary, chart, and matrices with Change pair header and controls', () => {
 		setLanguage('en');
 		const report = makeReport();
 		const colors = yearColorMap([2024, 2025, 2026], 2026, 2025);
@@ -534,11 +641,11 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 				onpair: () => {}
 			}
 		});
-		expect(controls.body).toContain('Same period (YTD)');
+		expect(controls.body).toContain('Same period');
 		expect(controls.body).toContain('Full years');
 		expect(controls.body).toContain('Totals');
 		expect(controls.body).toContain('Per month');
-		expect(controls.body).toContain('Focus');
+		expect(controls.body).toContain('Compare');
 
 		const summary = render(CompareSummary, {
 			props: {
@@ -552,10 +659,11 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 			}
 		});
 		expect(summary.body).toContain('Year-by-year summary');
-		expect(summary.body).toContain('1 Jan – 31 Jul each year');
+		expect(summary.body).toContain('1 Jan – 31 Jul each year · EUR');
 		expect(summary.body).toContain('Change');
+		expect(summary.body).toContain('2026 vs 2025');
 		expect(summary.body).toContain('% of salary');
-		expect(summary.body).toContain('Export CSV');
+		expect(summary.body).toContain('Download CSV');
 
 		const chart = render(CompareChart, {
 			props: {
@@ -566,6 +674,7 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 			}
 		});
 		expect(chart.body).toContain('Pace across years');
+		expect(chart.body).toContain('Cumulative pace · EUR');
 		expect(chart.body).toContain('Cumulative');
 		expect(chart.body).toContain('Monthly');
 		expect(chart.body).toContain('aria-live="polite"');
@@ -581,13 +690,90 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 				onselect: () => {}
 			}
 		});
-		expect(spending.body).toContain('Where the money went (by year)');
+		expect(spending.body).toContain('Where the money went');
+		expect(spending.body).not.toContain('(by year)');
 		expect(spending.body).toContain('Biggest increase');
-		expect(spending.body).toContain('Show subcategories of Home');
+		expect(spending.body).toContain('Show 2 subcategories of Home');
 		expect(spending.body).toContain('Home, 2026');
+		expect(spending.body).toContain('2026 vs 2025');
+
+		// Empty income cells render as non-interactive dashes rather than dialog buttons.
+		const income = render(CompareMatrix, {
+			props: {
+				side: 'income',
+				report,
+				unit: 'total',
+				focusYear: 2026,
+				baselineYear: 2025,
+				yearColors: colors,
+				onselect: () => {}
+			}
+		});
+		expect(income.body).not.toContain('Dividends, 2024');
 	});
 
-	it('omits Change column, pair selector, and sort switcher when only 1 calendar year exists', () => {
+	it('handles Paid back multi-year footnotes with monthly suffix and unsigned Deficit rows', () => {
+		setLanguage('en');
+		const deficitReport = makeReport({
+			years: [
+				makeYear(2025, {
+					paid_back: '600.00',
+					totals: {
+						income: '20000.00',
+						spent: '25000.00',
+						saved: '-5000.00',
+						rate: '-25.0',
+						from_work: '100.0',
+						work: '20000.00',
+						rate_salary: '-25.0'
+					}
+				}),
+				makeYear(2026, {
+					paid_back: '0.00',
+					totals: {
+						income: '21000.00',
+						spent: '24000.00',
+						saved: '-3000.00',
+						rate: '-14.3',
+						from_work: '100.0',
+						work: '21000.00',
+						rate_salary: '-14.3'
+					}
+				})
+			]
+		});
+		const colors = yearColorMap([2025, 2026], 2026, 2025);
+		const summary = render(CompareSummary, {
+			props: {
+				report: deficitReport,
+				unit: 'total',
+				focusYear: 2026,
+				baselineYear: 2025,
+				yearColors: colors,
+				salaryMetrics: false,
+				onexport: () => {}
+			}
+		});
+		expect(summary.body).toContain('Deficit');
+		expect(summary.body).not.toContain('−5’000');
+
+		// Even when focus year has 0 paid back, 2025 reimbursement still triggers the gross footnote.
+		const spending = render(CompareMatrix, {
+			props: {
+				side: 'expenses',
+				report: deficitReport,
+				unit: 'monthly',
+				focusYear: 2026,
+				baselineYear: 2025,
+				yearColors: colors,
+				onselect: () => {}
+			}
+		});
+		expect(spending.body).toContain('paid back in 2025');
+		expect(spending.body).toContain('/ month');
+	});
+
+	it('omits Change column, pair selector, alignment switcher, and sort switcher when only 1 calendar year exists', () => {
 		setLanguage('en');
 		const singleReport = makeReport({
 			years: [makeYear(2026)]
@@ -605,7 +791,9 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 				onpair: () => {}
 			}
 		});
-		expect(controls.body).not.toContain('Focus');
+		expect(controls.body).not.toContain('Compare');
+		expect(controls.body).not.toContain('Same period');
+		expect(controls.body).not.toContain('Full years');
 
 		const summary = render(CompareSummary, {
 			props: {

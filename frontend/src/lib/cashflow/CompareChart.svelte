@@ -2,8 +2,8 @@
 @component
 Section 2 of Cash Flow Compare: open-canvas multi-year pace & monthly comparison chart.
 Supports Saved | Spent | Income metrics, Cumulative | Monthly modes, pointer & keyboard scrubbing
-with an `aria-live="polite"` status announcement comparing every visible year at that month plus
-the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/isolating years.
+with an `aria-live="polite"` status announcement for keyboard scrubbing, mobile tap-to-toggle and
+outside-tap dismissal, and a hairline-divided `SeriesLegend` for toggling/isolating years.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -28,7 +28,9 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 		buildCompareChartModel,
 		compareDelta,
 		compareMonthHeading,
+		compareYearSpanNote,
 		displayAmount,
+		isRoundedZero,
 		type CompareChartMode,
 		type CompareChartSeries,
 		type CompareMetric
@@ -50,6 +52,7 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 	let hoveredLegend = $state<string | null>(null);
 	let pointerMonthIdx = $state<number | null>(null);
 	let scrubbedIdx = $state<number | null>(null);
+	let plotRef = $state<HTMLDivElement | null>(null);
 
 	let chartWidth = $state(640);
 	let readoutWidth = $state(210);
@@ -58,7 +61,7 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 	const HEIGHT = 248;
 	const TOP = 12;
 	const BOTTOM = 26;
-	const LEFT = 10;
+	const LEFT = 18;
 	const RIGHT = 56;
 	const PLOT_H = HEIGHT - TOP - BOTTOM;
 
@@ -80,6 +83,20 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 	const visibleSeries = $derived(model.series.filter((s) => !hidden.has(s.key)));
 	const plotWidth = $derived(Math.max(80, chartWidth - LEFT - RIGHT));
 	const monthCount = $derived(model.months.length);
+
+	// Thin X-axis month labels on narrow screens so 12 months never collide on 390px mobile.
+	const labelStep = $derived.by(() => {
+		if (monthCount <= 1) return 1;
+		const stepPx = plotWidth / monthCount;
+		return Math.max(1, Math.ceil(38 / Math.max(1, stepPx)));
+	});
+
+	function showMonthLabel(index: number): boolean {
+		if (labelStep <= 1) return true;
+		if (index === monthCount - 1) return true;
+		if (index % labelStep !== 0) return false;
+		return monthCount - 1 - index >= labelStep * 0.6;
+	}
 
 	function xForMonth(index: number): number {
 		if (monthCount <= 1) return LEFT + plotWidth / 2;
@@ -133,13 +150,15 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 		})
 	);
 
-	// Grouped bar layout in Monthly mode.
+	// Grouped bar layout in Monthly mode, guaranteed to stay inside each month slot even for 5+ years.
 	const barLayout = $derived.by(() => {
 		const count = Math.max(1, visibleSeries.length);
 		const slotStep = monthCount > 0 ? plotWidth / monthCount : plotWidth;
-		const groupWidth = Math.min(slotStep * 0.72, count * 22);
-		const gap = count > 1 ? Math.min(3, groupWidth * 0.08) : 0;
-		const barWidth = Math.max(3, (groupWidth - gap * (count - 1)) / count);
+		const maxGroup = Math.max(4, slotStep * 0.8);
+		const targetGroup = Math.min(maxGroup, count * 22);
+		const gap = count > 1 ? Math.min(3, targetGroup / (count * 4)) : 0;
+		const barWidth = Math.max(1.5, (targetGroup - gap * (count - 1)) / count);
+		const groupWidth = barWidth * count + gap * (count - 1);
 		return { slotStep, groupWidth, gap, barWidth };
 	});
 
@@ -154,6 +173,11 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 	);
 	const modeLabel = $derived(
 		mode === 'cumulative' ? t('cashflow.compareChartCumulative') : t('cashflow.compareChartMonthly')
+	);
+	const subtitle = $derived(
+		mode === 'cumulative'
+			? t('cashflow.compareChartNoteCumulative', { currency: report.currency })
+			: t('cashflow.compareChartNoteMonthly', { currency: report.currency })
 	);
 	const favorable = $derived<'up' | 'down'>(metric === 'spent' ? 'down' : 'up');
 
@@ -172,6 +196,8 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 			}))
 			.filter((row) => row.raw !== null && row.val !== null);
 
+		if (rows.length === 0) return null;
+
 		const focusRow = rows.find((r) => r.year === focusYear);
 		const baseRow = rows.find((r) => r.year === baselineYear);
 		const delta =
@@ -179,12 +205,12 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 
 		const anchorX = xForMonth(activeIndex);
 		const dotYs = rows.map((r) => yForValue(r.val!));
-		const anchorY = dotYs.length ? (Math.min(...dotYs) + Math.max(...dotYs)) / 2 : TOP + PLOT_H / 2;
+		const anchorY = (Math.min(...dotYs) + Math.max(...dotYs)) / 2;
 
 		const placement = placeHoverReadout({
 			anchorX,
 			anchorY,
-			width: readoutWidth || 210,
+			width: Math.min(readoutWidth || 210, Math.max(120, chartWidth - 8)),
 			height: readoutHeight || 120,
 			plotLeft: LEFT,
 			plotRight: LEFT + plotWidth,
@@ -204,24 +230,32 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 		};
 	});
 
-	const liveAnnouncement = $derived.by(() => {
+	const readoutText = $derived.by(() => {
 		if (!readout) return '';
 		const parts = readout.rows.map((r) => `${r.year}: ${money(r.raw!, 0)} ${unit}`);
 		if (readout.delta && focusYear !== null && baselineYear !== null) {
-			const rounded = money(readout.delta.delta, 0);
-			const amtText = rounded === '0' ? `0 ${unit}` : `${signed(readout.delta.delta, 0)} ${unit}`;
+			const amtText = isRoundedZero(readout.delta.delta)
+				? `0 ${unit}`
+				: `${signed(readout.delta.delta, 0)} ${unit}`;
 			const pctText =
 				readout.delta.pct !== null
 					? ` (${readout.delta.pct === '0' ? '0%' : signedPercent(readout.delta.pct, 0)})`
 					: '';
-			parts.push(`${focusYear} vs ${baselineYear}: ${amtText}${pctText}`);
+			const pairLabel = t('cashflow.compareChartDeltaLabel', {
+				focus: focusYear,
+				baseline: baselineYear
+			});
+			parts.push(`${pairLabel}: ${amtText}${pctText}`);
 		}
 		return `${readout.heading}. ${parts.join(', ')}.`;
 	});
 
+	// Announce only keyboard scrubbing via aria-live so pointer hover never spams screen readers.
+	const liveAnnouncement = $derived(scrubbedIdx !== null ? readoutText : '');
+
 	const yearByNum = $derived(new Map(report.years.map((y) => [y.year, y])));
 	const legendItems = $derived<SeriesLegendItem[]>(
-		[...model.series].reverse().map((s) => {
+		model.series.map((s) => {
 			const endIdx = lastDefinedIndex(s);
 			const endRaw = endIdx >= 0 ? s.rawValues[endIdx] : null;
 			const yearInfo = yearByNum.get(s.year);
@@ -238,12 +272,14 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 			} else if (endRaw !== null) {
 				value = `${short(endRaw)} ${unit}`;
 			}
+			const note = report.align === 'full' && yearInfo ? compareYearSpanNote(yearInfo) : undefined;
 			return {
 				key: s.key,
 				label: String(s.year),
 				color: s.color,
 				kind: mode === 'cumulative' ? 'line' : 'swatch',
-				value
+				value,
+				note
 			};
 		})
 	);
@@ -279,21 +315,36 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 
 	function handlePointerDown(event: PointerEvent) {
 		const idx = monthIndexFromPointer(event);
-		if (idx !== null) {
-			scrubbedIdx = null;
-			pointerMonthIdx = idx;
+		if (idx === null) return;
+		scrubbedIdx = null;
+		if (event.pointerType === 'touch' && pointerMonthIdx === idx) {
+			pointerMonthIdx = null;
+			return;
 		}
+		pointerMonthIdx = idx;
 	}
 
-	function handlePointerLeave() {
+	function handlePointerLeave(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		pointerMonthIdx = null;
+	}
+
+	function handleWindowPointerDown(event: PointerEvent) {
+		if (pointerMonthIdx === null) return;
+		const target = event.target;
+		if (target instanceof Node && plotRef?.contains(target)) return;
 		pointerMonthIdx = null;
 	}
 
 	function handleScrubKeydown(event: KeyboardEvent) {
 		if (monthCount === 0) return;
-		const next = resolveScrubIndex(event.key, scrubbedIdx, monthCount);
+		if (event.key === 'Escape' && activeIndex === null) return;
+		const next = resolveScrubIndex(event.key, activeIndex, monthCount);
 		if (next === undefined) return;
 		event.preventDefault();
+		if (event.key === 'Escape') {
+			event.stopPropagation();
+		}
 		pointerMonthIdx = null;
 		scrubbedIdx = next;
 	}
@@ -308,12 +359,14 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 	function opacityFor(series: CompareChartSeries): number {
 		if (hoveredLegend !== null) return hoveredLegend === series.key ? 1 : 0.25;
 		if (series.isFocus) return 1;
-		if (series.isBaseline) return 0.9;
+		if (series.isBaseline) return 0.92;
 		return 0.65;
 	}
 </script>
 
-<Panel title={t('cashflow.compareChartTitle')} class={className}>
+<svelte:window onpointerdown={handleWindowPointerDown} />
+
+<Panel title={t('cashflow.compareChartTitle')} note={subtitle} class={className}>
 	{#snippet actions()}
 		<Segmented
 			label={t('cashflow.compareChartMetricAria')}
@@ -333,31 +386,30 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 		<span class="sr-only" role="status" aria-live="polite">{liveAnnouncement}</span>
 
 		<div
-			class="relative touch-pan-y select-none"
+			bind:this={plotRef}
+			role="slider"
+			tabindex={monthCount > 0 ? 0 : -1}
+			aria-label={t('cashflow.compareChartAria', {
+				metric: metricLabel,
+				mode: modeLabel,
+				currency: report.currency
+			})}
+			aria-valuemin={0}
+			aria-valuemax={Math.max(0, monthCount - 1)}
+			aria-valuenow={activeIndex ?? Math.max(0, monthCount - 1)}
+			aria-valuetext={readoutText || undefined}
 			onpointermove={handlePointerMove}
 			onpointerdown={handlePointerDown}
 			onpointerleave={handlePointerLeave}
+			onkeydown={handleScrubKeydown}
+			onblur={() => (scrubbedIdx = null)}
+			class="relative touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
 		>
-			{#if monthCount > 0}
-				<div
-					role="slider"
-					tabindex="0"
-					aria-label={t('cashflow.compareChartAria', {
-						metric: metricLabel,
-						mode: modeLabel,
-						currency: report.currency
-					})}
-					aria-valuemin={0}
-					aria-valuemax={monthCount - 1}
-					aria-valuenow={activeIndex ?? monthCount - 1}
-					aria-valuetext={liveAnnouncement || undefined}
-					onkeydown={handleScrubKeydown}
-					onblur={() => (scrubbedIdx = null)}
-					class="pointer-events-none absolute inset-0 z-10 rounded-control focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-				></div>
-			{/if}
-
-			<svg viewBox="0 0 {chartWidth} {HEIGHT}" class="block h-[248px] w-full" aria-hidden="true">
+			<svg
+				viewBox="0 0 {chartWidth} {HEIGHT}"
+				class="block h-[248px] w-full overflow-visible"
+				aria-hidden="true"
+			>
 				<!-- Horizontal gridlines & right Y-axis labels -->
 				{#each model.ticks as tick (tick)}
 					{@const y = yForValue(tick)}
@@ -476,34 +528,36 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 
 				<!-- X-axis month labels -->
 				{#each model.months as m, index (m)}
-					{@const isActive = activeIndex === index}
-					<text
-						x={xForMonth(index)}
-						y={HEIGHT - 6}
-						text-anchor="middle"
-						class={cn(
-							'text-caption transition-colors motion-reduce:transition-none',
-							isActive ? 'fill-ink font-medium' : 'fill-ink-muted'
-						)}
-					>
-						{shortMonth(m)}
-					</text>
+					{@const isActive = readout?.index === index}
+					{#if showMonthLabel(index) || isActive}
+						<text
+							x={xForMonth(index)}
+							y={HEIGHT - 6}
+							text-anchor="middle"
+							class={cn(
+								'text-caption transition-colors motion-reduce:transition-none',
+								isActive ? 'fill-ink font-medium' : 'fill-ink-muted'
+							)}
+						>
+							{shortMonth(m)}
+						</text>
+					{/if}
 				{/each}
 			</svg>
 
 			<!-- Floating hover/keyboard readout -->
-			{#if readout && readout.rows.length > 0}
+			{#if readout}
 				<div
 					bind:offsetWidth={readoutWidth}
 					bind:offsetHeight={readoutHeight}
 					data-chart-readout
-					class="pointer-events-none absolute z-20 min-w-44 max-w-64 rounded-panel border border-line bg-raised/95 px-3 py-2 text-caption text-ink shadow-float tabular-nums"
+					class="pointer-events-none absolute z-20 max-w-[min(16rem,calc(100%-8px))] min-w-40 rounded-panel border border-line bg-raised/95 px-3 py-2 text-caption text-ink shadow-float tabular-nums"
 					style:left="{readout.placement.left}px"
 					style:top="{readout.placement.top}px"
 				>
 					<div class="mb-1 flex items-center justify-between gap-2 text-ink-muted">
-						<span class="font-medium text-ink">{readout.heading}</span>
-						<span>{metricLabel}</span>
+						<span class="truncate font-medium text-ink">{readout.heading}</span>
+						<span class="shrink-0">{metricLabel}</span>
 					</div>
 					<ul class="space-y-0.5">
 						{#each readout.rows as row (row.key)}
@@ -520,7 +574,12 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 										{row.year}
 									</span>
 								</span>
-								<span class={row.isFocus ? 'font-medium text-ink' : 'text-ink-secondary'}>
+								<span
+									class={cn(
+										'whitespace-nowrap',
+										row.isFocus ? 'font-medium text-ink' : 'text-ink-secondary'
+									)}
+								>
 									{money(row.raw!, 0)}
 									{unit}
 								</span>
@@ -528,15 +587,15 @@ the focus-vs-baseline delta, and a hairline-divided `SeriesLegend` for toggling/
 						{/each}
 					</ul>
 					{#if readout.delta && focusYear !== null && baselineYear !== null}
-						{@const isZero = money(readout.delta.delta, 0) === '0'}
+						{@const isZero = isRoundedZero(readout.delta.delta)}
 						<div class="mt-1.5 flex items-center justify-between gap-2 border-t border-line pt-1.5">
-							<span class="text-ink-muted">
+							<span class="whitespace-nowrap text-ink-muted">
 								{t('cashflow.compareChartDeltaLabel', {
 									focus: focusYear,
 									baseline: baselineYear
 								})}
 							</span>
-							<span class={cn('font-medium', readout.delta.tone)}>
+							<span class={cn('font-medium whitespace-nowrap', readout.delta.tone)}>
 								{isZero ? `0 ${unit}` : `${signed(readout.delta.delta, 0)} ${unit}`}
 								{#if readout.delta.pct !== null}
 									<span class="font-normal">

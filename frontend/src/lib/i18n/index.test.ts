@@ -698,19 +698,21 @@ describe('i18n', () => {
 		expect(t('cashflow.viewOverview')).toBe('Overview');
 		expect(t('cashflow.viewCompare')).toBe('Compare');
 		expect(t('cashflow.pageTitleCompare')).toBe('Compare · Cash flow · scrooge');
-		expect(t('cashflow.compareAlignYtd')).toBe('Same period (YTD)');
+		expect(t('cashflow.compareAlignYtd')).toBe('Same period');
 		expect(t('cashflow.compareAlignFull')).toBe('Full years');
 		expect(t('cashflow.compareUnitTotal')).toBe('Totals');
 		expect(t('cashflow.compareUnitMonthly')).toBe('Per month');
+		expect(t('cashflow.compareFocusLabel')).toBe('Compare');
 		expect(t('cashflow.compareSpanYtd', { from: '1 Jan', to: '31 Jul' })).toBe(
 			'1 Jan – 31 Jul each year'
 		);
 		expect(t('cashflow.compareSingleYearNotice', { year: 2026 })).toContain('2026');
+		expect(t('cashflow.compareSwitchMonthly')).toBe('Switch to Per month');
 		expect(t('cashflow.compareChartCumulative')).toBe('Cumulative');
 		expect(t('cashflow.compareChartMonthly')).toBe('Monthly');
 		expect(t('cashflow.compareSortIncrease')).toBe('Biggest increase');
 		expect(t('cashflow.compareSortDecrease')).toBe('Biggest decrease');
-		expect(t('cashflow.compareExportCsv')).toBe('Export CSV');
+		expect(t('ui.downloadCsv')).toBe('Download CSV');
 
 		setLanguage('it');
 		expect(t('cashflow.viewOverview')).toBe('Panoramica');
@@ -720,15 +722,17 @@ describe('i18n', () => {
 		expect(t('cashflow.compareAlignFull')).toBe('Anni interi');
 		expect(t('cashflow.compareUnitTotal')).toBe('Totali');
 		expect(t('cashflow.compareUnitMonthly')).toBe('Al mese');
+		expect(t('cashflow.compareFocusLabel')).toBe('Confronta');
 		expect(t('cashflow.compareSpanYtd', { from: '1 Gen', to: '31 Lug' })).toBe(
 			'1 Gen – 31 Lug di ogni anno'
 		);
 		expect(t('cashflow.compareSingleYearNotice', { year: 2026 })).toContain('2026');
+		expect(t('cashflow.compareSwitchMonthly')).toBe('Passa ad Al mese');
 		expect(t('cashflow.compareChartCumulative')).toBe('Cumulato');
 		expect(t('cashflow.compareChartMonthly')).toBe('Mensile');
 		expect(t('cashflow.compareSortIncrease')).toBe('Maggior aumento');
 		expect(t('cashflow.compareSortDecrease')).toBe('Maggior calo');
-		expect(t('cashflow.compareExportCsv')).toBe('Esporta CSV');
+		expect(t('ui.downloadCsv')).toBe('Scarica CSV');
 
 		setLanguage('en');
 	});

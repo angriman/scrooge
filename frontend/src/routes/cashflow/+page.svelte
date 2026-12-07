@@ -14,9 +14,14 @@
 	import {
 		compareCsv,
 		compareYearContextLabel,
+		hasUnequalPairMonths,
+		parseCompareYearParam,
 		resolveCashflowView,
+		resolveCompareSort,
+		resolveCompareUnit,
 		resolveFocusBaseline,
 		yearColorMap,
+		type CompareSpendingSort,
 		type CompareUnit
 	} from '#lib/cashflow/compare.js';
 	import Flow from '#lib/cashflow/Flow.svelte';
@@ -94,25 +99,78 @@
 	);
 	const recurrences = $derived(data.recurring ? merchantRecurrences(data.recurring) : new Map());
 
-	// Compare view controls state: Totals | Per month and Focus vs Baseline year pair.
-	let compareUnit = $state<CompareUnit>('total');
-	let chosenFocus = $state<number | null>(null);
-	let chosenBaseline = $state<number | null>(null);
+	// Compare view controls state, persisted in shallow URL params so reloads and Back navigation
+	// preserve the chosen unit, year pair, spending sort, and open detail year.
+	const compareUnit = $derived<CompareUnit>(resolveCompareUnit(here().searchParams.get('unit')));
+	const compareSort = $derived<CompareSpendingSort>(
+		resolveCompareSort(here().searchParams.get('sort'))
+	);
+	const urlFocusYear = $derived(parseCompareYearParam(here().searchParams.get('focus')));
+	const urlBaselineYear = $derived(parseCompareYearParam(here().searchParams.get('baseline')));
 
 	const compareYearNumbers = $derived(compareReport?.years.map((y) => y.year) ?? []);
+	const defaultComparePair = $derived(resolveFocusBaseline(compareYearNumbers));
 	const comparePair = $derived(
-		resolveFocusBaseline(compareYearNumbers, chosenFocus, chosenBaseline)
+		resolveFocusBaseline(compareYearNumbers, urlFocusYear, urlBaselineYear)
 	);
 	const compareYearColors = $derived(
 		yearColorMap(compareYearNumbers, comparePair.focus, comparePair.baseline)
 	);
+	const compareFocusYear = $derived(
+		compareReport?.years.find((y) => y.year === comparePair.focus) ?? null
+	);
+	const compareBaselineYear = $derived(
+		compareReport?.years.find((y) => y.year === comparePair.baseline) ?? null
+	);
+	const unequalCompareMonths = $derived(
+		compareReport
+			? hasUnequalPairMonths(
+					compareReport.align,
+					compareUnit,
+					compareFocusYear,
+					compareBaselineYear
+				)
+			: false
+	);
 
-	// SidePanel state for category and merchant details, backed by URL query param `detail`.
+	function setCompareUnit(next: CompareUnit) {
+		void show(here(), { unit: next === 'total' ? null : next }, { shallow: true, replace: true });
+	}
+
+	function setComparePair(nextFocus: number, nextBaseline: number) {
+		const isDefault =
+			nextFocus === defaultComparePair.focus && nextBaseline === defaultComparePair.baseline;
+		void show(
+			here(),
+			{
+				focus: isDefault ? null : String(nextFocus),
+				baseline: isDefault ? null : String(nextBaseline)
+			},
+			{ shallow: true, replace: true }
+		);
+	}
+
+	function setCompareSort(next: CompareSpendingSort) {
+		void show(here(), { sort: next === 'largest' ? null : next }, { shallow: true, replace: true });
+	}
+
+	// SidePanel state for category and merchant details, backed by URL query params (`detail`, plus
+	// `year` and `side` in Compare mode). Declare `returnTarget` before `$effect.pre` so direct
+	// navigation to `?view=compare` never hits a temporal dead zone.
 	const rawDetail = $derived(detailOf(here(), 'detail'));
 	const detail = $derived(parseDetail(rawDetail));
+	const urlDetailYear = $derived(parseCompareYearParam(here().searchParams.get('year')));
+	const urlDetailSide = $derived<DetailSide | null>(
+		here().searchParams.get('side') === 'income'
+			? 'income'
+			: here().searchParams.get('side') === 'expenses'
+				? 'expenses'
+				: null
+	);
 	let detailSide = $state<DetailSide | null>(null);
 	let detailYear = $state<number | null>(null);
 	let detailPeriod = $state<{ name: string; first: string; last: string } | null>(null);
+	let returnTarget = $state<RememberedRange | null>(null);
 	let lastDetailTrigger = $state<HTMLElement | SVGElement | null>(null);
 	let resolvedDetailName = $state<string | null>(null);
 
@@ -132,6 +190,7 @@
 	});
 
 	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
+	const effectiveCompareSide = $derived<DetailSide | null>(urlDetailSide ?? detailSide);
 	const selectedFlowCategory = $derived(
 		detailPeriod === null && detail?.kind === 'category' && activeDetailName
 			? { category: activeDetailName, side: detailSide }
@@ -161,7 +220,7 @@
 
 	const activeCompareYear = $derived.by(() => {
 		if (!compareReport?.years.length) return null;
-		const wanted = detailYear ?? comparePair.focus;
+		const wanted = urlDetailYear ?? detailYear ?? comparePair.focus;
 		return (
 			compareReport.years.find((y) => y.year === wanted) ??
 			compareReport.years[compareReport.years.length - 1]
@@ -169,7 +228,7 @@
 	});
 	const selectedCompareCell = $derived(
 		detail?.kind === 'category' && activeDetailName && activeCompareYear
-			? { name: activeDetailName, year: activeCompareYear.year, side: detailSide }
+			? { name: activeDetailName, year: activeCompareYear.year, side: effectiveCompareSide }
 			: null
 	);
 
@@ -233,21 +292,31 @@
 		const encoded = formatDetail(kind, name);
 		const sameTarget =
 			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
-		if (sameTarget && detailSide === side && detailYear === year) {
+		const currentYear = activeCompareYear?.year ?? detailYear;
+		if (sameTarget && effectiveCompareSide === side && currentYear === year) {
 			detailSide = null;
 			detailYear = null;
-			void setDetail('detail', null);
+			void show(here(), { detail: null, year: null, side: null }, { shallow: true });
 			return;
 		}
+		const replace = rawDetail !== null;
 		detailSide = side;
 		detailYear = year;
-		void setDetail('detail', encoded);
+		void show(
+			here(),
+			{ detail: encoded, year: String(year), side: side ?? null },
+			{ shallow: true, replace }
+		);
 	}
 
 	function closeDetail() {
 		detailSide = null;
 		detailYear = null;
 		detailPeriod = null;
+		if (view === 'compare') {
+			void show(here(), { detail: null, year: null, side: null }, { shallow: true });
+			return;
+		}
 		void setDetail('detail', null);
 	}
 
@@ -269,7 +338,6 @@
 		last: flow?.last ?? null,
 		through: report?.through ?? null
 	});
-	let returnTarget = $state<RememberedRange | null>(null);
 	let previousChosen = $state<string | null>(null);
 	$effect.pre(() => {
 		const current = chosen;
@@ -373,7 +441,17 @@
 			show(
 				here(),
 				next === 'overview'
-					? { view: null, align: null, detail: null }
+					? {
+							view: null,
+							align: null,
+							unit: null,
+							focus: null,
+							baseline: null,
+							sort: null,
+							year: null,
+							side: null,
+							detail: null
+						}
 					: {
 							view: 'compare',
 							from: null,
@@ -454,13 +532,14 @@
 			onalign={(next) =>
 				show(here(), {
 					align: next === compareReport.default_align ? null : next,
+					focus: null,
+					baseline: null,
+					year: null,
+					side: null,
 					detail: null
 				})}
-			onunit={(next) => (compareUnit = next)}
-			onpair={(nextFocus, nextBaseline) => {
-				chosenFocus = nextFocus;
-				chosenBaseline = nextBaseline;
-			}}
+			onunit={setCompareUnit}
+			onpair={setComparePair}
 		/>
 	{/if}
 </div>
@@ -483,6 +562,22 @@
 		{#if compareReport.years.length === 1}
 			<Notice tone="waiting" icon={Info} role="status" class="mb-4">
 				{t('cashflow.compareSingleYearNotice', { year: compareReport.years[0].year })}
+			</Notice>
+		{:else if unequalCompareMonths && compareFocusYear && compareBaselineYear}
+			<Notice tone="waiting" icon={Info} role="status" class="mb-4">
+				<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+					<span>
+						{t('cashflow.compareUnequalMonthsNotice', {
+							focus: compareFocusYear.year,
+							focusMonths: compareFocusYear.months,
+							baseline: compareBaselineYear.year,
+							baselineMonths: compareBaselineYear.months
+						})}
+					</span>
+					<Button variant="secondary" size="sm" onclick={() => setCompareUnit('monthly')}>
+						{t('cashflow.compareSwitchMonthly')}
+					</Button>
+				</div>
 			</Notice>
 		{/if}
 
@@ -524,6 +619,8 @@
 			focusYear={comparePair.focus}
 			baselineYear={comparePair.baseline}
 			yearColors={compareYearColors}
+			sort={compareSort}
+			onsort={setCompareSort}
 			selected={selectedCompareCell}
 			onselect={(name, year, side, trigger) =>
 				openCompareDetail('category', name, year, side, trigger)}
@@ -536,7 +633,7 @@
 			people={data.session.people.length > 1 && !owner}
 			currency={detailCurrency}
 			language={data.session.language}
-			side={detailSide}
+			side={effectiveCompareSide}
 			from={activeCompareYear?.first ?? null}
 			to={activeCompareYear?.last ?? null}
 			rangeLabel={activeCompareYear
