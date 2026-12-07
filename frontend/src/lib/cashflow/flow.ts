@@ -214,68 +214,108 @@ function collectIncome(sources: CashFlowReport['sources']): {
 	return { gains, losses };
 }
 
-/** What came back on the left: what the other person paid back, and the categories that came
- * back more than they cost (refunds), together. */
-function cameBack(report: CashFlowReport): FlowPart[] {
-	const back: FlowPart[] = [];
-	if (isPositive(report.paid_back)) {
-		const label = spendingPartName(PAID_BACK);
-		back.push(part(FLOW_PAID_BACK, label, BACK_FILL, 'paidBack', report.paid_back));
-	}
-	const negative = report.categories.filter((c) => isPositive(negate(c.spent)));
-	if (negative.length) {
-		const amount = negate(total(negative.map((c) => c.spent)));
-		const names = negative.map((c) => c.name);
-		const label = t('cashflow.flowRefunds');
-		back.push(part(FLOW_REFUNDS, label, BACK_FILL, 'refunds', amount, names, only(names)));
-	}
-	return back;
+/** What came back on the left when the other person paid back part of a shared expense. */
+function paidBackParts(report: CashFlowReport): FlowPart[] {
+	if (!isPositive(report.paid_back)) return [];
+	return [
+		part(FLOW_PAID_BACK, spendingPartName(PAID_BACK), BACK_FILL, 'paidBack', report.paid_back)
+	];
 }
 
-/** The categories on the right: those with a colour of their own in the bars keep a band
- * unless too thin to read, and the rest go together as Others, which names them on hover. */
-function categoryParts(
-	report: CashFlowReport,
-	colors: ReadonlyMap<string, string>,
+/** Partition positive categories into those keeping their own band (`shown`) and those that
+ * roll into `Others` (`rest`) for a given total `flow`. */
+function partitionPositive(
+	positive: CashFlowReport['categories'],
+	named: ReadonlySet<string>,
 	flow: Amount
-): FlowPart[] {
-	const positive = report.categories.filter((c) => isPositive(c.spent));
-	const named = new Set(report.parts.filter((name) => name !== OTHERS && name !== PAID_BACK));
+): { shown: CashFlowReport['categories']; rest: CashFlowReport['categories'] } {
 	const thick = (amount: Amount) => approximate(amount) >= MIN_SHARE * approximate(flow);
 	const shown = positive.filter((c) => named.has(c.name) && thick(c.spent));
 	const rest = positive.filter((c) => !shown.includes(c));
+	return { shown, rest };
+}
+
+/** Build the right-hand expense bands from `shown` and `rest` (omitting `Others` when `rest`
+ * nets to zero). */
+function expenseParts(
+	shown: CashFlowReport['categories'],
+	rest: CashFlowReport['categories'],
+	othersAmount: Amount,
+	colors: ReadonlyMap<string, string>
+): FlowPart[] {
 	const fill = (name: string) => colors.get(name) ?? 'var(--data-other)';
 	const parts = shown.map((c) =>
 		part(c.name, spendingPartName(c.name), fill(c.name), 'expense', c.spent, [], c.name)
 	);
-	if (rest.length) {
-		const amount = total(rest.map((c) => c.spent));
+	if (rest.length && isPositive(othersAmount)) {
 		const names = rest.map((c) => c.name);
 		const label = spendingPartName(OTHERS);
-		parts.push(part(OTHERS, label, fill(OTHERS), 'expense', amount, names, only(names)));
+		parts.push(part(OTHERS, label, fill(OTHERS), 'expense', othersAmount, names, only(names)));
 	}
 	return parts;
 }
 
-/** Both sides of the hub, derived so that they always close. Saved (or From savings, never
- * both) is what is left once every other band is drawn: with what was paid back and refunds
- * on the left and income groups that lost money on the right, it is the lead's Saved figure
- * (income less spending once paid back). */
+/** Both sides of the hub, derived so that they always close. Net-negative spending categories
+ * fold into `Others` on the right whenever `Others` stays non-negative (matching the Over time
+ * chart and keeping the left side pure income); only when refunds exceed `Others` do they fall
+ * back to `Refunded spending` on the left. Saved (or From savings, never both) always equals
+ * the lead's Saved figure (income less spending once paid back). */
 function flowModel(report: CashFlowReport, colors: ReadonlyMap<string, string>): FlowModel {
 	const { gains, losses } = collectIncome(report.sources);
-	const back = cameBack(report);
+	const back = paidBackParts(report);
 	const income = total(gains.map((g) => g.amount));
-	const spent = total(report.categories.filter((c) => isPositive(c.spent)).map((c) => c.spent));
-	const cameIn = total([income, ...back.map((b) => b.amount)]);
-	const wentOut = total([spent, ...losses.map((l) => l.amount)]);
-	const left = difference(cameIn, wentOut);
-	const flow = isPositive(left) ? cameIn : wentOut;
+	const positive = report.categories.filter((c) => isPositive(c.spent));
+	const negative = report.categories.filter((c) => isPositive(negate(c.spent)));
+	const named = new Set(report.parts.filter((name) => name !== OTHERS && name !== PAID_BACK));
+
+	const netSpent = total([...positive, ...negative].map((c) => c.spent));
+	const lossTotal = total(losses.map((l) => l.amount));
+	const cameInNet = total([income, ...back.map((b) => b.amount)]);
+	const wentOutNet = total([netSpent, lossTotal]);
+	// Saved (positive) or drawn from savings (negative) is invariant whether negative categories
+	// fold into Others or fall back to Refunded spending on the left.
+	const left = difference(cameInNet, wentOutNet);
+	const foldedFlow = isPositive(left) ? cameInNet : wentOutNet;
+
+	const folded = partitionPositive(positive, named, foldedFlow);
+	const foldedRest = [...folded.rest, ...negative];
+	const foldedOthers = total(foldedRest.map((c) => c.spent));
+
+	let flow: Amount;
+	let spent: Amount;
+	let expenses: FlowPart[];
+	if (negative.length && isPositive(negate(foldedOthers))) {
+		const refundAmount = negate(total(negative.map((c) => c.spent)));
+		const refundNames = negative.map((c) => c.name);
+		back.push(
+			part(
+				FLOW_REFUNDS,
+				t('cashflow.flowRefunds'),
+				BACK_FILL,
+				'refunds',
+				refundAmount,
+				refundNames,
+				only(refundNames)
+			)
+		);
+		spent = total(positive.map((c) => c.spent));
+		const cameIn = total([cameInNet, refundAmount]);
+		const wentOut = total([spent, lossTotal]);
+		flow = isPositive(left) ? cameIn : wentOut;
+		const unfolded = partitionPositive(positive, named, flow);
+		const othersAmount = total(unfolded.rest.map((c) => c.spent));
+		expenses = expenseParts(unfolded.shown, unfolded.rest, othersAmount, colors);
+	} else {
+		flow = foldedFlow;
+		spent = netSpent;
+		expenses = expenseParts(folded.shown, foldedRest, foldedOthers, colors);
+	}
 
 	const ins = [...gains, ...back];
 	if (isPositive(negate(left))) {
 		ins.push(part(FLOW_DRAWN, t('cashflow.flowDrawn'), 'var(--caution)', 'drawn', negate(left)));
 	}
-	const outs = [...categoryParts(report, colors, flow), ...losses];
+	const outs = [...expenses, ...losses];
 	if (isPositive(left)) {
 		outs.push(part(FLOW_SAVED, t('cashflow.saved'), 'var(--brand)', 'saved', left));
 	}

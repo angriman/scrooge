@@ -840,7 +840,7 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 		expect(details.get(FLOW_SAVED)?.pctOfIncome).toBe('67.5');
 	});
 
-	it('draws refunds (categories that came back more than they cost) on the left', () => {
+	it('falls back to drawing refunds on the left when there is no Others band to absorb them', () => {
 		const report = makeReport({
 			parts: ['Housing', 'Gifts', 'Groceries'],
 			categories: [
@@ -864,12 +864,116 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			role: 'refunds',
 			label: 'Refunded spending',
 			amount: '150.25',
-			includes: ['Gifts']
+			includes: ['Gifts'],
+			category: 'Gifts'
 		});
 		expect(details.has('Gifts')).toBe(false);
 		expect(details.get(FLOW_SAVED)?.amount).toBe('5150.25');
 		expect(details.get(FLOW_IN)?.amount).toBe('8150.25');
 		expect(details.get('Housing')?.pctOfSpent).toBe('70.0');
+	});
+
+	it('folds net-negative spending categories into Others on the right when Others stays positive', () => {
+		const report = makeReport({
+			parts: ['Housing', 'Groceries', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Groceries', '900.00'),
+				category('Subscriptions', '400.00'),
+				category('Taxes', '-150.25')
+			],
+			totals: {
+				income: '8000.00',
+				spent: '3249.75',
+				saved: '4750.25',
+				rate: '59.378',
+				from_work: '75.000',
+				work: '6000.00',
+				rate_salary: '79.171'
+			}
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.has(FLOW_REFUNDS)).toBe(false);
+		expect(details.has('Taxes')).toBe(false);
+		expect(details.get(OTHERS)).toMatchObject({
+			role: 'expense',
+			amount: '249.75',
+			includes: ['Subscriptions', 'Taxes'],
+			category: null
+		});
+		expect(details.get(FLOW_IN)).toMatchObject({
+			amount: '8000.00',
+			pctOfIncome: '100.0'
+		});
+		expect(details.get(FLOW_SAVED)?.amount).toBe('4750.25');
+	});
+
+	it('omits both Others and Refunded spending when Others and negative categories cancel to zero', () => {
+		const report = makeReport({
+			parts: ['Housing', 'Groceries', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Groceries', '900.00'),
+				category('Hobbies', '120.00'),
+				category('Gifts', '-120.00')
+			],
+			totals: {
+				income: '8000.00',
+				spent: '3000.00',
+				saved: '5000.00',
+				rate: '62.500',
+				from_work: '75.000',
+				work: '6000.00',
+				rate_salary: '83.333'
+			}
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.has(OTHERS)).toBe(false);
+		expect(details.has(FLOW_REFUNDS)).toBe(false);
+		expect(details.get(FLOW_IN)).toMatchObject({
+			amount: '8000.00',
+			pctOfIncome: '100.0'
+		});
+		expect(details.get(FLOW_SAVED)?.amount).toBe('5000.00');
+	});
+
+	it('falls back to Refunded spending on the left when negative categories exceed Others', () => {
+		const report = makeReport({
+			parts: ['Housing', 'Groceries', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Groceries', '900.00'),
+				category('Hobbies', '50.00'),
+				category('Travel', '-200.00')
+			],
+			totals: {
+				income: '8000.00',
+				spent: '2850.00',
+				saved: '5150.00',
+				rate: '64.375',
+				from_work: '75.000',
+				work: '6000.00',
+				rate_salary: '85.833'
+			}
+		});
+		expectBalanced(report);
+		const details = buildFlowDetails(report);
+		expect(details.get(OTHERS)).toMatchObject({
+			role: 'expense',
+			amount: '50.00',
+			includes: ['Hobbies'],
+			category: 'Hobbies'
+		});
+		expect(details.get(FLOW_REFUNDS)).toMatchObject({
+			role: 'refunds',
+			amount: '200.00',
+			includes: ['Travel'],
+			category: 'Travel'
+		});
+		expect(details.get(FLOW_IN)?.amount).toBe('8200.00');
+		expect(details.get(FLOW_SAVED)?.amount).toBe('5150.00');
 	});
 
 	it('draws a group that lost money on the right, so what came in still closes', () => {
@@ -1007,9 +1111,9 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			parts: ['Travel', OTHERS],
 			categories: [
 				category('Travel', '2500.00'),
-				category('Hobbies', '300.00'),
+				category('Hobbies', '30.00'),
 				category('Books', '20.00'),
-				category('Gifts', '-30.00'),
+				category('Gifts', '-60.00'),
 				category('Toys', '-10.00')
 			],
 			sources: [
@@ -1033,12 +1137,28 @@ describe('Cash Flow Sankey hover details, highlight, and tooltip placement', () 
 			[FLOW_SAVED]: null
 		});
 
-		const single = makeReport({
+		const folded = makeReport({
 			parts: ['Housing', OTHERS],
 			categories: [
 				category('Housing', '2100.00'),
 				category('Hobbies', '300.00'),
 				category('Gifts', '-30.00')
+			]
+		});
+		const foldedDetails = buildFlowDetails(folded);
+		expect(foldedDetails.get(OTHERS)).toMatchObject({
+			amount: '270.00',
+			includes: ['Hobbies', 'Gifts'],
+			category: null
+		});
+		expect(foldedDetails.has(FLOW_REFUNDS)).toBe(false);
+
+		const single = makeReport({
+			parts: ['Housing', OTHERS],
+			categories: [
+				category('Housing', '2100.00'),
+				category('Hobbies', '30.00'),
+				category('Gifts', '-150.00')
 			]
 		});
 		const details = buildFlowDetails(single);
