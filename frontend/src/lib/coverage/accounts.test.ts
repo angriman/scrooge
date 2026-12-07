@@ -7,6 +7,18 @@ import BalanceChart from './BalanceChart.svelte';
 import CloseAccount from './CloseAccount.svelte';
 import TypedFigure from './TypedFigure.svelte';
 import {
+	NEW_ACCOUNT_OPTION,
+	OTHER_CURRENCY_OPTION,
+	normalizeCurrency,
+	resolveAccountSelection,
+	resolveAccountValue,
+	resolveCurrencySelection,
+	resolveCurrencyValue,
+	resolveCustomCurrencyValue,
+	uniqueCurrencies,
+	uniqueValues
+} from './typed.js';
+import {
 	accountKey,
 	accountParam,
 	allClosedSummary,
@@ -451,7 +463,7 @@ describe('Account SidePanel SSR components', () => {
 				owners: ['Lukas'],
 				owner: 'Lukas',
 				accounts: ['Pillar 2 AXA'],
-				currencies: ['CHF'],
+				currencies: ['CHF', 'USD'],
 				today: '2026-12-06',
 				token: 'tok',
 				fixedOwner: 'Lukas',
@@ -465,16 +477,50 @@ describe('Account SidePanel SSR components', () => {
 		expect(scoped.body).toContain('grid grid-cols-1 gap-3 sm:grid-cols-2');
 		expect(scoped.body).toContain('bg-panel');
 		expect(scoped.body).toContain('bg-brand');
+		expect(scoped.body).toContain('h-11');
+		expect(scoped.body).toContain('sm:h-8');
+		expect(scoped.body).toContain('focus-visible:ring-2');
+		expect(scoped.body).toContain('focus-visible:ring-focus');
+		expect(scoped.body).toContain('motion-reduce:transition-none');
 		expect(scoped.body).toContain('Save');
 		expect(scoped.body).not.toContain('Remove entry');
 		expect(scoped.body).not.toContain('Position');
+		expect(scoped.body).not.toContain('<datalist');
+		expect(scoped.body).not.toContain('list=');
+		expect(scoped.body).not.toContain('Choose account…');
+		expect(scoped.body).not.toContain('New account…');
+		expect(scoped.body).not.toContain('Choose currency…');
+		expect(scoped.body).toMatch(/<option value="CHF"[^>]*selected/);
+		expect(scoped.body).toContain('<option value="USD">USD</option>');
+		expect(scoped.body).toContain('Other…</option>');
+		expect(scoped.body).not.toContain('Currency code');
+
+		const multiPart = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: ['Schwab USD', 'Schwab EUR'],
+				currencies: ['CHF', 'USD'],
+				today: '2026-12-06',
+				token: 'tok',
+				fixedOwner: 'Lukas',
+				fixedAccounts: ['Schwab USD', 'Schwab EUR'],
+				defaultCurrency: 'USD',
+				showRemove: false,
+				ondone: () => {}
+			}
+		});
+		expect(multiPart.body).toContain('Account part');
+		expect(multiPart.body).toContain('<option value="Schwab USD"');
+		expect(multiPart.body).toContain('<option value="Schwab EUR"');
+		expect(multiPart.body).not.toContain('New account…');
 
 		const dialog = render(TypedFigure, {
 			props: {
 				owners: ['Lukas', 'Anna'],
 				owner: 'Lukas',
-				accounts: ['Schwab USD'],
-				currencies: ['CHF', 'USD'],
+				accounts: ['Schwab USD', 'Schwab USD', 'Pillar 2 AXA'],
+				currencies: ['CHF', 'USD', 'CHF'],
 				today: '2026-12-06',
 				token: 'tok',
 				ondone: () => {}
@@ -483,5 +529,327 @@ describe('Account SidePanel SSR components', () => {
 		expect(dialog.body).toContain('col-span-full');
 		expect(dialog.body).toContain('Position');
 		expect(dialog.body).toContain('Remove entry');
+		expect(dialog.body).not.toContain('<datalist');
+		expect(dialog.body).not.toContain('list=');
+		expect(dialog.body).toContain('Choose account…');
+		expect(dialog.body.match(/value="Schwab USD"/g)).toHaveLength(1);
+		expect(dialog.body).toContain('Pillar 2 AXA');
+		expect(dialog.body).toContain('New account…');
+		expect(dialog.body).not.toContain('New account name');
+		expect(dialog.body).toContain('Choose currency…');
+		expect(dialog.body.match(/value="CHF"/g)).toHaveLength(1);
+		expect(dialog.body).toContain('USD');
+		expect(dialog.body).toContain('Other…');
+		expect(dialog.body).not.toContain('Currency code');
+	});
+
+	it('renders direct input fallbacks when accounts or currencies are empty, and reveals custom input for unlisted defaultCurrency', () => {
+		setLanguage('en');
+		const emptyLists = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: [],
+				currencies: [],
+				today: '2026-12-06',
+				token: 'tok',
+				ondone: () => {}
+			}
+		});
+		expect(emptyLists.body).toContain('placeholder="e.g. Pillar 3a, Cash…"');
+		expect(emptyLists.body).not.toContain('Choose account…');
+		expect(emptyLists.body).not.toContain('New account…');
+		expect(emptyLists.body).toContain('placeholder="CHF"');
+		expect(emptyLists.body).not.toContain('Choose currency…');
+		expect(emptyLists.body).not.toContain('Other…');
+
+		const unlistedDefault = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: ['Nordic Cash'],
+				currencies: ['CHF', 'USD'],
+				today: '2026-12-06',
+				token: 'tok',
+				fixedOwner: 'Lukas',
+				fixedAccounts: ['Nordic Cash'],
+				defaultCurrency: 'SEK',
+				showRemove: false,
+				ondone: () => {}
+			}
+		});
+		expect(unlistedDefault.body).toContain('Other…</option>');
+		expect(unlistedDefault.body).toContain('Currency code');
+		expect(unlistedDefault.body).toContain('value="SEK"');
+	});
+
+	it('localizes TypedFigure account and currency selectors in Italian', () => {
+		setLanguage('it');
+		try {
+			const dialog = render(TypedFigure, {
+				props: {
+					owners: ['Lukas'],
+					owner: 'Lukas',
+					accounts: ['Schwab USD'],
+					currencies: ['CHF', 'EUR'],
+					today: '2026-12-06',
+					token: 'tok',
+					ondone: () => {}
+				}
+			});
+			expect(dialog.body).toContain('Scegli conto…');
+			expect(dialog.body).toContain('Nuovo conto…');
+			expect(dialog.body).toContain('Scegli valuta…');
+			expect(dialog.body).toContain('Altra…');
+
+			const emptyAccounts = render(TypedFigure, {
+				props: {
+					owners: ['Lukas'],
+					owner: 'Lukas',
+					accounts: [],
+					currencies: ['CHF'],
+					defaultCurrency: 'SEK',
+					today: '2026-12-06',
+					token: 'tok',
+					ondone: () => {}
+				}
+			});
+			expect(emptyAccounts.body).toContain('placeholder="es. Pilastro 3a, Contanti…"');
+			expect(emptyAccounts.body).toContain('Codice valuta');
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('TypedFigure state helpers and source contract', () => {
+	const typedFigureSource = readFileSync(new URL('./TypedFigure.svelte', import.meta.url), 'utf8');
+
+	it('removes all native datalist elements and enforces accessibility and motion classes', () => {
+		expect(typedFigureSource).not.toContain('<datalist');
+		expect(typedFigureSource).not.toContain('list=');
+		expect(typedFigureSource).toContain('motion-reduce:transition-none');
+		expect(typedFigureSource).toContain('controlClass(');
+		expect(NEW_ACCOUNT_OPTION.startsWith('\0')).toBe(true);
+		expect(OTHER_CURRENCY_OPTION.startsWith('\0')).toBe(true);
+	});
+
+	it('deduplicates accounts and normalizes currency lists', () => {
+		expect(uniqueValues(['Schwab USD', '', 'Pillar 2', 'Schwab USD'])).toEqual([
+			'Schwab USD',
+			'Pillar 2'
+		]);
+		expect(normalizeCurrency(' chf ')).toBe('CHF');
+		expect(uniqueCurrencies(['chf', 'USD', ' CHF ', '', 'eur'])).toEqual(['CHF', 'USD', 'EUR']);
+	});
+
+	it('resolves account selection and value across fixed, listed, new, empty, and stale states', () => {
+		expect(resolveAccountSelection(['Schwab USD'], '')).toBe('');
+		expect(resolveAccountSelection(['Schwab USD'], 'Schwab USD')).toBe('Schwab USD');
+		expect(resolveAccountSelection(['Schwab USD'], 'Removed Account')).toBe('');
+		expect(resolveAccountSelection(['Schwab USD'], NEW_ACCOUNT_OPTION)).toBe(NEW_ACCOUNT_OPTION);
+
+		// Fixed single account
+		expect(
+			resolveAccountValue({
+				accounts: ['Pillar 2 AXA'],
+				fixedAccounts: ['Pillar 2 AXA'],
+				selectedAccount: '',
+				newAccount: 'Ignored'
+			})
+		).toBe('Pillar 2 AXA');
+
+		// Fixed multi-part account
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD', 'Schwab EUR'],
+				fixedAccounts: ['Schwab USD', 'Schwab EUR'],
+				selectedAccount: 'Schwab EUR',
+				newAccount: ''
+			})
+		).toBe('Schwab EUR');
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD', 'Schwab EUR'],
+				fixedAccounts: ['Schwab USD', 'Schwab EUR'],
+				selectedAccount: 'Stale',
+				newAccount: ''
+			})
+		).toBe('Schwab USD');
+
+		// Empty accounts list -> direct text input trimmed
+		expect(
+			resolveAccountValue({
+				accounts: [],
+				selectedAccount: '',
+				newAccount: '  Pillar 3a  '
+			})
+		).toBe('Pillar 3a');
+		expect(
+			resolveAccountValue({
+				accounts: [],
+				selectedAccount: '',
+				newAccount: '   '
+			})
+		).toBe('');
+
+		// Listed accounts -> select existing, empty, stale, or New account…
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD'],
+				selectedAccount: '',
+				newAccount: 'Stale draft'
+			})
+		).toBe('');
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD'],
+				selectedAccount: 'Schwab USD',
+				newAccount: 'Ignored'
+			})
+		).toBe('Schwab USD');
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD'],
+				selectedAccount: 'Deleted account',
+				newAccount: 'Ignored'
+			})
+		).toBe('');
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD'],
+				selectedAccount: NEW_ACCOUNT_OPTION,
+				newAccount: '  Cash  '
+			})
+		).toBe('Cash');
+		expect(
+			resolveAccountValue({
+				accounts: ['Schwab USD'],
+				selectedAccount: NEW_ACCOUNT_OPTION,
+				newAccount: '   '
+			})
+		).toBe('');
+	});
+
+	it('resolves currency selection and custom input across listed, default, unlisted, and empty states', () => {
+		// Empty currencies list falls back to direct custom input
+		expect(resolveCurrencySelection([], null, '')).toBe(OTHER_CURRENCY_OPTION);
+		expect(resolveCurrencySelection([], null, 'chf')).toBe(OTHER_CURRENCY_OPTION);
+		expect(
+			resolveCurrencyValue({
+				currencies: [],
+				selectedChoice: null,
+				customCurrency: null,
+				defaultCurrency: 'chf'
+			})
+		).toBe('CHF');
+		expect(
+			resolveCurrencyValue({
+				currencies: [],
+				selectedChoice: null,
+				customCurrency: '',
+				defaultCurrency: 'CHF'
+			})
+		).toBe('');
+		expect(
+			resolveCurrencyValue({
+				currencies: [],
+				selectedChoice: null,
+				customCurrency: ' jpy ',
+				defaultCurrency: 'CHF'
+			})
+		).toBe('JPY');
+
+		// Listed currencies without defaultCurrency
+		expect(resolveCurrencySelection(['CHF', 'USD'], null, '')).toBe('');
+		expect(resolveCurrencySelection(['CHF', 'USD'], '', '')).toBe('');
+		expect(resolveCurrencySelection(['CHF', 'USD'], 'USD', '')).toBe('USD');
+		expect(resolveCurrencySelection(['CHF', 'USD'], 'GBP', '')).toBe('');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: null,
+				customCurrency: null,
+				defaultCurrency: ''
+			})
+		).toBe('');
+
+		// Listed currencies with listed defaultCurrency
+		expect(resolveCurrencySelection(['CHF', 'USD'], null, 'usd')).toBe('USD');
+		expect(resolveCurrencySelection(['CHF', 'USD'], 'GBP', 'USD')).toBe('USD');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: null,
+				customCurrency: null,
+				defaultCurrency: 'USD'
+			})
+		).toBe('USD');
+
+		// Manually switching from listed defaultCurrency to Other… starts empty (not defaultCurrency)
+		expect(resolveCurrencySelection(['CHF', 'USD'], OTHER_CURRENCY_OPTION, 'USD')).toBe(
+			OTHER_CURRENCY_OPTION
+		);
+		expect(
+			resolveCustomCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: OTHER_CURRENCY_OPTION,
+				customCurrency: null,
+				defaultCurrency: 'USD'
+			})
+		).toBe('');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: OTHER_CURRENCY_OPTION,
+				customCurrency: '  cad ',
+				defaultCurrency: 'USD'
+			})
+		).toBe('CAD');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: OTHER_CURRENCY_OPTION,
+				customCurrency: '   ',
+				defaultCurrency: 'USD'
+			})
+		).toBe('');
+
+		// Switching back to a listed currency ignores previous customCurrency
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: 'CHF',
+				customCurrency: 'CAD',
+				defaultCurrency: 'USD'
+			})
+		).toBe('CHF');
+
+		// Unlisted defaultCurrency selects Other… and pre-fills custom input
+		expect(resolveCurrencySelection(['CHF', 'USD'], null, 'sek')).toBe(OTHER_CURRENCY_OPTION);
+		expect(
+			resolveCustomCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: null,
+				customCurrency: null,
+				defaultCurrency: 'sek'
+			})
+		).toBe('SEK');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: null,
+				customCurrency: null,
+				defaultCurrency: 'sek'
+			})
+		).toBe('SEK');
+		expect(
+			resolveCurrencyValue({
+				currencies: ['CHF', 'USD'],
+				selectedChoice: null,
+				customCurrency: '',
+				defaultCurrency: 'SEK'
+			})
+		).toBe('');
 	});
 });
