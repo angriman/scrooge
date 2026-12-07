@@ -1328,6 +1328,7 @@ export const en = {
 	'import.showAllCount': 'Show all {count}',
 	'import.categoryForAria': 'Category for {name}',
 	'import.chooseCategoryPlaceholder': 'Choose a category…',
+	'import.defaultCategoryHint': 'Default',
 	'import.categoryOfRowOnDateAria': 'Category of {name} on {date}',
 	'import.rulesToAddTitle': 'Rules to add',
 	'import.rulesToAddNote':

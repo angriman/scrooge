@@ -1353,6 +1353,7 @@ export const it: Messages = {
 	'import.showAllCount': 'Mostra tutti ({count})',
 	'import.categoryForAria': 'Categoria per {name}',
 	'import.chooseCategoryPlaceholder': 'Scegli una categoria…',
+	'import.defaultCategoryHint': 'Predefinita',
 	'import.categoryOfRowOnDateAria': 'Categoria per {name} del {date}',
 	'import.rulesToAddTitle': 'Regole suggerite',
 	'import.rulesToAddNote':

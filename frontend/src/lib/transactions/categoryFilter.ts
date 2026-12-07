@@ -10,6 +10,16 @@ import { fold } from './merchants.js';
  * which `CSS.escape()` replaces with `\uFFFD` during Bits UI selector lookup. */
 export const CATEGORY_VALUE_SEP = '^@';
 
+/** Non-empty sentinel `Command.Item` value for an optional clear/reset row (Bits UI ignores `""`). */
+export const EMPTY_CATEGORY_VALUE = `${CATEGORY_VALUE_SEP}empty`;
+
+export interface BuildCategoryFilterOptions {
+	/** Mark multi-leaf expense entries matching their heading with `isGroup = true` (Transactions
+	 * filter view, where picking a parent filters every leaf inside it). Leaf-only pickers pass
+	 * `false`. */
+	markParentGroups?: boolean;
+}
+
 const TOKEN_SPLIT = /[\s/&\-]+/;
 
 export interface CategoryFilterEntry {
@@ -60,11 +70,13 @@ function groupSearchTerms(side: CategorySide, heading: string, label: string): s
 	return [...seen];
 }
 
-/** Normalize `/api/transactions` `choices.categories` into localized groups with unique item values. */
+/** Normalize grouped categories into localized groups with unique item values. */
 export function buildCategoryFilterGroups(
 	categories: readonly Headed[],
-	sideLabels: SideLabels
+	sideLabels: SideLabels,
+	options: BuildCategoryFilterOptions = {}
 ): CategoryFilterGroup[] {
+	const { markParentGroups = true } = options;
 	const groups: CategoryFilterGroup[] = [];
 	for (const raw of categories) {
 		if (raw.names.length === 0) continue;
@@ -75,7 +87,7 @@ export function buildCategoryFilterGroups(
 				: side === 'transfer'
 					? sideLabels.transfer
 					: raw.heading;
-		const multiLeafExpense = side === 'expenses' && raw.names.length > 1;
+		const multiLeafExpense = markParentGroups && side === 'expenses' && raw.names.length > 1;
 		groups.push({
 			id: groupIdFor(side, raw.heading),
 			side,

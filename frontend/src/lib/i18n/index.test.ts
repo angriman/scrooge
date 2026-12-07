@@ -347,8 +347,10 @@ describe('i18n', () => {
 		expect(t('import.everyStagedRowNote')).not.toContain("counterparty's");
 		expect(t('import.dropHint')).toContain('recognized');
 		expect(t('import.dropHint')).not.toContain('recognised');
+		expect(t('import.defaultCategoryHint')).toBe('Default');
 
 		setLanguage('it');
+		expect(t('import.defaultCategoryHint')).toBe('Predefinita');
 		expect(t('transactions.addUpToOne')).toBe('per un totale di');
 		expect(t('transactions.downloadCsv')).toBe(t('ui.downloadCsv'));
 		expect(t('transactions.contextAgainstUsualAria')).toBe(', rispetto al mese abituale');

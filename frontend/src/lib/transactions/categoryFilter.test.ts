@@ -6,6 +6,7 @@ import type { Headed } from '#lib/types.js';
 import CategoryFilterPicker from './CategoryFilterPicker.svelte';
 import {
 	CATEGORY_VALUE_SEP,
+	EMPTY_CATEGORY_VALUE,
 	buildCategoryFilterGroups,
 	categoryItemValue,
 	findActiveCategoryValue,
@@ -90,6 +91,26 @@ describe('categoryFilter taxonomy normalization and helpers', () => {
 			enSideLabels
 		);
 		expect(syntheticIncome[0].entries.every((e) => !e.isGroup)).toBe(true);
+	});
+
+	it('suppresses isGroup on leaf-only callers when markParentGroups is false', () => {
+		const groups = buildCategoryFilterGroups(
+			[
+				{ heading: 'Investments', side: 'expenses', names: ['Investments', 'Trading'] },
+				{ heading: 'Pets', side: 'expenses', names: ['Pets'] },
+				{ heading: 'Income', side: 'income', names: ['Salary', 'Trading'] }
+			],
+			enSideLabels,
+			{ markParentGroups: false }
+		);
+
+		expect(groups.flatMap((g) => g.entries).every((e) => !e.isGroup)).toBe(true);
+		const values = groups.flatMap((g) => g.entries.map((e) => e.value));
+		expect(values).toContain('Investments^@Investments');
+		expect(values).toContain('Investments^@Trading');
+		expect(values).toContain('Income^@Trading');
+		expect(EMPTY_CATEGORY_VALUE).not.toContain('\u0000');
+		expect(values).not.toContain(EMPTY_CATEGORY_VALUE);
 	});
 
 	it('localizes raw Income and Transfer headings in Italian while preserving expense headings', () => {
@@ -345,5 +366,79 @@ describe('CategoryFilterPicker.svelte SSR and design invariants', () => {
 		expect(source).toContain('event.stopPropagation()');
 		// Never wraps input and clear button inside one <label>.
 		expect(markup).not.toMatch(/<label[\s>]/);
+	});
+
+	it('supports leaf-only mode without Group badges and optional empty/default row selection in EN and IT', () => {
+		const unsetEn = render(CategoryFilterPicker, {
+			props: {
+				current: '',
+				categories: enCategories,
+				markParentGroups: false,
+				emptyLabel: 'Groceries',
+				emptyHint: 'Default',
+				selectEmptyOnUnset: true,
+				onpick: () => {}
+			}
+		}).body;
+
+		expect(unsetEn).not.toContain('>Group<');
+		expect(unsetEn).toContain(`data-value="${EMPTY_CATEGORY_VALUE}"`);
+		expect(unsetEn).toContain('data-command-separator');
+		const emptyPattern = new RegExp(
+			`<div[^>]*data-value="${EMPTY_CATEGORY_VALUE.replace('^', '\\^')}"[^>]*>[\\s\\S]*?<\\/div>`
+		);
+		const emptyOptionEn = unsetEn.match(emptyPattern)?.[0] ?? '';
+		expect(emptyOptionEn).toContain('aria-selected="true"');
+		expect(emptyOptionEn).toContain('Groceries');
+		expect(emptyOptionEn).toContain('Default');
+		expect(emptyOptionEn).toContain('(chosen)');
+
+		const overriddenEn = render(CategoryFilterPicker, {
+			props: {
+				current: 'Rent',
+				categories: enCategories,
+				markParentGroups: false,
+				emptyLabel: 'Groceries',
+				emptyHint: 'Default',
+				selectEmptyOnUnset: true,
+				onpick: () => {}
+			}
+		}).body;
+		const emptyOptionOverridden = overriddenEn.match(emptyPattern)?.[0] ?? '';
+		expect(emptyOptionOverridden).toContain('aria-selected="false"');
+		expect(emptyOptionOverridden).not.toContain('(chosen)');
+		expect(overriddenEn).toContain('data-value="Home^@Rent"');
+
+		setLanguage('it');
+		const unsetIt = render(CategoryFilterPicker, {
+			props: {
+				current: '',
+				categories: itCategories,
+				markParentGroups: false,
+				emptyLabel: 'Spesa',
+				emptyHint: 'Predefinita',
+				selectEmptyOnUnset: true,
+				onpick: () => {}
+			}
+		}).body;
+		expect(unsetIt).not.toContain('>Gruppo<');
+		const emptyOptionIt = unsetIt.match(emptyPattern)?.[0] ?? '';
+		expect(emptyOptionIt).toContain('aria-selected="true"');
+		expect(emptyOptionIt).toContain('Predefinita');
+		expect(emptyOptionIt).toContain('(selezionato)');
+
+		// Empty categories list with emptyLabel omits the separator cleanly.
+		const noGroups = render(CategoryFilterPicker, {
+			props: {
+				current: '',
+				categories: [],
+				markParentGroups: false,
+				emptyLabel: 'Nessuna',
+				selectEmptyOnUnset: true,
+				onpick: () => {}
+			}
+		}).body;
+		expect(noGroups).toContain(`data-value="${EMPTY_CATEGORY_VALUE}"`);
+		expect(noGroups).not.toContain('data-command-separator');
 	});
 });
