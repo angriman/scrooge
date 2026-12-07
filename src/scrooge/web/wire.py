@@ -890,6 +890,16 @@ def _totals(totals: savings.Totals | None) -> JSON | None:
     }
 
 
+def _period_bounds(
+    period: savings.Period, range_first: date | None, range_last: date | None
+) -> tuple[date, date]:
+    """Clamp a period's calendar bounds to the active range so partial boundary periods
+    carry the exact dates counted inside them."""
+    first = period.first if range_first is None else max(period.first, range_first)
+    last = period.last if range_last is None else min(period.last, range_last)
+    return first, last
+
+
 def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
     """The cash flow of a range: what was saved, where the money went and where it came from,
     period by period and in all, converted into one currency."""
@@ -897,15 +907,14 @@ def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
     # The same periods, by name: one of them may leave out those it has nothing for.
     spent_in = {period.name: period.parts for period in spent.periods}
     earned_in = {period.name: period.groups for period in earned.periods}
-    return {
-        "currency": spent.currency,
-        "totals": _totals(kept.totals),
-        "year_before": _totals(kept.year_before),
-        "periods": [
+    periods = []
+    for period in kept.periods:
+        period_first, period_last = _period_bounds(period, kept.first, kept.last)
+        periods.append(
             {
                 "name": period.name,
-                "first": day(period.first),
-                "last": day(period.last),
+                "first": day(period_first),
+                "last": day(period_last),
                 **(_totals(period.totals) or {}),
                 "rate_12": _percent(period.rate),
                 "rate_salary_12": _percent(period.rate_salary),
@@ -917,8 +926,12 @@ def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
                     name: number(value) for name, value in earned_in.get(period.name, {}).items()
                 },
             }
-            for period in kept.periods
-        ],
+        )
+    return {
+        "currency": spent.currency,
+        "totals": _totals(kept.totals),
+        "year_before": _totals(kept.year_before),
+        "periods": periods,
         "parts": [label(name) for name in spent.parts],
         "months": spent.months,
         "paid_back": number(spent.paid_back),

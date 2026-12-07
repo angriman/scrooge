@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { CashFlowPeriod } from '#lib/types.js';
+import type { CashFlowPeriod, OfferedRange } from '#lib/types.js';
 import OverTimeReadout from './OverTimeReadout.svelte';
-import { GROUPS, PAID_BACK, partColors } from './names.js';
+import { GROUPS, OTHERS, PAID_BACK, partColors } from './names.js';
 import {
+	canFocusPeriod,
+	customSubRangeLabel,
 	incomeKey,
 	MAX_BREAKDOWN_ROWS,
 	overTimeBreakdown,
@@ -15,7 +17,11 @@ import {
 	overTimeRateOpacity,
 	overTimeScale,
 	overTimeSegmentOpacity,
+	periodContextLabel,
+	periodDateBounds,
+	periodFocusQuery,
 	RATE_KEY,
+	resolveCustomReturnTarget,
 	spendingKey
 } from './overTime.js';
 
@@ -437,7 +443,7 @@ describe('overTimeSegmentOpacity and overTimeRateOpacity', () => {
 });
 
 describe('OverTime component wiring contracts', () => {
-	it('wires widened breakdown readout, removes static bottom summary line, passes salaryMetrics, and preserves interactions', () => {
+	it('wires interactive pinned readout, keeps hover preview non-blocking, passes salaryMetrics, and preserves interactions', () => {
 		const source = readFileSync(new URL('./OverTime.svelte', import.meta.url), 'utf8');
 		expect(source).toContain('salaryMetrics = true');
 		expect(source).toContain('overTimeDetail(period, GROUPS, parts, hidden, salaryMetrics)');
@@ -446,11 +452,22 @@ describe('OverTime component wiring contracts', () => {
 		expect(source).toContain('pinned={pinnedSeries !== null}');
 		expect(source).toContain('onhover={(key) => (legendHovered = key)}');
 		expect(source).toContain('data-chart-readout');
+		expect(source).toContain('data-pinned={isPinned');
+		expect(source).toContain('pointer-events-auto');
+		expect(source).toContain('pointer-events-none');
+		expect(source).toContain('flex max-h-[min(28rem,70dvh)] flex-col overflow-hidden');
 		expect(source).toContain('min-w-52');
+		const readoutSource = readFileSync(
+			new URL('./OverTimeReadout.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(readoutSource).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain');
 		expect(source).toContain('sm:min-w-64');
 		expect(source).toContain('sm:max-w-80');
 		expect(source).toContain('px-3 py-2.5');
 		expect(source).toContain('data-chart-slice={key}');
+		expect(source).toContain('height={PLOT + BOTTOM}');
+		expect(source).toContain('aria-expanded={isColumnPinned}');
 		expect(source).toContain('placeHoverReadout');
 		expect(source).toContain('canHighlightSlices');
 		expect(source).toContain('resolveActiveSlice');
@@ -458,11 +475,13 @@ describe('OverTime component wiring contracts', () => {
 		expect(source).toContain('pruneSliceKey');
 		expect(source).toContain('onclick={handleWindowClick}');
 		expect(source).toContain('onkeydown={handleWindowKeydown}');
-		expect(source).toContain('tappedPeriod = null;');
+		expect(source).toContain('OVERLAY_SELECTOR');
+		expect(source).toContain('pinnedPeriod = null;');
 		expect(source).toContain('focusedPeriod = null;');
 		expect(source).toContain('hoveredSeries = null;');
 		expect(source).toContain('pinnedSeries = null;');
 		expect(source).toContain('legendHovered = null;');
+		expect(source).toContain('focusColumnSilently');
 		// Static bottom summary line is removed
 		expect(source).not.toContain('cashflow.inShort');
 		expect(source).not.toContain('cashflow.outShort');
@@ -474,6 +493,16 @@ describe('OverTime component wiring contracts', () => {
 		expect(source).toContain('announcePeriod(');
 		expect(source).not.toContain('handleSegmentKeydown');
 		expect(source).not.toContain('tabindex={-1}');
+
+		const pageSource = readFileSync(
+			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(pageSource).toContain('openPeriodDetail');
+		expect(pageSource).toContain('drillDetail');
+		expect(pageSource).toContain('focusPeriod');
+		expect(pageSource).toContain('data-custom-range-bar');
+		expect(pageSource).toContain('data-custom-range-back');
 	});
 
 	it('formats screen-reader period status announcements across EN, IT, filters, salaryMetrics, and empty periods', () => {
@@ -669,5 +698,345 @@ describe('OverTimeReadout.svelte rendering', () => {
 			}
 		});
 		expect(emptyRender.body).toContain('No income or spending in this period.');
+	});
+
+	it('renders non-interactive hover preview when pinned is false and interactive actions when pinned is true', () => {
+		setLanguage('en');
+		const period = makePeriod({
+			spent: '2200.00',
+			spent_by: {
+				Housing: '1500.00',
+				Food: '500.00',
+				[OTHERS]: '300.00',
+				[PAID_BACK]: '-100.00'
+			}
+		});
+		const withOthersParts = ['Housing', 'Food', OTHERS];
+		const withOthersColors = partColors(withOthersParts);
+		const detail = overTimeDetail(period, GROUPS, withOthersParts, new Set(), true);
+		const breakdown = overTimeBreakdown(period, GROUPS, withOthersParts, new Set());
+
+		const preview = render(OverTimeReadout, {
+			props: {
+				periodName: 'Jun 2026',
+				detail,
+				breakdown,
+				colors: withOthersColors,
+				currency: 'EUR',
+				activeSeries: null,
+				pinned: false,
+				canFocus: true,
+				transactionsHref: '/transactions?from=2026-06-01&to=2026-06-30',
+				onfocus: () => {},
+				onselectCategory: () => {},
+				onclose: () => {}
+			}
+		});
+		expect(preview.body).not.toContain('data-readout-actions');
+		expect(preview.body).not.toContain('data-breakdown-action');
+		expect(preview.body).not.toContain('Focus Jun 2026');
+		expect(preview.body).not.toContain('View transactions');
+
+		const pinned = render(OverTimeReadout, {
+			props: {
+				periodName: 'Jun 2026',
+				detail,
+				breakdown,
+				colors: withOthersColors,
+				currency: 'EUR',
+				activeSeries: null,
+				pinned: true,
+				selectedCategory: 'Housing',
+				canFocus: true,
+				transactionsHref: '/transactions?from=2026-06-01&to=2026-06-30',
+				onfocus: () => {},
+				onselectCategory: () => {},
+				onclose: () => {}
+			}
+		});
+		expect(pinned.body).toContain('aria-label="Close"');
+		expect(pinned.body).toContain('data-breakdown-action="Housing"');
+		expect(pinned.body).toContain('data-breakdown-action="Food"');
+		expect(pinned.body).toContain('aria-haspopup="dialog"');
+		expect(pinned.body).toContain('aria-expanded="true"');
+		expect(pinned.body).toContain('aria-expanded="false"');
+		expect(pinned.body).toContain('data-sidepanel-trigger="true"');
+		expect(pinned.body).toContain('aria-label="Housing in Jun 2026: open details"');
+		// Others, Paid back, and income groups stay non-clickable
+		expect(pinned.body).not.toContain(`data-breakdown-action="${OTHERS}"`);
+		expect(pinned.body).not.toContain(`data-breakdown-action="${PAID_BACK}"`);
+		expect(pinned.body).not.toContain('data-breakdown-action="Work"');
+		// Footer actions
+		expect(pinned.body).toContain('data-readout-focus');
+		expect(pinned.body).toContain('Focus Jun 2026');
+		expect(pinned.body).toContain('data-readout-transactions');
+		expect(pinned.body).toContain('View transactions');
+		expect(pinned.body).toContain('/transactions?from=2026-06-01&amp;to=2026-06-30');
+		// Mobile touch target minimum
+		expect(pinned.body).toContain('min-h-11');
+
+		// Single-period mode omits Focus while keeping View transactions
+		const singlePeriod = render(OverTimeReadout, {
+			props: {
+				periodName: 'Jun 2026',
+				detail,
+				breakdown,
+				colors: withOthersColors,
+				currency: 'EUR',
+				activeSeries: null,
+				pinned: true,
+				canFocus: false,
+				transactionsHref: '/transactions?from=2026-06-01&to=2026-06-30',
+				onfocus: () => {},
+				onselectCategory: () => {},
+				onclose: () => {}
+			}
+		});
+		expect(singlePeriod.body).not.toContain('data-readout-focus');
+		expect(singlePeriod.body).toContain('data-readout-transactions');
+
+		setLanguage('it');
+		try {
+			const itPinned = render(OverTimeReadout, {
+				props: {
+					periodName: 'Giu 2026',
+					detail,
+					breakdown,
+					colors: withOthersColors,
+					currency: 'EUR',
+					activeSeries: null,
+					pinned: true,
+					canFocus: true,
+					transactionsHref: '/transactions?from=2026-06-01&to=2026-06-30',
+					onfocus: () => {},
+					onselectCategory: () => {},
+					onclose: () => {}
+				}
+			});
+			expect(itPinned.body).toContain('Mostra Giu 2026');
+			expect(itPinned.body).toContain('Vedi movimenti');
+			expect(itPinned.body).toContain('aria-label="Housing in Giu 2026: apri dettagli"');
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('period drill-down helpers', () => {
+	const offered: OfferedRange[] = [
+		{ key: '1m', label: '1M', from: '2026-09', to: '', range: '1m' },
+		{ key: '6m', label: '6M', from: '2026-04', to: '', range: '6m' },
+		{ key: 'ytd', label: 'YTD', from: '2026', to: '', range: 'ytd' },
+		{ key: '1y', label: '1Y', from: '2025-10', to: '', range: '1y' },
+		{ key: '2025', label: '2025', from: '2025', to: '2025', range: '2025' },
+		{ key: '2024', label: '2024', from: '2024', to: '2024', range: '2024' },
+		{ key: 'all', label: 'All', from: '2024', to: '', range: 'all' }
+	];
+
+	it('clamps partial first and last period bounds against active range without inverting future periods', () => {
+		expect(
+			periodDateBounds(
+				{ first: '2025-01-01', last: '2025-12-31' },
+				{ first: '2025-10-01', last: null, through: '2026-09-30' }
+			)
+		).toEqual({ first: '2025-10-01', last: '2025-12-31' });
+
+		expect(
+			periodDateBounds(
+				{ first: '2026-09-01', last: '2026-09-30' },
+				{ first: '2026-01-01', last: null, through: '2026-09-15' }
+			)
+		).toEqual({ first: '2026-09-01', last: '2026-09-15' });
+
+		// Explicit future period after `through` never inverts first > last
+		expect(
+			periodDateBounds(
+				{ first: '2026-10-01', last: '2026-10-31' },
+				{ first: '2026-01-01', last: '2026-12-31', through: '2026-09-15' }
+			)
+		).toEqual({ first: '2026-10-01', last: '2026-10-31' });
+	});
+
+	it('suppresses Focus when Cash Flow is already scoped to that exact single period', () => {
+		expect(
+			canFocusPeriod(
+				{ first: '2026-09-01', last: '2026-09-30' },
+				{ first: '2026-09-01', last: null, through: '2026-09-30' }
+			)
+		).toBe(false);
+		expect(
+			canFocusPeriod(
+				{ first: '2026-09-01', last: '2026-09-30' },
+				{ first: '2026-09-01', last: null, through: '2026-09-15' }
+			)
+		).toBe(false);
+		expect(
+			canFocusPeriod(
+				{ first: '2025-07-01', last: '2025-09-30' },
+				{ first: '2025-07-01', last: '2025-09-30', through: '2026-09-30' }
+			)
+		).toBe(false);
+		expect(
+			canFocusPeriod(
+				{ first: '2025-07-01', last: '2025-07-31' },
+				{ first: '2025-01-01', last: '2025-12-31', through: '2026-09-30' }
+			)
+		).toBe(true);
+		expect(canFocusPeriod({ first: '2025-07-01', last: '2025-07-31' })).toBe(true);
+	});
+
+	it('builds ?range=YYYY for full calendar years and ?from&to for quarters, months, and partial years', () => {
+		expect(
+			periodFocusQuery(
+				{ name: '2024', first: '2024-01-01', last: '2024-12-31' },
+				{ first: '2024-01-01', last: null, through: '2026-09-30' }
+			)
+		).toEqual({ range: '2024', from: null, to: null, by: null, detail: null, table: null });
+
+		// Partial year inside 1Y must NOT expand to ?range=2025
+		expect(
+			periodFocusQuery(
+				{ name: '2025', first: '2025-01-01', last: '2025-12-31' },
+				{ first: '2025-10-01', last: null, through: '2026-09-30' }
+			)
+		).toEqual({
+			range: null,
+			from: '2025-10-01',
+			to: '2025-12-31',
+			by: null,
+			detail: null,
+			table: null
+		});
+
+		// Quarter and month always use from/to and reset `by` to monthly
+		expect(
+			periodFocusQuery(
+				{ name: '2025-Q3', first: '2025-07-01', last: '2025-09-30' },
+				{ first: '2025-01-01', last: '2025-12-31', through: '2026-09-30' }
+			)
+		).toEqual({
+			range: null,
+			from: '2025-07-01',
+			to: '2025-09-30',
+			by: null,
+			detail: null,
+			table: null
+		});
+
+		expect(
+			periodFocusQuery(
+				{ name: '2026-09', first: '2026-09-01', last: '2026-09-30' },
+				{ first: '2026-01-01', last: null, through: '2026-09-15' }
+			)
+		).toEqual({
+			range: null,
+			from: '2026-09-01',
+			to: '2026-09-15',
+			by: null,
+			detail: null,
+			table: null
+		});
+	});
+
+	it('formats concise periodContextLabel and customSubRangeLabel for full and partial spans in EN and IT', () => {
+		setLanguage('en');
+		expect(periodContextLabel({ name: '2025-07', first: '2025-07-01', last: '2025-07-31' })).toBe(
+			'Jul 2025'
+		);
+		expect(periodContextLabel({ name: '2025-Q3', first: '2025-07-01', last: '2025-09-30' })).toBe(
+			'Q3 2025'
+		);
+		expect(periodContextLabel({ name: '2025', first: '2025-01-01', last: '2025-12-31' })).toBe(
+			'2025'
+		);
+		expect(
+			periodContextLabel(
+				{ name: '2025', first: '2025-10-01', last: '2025-12-31' },
+				{ first: '2025-10-01', last: null, through: '2026-09-30' }
+			)
+		).toBe('2025 · 1 Oct – 31 Dec 2025');
+		expect(
+			periodContextLabel(
+				{ name: '2026-09', first: '2026-09-01', last: '2026-09-30' },
+				{ first: '2026-01-01', last: null, through: '2026-09-15' }
+			)
+		).toBe('Sep 2026 · 1 Sep – 15 Sep 2026');
+
+		expect(customSubRangeLabel('2025-07-01', '2025-07-31', '2026-09-30')).toBe('Jul 2025');
+		expect(customSubRangeLabel('2025-07-01', '2025-09-30', '2026-09-30')).toBe('Q3 2025');
+		expect(customSubRangeLabel('2026-01-01', '2026-12-31', '2026-12-31')).toBe('2026');
+		expect(customSubRangeLabel('2025-08-01', '2025-11-30', '2026-09-30')).toBe(
+			'1 Aug – 30 Nov 2025'
+		);
+		expect(customSubRangeLabel('2026-09-01', null, '2026-09-15')).toBe('1 Sep – 15 Sep 2026');
+		expect(customSubRangeLabel('2026-08-01', null, null)).toBe('Since 1 Aug 2026');
+		expect(customSubRangeLabel(null, null, null)).toBeNull();
+
+		setLanguage('it');
+		try {
+			expect(customSubRangeLabel('2025-07-01', '2025-07-31', '2026-09-30')).toBe('Lug 2025');
+			expect(
+				periodContextLabel(
+					{ name: '2025-Q3', first: '2025-08-01', last: '2025-09-30' },
+					{ first: '2025-08-01', last: '2025-11-30', through: '2026-09-30' }
+				)
+			).toBe('Q3 2025 · 1 Ago – 30 Set 2025');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('resolves custom sub-range return targets across remembered presets, nested drills, and owner switches', () => {
+		setLanguage('en');
+		// Remembered preset preserves non-month `by` grouping
+		expect(
+			resolveCustomReturnTarget(offered, { key: 'all', by: 'quarter' }, '2025-07-01', '2025-07-31')
+		).toEqual({ key: 'all', label: 'All', by: 'quarter' });
+		expect(
+			resolveCustomReturnTarget(offered, { key: '2025', by: 'month' }, '2025-07-01', '2025-07-31')
+		).toEqual({ key: '2025', label: '2025', by: null });
+
+		// Deep link without remembered target falls back to containing offered calendar year
+		expect(resolveCustomReturnTarget(offered, null, '2025-07-01', '2025-07-31')).toEqual({
+			key: '2025',
+			label: '2025',
+			by: null
+		});
+
+		// Current-year sub-range without year preset falls back to YTD
+		expect(resolveCustomReturnTarget(offered, null, '2026-03-01', '2026-03-31')).toEqual({
+			key: 'ytd',
+			label: 'YTD',
+			by: null
+		});
+
+		// Multi-year custom span falls back to All
+		expect(resolveCustomReturnTarget(offered, null, '2025-11-01', '2026-02-28')).toEqual({
+			key: 'all',
+			label: 'All',
+			by: null
+		});
+
+		// Owner switch onto narrower history where remembered year isn't offered safely falls back
+		const narrower = offered.filter((r) => ['1m', '6m', 'ytd', '1y'].includes(r.key));
+		expect(
+			resolveCustomReturnTarget(
+				narrower,
+				{ key: '2024', by: 'quarter' },
+				'2026-03-01',
+				'2026-03-31'
+			)
+		).toEqual({ key: 'ytd', label: 'YTD', by: null });
+
+		expect(resolveCustomReturnTarget([], null, '2025-07-01', '2025-07-31')).toBeNull();
+
+		setLanguage('it');
+		try {
+			expect(
+				resolveCustomReturnTarget(offered, { key: 'all', by: 'year' }, '2025-07-01', '2025-07-31')
+			).toEqual({ key: 'all', label: 'Tutto', by: 'year' });
+		} finally {
+			setLanguage('en');
+		}
 	});
 });

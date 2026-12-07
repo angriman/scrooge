@@ -1509,6 +1509,26 @@ def test_cash_flow_clamps_earlier_year_and_all_when_history_starts_mid_year(tmp_
     to_sep = local.get("/api/cashflow", params={"to": "2026-09"}).json()
     assert (to_sep["first"], to_sep["last"]) == ("2025-07-01", "2026-09-30")
 
+    # Partial boundary periods clamp `first`/`last` to the active range bounds.
+    by_year = local.get("/api/cashflow", params={"range": "1y", "by": "year"}).json()["report"]
+    assert [(p["name"], p["first"], p["last"]) for p in by_year["periods"]] == [
+        ("2025", "2025-10-01", "2025-12-31"),
+        ("2026", "2026-01-01", "2026-09-30"),
+    ]
+    by_quarter = local.get(
+        "/api/cashflow", params={"from": "2025-08", "to": "2025-11", "by": "quarter"}
+    ).json()["report"]
+    assert [(p["name"], p["first"], p["last"]) for p in by_quarter["periods"]] == [
+        ("2025-Q3", "2025-08-01", "2025-09-30"),
+        ("2025-Q4", "2025-10-01", "2025-11-30"),
+    ]
+    mid_month = local.get(
+        "/api/cashflow", params={"from": "2026-09-05", "to": "2026-09-20"}
+    ).json()["report"]
+    assert [(p["name"], p["first"], p["last"]) for p in mid_month["periods"]] == [
+        ("2026-09", "2026-09-05", "2026-09-20"),
+    ]
+
 
 def test_cash_flow_lists_all_prior_calendar_years_before_all(tmp_path: Path) -> None:
     path = tmp_path / "scrooge.db"
