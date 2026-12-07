@@ -104,6 +104,7 @@ def test_the_login_page_and_the_stylesheet_are_all_it_can_see(client: TestClient
     assert "Sign out" not in page.text
     assert client.get("/static/login.css").status_code == 200
     assert 'rel="icon"' in page.text
+    assert 'src="/static/icons/icon.svg" alt="" width="24" height="24"' in page.text
     assert client.get("/static/icons/icon.svg").status_code == 200
     assert client.get("/loginx").status_code == 303
     assert client.get("/static").status_code == 303

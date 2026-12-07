@@ -468,6 +468,9 @@ def _login_html(token: str, then: str, error: str) -> str:
         "</head>\n"
         "<body>\n"
         "  <main>\n"
+        '    <div class="brand" translate="no">'
+        '<img src="/static/icons/icon.svg" alt="" width="24" height="24">'
+        "<span>scrooge</span></div>\n"
         f"    <h1>Sign in</h1>{alert}\n"
         '    <form method="post" action="/login" class="login">\n'
         f'      <input type="hidden" name="token" value="{escaped_token}">\n'
