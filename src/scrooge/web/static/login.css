@@ -10,6 +10,20 @@ body {
   padding: 2rem 1rem 3rem;
 }
 
+.brand {
+  align-items: center;
+  display: flex;
+  font-size: 1.05rem;
+  font-weight: 600;
+  gap: 0.45rem;
+  letter-spacing: -0.02em;
+  margin: 0 0 1.25rem;
+}
+
+.brand img {
+  display: block;
+}
+
 h1 {
   font-size: 1.4rem;
   margin: 0 0 1rem;

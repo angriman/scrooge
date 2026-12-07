@@ -12,6 +12,7 @@
 	import { resolve } from '$app/paths';
 	import { applyAssetPalette } from '#lib/design/palettes.js';
 	import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
+	import BrandMark from '#lib/ui/BrandMark.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -159,7 +160,7 @@
 					translate="no"
 					class="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-title font-semibold tracking-tight text-ink transition-colors hover:text-ink/90 motion-reduce:transition-none md:min-h-0"
 				>
-					<span class="size-2.5 rounded-[3px] bg-brand" aria-hidden="true"></span>
+					<BrandMark />
 					scrooge
 				</a>
 

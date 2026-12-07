@@ -3,6 +3,7 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
+import BrandMark from './BrandMark.svelte';
 import Button from './Button.svelte';
 import Choice from './Choice.svelte';
 import ColumnHint from './ColumnHint.svelte';
@@ -11,6 +12,20 @@ import Panel from './Panel.svelte';
 
 const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
 const columnHintSource = readFileSync(new URL('./ColumnHint.svelte', import.meta.url), 'utf8');
+
+describe('BrandMark.svelte rendering', () => {
+	it('renders the decorative Ledger Hat mark using semantic theme token classes and merges custom classes', () => {
+		const { body } = render(BrandMark, {
+			props: { class: 'h-6 w-7' }
+		});
+		expect(body).toContain('aria-hidden="true"');
+		expect(body).toContain('fill-brand');
+		expect(body).toContain('fill-gain');
+		expect(body).toContain('fill-ink');
+		expect(body).toContain('h-6 w-7');
+		expect(body).not.toContain('h-[18px]');
+	});
+});
 
 describe('Button.svelte rendering', () => {
 	const label = createRawSnippet(() => ({
