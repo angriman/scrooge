@@ -2,7 +2,32 @@
 // and what a change of one sends.
 
 import { t } from '#lib/i18n/index.svelte.js';
-import type { Rule, RulesFile } from '#lib/types.js';
+import { fold } from '#lib/transactions/merchants.js';
+import type { Headed, Rule, RulesFile } from '#lib/types.js';
+
+/** Filter choices for rule direction: `all` means no filter, `both` matches bidirectional rules (`''`). */
+export type RuleDirectionFilter = 'all' | 'out' | 'in' | 'both';
+
+/** Client-side search and facet filters on Settings → Rules. */
+export interface RuleFilters {
+	query: string;
+	category: string;
+	direction: RuleDirectionFilter;
+	file: string;
+}
+
+export const DEFAULT_RULE_FILTERS: Readonly<RuleFilters> = {
+	query: '',
+	category: '',
+	direction: 'all',
+	file: ''
+};
+
+/** One category option offered in the Rules category filter, with its count of rules. */
+export interface RuleCategoryOption {
+	name: string;
+	count: number;
+}
 
 /** What a rule can be changed to there. */
 export interface Draft {
@@ -43,6 +68,96 @@ export function visibleRuleGroups(
 /** Whether single-person rules should render as one flat list without section headings. */
 export function isFlatSingleRules(groups: readonly FileRules[], singlePerson: boolean): boolean {
 	return singlePerson && groups.length === 1 && groups[0].file.owner === null;
+}
+
+/** Whether any search query or facet filter is currently active. */
+export function isRuleFilterActive(filters: RuleFilters): boolean {
+	return (
+		filters.query.trim().length > 0 ||
+		filters.category.length > 0 ||
+		filters.direction !== 'all' ||
+		filters.file.length > 0
+	);
+}
+
+/** Whether `rule` matches the active file, direction, category, and accent-folded query filters. */
+export function matchesRuleFilter(rule: Rule, filters: RuleFilters): boolean {
+	if (filters.file && rule.file !== filters.file) return false;
+	if (filters.direction !== 'all') {
+		const wantedDirection = filters.direction === 'both' ? '' : filters.direction;
+		if (rule.direction !== wantedDirection) return false;
+	}
+	if (filters.category && rule.category !== filters.category) return false;
+
+	const wanted = fold(filters.query);
+	if (!wanted) return true;
+	const fields = [fold(rule.match), fold(rule.category), fold(rule.account)];
+	return wanted.split(' ').every((token) => fields.some((field) => field.includes(token)));
+}
+
+/** Filter rule groups client-side. Unfiltered returns all groups as-is (preserving empty personal
+ * sections in multi-person mode); filtered omits zero-match sections to reduce noise. */
+export function filterRuleGroups(groups: readonly FileRules[], filters: RuleFilters): FileRules[] {
+	if (!isRuleFilterActive(filters)) return [...groups];
+	const filtered: FileRules[] = [];
+	for (const group of groups) {
+		const matched = group.rules.filter((rule) => matchesRuleFilter(rule, filters));
+		if (matched.length > 0) filtered.push({ file: group.file, rules: matched });
+	}
+	return filtered;
+}
+
+/** Total number of rules across `groups`. */
+export function totalRulesCount(groups: readonly FileRules[]): number {
+	return groups.reduce((sum, group) => sum + group.rules.length, 0);
+}
+
+/** Distinct categories currently targeted by `rules`, with counts, ordered by taxonomy leaves
+ * (deduplicating dual-side names) followed by any remaining rule categories alphabetically. */
+export function ruleCategoryOptions(
+	rules: readonly Rule[],
+	leaves: readonly Headed[]
+): RuleCategoryOption[] {
+	const counts = new Map<string, number>();
+	for (const rule of rules) {
+		if (!rule.category) continue;
+		counts.set(rule.category, (counts.get(rule.category) ?? 0) + 1);
+	}
+	const options: RuleCategoryOption[] = [];
+	for (const group of leaves) {
+		for (const name of group.names) {
+			const count = counts.get(name);
+			if (count === undefined) continue;
+			options.push({ name, count });
+			counts.delete(name);
+		}
+	}
+	const extras = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
+	for (const [name, count] of extras) {
+		options.push({ name, count });
+	}
+	return options;
+}
+
+/** Filter category options accent- and case-insensitively by all whitespace tokens in `query`. */
+export function filterCategoryOptions(
+	options: readonly RuleCategoryOption[],
+	query: string
+): RuleCategoryOption[] {
+	const wanted = fold(query);
+	if (!wanted) return [...options];
+	const tokens = wanted.split(' ');
+	return options.filter((option) => {
+		const folded = fold(option.name);
+		return tokens.every((token) => folded.includes(token));
+	});
+}
+
+/** Localized summary of visible rules while filtering (e.g. `Showing 12 of 84 rules`). */
+export function rulesMatchSummary(shown: number, total: number): string {
+	return total === 1
+		? t('settings.rulesShowingOne', { shown })
+		: t('settings.rulesShowingMany', { shown, total });
 }
 
 /** What a file is, for people. */

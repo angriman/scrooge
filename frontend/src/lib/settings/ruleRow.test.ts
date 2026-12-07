@@ -29,15 +29,24 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 
 function renderRow(
 	rule: Rule,
-	options: { editable?: boolean; canMoveFile?: boolean } = {}
+	options: {
+		editable?: boolean;
+		canMoveFile?: boolean;
+		first?: boolean;
+		last?: boolean;
+		reorderDisabled?: boolean;
+		moving?: boolean;
+	} = {}
 ): string {
 	return render(RuleRow, {
 		props: {
 			rule,
 			canMoveFile: options.canMoveFile ?? false,
 			editable: options.editable ?? true,
-			first: true,
-			last: true,
+			first: options.first ?? true,
+			last: options.last ?? true,
+			reorderDisabled: options.reorderDisabled ?? false,
+			moving: options.moving ?? false,
 			ontry: noop,
 			onedit: noop,
 			onmoveto: noop,
@@ -98,5 +107,83 @@ describe('RuleRow clickable match count', () => {
 		);
 		expect(body).toContain('title="Mostra movimenti corrispondenti"');
 		expect(body).toContain('abbinerebbe 4 movimenti');
+	});
+});
+
+describe('RuleRow reorder locking while filtered', () => {
+	function buttonTag(html: string, marker: string): string {
+		const idx = html.indexOf(marker);
+		expect(idx, `missing marker ${marker}`).toBeGreaterThan(-1);
+		const start = html.lastIndexOf('<button', idx);
+		const end = html.indexOf('>', idx);
+		return html.slice(start, end + 1);
+	}
+
+	function hasDisabledAttr(tag: string): boolean {
+		const withoutClass = tag.replace(/\sclass="[^"]*"/, '');
+		return /\sdisabled(?:=""|\s|>)/.test(withoutClass);
+	}
+
+	it('disables only move-up and move-down buttons when reorderDisabled is true while keeping other actions active', () => {
+		const body = renderRow(makeRule({ match: 'KONSUM', position: 4, matches: 3 }), {
+			editable: true,
+			canMoveFile: true,
+			first: false,
+			last: false,
+			reorderDisabled: true
+		});
+
+		const upTag = buttonTag(body, 'data-move="up"');
+		const downTag = buttonTag(body, 'data-move="down"');
+		expect(hasDisabledAttr(upTag)).toBe(true);
+		expect(hasDisabledAttr(downTag)).toBe(true);
+		expect(upTag).toContain('title="Clear filters to change rule order."');
+		expect(downTag).toContain('title="Clear filters to change rule order."');
+
+		// All other row interactions stay enabled and position remains visible.
+		expect(body).toContain('>4<');
+		expect(hasDisabledAttr(buttonTag(body, 'aria-label="Try KONSUM"'))).toBe(false);
+		expect(hasDisabledAttr(buttonTag(body, 'aria-label="Move KONSUM to another rules list"'))).toBe(
+			false
+		);
+		expect(hasDisabledAttr(buttonTag(body, 'aria-label="Edit the rule KONSUM"'))).toBe(false);
+		expect(hasDisabledAttr(buttonTag(body, 'aria-label="Remove the rule KONSUM"'))).toBe(false);
+		expect(hasDisabledAttr(buttonTag(body, 'aria-haspopup="dialog"'))).toBe(false);
+	});
+
+	it('keeps move-up and move-down enabled for middle rows when unfiltered and preserves aria-busy during moves', () => {
+		const body = renderRow(makeRule({ match: 'KONSUM', position: 2 }), {
+			editable: true,
+			first: false,
+			last: false,
+			reorderDisabled: false,
+			moving: true
+		});
+
+		const upTag = buttonTag(body, 'data-move="up"');
+		const downTag = buttonTag(body, 'data-move="down"');
+		expect(hasDisabledAttr(upTag)).toBe(false);
+		expect(hasDisabledAttr(downTag)).toBe(false);
+		expect(upTag).toContain('aria-busy="true"');
+		expect(downTag).toContain('aria-busy="true"');
+		expect(upTag).toContain('title="Tried earlier"');
+		expect(downTag).toContain('title="Tried later"');
+	});
+
+	it('localizes the reorder-disabled tooltip in Italian', () => {
+		setLanguage('it');
+		const body = renderRow(makeRule({ match: 'KONSUM' }), {
+			editable: true,
+			first: false,
+			last: false,
+			reorderDisabled: true
+		});
+
+		expect(buttonTag(body, 'data-move="up"')).toContain(
+			'title="Azzera i filtri per cambiare l’ordine delle regole."'
+		);
+		expect(buttonTag(body, 'data-move="down"')).toContain(
+			'title="Azzera i filtri per cambiare l’ordine delle regole."'
+		);
 	});
 });

@@ -24,6 +24,7 @@ page-level dialogs.
 		editable: boolean;
 		first: boolean;
 		last: boolean;
+		reorderDisabled?: boolean;
 		moving?: boolean;
 		error?: string | null;
 		ontry: (trigger: HTMLElement | null) => void;
@@ -39,6 +40,7 @@ page-level dialogs.
 		editable,
 		first,
 		last,
+		reorderDisabled = false,
 		moving = false,
 		error = null,
 		ontry,
@@ -151,8 +153,10 @@ page-level dialogs.
 					data-rule-key={key}
 					data-move="up"
 					aria-label={t('settings.moveUpAria', { match: rule.match })}
-					title={t('settings.triedEarlierTitle')}
-					disabled={first}
+					title={reorderDisabled
+						? t('settings.rulesReorderDisabledHint')
+						: t('settings.triedEarlierTitle')}
+					disabled={reorderDisabled || first}
 					aria-busy={moving || undefined}
 					onclick={() => onmove(-1, moveUpBtn)}
 				>
@@ -165,8 +169,10 @@ page-level dialogs.
 					data-rule-key={key}
 					data-move="down"
 					aria-label={t('settings.moveDownAria', { match: rule.match })}
-					title={t('settings.triedLaterTitle')}
-					disabled={last}
+					title={reorderDisabled
+						? t('settings.rulesReorderDisabledHint')
+						: t('settings.triedLaterTitle')}
+					disabled={reorderDisabled || last}
 					aria-busy={moving || undefined}
 					onclick={() => onmove(1, moveDownBtn)}
 				>

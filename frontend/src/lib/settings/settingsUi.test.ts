@@ -44,6 +44,7 @@ describe('Settings UX architecture invariants', () => {
 			...ALL_SETTINGS_PAGES,
 			'lib/settings/CategoryRow.svelte',
 			'lib/settings/RuleRow.svelte',
+			'lib/settings/RulesFilterBar.svelte',
 			'lib/holdings/LogoControl.svelte'
 		];
 		for (const file of auditedFiles) {
@@ -228,6 +229,10 @@ describe('Settings UX architecture invariants', () => {
 		expect(rulesPage).toContain('settings.editRuleButton');
 		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');
 		expect(rulesPage).toContain('modal.rule && rules.editable && !modal.rule.fixed');
+		expect(rulesPage).toContain('RulesFilterBar');
+		expect(rulesPage).toContain('reorderDisabled={hasActiveFilter}');
+		expect(rulesPage).toContain('settings.rulesNoMatches');
+		expect(rulesPage).toContain('triggerRef?.isConnected');
 
 		const personPatterns = read('lib/settings/PersonPatternsEditor.svelte');
 		expect(personPatterns).toContain('settings.peopleTryPatternAria');

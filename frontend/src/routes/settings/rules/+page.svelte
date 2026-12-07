@@ -9,8 +9,10 @@
 	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import PatternTest from '#lib/settings/PatternTest.svelte';
 	import RuleRow from '#lib/settings/RuleRow.svelte';
+	import RulesFilterBar from '#lib/settings/RulesFilterBar.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import {
+		DEFAULT_RULE_FILTERS,
 		addRuleTargets,
 		addedRulePayload,
 		appliedStatus,
@@ -21,17 +23,22 @@
 		fileNote,
 		fileOwner,
 		fileTitle,
+		filterRuleGroups,
 		isFlatSingleRules,
+		isRuleFilterActive,
 		moveTargets,
 		moved,
 		movedTo,
+		ruleCategoryOptions,
 		ruleKey,
 		ruleScope,
 		seen,
+		totalRulesCount,
 		visibleRuleGroups,
 		type Draft,
 		type FileRules,
-		type NewRuleDraft
+		type NewRuleDraft,
+		type RuleFilters
 	} from '#lib/settings/rules.js';
 	import type { Rule } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -50,6 +57,47 @@
 	const groups = $derived(visibleRuleGroups(rules.files, rules.rules, singlePerson));
 	const flat = $derived(isFlatSingleRules(groups, singlePerson));
 	const addTargets = $derived(addRuleTargets(rules.files, singlePerson));
+
+	// Client-side search and facet filters
+	let filters = $state<RuleFilters>({ ...DEFAULT_RULE_FILTERS });
+	let searchInputRef = $state<HTMLInputElement | null>(null);
+	let clearFiltersRef = $state<HTMLButtonElement | null>(null);
+
+	const visibleRules = $derived(groups.flatMap((group) => group.rules));
+	const totalCount = $derived(totalRulesCount(groups));
+	const categoryOptions = $derived(ruleCategoryOptions(visibleRules, rules.leaves));
+	const effectiveFileFilter = $derived(
+		groups.length > 1 && groups.some((group) => group.file.key === filters.file) ? filters.file : ''
+	);
+	const effectiveFilters = $derived<RuleFilters>({
+		...filters,
+		file: effectiveFileFilter
+	});
+	const hasActiveFilter = $derived(isRuleFilterActive(effectiveFilters));
+	const filteredGroups = $derived(filterRuleGroups(groups, effectiveFilters));
+	const filteredCount = $derived(totalRulesCount(filteredGroups));
+
+	$effect(() => {
+		if (totalCount === 0 && isRuleFilterActive(filters)) {
+			filters = { ...DEFAULT_RULE_FILTERS };
+		} else if (filters.file && !effectiveFileFilter) {
+			filters = { ...filters, file: '' };
+		}
+	});
+
+	function clearFilters() {
+		filters = { ...DEFAULT_RULE_FILTERS };
+		void tick().then(() => {
+			if (
+				typeof window !== 'undefined' &&
+				typeof window.matchMedia === 'function' &&
+				window.matchMedia('(pointer: coarse)').matches
+			) {
+				return;
+			}
+			searchInputRef?.focus({ preventScroll: true });
+		});
+	}
 
 	// Reorder and consolidation state
 	let movingKey = $state<string | null>(null);
@@ -88,7 +136,11 @@
 	let testMatch = $state('');
 	let testDirection = $state<Rule['direction']>('');
 
-	const returnFocus = () => triggerRef;
+	const returnFocus = () => {
+		if (triggerRef?.isConnected) return triggerRef;
+		if (clearFiltersRef?.isConnected) return clearFiltersRef;
+		return addButtonRef ?? testButtonRef;
+	};
 
 	const moveFileChoices = $derived(
 		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files, singlePerson) : []
@@ -97,7 +149,7 @@
 	function openAdd() {
 		triggerRef = addButtonRef;
 		addDraft = {
-			file: defaultRuleFile(addTargets, ''),
+			file: defaultRuleFile(addTargets, fileOwner(rules.files, effectiveFileFilter)),
 			match: '',
 			category: '',
 			direction: '',
@@ -163,11 +215,15 @@
 				return;
 			}
 			const updated = done.sent.rows ?? 0;
-			modal = null;
 			moveError = null;
 			consolidateError = null;
 			applyStatus = appliedStatus(updated);
-			await (updated > 0 ? invalidateAll() : invalidate('api:settings:rules'));
+			try {
+				await (updated > 0 ? invalidateAll() : invalidate('api:settings:rules'));
+				await tick();
+			} finally {
+				modal = null;
+			}
 		} finally {
 			busy = false;
 		}
@@ -207,7 +263,7 @@
 		trigger: HTMLButtonElement | null
 	) {
 		const key = ruleKey(rule);
-		if (movingKey !== null || consolidating) return;
+		if (hasActiveFilter || movingKey !== null || consolidating) return;
 		const wasFocused = trigger !== null && document.activeElement === trigger;
 		const targetKey = `${rule.file}#${rule.position + by}`;
 		movingKey = key;
@@ -278,6 +334,7 @@
 				editable={rules.editable}
 				first={index === 0}
 				last={index === group.rules.length - 1}
+				reorderDisabled={hasActiveFilter}
 				moving={movingKey !== null || consolidating}
 				error={moveError?.key === key ? moveError.message : null}
 				ontry={(el) => openTest(rule, el)}
@@ -320,49 +377,74 @@
 
 	{#if !groups.length}
 		<p class="text-body text-ink-secondary">{t('settings.noRulesFiles')}</p>
-	{:else if flat}
-		{#if groups[0].rules.length}
-			{@render ruleList(groups[0])}
-		{:else}
-			<p class="text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
-		{/if}
 	{:else}
-		<div class="flex flex-col gap-5">
-			{#each groups as group (group.file.key)}
-				{@const showConsolidate =
-					singlePerson && rules.editable && group.file.owner !== null && group.rules.length > 0}
-				<section>
-					{#if showConsolidate}
-						<div class="flex flex-wrap items-start justify-between gap-2">
-							<div class="min-w-0">
-								<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
-								<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
+		{#if totalCount > 0}
+			<RulesFilterBar
+				bind:filters
+				bind:searchRef={searchInputRef}
+				bind:clearRef={clearFiltersRef}
+				{groups}
+				categories={categoryOptions}
+				shownCount={filteredCount}
+				{totalCount}
+				editable={rules.editable}
+				onclear={clearFilters}
+			/>
+		{/if}
+
+		{#if hasActiveFilter && filteredCount === 0}
+			<div
+				class="flex flex-col items-start gap-3 rounded-panel border border-line bg-sunken/35 px-4 py-6 sm:items-center sm:text-center"
+			>
+				<p class="text-body text-ink-secondary">{t('settings.rulesNoMatches')}</p>
+				<Button variant="secondary" onclick={clearFilters}>
+					{t('transactions.clearFilters')}
+				</Button>
+			</div>
+		{:else if flat}
+			{#if filteredGroups[0]?.rules.length}
+				{@render ruleList(filteredGroups[0])}
+			{:else}
+				<p class="text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
+			{/if}
+		{:else}
+			<div class="flex flex-col gap-5">
+				{#each filteredGroups as group (group.file.key)}
+					{@const showConsolidate =
+						singlePerson && rules.editable && group.file.owner !== null && group.rules.length > 0}
+					<section>
+						{#if showConsolidate}
+							<div class="flex flex-wrap items-start justify-between gap-2">
+								<div class="min-w-0">
+									<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
+									<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
+								</div>
+								<Button
+									variant="secondary"
+									aria-busy={consolidating || undefined}
+									onclick={(event) => void consolidateRules(event.currentTarget)}
+								>
+									{consolidating
+										? t('settings.consolidatingRules')
+										: t('settings.consolidateRulesButton')}
+								</Button>
 							</div>
-							<Button
-								variant="secondary"
-								aria-busy={consolidating || undefined}
-								onclick={(event) => void consolidateRules(event.currentTarget)}
-							>
-								{consolidating
-									? t('settings.consolidatingRules')
-									: t('settings.consolidateRulesButton')}
-							</Button>
-						</div>
-						{#if consolidateError}
-							<p class="mt-1.5 text-small text-loss" role="alert">{consolidateError}</p>
+							{#if consolidateError}
+								<p class="mt-1.5 text-small text-loss" role="alert">{consolidateError}</p>
+							{/if}
+						{:else}
+							<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
+							<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
 						{/if}
-					{:else}
-						<h3 class="text-body font-medium text-ink">{fileTitle(group.file)}</h3>
-						<p class="text-caption text-ink-muted">{fileNote(group.file)}</p>
-					{/if}
-					{#if group.rules.length}
-						{@render ruleList(group, 'mt-2')}
-					{:else}
-						<p class="mt-1.5 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
-					{/if}
-				</section>
-			{/each}
-		</div>
+						{#if group.rules.length}
+							{@render ruleList(group, 'mt-2')}
+						{:else}
+							<p class="mt-1.5 text-small text-ink-secondary">{t('settings.noRulesYet')}</p>
+						{/if}
+					</section>
+				{/each}
+			</div>
+		{/if}
 	{/if}
 
 	{#if !rules.editable && !data.session.read_only}
