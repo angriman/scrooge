@@ -1172,6 +1172,8 @@ export const it: Messages = {
 	'transactions.pickerSearchPlaceholder': 'Cerca categorie…',
 	'transactions.pickerSearchAria': 'Cerca categorie',
 	'transactions.pickerClearSearch': 'Cancella ricerca',
+	'transactions.categoryFilterListAria': 'Categorie',
+	'transactions.categoryFilterGroupHint': 'Gruppo',
 	'transactions.pickerGroupsAria': 'Gruppi di categorie',
 	'transactions.pickerLeavesAria': 'Categorie in {group}',
 	'transactions.pickerSearchResultsAria': 'Categorie corrispondenti',

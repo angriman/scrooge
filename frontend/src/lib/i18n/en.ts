@@ -1151,6 +1151,8 @@ export const en = {
 	'transactions.pickerSearchPlaceholder': 'Search categories…',
 	'transactions.pickerSearchAria': 'Search categories',
 	'transactions.pickerClearSearch': 'Clear search',
+	'transactions.categoryFilterListAria': 'Categories',
+	'transactions.categoryFilterGroupHint': 'Group',
 	'transactions.pickerGroupsAria': 'Category groups',
 	'transactions.pickerLeavesAria': 'Categories in {group}',
 	'transactions.pickerSearchResultsAria': 'Matching categories',

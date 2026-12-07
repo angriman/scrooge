@@ -10,6 +10,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup, Headed, KnownMerchants } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import CategoryFilterPicker from './CategoryFilterPicker.svelte';
 	import FilterChip from './FilterChip.svelte';
 	import MerchantPicker from './MerchantPicker.svelte';
 	import PeriodPicker from './PeriodPicker.svelte';
@@ -281,17 +282,17 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			label={t('transactions.chipCategory')}
 			value={values.category || null}
 			onclear={() => onchange({ category: null })}
+			contentClass="flex flex-col overflow-hidden"
 		>
 			{#snippet children(close)}
-				{#each categories as group (group.heading)}
-					<p class="px-2 pt-2 pb-1 text-caption text-ink-muted">{group.heading}</p>
-					{@render list(
-						group.names.map((name) => ({ value: name, label: name })),
-						values.category,
-						'category',
-						close
-					)}
-				{/each}
+				<CategoryFilterPicker
+					current={values.category ?? ''}
+					{categories}
+					onpick={(name) => {
+						onchange({ category: name });
+						close();
+					}}
+				/>
 			{/snippet}
 		</FilterChip>
 
