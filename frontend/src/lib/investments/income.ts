@@ -203,11 +203,20 @@ export function kindsOf(holding: PayingHolding): ('dividend' | 'interest' | 'tax
 	return kinds.length ? kinds : all.map(([kind]) => kind);
 }
 
-/** The filter of the transactions behind a holding over the range: its kinds, so the tax
- * withheld shows beside what was paid, and the name its rows give, or the account of those
- * that name nothing. An account two people each have one of is named after its owner, and
- * opens that person's rows; any other keeps the person shown, since `owner` chooses whose
- * figures every page shows. */
+const CATEGORY_OF: Record<'dividend' | 'interest' | 'tax', string> = {
+	dividend: 'dividends',
+	interest: 'interest',
+	tax: 'withholding_tax'
+};
+
+/** The filter of the transactions behind a holding over the range. When a holding only has one
+ * kind of payout (dividends, interest, or withholding tax), filter by its category instead of
+ * `kind` so bank-account payouts/reclaims (`kind=income`, e.g. savings interest or DA-1 tax
+ * reclaims) match too and `interest` excludes margin debit interest (`interest_charged`).
+ * Multi-kind holdings filter by comma-separated `kind` so dividends and their withheld tax show
+ * together. An account two people each have one of is named after its owner, and opens that
+ * person's rows; any other keeps the person shown, since `owner` chooses whose figures every
+ * page shows. */
 export function transactionsOf(
 	holding: PayingHolding,
 	range: { first: string | null; last: string | null },
@@ -218,7 +227,12 @@ export function transactionsOf(
 	if (whose) query.set('owner', whose);
 	if (range.first) query.set('from', range.first);
 	if (range.last) query.set('to', range.last);
-	query.set('kind', kindsOf(holding).join(','));
+	const kinds = kindsOf(holding);
+	if (kinds.length === 1) {
+		query.set('category', CATEGORY_OF[kinds[0]]);
+	} else {
+		query.set('kind', kinds.join(','));
+	}
 	if (holding.account) query.set('account', holding.account);
 	else query.set('text', holding.key);
 	return query;

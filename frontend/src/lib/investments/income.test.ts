@@ -115,14 +115,33 @@ describe('what investments paid', () => {
 		expect(transactionsOf(ACME, range, 'Anna').toString()).toBe(
 			'owner=Anna&from=2025-09-01&to=2026-08-31&kind=dividend%2Ctax&text=ACME'
 		);
+		// Single-kind holdings filter by category so bank-account payouts/reclaims (kind=income)
+		// match and credit interest excludes margin debit interest (interest_charged).
 		// An account only one person has keeps everyone's figures shown.
 		expect(transactionsOf(CASH, { first: null, last: null }, null).toString()).toBe(
-			'kind=interest&account=IBKR+USD'
+			'category=interest&account=IBKR+USD'
 		);
 		// One both have opens the rows of the person it is named after.
 		const hers = { ...CASH, name: 'IBKR USD (Anna)', owner: 'Anna' };
 		expect(transactionsOf(hers, range, null).toString()).toBe(
-			'owner=Anna&from=2025-09-01&to=2026-08-31&kind=interest&account=IBKR+USD'
+			'owner=Anna&from=2025-09-01&to=2026-08-31&category=interest&account=IBKR+USD'
+		);
+		const reclaim: PayingHolding = {
+			...ACME,
+			key: 'TAX OFFICE',
+			name: 'TAX OFFICE',
+			symbol: null,
+			type: null,
+			dividends: '0.00',
+			interest: '0.00',
+			tax: '250.00'
+		};
+		expect(transactionsOf(reclaim, range, 'Lukas').toString()).toBe(
+			'owner=Lukas&from=2025-09-01&to=2026-08-31&category=withholding_tax&text=TAX+OFFICE'
+		);
+		const dividendOnly: PayingHolding = { ...ACME, tax: '0.00' };
+		expect(transactionsOf(dividendOnly, range, 'Lukas').toString()).toBe(
+			'owner=Lukas&from=2025-09-01&to=2026-08-31&category=dividends&text=ACME'
 		);
 		expect(kindsOf({ ...CASH, interest: '0', tax: '-4.50' })).toEqual(['tax']);
 		expect(kindsOf({ ...CASH, interest: '0' })).toEqual(['dividend', 'interest', 'tax']);
