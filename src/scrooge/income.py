@@ -74,17 +74,22 @@ class Income:
 
 
 def is_income(row: Counted) -> bool:
-    """Income: not principal coming back, nor what the other person pays."""
+    """Income: work, net investment earnings (dividends, interest, trading P&L less investment
+    costs), and other income; excludes security principal and what the other person pays."""
     if row.counterparty_owner is not None:
         return False
     if row.investing:
         return row.leaf == categories.TRADING
+    if row.investment_cost:
+        return True
     return row.side == cashflow.INCOME
 
 
 def group(row: Counted) -> str:
     """The group of an income row."""
-    return INVESTMENTS if row.investing else _GROUP_OF.get(row.leaf, OTHER)
+    if row.investing or row.investment_cost:
+        return INVESTMENTS
+    return _GROUP_OF.get(row.leaf, OTHER)
 
 
 def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
@@ -147,24 +152,24 @@ def _sources(
             count,
             total.quantize(CENT),
             (total / months).quantize(CENT),
-            None if usual is None else usual.get(leaf, nothing),
-            None if year is None else year.get(leaf, nothing),
+            None if usual is None else usual.get((name, leaf), nothing),
+            None if year is None else year.get((name, leaf), nothing),
         )
         for (name, leaf), (count, total) in sums.items()
     ]
     # A source that usually comes in and did not in the range is there too, at nothing.
-    seen = {leaf for _, leaf in sums}
-    for leaf, amount in (usual or {}).items():
-        if leaf not in seen and amount > 0:
+    seen = set(sums)
+    for (name, leaf), amount in (usual or {}).items():
+        if (name, leaf) not in seen and amount > 0:
             sources.append(
                 Source(
-                    _GROUP_OF.get(leaf, OTHER),
+                    name,
                     leaf,
                     0,
                     nothing,
                     nothing,
                     amount,
-                    None if year is None else year.get(leaf, nothing),
+                    None if year is None else year.get((name, leaf), nothing),
                 )
             )
     return sorted(
@@ -172,25 +177,29 @@ def _sources(
         key=lambda source: (
             GROUPS.index(source.group),
             -source.total,
-            ranks.leaf(source.leaf, cashflow.INCOME),
+            ranks.leaf(source.leaf, cashflow.INCOME, cashflow.EXPENSES),
         ),
     )
 
 
-def _usual(found: analysis.Rows, span: analysis.Span) -> dict[str, Decimal] | None:
-    """leaf -> the median of what came in during each of the twelve months before the range."""
-    return analysis.usual(found, span.start, lambda each: (each.row.leaf, each.amount))
+def _usual(found: analysis.Rows, span: analysis.Span) -> dict[tuple[str, str], Decimal] | None:
+    """(group, leaf) -> the median of what came in during each of the twelve months before."""
+    return analysis.usual(
+        found, span.start, lambda each: ((group(each.row), each.row.leaf), each.amount)
+    )
 
 
-def _year_before(found: analysis.Rows, span: analysis.Span) -> dict[str, Decimal] | None:
-    """leaf -> what came in during the range a year earlier."""
+def _year_before(
+    found: analysis.Rows, span: analysis.Span
+) -> dict[tuple[str, str], Decimal] | None:
+    """(group, leaf) -> what came in during the range a year earlier."""
     before = span.year_before()
     if before is None:
         return None
-    sums: dict[str, Decimal] = defaultdict(Decimal)
+    sums: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
     for each in found.between(*before):
-        sums[each.row.leaf] += each.amount
-    return {leaf: total.quantize(CENT) for leaf, total in sums.items()}
+        sums[group(each.row), each.row.leaf] += each.amount
+    return {key: total.quantize(CENT) for key, total in sums.items()}
 
 
 def _employer(found: analysis.Rows, span: analysis.Span, days: tuple[date, date]) -> Decimal | None:

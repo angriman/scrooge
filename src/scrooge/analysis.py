@@ -13,11 +13,12 @@ import calendar
 import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
+from typing import TypeVar
 
 from scrooge import cashflow, networth, query
 from scrooge.cashflow import Counted, Grouping
@@ -26,6 +27,7 @@ from scrooge.networth import convert, rates_on
 from scrooge.storage.money import from_nano
 
 CENT = Decimal("0.01")
+_K = TypeVar("_K", bound=Hashable)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,8 +161,8 @@ def rows(
 
 
 def usual(
-    found: Rows, month: date, part: Callable[[Converted], tuple[str, Decimal] | None]
-) -> dict[str, Decimal] | None:
+    found: Rows, month: date, part: Callable[[Converted], tuple[_K, Decimal] | None]
+) -> dict[_K, Decimal] | None:
     """What a usual month is before the one of `month`: for each name `part` gives a row,
     the median of what it gives in each of the twelve months before, to the cent (a month
     without any counts as nothing). `part` names a row and says what it adds, or leaves it
@@ -169,7 +171,7 @@ def usual(
     starts = [add_months(first, n) for n in range(-12, 0)]
     if found.known is None or starts[0] < found.known:
         return None
-    sums: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0)] * 12)
+    sums: dict[_K, list[Decimal]] = defaultdict(lambda: [Decimal(0)] * 12)
     for n, start in enumerate(starts):
         for each in found.between(start, month_end(start)):
             named = part(each)

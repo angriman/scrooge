@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from scrooge import categories, income, query
+from scrooge import cashflow, categories, context, costs, income, payouts, query, savings, spending
 from scrooge.cashflow import Grouping
 from scrooge.income import Source
 from scrooge.models import Kind, Transaction
@@ -408,6 +408,165 @@ def test_stock_vesting_is_grouped_under_work_as_a_separate_source() -> None:
         (income.WORK, categories.STOCK_VESTING, Decimal("2500.00")),
         (income.INVESTMENTS, categories.DIVIDENDS, Decimal("500.00")),
     ]
+    connection.close()
+
+
+def test_investment_costs_reduce_investment_income_not_spending() -> None:
+    connection = db.connect(":memory:")
+    db.migrate(connection, CLOSED_AT)
+    span = (date(2025, 1, 1), date(2026, 3, 31))
+    bank_rows = [
+        *salaries("5000", date(2025, 1, 1), 15),
+        # Bank fee and bank overdraft interest stay in Banking under Spending.
+        txn(
+            "-12",
+            date=date(2026, 3, 5),
+            source_ref="bf",
+            kind=Kind.COMMISSION,
+            category=categories.FEES,
+        ),
+        txn(
+            "-7",
+            date=date(2026, 3, 6),
+            source_ref="bi",
+            kind=Kind.INTEREST,
+            category=categories.INTEREST,
+        ),
+        # A bank fee refund stays in Other income, distinct from broker Fees in Investments.
+        txn(
+            "3",
+            date=date(2026, 3, 7),
+            source_ref="br",
+            kind=Kind.INCOME,
+            category=categories.FEES,
+        ),
+        # Tax withheld on a bank-kind account (e.g. Schwab) is still an investment cost.
+        txn(
+            "-15",
+            date=date(2026, 3, 8),
+            source_ref="bt",
+            kind=Kind.TAX,
+            category=categories.WITHHOLDING_TAX,
+        ),
+    ]
+    broker_rows = [
+        txn(
+            "200",
+            date=date(2026, 3, 10),
+            source_ref="d1",
+            kind=Kind.DIVIDEND,
+            category=categories.DIVIDENDS,
+            **USD,
+        ),
+        txn(
+            "-30",
+            date=date(2026, 3, 10),
+            source_ref="t1",
+            kind=Kind.TAX,
+            category=categories.WITHHOLDING_TAX,
+            **USD,
+        ),
+        txn(
+            "-10",
+            date=date(2026, 3, 11),
+            source_ref="f1",
+            kind=Kind.COMMISSION,
+            category=categories.FEES,
+            **USD,
+        ),
+        # Broker commission rebate nets against broker Fees inside Investments.
+        txn(
+            "2",
+            date=date(2026, 3, 12),
+            source_ref="f2",
+            kind=Kind.COMMISSION,
+            category=categories.FEES,
+            **USD,
+        ),
+        # Broker debit interest counts as an investment cost, not Spending.
+        txn(
+            "-20",
+            date=date(2026, 3, 15),
+            source_ref="i1",
+            kind=Kind.INTEREST,
+            category=categories.INTEREST,
+            **USD,
+        ),
+    ]
+    close(connection, OWNER, span, span[1], ("migros", bank_rows), ("ibkr", broker_rows))
+    store.set_rate(connection, date(2025, 1, 1), "USD", Decimal("1.00"), source="fetched:yahoo")
+
+    first, last = date(2026, 3, 1), date(2026, 3, 31)
+    inc = income.run(connection, first=first, last=last, owner=OWNER, currency="CHF")
+    sp = spending.run(connection, first=first, last=last, owner=OWNER, currency="CHF")
+    sv = savings.run(connection, first=first, last=last, owner=OWNER, currency="CHF")
+    cf = cashflow.run(connection, first=first, last=last, owner=OWNER)
+
+    # Income: Work 5000, Investments net (200 - 30 - 15 - 10 + 2 - 20 = 127), Other 3 -> 5130.
+    assert inc.periods[0].groups == groups("5000", "127", "3")
+    assert [(s.group, s.leaf, s.total) for s in inc.sources] == [
+        (income.WORK, categories.SALARY, Decimal("5000.00")),
+        (income.INVESTMENTS, categories.DIVIDENDS, Decimal("200.00")),
+        (income.INVESTMENTS, categories.FEES, Decimal("-8.00")),
+        (income.INVESTMENTS, categories.INTEREST_CHARGED, Decimal("-20.00")),
+        (income.INVESTMENTS, categories.WITHHOLDING_TAX, Decimal("-45.00")),
+        (income.OTHER, categories.FEES, Decimal("3.00")),
+    ]
+    # Spending: only bank fee (12) + bank overdraft interest (7) = 19.
+    assert sp.spent == Decimal("19.00")
+    assert [(c.name, c.spent) for c in sp.categories] == [(categories.GROUP_BANKING, Decimal(19))]
+    # Saved is exact cash saved: 5130 - 19 = 5111.
+    assert sv.totals is not None
+    assert (sv.totals.income, sv.totals.spent, sv.totals.saved) == (
+        Decimal("5130.00"),
+        Decimal("19.00"),
+        Decimal("5111.00"),
+    )
+    # Per-currency cashflow puts investment costs on the INCOME side and bank fees on EXPENSES.
+    usd_lines = {
+        (line.side, line.category): line.total for line in cf.lines if line.currency == "USD"
+    }
+    assert usd_lines == {
+        (cashflow.INCOME, categories.DIVIDENDS): Decimal(200),
+        (cashflow.INCOME, categories.FEES): Decimal(-8),
+        (cashflow.INCOME, categories.WITHHOLDING_TAX): Decimal(-30),
+        (cashflow.INCOME, categories.INTEREST_CHARGED): Decimal(-20),
+    }
+    # Investments -> Costs & Payouts remain intact.
+    cost_totals = costs.run(connection, owner=OWNER, currency="CHF").totals
+    assert (cost_totals.commissions, cost_totals.tax, cost_totals.interest) == (
+        Decimal("8.00"),
+        Decimal("45.00"),
+        Decimal("20.00"),
+    )
+    paid = payouts.run(connection, first=first, last=last, owner=OWNER, currency="CHF").totals
+    assert (paid.dividends, paid.tax, paid.net) == (
+        Decimal("200.00"),
+        Decimal("-45.00"),
+        Decimal("155.00"),
+    )
+    # Context panel: Withholding tax defaults to earned=True; Fees has dual_side=False.
+    wt_ctx = context.run(
+        connection, "category", categories.WITHHOLDING_TAX, owner=OWNER, currency="CHF"
+    )
+    assert (wt_ctx.earned, wt_ctx.this_month) == (True, Decimal("-45.00"))
+    fees_ctx = context.run(
+        connection, "category", categories.FEES, owner=OWNER, currency="CHF", side="income"
+    )
+    assert (fees_ctx.earned, fees_ctx.dual_side, fees_ctx.this_month) == (
+        True,
+        False,
+        Decimal("-5.00"),
+    )
+    bank_ctx = context.run(
+        connection,
+        "category",
+        categories.GROUP_BANKING,
+        owner=OWNER,
+        currency="CHF",
+        side="expenses",
+    )
+    assert (bank_ctx.earned, bank_ctx.this_month) == (False, Decimal("19.00"))
     connection.close()
 
 

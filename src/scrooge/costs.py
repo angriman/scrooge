@@ -42,8 +42,6 @@ from scrooge.cashflow import Counted
 from scrooge.categories import FEES, INTEREST_CHARGED, WITHHOLDING_TAX
 from scrooge.networth import DEFAULT_CURRENCY, MissingRateError, convert, rates_on
 
-_BROKERS = query.ACCOUNTS["broker"]  # the kinds of account a broker feeds
-
 
 @dataclass(frozen=True, slots=True)
 class Cost:
@@ -111,21 +109,11 @@ def run(
 ) -> Costs:
     """What investing cost `owner`, or everyone, each year in `currency`. The rows of a
     currency that cannot be converted into `currency` are left out, and `missing` says why."""
-    brokers = {
-        (str(whose), str(name))
-        for whose, name in conn.execute(
-            "SELECT o.name, a.name FROM accounts a JOIN owners o ON o.id = a.owner_id "
-            "WHERE a.kind IN (?, ?)",
-            _BROKERS,
-        )
-    }
     rates = rates_on(conn, ())
     why: dict[str, str | None] = {}  # currency -> why its rows cannot be converted, if not
 
     def wanted(row: Counted) -> bool:
-        if row.leaf != WITHHOLDING_TAX and (
-            row.leaf not in (FEES, INTEREST_CHARGED) or (row.owner, row.account) not in brokers
-        ):
+        if not row.investment_cost:
             return False
         if row.currency not in why:
             try:
@@ -157,7 +145,7 @@ def run(
         tuple(years),
         _cost(found.between(start, end)),
         sum((year.paid for year in years), Decimal(0)),
-        _accounts(found.between(start, end), brokers),
+        _accounts(found.between(start, end)),
         _missing(why, paid.missing),
     )
 
@@ -174,8 +162,9 @@ def _cost(rows: Iterable[Converted]) -> Cost:
     )
 
 
-def _accounts(rows: Iterable[Converted], brokers: set[tuple[str, str]]) -> tuple[Account, ...]:
+def _accounts(rows: Iterable[Converted]) -> tuple[Account, ...]:
     """The rows grouped by account, what cost the most first."""
+    brokers = frozenset(query.ACCOUNTS["broker"])
     grouped: dict[tuple[str, str], list[Converted]] = {}
     for each in rows:
         grouped.setdefault((each.row.owner, each.row.account), []).append(each)
@@ -188,7 +177,7 @@ def _accounts(rows: Iterable[Converted], brokers: set[tuple[str, str]]) -> tuple
         if cost == NOTHING:
             continue
         name = f"{account} ({whose})" if len(owners[account]) > 1 else account
-        found.append(Account(whose, account, name, cost, (whose, account) in brokers))
+        found.append(Account(whose, account, name, cost, members[0].row.account_kind in brokers))
     found.sort(key=lambda each: (-each.cost.total, each.name))
     return tuple(found)
 

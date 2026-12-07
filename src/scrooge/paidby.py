@@ -131,7 +131,7 @@ def run(
 
 def _between(row: Counted) -> bool:
     """What one person paid the other, or got from them, outside investing."""
-    return row.counterparty_owner is not None and not row.investing
+    return row.counterparty_owner is not None and not row.investing and not row.investment_cost
 
 
 def _sent(

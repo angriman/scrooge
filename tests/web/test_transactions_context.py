@@ -54,6 +54,18 @@ LUKAS_USD = [
         **USD,
     ),
 ]
+LUKAS_BANK_FEE = [
+    txn(
+        "-10",
+        date=date(2026, 3, 2),
+        source_ref="1",
+        kind=Kind.COMMISSION,
+        category=categories.FEES,
+        account="Revolut USD",
+        currency="USD",
+        source_file="revolut.tsv",
+    ),
+]
 ANNA = [txn("-60", date=date(2026, 8, 12), source_ref="1", counterparty=SHOP)]
 
 
@@ -62,7 +74,14 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
     path: Path = tmp_path_factory.mktemp("transactions-context") / "scrooge.db"
     conn = db.connect(path)
     db.migrate(conn, BUILT)
-    close(conn, OWNER, SPAN, ("migros", LUKAS), ("ibkr", LUKAS_USD))
+    close(
+        conn,
+        OWNER,
+        SPAN,
+        ("migros", LUKAS),
+        ("ibkr", LUKAS_USD),
+        ("revolut", LUKAS_BANK_FEE),
+    )
     close(conn, PARTNER, (date(2026, 8, 1), SPAN[1]), ("migros", ANNA))
     store.set_rate(conn, SPAN[0], "USD", Decimal("0.80"), source="fetched:yahoo")
     store.set_rate(conn, SPAN[0], "EUR", Decimal("0.95"), source="fetched:yahoo")
@@ -225,8 +244,11 @@ def test_a_merchant_named_after_its_account_lists_only_what_was_spent(client: Te
     # The salary names nobody, so it is Migros's, but nothing was spent there.
     salary = client.get("/api/transactions", params={"merchant": "migros", "owner": OWNER})
     assert (salary.json()["count"], salary.json()["totals"]) == (0, [])
-    # A fee is the account's, as on the cash flow.
-    fee = client.get("/api/transactions", params={"merchant": "ibkr usd"}).json()
+    # Broker commissions reduce investment income rather than appearing as a spending merchant.
+    broker_fee = client.get("/api/transactions", params={"merchant": "ibkr usd"}).json()
+    assert (broker_fee["count"], broker_fee["totals"]) == (0, [])
+    # A bank fee is the account's, as on the cash flow.
+    fee = client.get("/api/transactions", params={"merchant": "revolut usd"}).json()
     assert fee["totals"] == [
         {
             "currency": "USD",
@@ -251,8 +273,11 @@ def test_transaction_rows_send_canonical_merchant_and_category_context(
     coop = next(r for r in rows if r["counterparty"] == "Coop-3 Bern")
     assert (coop["merchant"], coop["category_context"]) == ("Coop Bern", True)
 
-    fee = next(r for r in rows if r["kind"] == "commission")
-    assert (fee["merchant"], fee["category_context"]) == ("IBKR USD", True)
+    bank_fee = next(r for r in rows if r["account"] == "Revolut USD" and r["kind"] == "commission")
+    assert (bank_fee["merchant"], bank_fee["category_context"]) == ("Revolut USD", True)
+
+    broker_fee = next(r for r in rows if r["account"] == "IBKR USD" and r["kind"] == "commission")
+    assert (broker_fee["merchant"], broker_fee["category_context"]) == (None, True)
 
     salary = next(r for r in rows if r["kind"] == "income")
     assert (salary["merchant"], salary["category_context"]) == (None, True)

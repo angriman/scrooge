@@ -155,8 +155,8 @@ def _validate_args(
 
 def _is_dual_side(conn: sqlite3.Connection, kind: str, name: str) -> bool:
     """Whether a category key exists on both `expenses` and `income` (excluding investing keys
-    like `trading` whose cash flow counts gains and losses together)."""
-    if kind != "category" or name in _INVESTING:
+    like `trading` and `fees`, whose income side includes broker charges and rebates together)."""
+    if kind != "category" or name in _INVESTING or name == categories.FEES:
         return False
     rows = conn.execute(
         "SELECT DISTINCT side FROM categories WHERE key = ? AND side IN ('expenses', 'income')",
@@ -493,6 +493,8 @@ def _is_earned(conn: sqlite3.Connection, category: str, side: str | None = None)
     `side` is given, it overrides the default lookup (useful for keys on both sides)."""
     if side is not None:
         return side == _EARNED
+    if category == categories.WITHHOLDING_TAX:
+        return True
     found = conn.execute(
         "SELECT 1 FROM categories WHERE key = ? AND side = ?", (category, _EARNED)
     ).fetchone()

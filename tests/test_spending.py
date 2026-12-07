@@ -86,11 +86,47 @@ LUKAS_USD = [
         source_ref="1",
         kind=Kind.COMMISSION,
         category=categories.FEES,
+        counterparty="Card Fee",
+        account="Revolut USD",
+        currency="USD",
+        source_file="revolut.tsv",
+    )
+]
+LUKAS_BROKER = [
+    # Broker commissions, withholding tax, and margin interest are investment costs (counted net
+    # in investment income), never living spending.
+    txn(
+        "-3",
+        date=date(2026, 2, 2),
+        source_ref="1",
+        kind=Kind.COMMISSION,
+        category=categories.FEES,
         counterparty="/ESZ6",
         account="IBKR USD",
         currency="USD",
         source_file="ibkr.csv",
-    )
+    ),
+    txn(
+        "-15",
+        date=date(2026, 2, 3),
+        source_ref="2",
+        kind=Kind.TAX,
+        category=categories.WITHHOLDING_TAX,
+        counterparty="VOO",
+        account="IBKR USD",
+        currency="USD",
+        source_file="ibkr.csv",
+    ),
+    txn(
+        "-4",
+        date=date(2026, 2, 4),
+        source_ref="3",
+        kind=Kind.INTEREST,
+        category=categories.INTEREST,
+        account="IBKR USD",
+        currency="USD",
+        source_file="ibkr.csv",
+    ),
 ]
 ANNA = [
     txn("-60", date=date(2026, 7, 12), source_ref="1", counterparty=SHOP),
@@ -109,7 +145,15 @@ ANNA = [
 def conn() -> Iterator[sqlite3.Connection]:
     connection = db.connect(":memory:")
     db.migrate(connection, CLOSED_AT)
-    close(connection, OWNER, (START, END), END, ("migros", LUKAS), ("ibkr", LUKAS_USD))
+    close(
+        connection,
+        OWNER,
+        (START, END),
+        END,
+        ("migros", LUKAS),
+        ("revolut", LUKAS_USD),
+        ("ibkr", LUKAS_BROKER),
+    )
     close(connection, PARTNER, (date(2026, 7, 1), END), END, ("migros", ANNA))
     store.set_rate(connection, START, "USD", Decimal("0.90"), source="fetched:yahoo")
     store.set_rate(connection, START, "EUR", Decimal("0.95"), source="fetched:yahoo")
@@ -219,9 +263,14 @@ def test_merchants_are_named_without_numbers_places_or_addresses(
             date(2026, 3, 10),
             date(2026, 3, 10),
         ),
-        # A fee is the account's, whatever it names.
+        # A bank fee is the account's, whatever it names (broker costs stay out of spending).
         Merchant(
-            "IBKR USD", categories.GROUP_BANKING, 1, D("4.50"), date(2026, 2, 1), date(2026, 2, 1)
+            "Revolut USD",
+            categories.GROUP_BANKING,
+            1,
+            D("4.50"),
+            date(2026, 2, 1),
+            date(2026, 2, 1),
         ),
     )
     assert result.merchants[1].average == D(82)
