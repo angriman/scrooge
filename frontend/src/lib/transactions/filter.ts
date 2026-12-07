@@ -2,6 +2,7 @@
 // reads, what each is called on a chip, and the periods a chip offers.
 
 import { addDays, day, month } from '#lib/format/date.js';
+import { difference } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 import { expandBound, parseIsoDay } from '#lib/ui/dateRange.js';
 import type { Address } from '#lib/view.js';
@@ -47,11 +48,67 @@ const KIND_KEYS: Readonly<Record<string, MessageKey>> = {
 	tax: 'transactions.kindTax'
 };
 
-export function kindName(kind: string): string {
-	if (kind.includes(',')) return kind.split(',').map(kindName).join(', ');
+/** Split a comma-separated `kind` query param into unique, non-empty kind tokens in order. */
+export function parseKinds(raw: string | null | undefined): string[] {
+	if (!raw) return [];
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const part of raw.split(',')) {
+		const clean = part.trim();
+		if (!clean || seen.has(clean)) continue;
+		seen.add(clean);
+		out.push(clean);
+	}
+	return out;
+}
+
+/** Serialize selected kinds into a comma-separated query param ordered by canonical `kinds`
+ * (preserving any trailing unknown values), or `null` when empty. */
+export function serializeKinds(
+	selected: Iterable<string>,
+	kinds: readonly string[]
+): string | null {
+	const remaining = new Set<string>();
+	for (const item of selected) {
+		const clean = item.trim();
+		if (clean) remaining.add(clean);
+	}
+	if (remaining.size === 0) return null;
+	const ordered: string[] = [];
+	for (const kind of kinds) {
+		if (!remaining.has(kind)) continue;
+		ordered.push(kind);
+		remaining.delete(kind);
+	}
+	for (const extra of remaining) ordered.push(extra);
+	return ordered.join(',');
+}
+
+/** Toggle `target` in the active comma-separated `kind` filter, returning the serialized param
+ * (ordered by `kinds`) or `null` when none remain selected. */
+export function toggleKind(
+	current: string | null | undefined,
+	target: string,
+	kinds: readonly string[]
+): string | null {
+	const next = new Set(parseKinds(current));
+	const cleanTarget = target.trim();
+	if (!cleanTarget) return serializeKinds(next, kinds);
+	if (next.has(cleanTarget)) next.delete(cleanTarget);
+	else next.add(cleanTarget);
+	return serializeKinds(next, kinds);
+}
+
+function singleKindName(kind: string): string {
 	return kind in KIND_KEYS
 		? t(KIND_KEYS[kind])
 		: kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll('_', ' ');
+}
+
+export function kindName(kind: string): string {
+	if (kind.includes(',')) return parseKinds(kind).map(singleKindName).join(', ');
+	const clean = kind.trim();
+	return clean ? singleKindName(clean) : '';
 }
 
 /** The kinds of account the rows can be cut to (`accounts`), as the API names them
@@ -265,6 +322,42 @@ export function periodName(from: string, to: string, today: string): string | nu
 	if (!to) return t('transactions.periodSince', { date: written(from) });
 	if (!from) return t('transactions.periodUpTo', { date: written(to) });
 	return t('transactions.periodFromTo', { from: written(from), to: written(to) });
+}
+
+export type AmountValidationError = 'invalidAmount' | 'invertedRange';
+
+export interface AmountDraftValidation {
+	ok: boolean;
+	min: string;
+	max: string;
+	minInvalid: boolean;
+	maxInvalid: boolean;
+	error: AmountValidationError | null;
+}
+
+// An amount as the API reads it: digits, optional decimal fraction, apostrophes or commas
+// between thousands.
+const AMOUNT_PATTERN = /^\d[\d',]*(\.\d+)?$/;
+
+const normalizeAmount = (text: string) => text.trim().replaceAll('’', "'");
+const stripGrouping = (text: string) => text.replaceAll("'", '').replaceAll(',', '');
+
+/** Validate manual `At least` / `Up to` amount filter bounds: empty bounds are allowed
+ * (open-ended); malformed inputs and `At least > Up to` are rejected without float precision
+ * loss. */
+export function validateAmountDraft(least: string, most: string): AmountDraftValidation {
+	const min = normalizeAmount(least);
+	const max = normalizeAmount(most);
+	const minInvalid = Boolean(min && !AMOUNT_PATTERN.test(min));
+	const maxInvalid = Boolean(max && !AMOUNT_PATTERN.test(max));
+
+	if (minInvalid || maxInvalid) {
+		return { ok: false, min, max, minInvalid, maxInvalid, error: 'invalidAmount' };
+	}
+	if (min && max && difference(stripGrouping(max), stripGrouping(min)).startsWith('-')) {
+		return { ok: false, min, max, minInvalid: true, maxInvalid: true, error: 'invertedRange' };
+	}
+	return { ok: true, min, max, minInvalid: false, maxInvalid: false, error: null };
 }
 
 /** What the API sums the rows without a category as (`query.TRANSFERS`): money between one's

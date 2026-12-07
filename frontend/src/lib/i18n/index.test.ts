@@ -731,6 +731,36 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions multi-select Kind picker and inverted Amount range error in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.kindListAria')).toBe('Transaction kinds');
+		expect(t('transactions.kindOnly')).toBe('Only');
+		expect(t('transactions.kindOnlyAria', { kind: 'Dividends' })).toBe('Show only Dividends');
+		expect(t('transactions.kindOnlyAria', { kind: 'Dividends' }).toLowerCase()).toContain(
+			t('transactions.kindOnly').toLowerCase()
+		);
+		expect(t('transactions.kindClear')).toBe('Clear');
+		expect(t('transactions.kindSelectedOne')).toBe('1 selected');
+		expect(t('transactions.kindSelectedMany', { count: 3 })).toBe('3 selected');
+		expect(t('transactions.invertedAmountError')).toBe('“At least” can’t be higher than “Up to”.');
+
+		setLanguage('it');
+		expect(t('transactions.kindListAria')).toBe('Tipi di movimento');
+		expect(t('transactions.kindOnly')).toBe('Solo');
+		expect(t('transactions.kindOnlyAria', { kind: 'Dividendi' })).toBe('Mostra solo Dividendi');
+		expect(t('transactions.kindOnlyAria', { kind: 'Dividendi' }).toLowerCase()).toContain(
+			t('transactions.kindOnly').toLowerCase()
+		);
+		expect(t('transactions.kindClear')).toBe('Cancella');
+		expect(t('transactions.kindSelectedOne')).toBe('1 selezionato');
+		expect(t('transactions.kindSelectedMany', { count: 3 })).toBe('3 selezionati');
+		expect(t('transactions.invertedAmountError')).toBe(
+			'“Almeno” non può essere maggiore di “Fino a”.'
+		);
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

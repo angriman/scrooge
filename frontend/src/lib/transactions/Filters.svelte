@@ -7,11 +7,12 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Search from '@lucide/svelte/icons/search';
-	import { t } from '#lib/i18n/index.svelte.js';
+	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup, Headed, KnownMerchants } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import CategoryFilterPicker from './CategoryFilterPicker.svelte';
 	import FilterChip from './FilterChip.svelte';
+	import KindPicker from './KindPicker.svelte';
 	import MerchantPicker from './MerchantPicker.svelte';
 	import PeriodPicker from './PeriodPicker.svelte';
 	import {
@@ -21,7 +22,9 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		directionOptions,
 		isFlagEnabled,
 		kindName,
-		periodName
+		periodName,
+		validateAmountDraft,
+		type AmountValidationError
 	} from './filter.js';
 
 	type Changes = Record<string, string | null>;
@@ -74,21 +77,32 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	}
 
 	// What the Amount chip is set to, until it is applied.
+	const uid = $props.id();
+	const amountErrorId = `${uid}-amount-error`;
+	const AMOUNT_ERROR_KEYS: Record<AmountValidationError, MessageKey> = {
+		invalidAmount: 'transactions.badAmountError',
+		invertedRange: 'transactions.invertedAmountError'
+	};
 	let least = $state('');
 	let most = $state('');
 	let amountOpen = $state(false);
-	let unreadable = $state(false);
-	// An amount as the API reads it: digits, a point for the cents, apostrophes or commas between
-	// thousands.
-	const readable = (text: string) => !text || /^\d[\d'’,]*(\.\d+)?$/.test(text);
+	let amountError = $state<AmountValidationError | null>(null);
+	let minInvalid = $state(false);
+	let maxInvalid = $state(false);
+	function clearAmountError() {
+		amountError = null;
+		minInvalid = false;
+		maxInvalid = false;
+	}
 	$effect(() => {
 		if (amountOpen) {
 			[least, most] = [values.min ?? '', values.max ?? ''];
-			unreadable = false;
+			clearAmountError();
 		}
 	});
 
 	const period = $derived(periodName(values.from ?? '', values.to ?? '', today));
+	const kindValue = $derived(values.kind ? kindName(values.kind) || null : null);
 	const amount = $derived.by(() => {
 		const [low, high] = [values.min, values.max];
 		if (low && high) return t('transactions.amountBetween', { low, high });
@@ -102,9 +116,9 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	const option =
 		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink hover:bg-brand-soft sm:min-h-0 sm:py-1.5';
 	const field =
-		'h-11 w-full rounded-control border border-line bg-sunken px-2 text-small text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
+		'mt-1 h-11 w-full rounded-control border bg-sunken px-2 text-small text-ink tabular-nums placeholder:text-ink-muted transition-colors motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 	const apply =
-		'h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover sm:h-8';
+		'h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand transition-colors motion-reduce:transition-none hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 </script>
 
 {#snippet list(
@@ -315,16 +329,17 @@ for each other field. Every change goes in the address, so a filter can be kept 
 
 		<FilterChip
 			label={t('transactions.chipKind')}
-			value={values.kind ? kindName(values.kind) : null}
+			value={kindValue}
 			onclear={() => onchange({ kind: null })}
+			contentClass="flex w-[min(20rem,calc(100vw-2rem))] flex-col overflow-hidden"
 		>
 			{#snippet children(close)}
-				{@render list(
-					kinds.map((kind) => ({ value: kind, label: kindName(kind) })),
-					values.kind,
-					'kind',
-					close
-				)}
+				<KindPicker
+					current={values.kind ?? ''}
+					{kinds}
+					onchange={(kind) => onchange({ kind })}
+					onclose={close}
+				/>
 			{/snippet}
 		</FilterChip>
 
@@ -347,15 +362,18 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			{#snippet children(close)}
 				<form
 					class="space-y-2 p-1"
+					novalidate
 					onsubmit={(event) => {
 						event.preventDefault();
-						const [low, high] = [
-							least.trim().replaceAll('’', "'"),
-							most.trim().replaceAll('’', "'")
-						];
-						unreadable = !readable(low) || !readable(high);
-						if (unreadable) return;
-						onchange({ min: low || null, max: high || null });
+						const result = validateAmountDraft(least, most);
+						if (!result.ok) {
+							amountError = result.error;
+							minInvalid = result.minInvalid;
+							maxInvalid = result.maxInvalid;
+							return;
+						}
+						clearAmountError();
+						onchange({ min: result.min || null, max: result.max || null });
 						close();
 					}}
 				>
@@ -366,8 +384,16 @@ for each other field. Every change goes in the address, so a filter can be kept 
 							<input
 								inputmode="decimal"
 								bind:value={least}
+								oninput={clearAmountError}
 								placeholder="0"
-								class={cn(field, 'mt-1 tabular-nums')}
+								aria-invalid={minInvalid ? 'true' : undefined}
+								aria-describedby={minInvalid && amountError ? amountErrorId : undefined}
+								class={cn(
+									field,
+									minInvalid
+										? 'border-loss ring-1 ring-loss/40 focus:border-loss'
+										: 'border-line hover:border-line-strong focus:border-brand'
+								)}
 							/>
 						</label>
 						<label class="text-caption text-ink-secondary">
@@ -375,13 +401,23 @@ for each other field. Every change goes in the address, so a filter can be kept 
 							<input
 								inputmode="decimal"
 								bind:value={most}
+								oninput={clearAmountError}
 								placeholder={t('transactions.anyAmountPlaceholder')}
-								class={cn(field, 'mt-1 tabular-nums')}
+								aria-invalid={maxInvalid ? 'true' : undefined}
+								aria-describedby={maxInvalid && amountError ? amountErrorId : undefined}
+								class={cn(
+									field,
+									maxInvalid
+										? 'border-loss ring-1 ring-loss/40 focus:border-loss'
+										: 'border-line hover:border-line-strong focus:border-brand'
+								)}
 							/>
 						</label>
 					</div>
-					{#if unreadable}
-						<p class="text-caption text-loss" role="alert">{t('transactions.badAmountError')}</p>
+					{#if amountError}
+						<p id={amountErrorId} class="text-caption text-loss" role="alert">
+							{t(AMOUNT_ERROR_KEYS[amountError])}
+						</p>
 					{/if}
 					<button type="submit" class={apply}>{t('transactions.applyAmount')}</button>
 				</form>
