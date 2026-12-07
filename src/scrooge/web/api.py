@@ -37,6 +37,7 @@ from scrooge import (
     categories,
     classification,
     closing,
+    compare,
     context,
     costbasis,
     costs,
@@ -2110,6 +2111,52 @@ def _cashflow(request: Request) -> Response:
     )
 
 
+def _cashflow_compare(request: Request) -> Response:
+    """Multi-year cash flow comparison for `owner` (or everyone) in `currency`, aligned to `ytd`
+    or `full` (defaulting to `ytd` when the latest committed year is partial)."""
+    asked = forms.compare_view(_asked(request))
+    if asked.errors:
+        return _refused(asked.errors)
+    stamp = cache.db_stamp(request.app.state.database)
+    with db.reading(request.app.state.database) as conn:
+        try:
+            query.check_names(conn, query.Filter(owner=asked.owner))
+        except query.QueryError as exc:
+            return _refused((wire.sentence(exc),))
+
+        def compute() -> tuple[compare.Compare | None, tuple[str, ...]]:
+            errs: list[str] = []
+            counted = _counted_rows(request, conn, asked.owner, stamp)
+            market = _market(request, conn, stamp)
+            shown = wire.unless_rate_missing(
+                errs,
+                lambda: compare.run(
+                    conn,
+                    owner=asked.owner,
+                    currency=asked.currency,
+                    align=asked.align,
+                    counted_rows=counted,
+                    market=market,
+                ),
+                None,
+            )
+            return shown, tuple(errs)
+
+        shown, errs = _cached(
+            request,
+            ("cashflow_compare", asked.owner, asked.currency, asked.align),
+            compute,
+            stamp,
+        )
+        label = store.category_labels(conn, language=language_of(request))
+    return JSONResponse(
+        {
+            "compare": None if shown is None else wire.cashflow_compare(shown, label),
+            "errors": list(errs),
+        }
+    )
+
+
 def _income(request: Request) -> Response:
     """What investments paid from `from` to `to`, in `currency`: the twelve months up to the
     last day committed when no range is asked for. Rows in a currency without a rate are left
@@ -2591,6 +2638,7 @@ routes = [
     Route("/transactions/context", _transactions_context, name="api_transactions_context"),
     Route("/transactions/merchants", _transactions_merchants, name="api_transactions_merchants"),
     Route("/cashflow", _cashflow, name="api_cashflow"),
+    Route("/cashflow/compare", _cashflow_compare, name="api_cashflow_compare"),
     Route("/income", _income, name="api_income"),
     Route("/performance", _performance, name="api_performance"),
     Route("/portfolio-performance", _portfolio_performance, name="api_portfolio_performance"),

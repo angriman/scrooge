@@ -5,10 +5,12 @@ import {
 	dayOf,
 	dayOfYear,
 	daysBetween,
+	fullMonth,
 	month,
 	monthName,
 	monthOf,
 	monthTickOf,
+	shortMonth,
 	shortMonthOf,
 	toDate,
 	weekday
@@ -77,6 +79,10 @@ describe('a day in a list of days', () => {
 		expect(monthName('2026-10', 'it')).toBe('Ottobre 2026');
 		expect(shortMonthOf(toDate('2025-12-01'), 'it')).toBe('Dic');
 		expect(shortMonthOf(toDate('2026-01-01'), 'it')).toBe('Gen');
+		expect(shortMonth(1, 'en')).toBe('Jan');
+		expect(shortMonth(7, 'it')).toBe('Lug');
+		expect(fullMonth(5, 'en')).toBe('May');
+		expect(fullMonth(5, 'it')).toBe('Maggio');
 		expect(weekday('2026-09-15', 2026, 'it')).toBe('Mar 15 Set');
 	});
 });

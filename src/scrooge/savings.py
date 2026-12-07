@@ -82,11 +82,13 @@ class Savings:
     through: date | None
 
 
-def _counts(row: Counted) -> bool:
+def counts(row: Counted) -> bool:
+    """Whether `row` is counted toward income or spending."""
     return income.is_income(row) or spending.is_spent(row)
 
 
-def _totals(rows: Sequence[Converted], floor: Decimal = FLOOR) -> Totals:
+def totals(rows: Sequence[Converted], floor: Decimal = FLOOR) -> Totals:
+    """Income, net spending (after paid back), and cash salary over `rows`."""
     earned = spent = work = Decimal(0)
     for each in rows:
         if income.is_income(each.row):
@@ -98,7 +100,7 @@ def _totals(rows: Sequence[Converted], floor: Decimal = FLOOR) -> Totals:
     return Totals(earned.quantize(CENT), spent.quantize(CENT), work.quantize(CENT), floor)
 
 
-def _floors(
+def floors(
     conn: sqlite3.Connection,
     currency: str,
     days: Sequence[date],
@@ -128,9 +130,9 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
     """What was earned, spent and saved from `first` to `last`, both included, by `owner`
     or by everyone, in `currency`, ranges filled in as for income."""
     found = (
-        analysis.rows(conn, owner, currency, _counts)
+        analysis.rows(conn, owner, currency, counts)
         if prepared is None
-        else prepared.select(_counts)
+        else prepared.select(counts)
     )
     span = found.span(first, last)
     if span is None:
@@ -144,15 +146,15 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
         *(window[1] for window in windows if window is not None),
         *(() if before is None else (before[1],)),
     ]
-    floor = _floors(conn, currency, days, market=None if prepared is None else prepared.market)
+    floor = floors(conn, currency, days, market=None if prepared is None else prepared.market)
     periods = []
     for (name, period_days, inside), window in zip(grouped, windows, strict=True):
-        year = None if window is None else _totals(found.between(*window), floor[window[1]])
+        year = None if window is None else totals(found.between(*window), floor[window[1]])
         periods.append(
             Period(
                 name,
                 *period_days,
-                _totals(inside, floor[min(period_days[1], span.end)]),
+                totals(inside, floor[min(period_days[1], span.end)]),
                 None if year is None else year.rate,
                 None if year is None else year.rate_salary,
             )
@@ -161,8 +163,8 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, in what
         currency,
         span.start,
         span.end,
-        _totals(found.between(span.start, span.end), floor[span.end]),
-        None if before is None else _totals(found.between(*before), floor[before[1]]),
+        totals(found.between(span.start, span.end), floor[span.end]),
+        None if before is None else totals(found.between(*before), floor[before[1]]),
         tuple(periods),
         span.through,
     )

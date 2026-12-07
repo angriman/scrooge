@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from scrooge import categories, context, holding_detail, networth, performance, query
+from scrooge import categories, compare, context, holding_detail, networth, performance, query
 from scrooge.cashflow import Grouping
 from scrooge.models import Kind
 from scrooge.storage import money
@@ -37,6 +37,14 @@ class AnalysisView:
     currency: str
     errors: tuple[str, ...]
     range: str | None = None  # one of PERIODS, used only when neither `from` nor `to` is given
+
+
+@dataclass(frozen=True, slots=True)
+class CompareView:
+    owner: str | None
+    currency: str
+    align: str | None  # one of `compare.ALIGNS`; None lets the service choose the default
+    errors: tuple[str, ...]
 
 
 # The periods every page of the app is looked at over, by the same names (`range` in an
@@ -137,6 +145,20 @@ def analysis_view(params: Mapping[str, str]) -> AnalysisView:
     return AnalysisView(
         span.first, span.last, span.owner, span.grouping, currency, tuple(errors), period
     )
+
+
+def compare_view(params: Mapping[str, str]) -> CompareView:
+    """`owner`, `currency` (euros when left out), and optional `align` (`ytd` or `full`)."""
+    errors: list[str] = []
+    currency = _currency(params, errors)
+    raw_align = _text(params, "align")
+    align: str | None = None
+    if raw_align is not None:
+        align = raw_align.lower()
+        if align not in compare.ALIGNS:
+            errors.append(f"'{align}' is not {' or '.join(compare.ALIGNS)}.")
+            align = None
+    return CompareView(_text(params, "owner"), currency, align, tuple(errors))
 
 
 def _direction(params: Mapping[str, str], errors: list[str]) -> str:

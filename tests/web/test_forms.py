@@ -247,6 +247,21 @@ def test_performance_is_over_the_year_to_date_unless_another_range_is_asked() ->
     assert forms.analysis_view({"range": "6M"}).range == "6m"
 
 
+def test_compare_view_validates_owner_currency_and_align() -> None:
+    assert forms.compare_view({}) == forms.CompareView(None, "EUR", None, ())
+    assert forms.compare_view({"owner": " Lukas ", "currency": "chf", "align": "FULL"}) == (
+        forms.CompareView("Lukas", "CHF", "full", ())
+    )
+    assert forms.compare_view({"align": "ytd"}).align == "ytd"
+    bad = forms.compare_view({"currency": "xau", "align": "quarter"})
+    assert bad == forms.CompareView(
+        None,
+        "EUR",
+        None,
+        ("'XAU' is not one of EUR, CHF, USD, GBP, JPY.", "'quarter' is not ytd or full."),
+    )
+
+
 def test_portfolio_performance_reads_account_selection() -> None:
     assert forms.portfolio_performance_view({}) == forms.PortfolioPerformanceView(
         None, "EUR", "ytd", None, ()

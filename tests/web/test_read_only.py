@@ -20,6 +20,7 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/networth?currency=CHF",
     "/api/holdings?currency=CHF",
     "/api/cashflow?currency=CHF",
+    "/api/cashflow/compare?currency=CHF",
     "/api/statements",
     "/api/transactions",
     "/transactions.csv",
