@@ -1,8 +1,9 @@
 // The filter of the transactions page, as its address has it: the fields `/api/transactions`
 // reads, what each is called on a chip, and the periods a chip offers.
 
-import { day, month } from '#lib/format/date.js';
+import { addDays, day, month } from '#lib/format/date.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
+import { expandBound, parseIsoDay } from '#lib/ui/dateRange.js';
 import type { Address } from '#lib/view.js';
 
 /** The fields of the address the API filters by (`owner` is the header's). */
@@ -133,8 +134,9 @@ export interface Period {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** The periods offered, counted from `today` (ISO): its month, the one before, its year, the
- * one before. `from` and `to` are written as the API reads them: a month, a year. */
+/** The periods offered, counted from `today` (ISO): its month, the one before, rolling 30/90-day
+ * spans, the trailing 12 months, its year, and the one before. `from` and `to` are written as
+ * the API reads them: a month, a year, or an ISO day. */
 export function periods(today: string): Period[] {
 	const year = Number(today.slice(0, 4));
 	const at = Number(today.slice(5, 7));
@@ -144,17 +146,114 @@ export function periods(today: string): Period[] {
 	return [
 		{ label: t('transactions.periodThisMonth'), from: thisMonth, to: thisMonth },
 		{ label: t('transactions.periodLastMonth'), from: before, to: before },
+		{ label: t('transactions.periodLast30d'), from: addDays(today, -29), to: today },
+		{ label: t('transactions.periodLast90d'), from: addDays(today, -89), to: today },
 		{ label: t('transactions.periodLast12m'), from: twelve, to: thisMonth },
 		{ label: t('transactions.periodThisYear'), from: String(year), to: String(year) },
 		{ label: t('transactions.periodLastYear'), from: String(year - 1), to: String(year - 1) }
 	];
 }
 
+/** Expand URL period bounds (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) to concrete ISO days for the
+ * calendar and text fields while preserving open-ended empty bounds. */
+export function hydratePeriodBounds(from: string, to: string): { from: string; to: string } {
+	return {
+		from: expandBound(from, 'start'),
+		to: expandBound(to, 'end')
+	};
+}
+
+/** Whether active URL bounds match an offered preset — either literally (`2026` / `2026`) or
+ * after expanding compact bounds into full ISO days (`2026-01-01` / `2026-12-31`). */
+export function matchesPeriodPreset(offered: Period, from: string, to: string): boolean {
+	if (from === offered.from && to === offered.to) return true;
+	const active = hydratePeriodBounds(from, to);
+	const preset = hydratePeriodBounds(offered.from, offered.to);
+	return (
+		Boolean(active.from && active.to) && active.from === preset.from && active.to === preset.to
+	);
+}
+
+/** Pick at most one active preset for the current URL bounds, preferring an exact match so
+ * overlapping presets (e.g. *Last 12 months* and *This year* in December) never both highlight. */
+export function activePeriodPreset(
+	offered: readonly Period[],
+	from: string,
+	to: string
+): Period | null {
+	return (
+		offered.find((preset) => preset.from === from && preset.to === to) ??
+		offered.find((preset) => matchesPeriodPreset(preset, from, to)) ??
+		null
+	);
+}
+
+export type PeriodValidationError = 'invalidFrom' | 'invalidTo' | 'invertedRange';
+
+export interface PeriodDraftValidation {
+	ok: boolean;
+	from: string;
+	to: string;
+	fromInvalid: boolean;
+	toInvalid: boolean;
+	error: PeriodValidationError | null;
+}
+
+/** Validate manual `From` / `To` ISO-day draft inputs: empty bounds are allowed (open-ended),
+ * impossible calendar dates (e.g. `2026-02-30`) and `From > To` are rejected. */
+export function validatePeriodDraft(from: string, to: string): PeriodDraftValidation {
+	const cleanFrom = from.trim();
+	const cleanTo = to.trim();
+	const parsedFrom = cleanFrom ? parseIsoDay(cleanFrom) : null;
+	const parsedTo = cleanTo ? parseIsoDay(cleanTo) : null;
+	const fromInvalid = Boolean(cleanFrom && !parsedFrom);
+	const toInvalid = Boolean(cleanTo && !parsedTo);
+
+	if (fromInvalid) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: true,
+			toInvalid,
+			error: 'invalidFrom'
+		};
+	}
+	if (toInvalid) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: false,
+			toInvalid: true,
+			error: 'invalidTo'
+		};
+	}
+	if (parsedFrom && parsedTo && parsedFrom.compare(parsedTo) > 0) {
+		return {
+			ok: false,
+			from: cleanFrom,
+			to: cleanTo,
+			fromInvalid: true,
+			toInvalid: true,
+			error: 'invertedRange'
+		};
+	}
+	return {
+		ok: true,
+		from: cleanFrom,
+		to: cleanTo,
+		fromInvalid: false,
+		toInvalid: false,
+		error: null
+	};
+}
+
 /** `2026-09` as `Sep 2026`, `2026` as itself, a day as `15 Sep 2026`. */
 function written(text: string): string {
 	if (/^\d{4}$/.test(text)) return text;
 	if (/^\d{4}-\d{2}$/.test(text)) return month(`${text}-01`);
-	return /^\d{4}-\d{2}-\d{2}$/.test(text) ? day(text) : text;
+	return parseIsoDay(text) ? day(text) : text;
 }
 
 /** What the period chip says: a period it offers by its name, any other by its ends. */
