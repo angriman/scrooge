@@ -68,25 +68,38 @@ exact procedure in addition to all rules in `GEMINI.md` and `CONTRIBUTING.md`.
 
 ## Track 3: `ui` (SvelteKit Frontend & Web API)
 
-1. Check existing API endpoints in `src/scrooge/web/api.py` / `settings_api.py`
+1. **Mandatory `scrooge-ui` Design Review Before Coding**:
+   Read `.agents/skills/scrooge-ui/SKILL.md` (Workflow B),
+   `.agents/skills/scrooge-ui/references/checklist.md` (all 7 dimensions),
+   `frontend/GEMINI.md`, and `frontend/src/lib/design/README.md` first — both
+   during planning (`factory plan` / mini-plan) and before editing `frontend/`.
+   Design every new view, card, control, dialog, and polish change against all
+   7 checklist dimensions (page shell & `<h1 class="sr-only">`, unified `Panel`
+   header/footer grammar, open-canvas charts, canonical entity colors via
+   `data.ts`/`palettes.ts`, `44×44px` mobile hit targets, clickable `ColumnHint`
+   & `ConfirmDialog` & `SidePanel` hygiene, Night/Alpine + Desktop/Mobile +
+   EN/IT + single-person parity).
+2. Check existing API endpoints in `src/scrooge/web/api.py` / `settings_api.py`
    and wire serialization in `src/scrooge/web/wire.py`. Keep handlers thin and
    delegate calculations to domain services.
-2. Update SvelteKit 5 components under `frontend/src/`. Follow existing design
-   tokens (`frontend/src/lib/design/`) and responsive mobile layout conventions.
-3. **EN/IT Localization (Mandatory)**: Every user-visible string added or
-   changed in `frontend/` must be localized in **both** English and Italian with
-   matching keys — never hardcode raw display strings.
-4. Respect read-only mode (`serve: {read_only: true}`) and authentication
+3. Update SvelteKit 5 components under `frontend/src/` using existing primitives
+   in `frontend/src/lib/ui/` and semantic design tokens (`frontend/src/lib/design/`)
+   — never hardcode hex/rgb or raw Tailwind colors.
+4. **EN/IT Localization (Mandatory)**: Every user-visible string added or
+   changed in `frontend/` must be localized in **both** English (`en.ts`) and
+   Italian (`it.ts`) with matching keys, curly `’`, typographic `…`, and concise
+   `390px` mobile labels — never hardcode raw display strings.
+5. Respect read-only mode (`serve: {read_only: true}`) and authentication
    boundaries: mutating endpoints must continue returning `403` (or `404` for
    `/import`) in read-only mode, and UI must hide/disable mutating controls.
-5. Format and verify:
+6. Format and verify:
    - `cd frontend && npm run format`
    - `make web-check` (Prettier check, `svelte-check`, Vitest)
    - `make web` (confirm production SPA builds cleanly into `src/scrooge/web/spa/`)
    - `make check` (full Python gate)
-6. In the final output JSON, populate `browser_routes` with the exact `/app/...`
-   routes and UI states that Phase 3's browser smoke agent must visually verify
-   against `make dev-db`.
+7. In the final output JSON, populate `browser_routes` and `media_plan` with the
+   exact `/app/...` routes and UI states that the independent `ui_reviewer` and
+   Phase 3 media capture should visually verify against synthetic `make dev-db`.
 
 ---
 

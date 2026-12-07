@@ -104,6 +104,7 @@ inside `{clone_dir}` on branch `{packet['branch']}`.
 Hard rules:
 - Never access files outside `{clone_dir}` and never call `gh` or `git push`.
 - Follow `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md`.
+- Whenever touching `frontend/`, read and follow `{clone_dir}/.agents/skills/scrooge-ui/SKILL.md` (Workflow B), `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md`, `{clone_dir}/frontend/GEMINI.md`, and `{clone_dir}/frontend/src/lib/design/README.md`.
 - Write concise, well-maintainable code (small single-purpose functions, shallow nesting, no duplicated logic) and add or update tests for every behavior or bugfix change.
 - Commit every fix cleanly with clear commit messages and keep `git status` clean.
 """,
@@ -146,7 +147,35 @@ For each addressed item, add a crisp bullet in `thread_replies` naming the file/
                     continue
                 break
 
-            rev_prompt = f"""Independently review the updated diff of PR #{pr_num} ({pr['title']}) in `{clone_dir}` against `{base_ref}`.
+            rev_specs = [("invariant_reviewer", "invariants")]
+            if gates.get("web_check_ran"):
+                rev_specs.append(("ui_reviewer", "ui"))
+
+            async def run_pr_reviewer(spec):
+                stage_key, label = spec
+                if stage_key == "ui_reviewer":
+                    ui_review_dir = run_dir / "ui-review"
+                    routes = resp_out.get("browser_routes") or ["/app"]
+                    prompt = f"""You are the independent `ui` UI/UX reviewer for Scrooge PR #{pr_num} ({pr['title']}) in `{clone_dir}` against `{base_ref}`.
+You have NO prior context from the PR Responder. NEVER edit files inside `{clone_dir}`.
+
+Affected routes reported: {json.dumps(routes)}
+
+1. Read `{clone_dir}/.agents/skills/scrooge-ui/SKILL.md`, `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md`, `{clone_dir}/frontend/GEMINI.md`, and `{clone_dir}/frontend/src/lib/design/README.md`.
+2. Inspect `git -C {clone_dir} diff {base_ref}..HEAD` across all 7 dimensions of `checklist.md` (and verify every UI feedback thread below was resolved cleanly):
+{feedback_json}
+3. Follow Section 4 (`ui_reviewer`) of the review rubric:
+{rubrics_doc}
+4. When Playwright is available, capture Night Desktop, Alpine Desktop, and Mobile (`390×844`) against synthetic `make dev-db` via `python3 {skill_dir}/scripts/factory_ctl.py capture-media --repo {clone_dir} --plan {ui_review_dir}/<name>.json --out-dir {ui_review_dir} --prefix <name> --port 0 --no-upload` and inspect with `read_file` (do not block solely on missing Playwright).
+5. Return strict JSON with `reviewer: "ui"`.
+"""
+                    return await agent(
+                        prompt,
+                        schema=REVIEW_SCHEMA,
+                        role=f"PR UI Reviewer #{pr_num}",
+                        model=config["stages"]["ui_reviewer"]["model"],
+                    )
+                rev_prompt = f"""Independently review the updated diff of PR #{pr_num} ({pr['title']}) in `{clone_dir}` against `{base_ref}`.
 
 Verify:
 1. Every human review thread and CI failure in this payload was genuinely addressed:
@@ -156,26 +185,37 @@ Verify:
 
 Inspect `git -C {clone_dir} diff {base_ref}..HEAD` directly and return strict JSON with `reviewer: "invariants"`.
 """
-            review = await agent(
-                rev_prompt,
-                schema=REVIEW_SCHEMA,
-                role=f"PR Reviewer #{pr_num}",
-                model=config["stages"]["invariant_reviewer"]["model"],
-            )
-            reviews = [review]
+                return await agent(
+                    rev_prompt,
+                    schema=REVIEW_SCHEMA,
+                    role=f"PR Reviewer #{pr_num}",
+                    model=config["stages"]["invariant_reviewer"]["model"],
+                )
 
-            if review.get("verdict") == "approve" and not review.get("blocking_issues"):
+            reviews = await parallel(rev_specs, run_pr_reviewer)
+
+            all_blocking = []
+            for rev in reviews:
+                if rev.get("verdict") != "approve" or rev.get("blocking_issues"):
+                    for b in rev.get("blocking_issues", []):
+                        loc = f"{b['file']}:{b['line']}" if b.get("line") else b["file"]
+                        all_blocking.append(
+                            f"[{rev.get('reviewer', 'reviewer')}/{b['rule']}] {loc} — {b['problem']} (Fix: {b['fix']})"
+                        )
+                    if not rev.get("blocking_issues"):
+                        all_blocking.append(
+                            f"[{rev.get('reviewer', 'reviewer')}] Requested changes without itemized findings."
+                        )
+
+            if not all_blocking:
                 status = "approved"
                 blocking_diagnostics = []
                 break
 
-            blocking_diagnostics = [
-                f"[{b['rule']}] {b['file']} — {b['problem']} (Fix: {b['fix']})"
-                for b in review.get("blocking_issues", [])
-            ] or ["Reviewer requested changes."]
+            blocking_diagnostics = all_blocking
             if cycle < max_cycles:
                 resp_out = await impl(
-                    "Independent reviewer found remaining issues. Fix and commit cleanly:\n\n"
+                    "Independent reviewer(s) found remaining issues. Fix and commit cleanly:\n\n"
                     + "\n".join(f"- {d}" for d in blocking_diagnostics),
                     RESPOND_SCHEMA,
                 )

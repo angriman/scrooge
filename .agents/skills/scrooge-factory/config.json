@@ -50,6 +50,7 @@
     "spec_reviewer": { "engine": "antigravity", "model": "flash" },
     "invariant_reviewer": { "engine": "antigravity", "model": "pro" },
     "privacy_reviewer": { "engine": "antigravity", "model": "flash" },
+    "ui_reviewer": { "engine": "antigravity", "model": "pro" },
     "auditor": { "engine": "antigravity", "model": "pro" }
   },
   "external_cli_adapters": {

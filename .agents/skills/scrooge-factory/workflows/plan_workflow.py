@@ -66,6 +66,19 @@ async def plan_one(packet_path_str):
             for c in issue.get("comments", [])
         ) or "(none)"
 
+        ui_planning_instructions = ""
+        if track == "ui":
+            ui_planning_instructions = f"""
+3. **Mandatory `scrooge-ui` Design Skill (UI Track)**:
+   - Read `{clone_dir}/.agents/skills/scrooge-ui/SKILL.md` (Workflow B — Step 1: Design Against the Pattern Before Coding), `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md` (all 7 dimensions), `{clone_dir}/frontend/GEMINI.md`, and `{clone_dir}/frontend/src/lib/design/README.md`.
+   - Ground every UI design decision in that 7-dimension checklist and include a dedicated `## UI/UX Design Plan (scrooge-ui)` section in `markdown_comment` covering: page shell & `<h1 class="sr-only">` vs visible `<h1>`, `Panel` header/actions/KPI/footer grammar, open-canvas charts, canonical entity colors (`data.ts`/`palettes.ts`/semantic tokens only), alignment & `44×44px` mobile hit targets, accessible controls (`ColumnHint`, `ConfirmDialog`, `SidePanel`, focus rings, `aria-busy`), and Night/Alpine + Desktop (`1440×900`)/Mobile (`390×844`) + EN/IT + single-person + read-only parity.
+"""
+        else:
+            ui_planning_instructions = f"""
+3. **Conditional `scrooge-ui` Design Skill**:
+   - If your code inspection reveals this issue will touch `frontend/`, ALSO read and apply `{clone_dir}/.agents/skills/scrooge-ui/SKILL.md` (Workflow B), `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md`, `{clone_dir}/frontend/GEMINI.md`, and `{clone_dir}/frontend/src/lib/design/README.md`, and include a `## UI/UX Design Plan (scrooge-ui)` section in `markdown_comment`.
+"""
+
         planner_prompt = f"""Plan Scrooge issue #{issue_num} (read-only research — DO NOT edit files).
 
 Repository clone (read-only): {clone_dir}
@@ -83,17 +96,19 @@ Existing comments:
 Instructions:
 1. Read `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md`.
 2. Inspect the relevant source files and tests in `{clone_dir}`. Never access any path outside `{clone_dir}`.
-3. For UI / visual / layout / interaction bugs (jumps, hover states, clipping, overflow, alignment, toggles, charts, modals, side panels), capture the live broken state against synthetic `make dev-db` before planning:
-   - Write a small JSON plan (`route`, `screenshot_selector`, `measure_selectors`, `actions`) to `{run_dir}/repro/plan.json`.
-   - Run `python3 {runtime_dir}/scripts/factory_ctl.py capture-media --repo {clone_dir} --plan {run_dir}/repro/plan.json --out-dir {run_dir}/repro --prefix before --no-upload`.
+{ui_planning_instructions.strip()}
+4. For UI / visual / layout / interaction bugs (jumps, hover states, clipping, overflow, alignment, toggles, charts, modals, side panels), capture the live broken state against synthetic `make dev-db` before planning:
+   - Write a small JSON plan (`route`, `theme`, `viewport`, `screenshot_selector`, `measure_selectors`, `actions`) to `{run_dir}/repro/plan.json`.
+   - Run `python3 {runtime_dir}/scripts/factory_ctl.py capture-media --repo {clone_dir} --plan {run_dir}/repro/plan.json --out-dir {run_dir}/repro --prefix before --port 0 --no-upload`.
    - Open `{run_dir}/repro/before.png` with `read_file` and inspect the returned `measurements` JSON (bounding boxes, `overflowX`, computed styles, `console_errors`) to ground your plan in real rendered behavior.
-4. Follow the `{track}` track rules below:
+5. Follow the `{track}` track rules below:
 {tracks_doc}
-5. Produce a clear, concrete implementation plan ready to post as a GitHub issue comment (`markdown_comment`). Include:
+6. Produce a clear, concrete implementation plan ready to post as a GitHub issue comment (`markdown_comment`). Include:
    - Goal & Track (`{track}`)
    - Exact files to create/modify and design approach
+   - UI/UX Design Plan (`scrooge-ui` 7-dimension checklist) whenever UI/`frontend/` is touched
    - Scrooge invariants impacted (Decimal/`_nano`, offline, migrations, reconciliation, EN/IT localization, coverage floors)
-   - Test plan (unit, golden/refusal, browser smoke routes if UI)
+   - Test plan (unit, golden/refusal, Night/Alpine + Desktop/Mobile + IT visual verification if UI)
    - Open questions or risks (empty list if none)
 """
 
@@ -103,6 +118,22 @@ Instructions:
             role=f"Planner #{issue_num}",
             model=planner_model,
         )
+
+        is_ui_plan = track == "ui" or any(
+            str(path).startswith("frontend/") for path in draft.get("affected_files", [])
+        )
+        ui_critique_block = ""
+        if is_ui_plan:
+            ui_critique_block = f"""
+- **Mandatory `scrooge-ui` Plan Audit**: Read `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md` and `{clone_dir}/frontend/GEMINI.md` directly and audit the plan against all 7 UI dimensions:
+  1. Single `<h1 class="sr-only">` on 5-tab routes (visible `<h1>` only on standalone routes), `<h2>` card titles, clean Settings grouping.
+  2. Every primary section inside bordered `Panel` (no naked `<h2>` lists), proper header/actions/KPI/footer grammar, open-canvas charts, no filler sublabels.
+  3. Preserves all visualizations, moves verbose notes into clickable `(i)` popovers, typographic `’`/`…`, no leaked CLI flags.
+  4. Canonical entity colors (`data.ts` / `palettes.ts` / semantic tokens only — never ad-hoc hex or raw Tailwind colors).
+  5. Full-width search inputs, aligned inline row actions, `>= 44×44px` mobile hit targets, `tabular-nums`.
+  6. Zero `cursor-help` (use `ColumnHint`), zero `window.confirm()` (use `ConfirmDialog`), proper `SidePanel`/focus/a11y hygiene (`focus-visible:ring-2 focus-visible:ring-focus`, `overscroll-contain`, `motion-reduce:transition-none`).
+  7. Night + Alpine, Desktop (`1440×900`) + Mobile (`390×844`), EN + IT lockstep, single-person (`?owner=`), and `read_only` parity.
+"""
 
         critique_prompt = f"""Review this implementation plan for Scrooge issue #{issue_num} against `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md`.
 
@@ -115,7 +146,7 @@ Proposed plan markdown:
 Check for:
 - Violating Scrooge hard rules (editing existing migrations, floats for money, network outside scrooge.prices, real user data, weakening tests/coverage, missing EN/IT copy for UI)
 - Missing edge cases or missing regression/golden tests
-- Unnecessary scope creep
+- Unnecessary scope creep{ui_critique_block}
 
 If the plan is solid, set `approved: true` and return the polished markdown in `refined_markdown_comment`.
 If anything is missing or risky, fix it directly in `refined_markdown_comment` and list the adjustments in `issues`.

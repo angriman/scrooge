@@ -84,7 +84,7 @@ Generate and post an implementation plan comment for human approval (writes no c
    - Report clickable links to the posted plan comments and remind the user to add `factory:ready` once approved.
 
 ### `factory run #N [#M ...]` / `factory drain [--max K]`
-Full autonomous pipeline: **(Automatic DAG when 2+ issues)** -> **Conditional Mini-Plan** (read-only; runs for larger/cross-stack/extractor issues and skips small focused bugs/tweaks or issues with an approved `factory plan` comment) -> Implement -> Deterministic Gates -> 3-Way Independent Review -> Fix Loop (up to 3 cycles) -> Conditional Fast Browser Smoke -> PR:
+Full autonomous pipeline: **(Automatic DAG when 2+ issues)** -> **Conditional Mini-Plan** (read-only; always uses `scrooge-ui` Workflow B & 7-dimension checklist for UI issues; skips small focused tweaks or issues with an approved `factory plan` comment) -> Implement -> Deterministic Gates -> Independent Review (3 core reviewers: `spec`, `invariants`, `privacy`, plus a 4th independent `ui` reviewer powered by `scrooge-ui` whenever `track == "ui"` or `frontend/` changes) -> Fix Loop (up to 3 cycles) -> Conditional Fast Browser Smoke -> PR:
 
 #### Single issue (`factory run #N`):
 1. **Phase 1 (Intake)**:
