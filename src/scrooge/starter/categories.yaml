@@ -2,9 +2,9 @@
 # renamed, moved, merged or removed (in Settings -> Categories or directly in this file).
 #
 # Built-in categories used for investment and cost tracking stay fixed and are not listed
-# here: Banking (Fees, Withholding tax), Investments (Trading, Investments), and income
-# (Salary, RSU, Dividends, Interest, Trading, Fees, Investments). You can
-# still add your own expense categories under Banking or Investments.
+# here: Banking (Fees), Investments (Securities, Dividends, Interest, Trading, Withholding tax),
+# and income (Salary, RSU). You can still add your own expense categories under Banking or
+# Investments.
 categories:
   expenses:
     Home:
@@ -12,6 +12,9 @@ categories:
       - Utilities
       - Household
       - Cleaning
+      - Insurance
+      - Taxes
+      - Paperwork
     Food:
       - Groceries
     Dining:
@@ -49,10 +52,6 @@ categories:
     Gifts:
       - Gifts
       - Donations
-    Taxes & insurance:
-      - Insurance
-      - Taxes
-      - Paperwork
     Uncategorized:
       - Uncategorized
   income:

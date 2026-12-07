@@ -350,6 +350,12 @@ def _account_groups(conn: sqlite3.Connection, owner: str | None) -> tuple[Accoun
     )
 
 
+def _insert_after(target: list[str], after: str, items: Sequence[str]) -> None:
+    """Insert `items` right after `after` in `target`, or at the end when `after` is absent."""
+    pos = target.index(after) + 1 if after in target else len(target)
+    target[pos:pos] = items
+
+
 def choices(
     conn: sqlite3.Connection, owner: str | None = None, language: str = categories.LANGUAGE
 ) -> Choices:
@@ -365,14 +371,28 @@ def choices(
     ).fetchall()
     groups: dict[str, list[str]] = {}
     leaves: dict[str, list[str]] = {}
+    inv_income: list[str] = []
     for r in found:
-        top = r["side"] == "expenses" and r["parent"] is None
-        heading = r["parent"] or (r["name"] if top else HEADINGS[r["side"]])
+        name, side, parent = str(r["name"]), str(r["side"]), r["parent"]
+        if side == "income" and name in categories.DUAL_SIDE_SYSTEM_LEAVES:
+            continue
+        if side == "income" and name in categories.INVESTMENT_INCOME_LEAVES:
+            inv_income.append(name)
+            continue
+        top = side == "expenses" and parent is None
+        heading = str(parent) if parent is not None else (name if top else HEADINGS[side])
         names = groups.setdefault(heading, [])
-        if r["name"] not in names:  # a leaf of the key of its parent is one choice
-            names.append(r["name"])
+        if name not in names:  # a leaf of the key of its parent is one choice
+            names.append(name)
         if not top:
-            leaves.setdefault(heading, []).append(r["name"])
+            leaves.setdefault(heading, []).append(name)
+    if inv_income:
+        _insert_after(
+            groups.setdefault(categories.GROUP_INVESTMENTS, []), categories.INVESTMENTS, inv_income
+        )
+        _insert_after(
+            leaves.setdefault(categories.GROUP_INVESTMENTS, []), categories.INVESTMENTS, inv_income
+        )
     # Found under Banking, as the cash flow counts it, though no row is given it.
     groups.get(categories.GROUP_BANKING, []).append(categories.INTEREST_CHARGED)
     return Choices(
@@ -400,8 +420,16 @@ def span(text: str) -> tuple[date, date]:
 
 
 _CHARGED = f"(c.key = '{categories.INTEREST}' AND t.amount_nano < 0)"
+_INVESTMENT_LEAVES = (
+    f"c.key IN ('{categories.INVESTMENTS}', '{categories.DIVIDENDS}', "
+    f"'{categories.INTEREST}', '{categories.TRADING}', '{categories.WITHHOLDING_TAX}')"
+)
 _CATEGORY = f"CASE WHEN {_CHARGED} THEN '{categories.INTEREST_CHARGED}' ELSE c.key END"
-_PARENT = f"CASE WHEN {_CHARGED} THEN '{categories.GROUP_BANKING}' ELSE p.key END"
+_PARENT = (
+    f"CASE WHEN {_CHARGED} THEN '{categories.GROUP_BANKING}' "
+    f"WHEN {_INVESTMENT_LEAVES} THEN '{categories.GROUP_INVESTMENTS}' "
+    "ELSE p.key END"
+)
 
 
 def category_key(conn: sqlite3.Connection, name: str) -> str:

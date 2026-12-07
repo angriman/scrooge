@@ -367,10 +367,32 @@ def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
         categories.UTILITIES,
         categories.HOUSEHOLD,
         categories.CLEANING,
+        categories.INSURANCE,
+        categories.TAXES,
+        categories.PAPERWORK,
+    )
+    assert groups[categories.GROUP_BANKING] == (
+        categories.GROUP_BANKING,
+        categories.FEES,
+        categories.INTEREST_CHARGED,
+    )
+    assert groups[categories.GROUP_INVESTMENTS] == (
+        categories.GROUP_INVESTMENTS,
+        categories.INVESTMENTS,
+        categories.DIVIDENDS,
+        categories.INTEREST,
+        categories.TRADING,
+        categories.WITHHOLDING_TAX,
     )
     # The leaf named like its parent: once.
     assert groups[categories.GROUP_GIFTS] == (categories.GROUP_GIFTS, categories.DONATIONS)
     assert groups["Income"][0] == categories.SALARY
+    # Dual-side system leaves and Dividends/Interest are not duplicated under Income.
+    assert categories.FEES not in groups["Income"]
+    assert categories.TRADING not in groups["Income"]
+    assert categories.INVESTMENTS not in groups["Income"]
+    assert categories.DIVIDENDS not in groups["Income"]
+    assert categories.INTEREST not in groups["Income"]
     assert categories.OWN_TRANSFER in groups["Transfer"]
     leaves = dict(query.choices(conn).leaves)
     assert leaves[categories.GROUP_HOME] == (
@@ -378,6 +400,17 @@ def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
         categories.UTILITIES,
         categories.HOUSEHOLD,
         categories.CLEANING,
+        categories.INSURANCE,
+        categories.TAXES,
+        categories.PAPERWORK,
+    )
+    assert leaves[categories.GROUP_BANKING] == (categories.FEES,)
+    assert leaves[categories.GROUP_INVESTMENTS] == (
+        categories.INVESTMENTS,
+        categories.DIVIDENDS,
+        categories.INTEREST,
+        categories.TRADING,
+        categories.WITHHOLDING_TAX,
     )
     assert leaves[categories.GIFTS] == (categories.GIFTS, categories.DONATIONS)
     assert leaves["Income"] == groups["Income"]
@@ -707,4 +740,94 @@ def test_paired_canceling_transfers_preserve_transfer_in_and_out_volumes() -> No
         2,
         Decimal(-500),
     )
+    conn.close()
+
+
+def test_filtering_by_investments_group_vs_securities_leaf_and_banking() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "-1000",
+            date=date(2026, 8, 1),
+            source_ref="buy",
+            kind=Kind.SECURITY_TRADE,
+            category=categories.INVESTMENTS,
+            description="Buy ACME",
+        ),
+        txn(
+            "1100",
+            date=date(2026, 8, 2),
+            source_ref="sell",
+            kind=Kind.SECURITY_TRADE,
+            category=categories.INVESTMENTS,
+            description="Sell ACME",
+        ),
+        txn(
+            "50",
+            date=date(2026, 8, 3),
+            source_ref="div",
+            kind=Kind.DIVIDEND,
+            category=categories.DIVIDENDS,
+            description="ACME Div",
+        ),
+        txn(
+            "12",
+            date=date(2026, 8, 4),
+            source_ref="int_pos",
+            kind=Kind.INTEREST,
+            category=categories.INTEREST,
+            description="Credit Interest",
+        ),
+        txn(
+            "-4",
+            date=date(2026, 8, 5),
+            source_ref="int_neg",
+            kind=Kind.INTEREST,
+            category=categories.INTEREST,
+            description="Debit Interest",
+        ),
+        txn(
+            "-7.50",
+            date=date(2026, 8, 6),
+            source_ref="wht",
+            kind=Kind.TAX,
+            category=categories.WITHHOLDING_TAX,
+            description="ACME WHT",
+        ),
+        txn(
+            "-2",
+            date=date(2026, 8, 7),
+            source_ref="fee",
+            kind=Kind.COMMISSION,
+            category=categories.FEES,
+            description="Commission",
+        ),
+        txn(
+            "-35",
+            date=date(2026, 8, 8),
+            source_ref="trd",
+            kind=Kind.EXPENSE,
+            category=categories.TRADING,
+            description="Trading PnL",
+        ),
+    ]
+    close(conn, OWNER, span, span[1], ("ibkr", rows))
+
+    inv_descs = [r.description for r in query.run(conn, Filter(category="Investments")).rows]
+    assert inv_descs == [
+        "Buy ACME",
+        "Sell ACME",
+        "ACME Div",
+        "Credit Interest",
+        "ACME WHT",
+        "Trading PnL",
+    ]
+
+    sec_descs = [r.description for r in query.run(conn, Filter(category="Securities")).rows]
+    assert sec_descs == ["Buy ACME", "Sell ACME"]
+
+    bank_descs = [r.description for r in query.run(conn, Filter(category="Banking")).rows]
+    assert bank_descs == ["Debit Interest", "Commission"]
     conn.close()

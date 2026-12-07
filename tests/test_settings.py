@@ -1156,7 +1156,7 @@ def test_rename_group_updates_yaml_and_db_atomically_and_permits_own_leaf_name(
         allow_new_group=True,
     )
     # Renaming a seeded group (including via Italian label) keeps leaf names and rules intact.
-    assert settings.rename_group(conn, places, name="Casa", to="Housing", now=NOW) == 4
+    assert settings.rename_group(conn, places, name="Casa", to="Housing", now=NOW) == 7
     assert len(list((places.database.parent / "backups").iterdir())) == 1
     assert _shared(places).read_text(encoding="utf-8") == SHARED
     assert _own(places).read_text(encoding="utf-8") == OWN
@@ -1204,7 +1204,7 @@ def test_rename_group_initializes_missing_categories_yaml_and_rolls_back_on_erro
     ).fetchone()
 
     monkeypatch.undo()
-    assert settings.rename_group(conn, places, name="Home", to="Housing", now=NOW) == 4
+    assert settings.rename_group(conn, places, name="Home", to="Housing", now=NOW) == 7
     assert places.categories_file.exists()
     assert categories.Extra("Rent", "expenses", "Housing") in categories.load(
         places.categories_file
@@ -1912,9 +1912,9 @@ def test_reapply_edit_rule_handles_fallbacks_transfers_paired_and_protected(
     assert state["WIRE OWN"] == (categories.GIFTS, "expense", None, False)
     assert state["CLARA WIRE"] == (categories.GIFTS, "expense", "Clara", False)
 
-    # Edit a rule that previously assigned `investments`: allowed to re-categorize rows it assigned!
+    # Edit a rule that previously assigned `securities`: allowed to re-categorize rows it assigned!
     _shared(places).write_text(
-        "rules:\n  - {match: 'WIRE OWN', category: Investments}\n", encoding="utf-8"
+        "rules:\n  - {match: 'WIRE OWN', category: Securities}\n", encoding="utf-8"
     )
     inv_id = store.leaf_categories(conn)["expenses", categories.INVESTMENTS]
     wire_id = conn.execute("SELECT id FROM transactions WHERE description = 'WIRE OWN'").fetchone()[

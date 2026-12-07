@@ -769,6 +769,22 @@ def test_categories_edit_and_add_new_group_endpoints(site: Site) -> None:
 def test_categories_group_rename_merge_and_system_groups_endpoints(site: Site) -> None:
     listed = site.client.get("/api/settings/categories").json()
     assert listed["system_groups"] == ["Banking", "Investments"]
+    by_parent: dict[str | None, list[str]] = {}
+    for entry in listed["categories"]:
+        by_parent.setdefault(entry["parent"], []).append(entry["name"])
+    assert by_parent["Banking"] == ["Fees"]
+    assert by_parent["Investments"] == [
+        "Securities",
+        "Dividends",
+        "Interest",
+        "Trading",
+        "Withholding tax",
+    ]
+    assert "Fees" not in by_parent[None]
+    assert "Trading" not in by_parent[None]
+    assert "Securities" not in by_parent[None]
+    assert "Dividends" not in by_parent[None]
+    assert "Interest" not in by_parent[None]
 
     # Rename an editable expense group; Cash Flow and Transactions immediately reflect it.
     renamed = _post(site, "categories/groups/rename", {"name": "Food", "to": "Groceries & food"})

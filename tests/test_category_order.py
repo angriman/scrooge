@@ -60,8 +60,8 @@ def test_cash_flow_lines_follow_the_taxonomy(conn: sqlite3.Connection) -> None:
         ("income", categories.STOCK_VESTING),
         ("income", categories.REFUNDS),
         ("income", categories.GIFTS_RECEIVED),
-        ("investing", categories.TRADING),
         ("investing", categories.INVESTMENTS),
+        ("investing", categories.TRADING),
         ("expenses", categories.GROUP_HOME),
         ("expenses", categories.GROUP_FOOD),
         ("expenses", categories.GROUP_DINING),
@@ -130,7 +130,7 @@ def test_transaction_totals_by_category_tie_in_the_taxonomy_order(
         categories.GROUP_HOME,
         categories.GROUP_FOOD,
         categories.GROUP_DINING,
-        categories.INVESTMENTS,  # what was traded and bought, both under it
+        categories.GROUP_INVESTMENTS,  # what was traded and bought, both under it
         categories.REFUNDS,
         categories.GIFTS_RECEIVED,
     ]
@@ -149,8 +149,8 @@ def test_staged_and_committed_totals_follow_the_taxonomy(conn: sqlite3.Connectio
         categories.HOUSEHOLD,
         categories.GROCERIES,
         categories.EATING_OUT,
-        categories.TRADING,
         categories.INVESTMENTS,
+        categories.TRADING,
     ]
     incomes = [
         categories.SALARY,

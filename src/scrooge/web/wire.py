@@ -623,8 +623,7 @@ def _has_category_context(row: query.Row) -> bool:
     """Whether `row`'s category has spending or income history in `context.py`."""
     if row.category is None or row.kind in _NO_CATEGORY_CONTEXT or row.category_side == "transfer":
         return False
-    top = row.category_parent or row.category
-    return top != categories.GROUP_INVESTMENTS or row.category == categories.TRADING
+    return row.category != categories.INVESTMENTS
 
 
 def transaction_total(found: query.Sum) -> JSON:

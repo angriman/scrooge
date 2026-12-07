@@ -5,8 +5,8 @@ rules all name it so. People see its label, from a table per language (`LABELS`)
 language or a label written better is a change of that table, never of the stored data.
 
 A small set of built-in categories (`SYSTEM`) power investment, payout and cost tracking and
-stay fixed (`Banking: [Fees, Withholding tax]`, `Investments: [Trading, Investments]`, and
-income `Salary`, `RSU`, `Dividends`, `Interest`, `Trading`, `Fees`, `Investments`).
+stay fixed (`Banking: [Fees]`, `Investments: [Securities, Trading, Withholding tax]`, and
+income `Salary`, `RSU`, `Dividends`, `Interest`, `Trading`, `Fees`, `Securities`).
 Every other category starts from the default seed below and lives in `categories.yaml`, where each
 setup can add, rename, move, merge or remove expenses, income and transfers freely:
 
@@ -118,12 +118,12 @@ BARBER = "barber"
 # Leaves of both sides: what was paid and what came back.
 FEES = "fees"
 TRADING = "trading"  # what trading won or lost
-INVESTMENTS = "investments"  # securities bought and sold: principal, never income or spending
+INVESTMENTS = "securities"  # securities bought and sold: principal, never income or spending
 
 # Top-level categories named like their leaf (and legacy aliases).
 GROUP_EATING_OUT = EATING_OUT
 GROUP_GIFTS = GIFTS
-GROUP_INVESTMENTS = INVESTMENTS  # of the leaves INVESTMENTS and TRADING
+GROUP_INVESTMENTS = "investments"  # of the leaves Securities, Trading and Withholding tax
 
 # The leaves of the income, besides those of both sides.
 SALARY = "salary"
@@ -153,7 +153,7 @@ def buy(currency: str) -> str:
 
 
 EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
-    GROUP_HOME: (RENT, UTILITIES, HOUSEHOLD, CLEANING),
+    GROUP_HOME: (RENT, UTILITIES, HOUSEHOLD, CLEANING, INSURANCE, TAXES, PAPERWORK),
     GROUP_FOOD: (GROCERIES,),
     GROUP_DINING: (EATING_OUT, TAKEOUT_DELIVERY),
     GROUP_CAR: (CAR, CAR_INSURANCE, PARKING, FUEL),
@@ -165,9 +165,8 @@ EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
     GROUP_SUBSCRIPTIONS_PHONE: (PHONE, DIGITAL_SUBSCRIPTIONS),
     GROUP_EDUCATION: (LANGUAGE_LESSONS, BOOKS),
     GROUP_GIFTS: (GIFTS, DONATIONS),
-    GROUP_TAXES_INSURANCE: (INSURANCE, TAXES, PAPERWORK),
-    GROUP_BANKING: (FEES, WITHHOLDING_TAX),
-    GROUP_INVESTMENTS: (TRADING, INVESTMENTS),
+    GROUP_BANKING: (FEES,),
+    GROUP_INVESTMENTS: (INVESTMENTS, TRADING, WITHHOLDING_TAX),
     UNSORTED: (UNSORTED,),
 }
 # Retired default keys kept in `LABELS_EN` / `LABELS_IT` so existing databases and
@@ -178,6 +177,7 @@ LEGACY_KEYS: frozenset[str] = frozenset(
         GROUP_CLOTHING,
         GROUP_TRAVEL_LEISURE,
         GROUP_TAXES,
+        GROUP_TAXES_INSURANCE,
         TRAINS,
         LOCAL_TRANSPORT,
         SIM,
@@ -267,7 +267,8 @@ LABELS_EN: dict[str, str] = {
     FEES: "Fees",
     INTEREST_CHARGED: "Interest charged",
     TRADING: "Trading",
-    INVESTMENTS: "Investments",
+    GROUP_INVESTMENTS: "Investments",
+    INVESTMENTS: "Securities",
     SALARY: "Salary",
     STOCK_VESTING: "RSU",
     DIVIDENDS: "Dividends",
@@ -298,7 +299,7 @@ LABELS_IT: dict[str, str] = {
     GROUP_SUBSCRIPTIONS_PHONE: "Abbonamenti e telefonia",
     GROUP_EDUCATION: "Formazione",
     GROUP_TAXES_INSURANCE: "Tasse e assicurazioni",
-    GROUP_BANKING: "Banca e broker",
+    GROUP_BANKING: "Banca",
     GROUP_PHONE: "Telefonia",
     GROUP_SUBSCRIPTIONS: "Abbonamenti",
     GROUP_PERSONAL_CARE: "Cura personale",
@@ -344,7 +345,8 @@ LABELS_IT: dict[str, str] = {
     FEES: "Commissioni",
     INTEREST_CHARGED: "Interessi passivi",
     TRADING: "Trading",
-    INVESTMENTS: "Investimenti",
+    GROUP_INVESTMENTS: "Investimenti",
+    INVESTMENTS: "Titoli",
     SALARY: "Stipendio",
     STOCK_VESTING: "RSU",
     DIVIDENDS: "Dividendi",
@@ -365,6 +367,7 @@ LANGUAGE = "en"  # what the pages and the terminal show
 _LEGACY_LABELS: dict[str, str] = {
     "RSU / Stock vesting": STOCK_VESTING,
     "Vesting RSU / azioni": STOCK_VESTING,
+    "Banca e broker": GROUP_BANKING,
 }
 # The key of every label a file may name a built-in category by. The Italian ones can go
 # once `scrooge migrate-files` has been out for a release or two: then only the English.
@@ -439,8 +442,8 @@ class Labels:
 # present and non-editable. Every other category in the default taxonomy below is a seed that
 # each setup can edit, move, merge or remove in `categories.yaml`.
 SYSTEM_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
-    GROUP_BANKING: (FEES, WITHHOLDING_TAX),
-    GROUP_INVESTMENTS: (TRADING, INVESTMENTS),
+    GROUP_BANKING: (FEES,),
+    GROUP_INVESTMENTS: (INVESTMENTS, TRADING, WITHHOLDING_TAX),
 }
 SYSTEM_INCOME_LEAVES: tuple[str, ...] = (
     SALARY,
@@ -451,6 +454,12 @@ SYSTEM_INCOME_LEAVES: tuple[str, ...] = (
     FEES,
     INVESTMENTS,
 )
+# Income leaves shown under the Investments group in Settings and the Transactions filter
+# (their DB side stays 'income' so cash flow, payouts, and merge rules stay intact).
+INVESTMENT_INCOME_LEAVES: tuple[str, ...] = (DIVIDENDS, INTEREST)
+# System leaves stored on both 'expenses' and 'income' sides so negative/positive rows keep
+# a matching-side category_id; shown once in Settings and the Transactions filter.
+DUAL_SIDE_SYSTEM_LEAVES: frozenset[str] = frozenset({FEES, TRADING, INVESTMENTS})
 SYSTEM_GROUPS: frozenset[str] = frozenset(SYSTEM_EXPENSE_GROUPS)
 SYSTEM: frozenset[str] = frozenset(
     [
