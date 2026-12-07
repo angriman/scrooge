@@ -102,6 +102,16 @@ export function shortMonthOf(date: Date, language: Language = getLanguage()): st
 	return MONTHS[language][date.getMonth()];
 }
 
+/** `Sep`, of a 1-based calendar month (`1..12`). */
+export function shortMonth(monthNumber: number, language: Language = getLanguage()): string {
+	return MONTHS[language][monthNumber - 1] ?? String(monthNumber);
+}
+
+/** `September`, of a 1-based calendar month (`1..12`). */
+export function fullMonth(monthNumber: number, language: Language = getLanguage()): string {
+	return MONTH_NAMES[language][monthNumber - 1] ?? String(monthNumber);
+}
+
 /** `5 Nov`, of a local midnight such as a chart's tick. */
 export function dayOf(date: Date, language: Language = getLanguage()): string {
 	return `${date.getDate()} ${MONTHS[language][date.getMonth()]}`;

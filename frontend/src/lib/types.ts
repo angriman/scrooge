@@ -901,6 +901,80 @@ export interface CashFlow {
 	errors: string[];
 }
 
+export type CompareAlign = 'ytd' | 'full';
+
+export interface CompareMonthPoint {
+	/** 1..12 calendar month number. */
+	month: number;
+	income: Amount;
+	/** Net spent after paid back. */
+	spent: Amount;
+	saved: Amount;
+	cum_income: Amount;
+	cum_spent: Amount;
+	cum_saved: Amount;
+}
+
+export interface CompareYear {
+	year: number;
+	first: Day;
+	last: Day;
+	months: number;
+	partial: boolean;
+	totals: Saved;
+	paid_back: Amount;
+	/** Income totals by group (`Work`, `Investments`, `Other`). */
+	income_groups: Record<string, Amount>;
+	monthly: CompareMonthPoint[];
+}
+
+export interface CompareCell {
+	amount: Amount;
+	count: number;
+}
+
+export interface CompareIncomeSource {
+	group: string;
+	key: string;
+	name: string;
+	/** Per-year cell keyed by 4-digit year string. */
+	years: Record<string, CompareCell>;
+}
+
+export interface CompareSpendingLeaf {
+	key: string;
+	name: string;
+	years: Record<string, CompareCell>;
+}
+
+export interface CompareSpendingCategory {
+	key: string;
+	name: string;
+	years: Record<string, CompareCell>;
+	leaves: CompareSpendingLeaf[];
+}
+
+export interface CompareCutoff {
+	month: number;
+	day: number;
+}
+
+export interface CashFlowCompareReport {
+	currency: string;
+	align: CompareAlign;
+	default_align: CompareAlign;
+	through: Day | null;
+	cutoff: CompareCutoff | null;
+	years: CompareYear[];
+	income_sources: CompareIncomeSource[];
+	spending_categories: CompareSpendingCategory[];
+}
+
+export interface CashFlowCompareResponse {
+	compare: CashFlowCompareReport | null;
+	errors: string[];
+}
+
 /** What was paid, and withheld, over a range or in a month (src/scrooge/payouts.py `Paid`).
  * Tax withheld is negative, as stored. */
 export interface Payout {

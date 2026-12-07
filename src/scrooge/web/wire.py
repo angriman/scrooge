@@ -24,6 +24,7 @@ from scrooge import (
     benchmark,
     categories,
     classification,
+    compare,
     configfile,
     costs,
     debt,
@@ -964,6 +965,79 @@ def cashflow_report(shown: report.Report, label: categories.Labels) -> JSON:
         ],
         "through": day(kept.through),
         "paid_by": _paid_by(shown.paid_by, label),
+    }
+
+
+def _compare_cells(years: Mapping[int, compare.Cell]) -> dict[str, JSON]:
+    return {
+        str(year): {"amount": number(cell.amount), "count": cell.count}
+        for year, cell in years.items()
+    }
+
+
+def cashflow_compare(shown: compare.Compare, label: categories.Labels) -> JSON:
+    """Multi-year cash flow comparison: headline totals, monthly/cumulative pace, income
+    sources, and spending categories (with subcategories), with localized category labels."""
+    return {
+        "currency": shown.currency,
+        "align": shown.align,
+        "default_align": shown.default_align,
+        "through": day(shown.through),
+        "cutoff": None
+        if shown.cutoff is None
+        else {"month": shown.cutoff[0], "day": shown.cutoff[1]},
+        "years": [
+            {
+                "year": item.year,
+                "first": day(item.first),
+                "last": day(item.last),
+                "months": item.months,
+                "partial": item.partial,
+                "totals": _totals(item.totals),
+                "paid_back": number(item.paid_back),
+                "income_groups": {
+                    group: number(amount) for group, amount in item.income_groups.items()
+                },
+                "monthly": [
+                    {
+                        "month": pt.month,
+                        "income": number(pt.income),
+                        "spent": number(pt.spent),
+                        "saved": number(pt.saved),
+                        "cum_income": number(pt.cum_income),
+                        "cum_spent": number(pt.cum_spent),
+                        "cum_saved": number(pt.cum_saved),
+                    }
+                    for pt in item.monthly
+                ],
+            }
+            for item in shown.years
+        ],
+        "income_sources": [
+            {
+                "group": src.group,
+                "key": src.leaf,
+                "name": label(src.leaf),
+                "years": _compare_cells(src.years),
+            }
+            for src in shown.income_sources
+        ],
+        "spending_categories": [
+            {
+                "key": cat.top,
+                "name": label(cat.top),
+                "years": _compare_cells(cat.years),
+                "leaves": [
+                    {
+                        "key": leaf.leaf,
+                        "name": label(leaf.leaf),
+                        "years": _compare_cells(leaf.years),
+                    }
+                    for leaf in cat.leaves
+                ],
+            }
+            for cat in shown.spending_categories
+        ],
     }
 
 

@@ -1,9 +1,22 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import Info from '@lucide/svelte/icons/info';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { post } from '#lib/api.js';
+	import CompareChart from '#lib/cashflow/CompareChart.svelte';
+	import CompareControls from '#lib/cashflow/CompareControls.svelte';
+	import CompareMatrix from '#lib/cashflow/CompareMatrix.svelte';
+	import CompareSummary from '#lib/cashflow/CompareSummary.svelte';
+	import {
+		compareCsv,
+		compareYearContextLabel,
+		resolveCashflowView,
+		resolveFocusBaseline,
+		yearColorMap,
+		type CompareUnit
+	} from '#lib/cashflow/compare.js';
 	import Flow from '#lib/cashflow/Flow.svelte';
 	import { flowRangeSlug } from '#lib/cashflow/flowExport.js';
 	import Income from '#lib/cashflow/Income.svelte';
@@ -39,24 +52,54 @@
 
 	let { data }: PageProps = $props();
 
+	const view = $derived(resolveCashflowView(page.url.searchParams.get('view')));
+	const viewOptions = $derived([
+		{ value: 'overview' as const, label: t('cashflow.viewOverview') },
+		{ value: 'compare' as const, label: t('cashflow.viewCompare') }
+	]);
+	const pageTitle = $derived(
+		view === 'compare' ? t('cashflow.pageTitleCompare') : t('cashflow.pageTitle')
+	);
+
 	const flow = $derived(data.flow);
-	const report = $derived(flow.report);
+	const report = $derived(flow?.report ?? null);
+	const compareData = $derived(data.compare);
+	const compareReport = $derived(compareData?.compare ?? null);
 	const colors = $derived(partColors(report?.parts ?? []));
 	const owner = $derived(page.url.searchParams.get('owner'));
 	const detailCurrency = $derived(
-		report?.currency ?? here().searchParams.get('currency') ?? data.session.currency
+		(view === 'compare' ? compareReport?.currency : report?.currency) ??
+			here().searchParams.get('currency') ??
+			data.session.currency
 	);
-	const recurrences = $derived(merchantRecurrences(data.recurring));
+	const recurrences = $derived(data.recurring ? merchantRecurrences(data.recurring) : new Map());
+
+	// Compare view controls state: Totals | Per month and Focus vs Baseline year pair.
+	let compareUnit = $state<CompareUnit>('total');
+	let chosenFocus = $state<number | null>(null);
+	let chosenBaseline = $state<number | null>(null);
+
+	const compareYearNumbers = $derived(compareReport?.years.map((y) => y.year) ?? []);
+	const comparePair = $derived(
+		resolveFocusBaseline(compareYearNumbers, chosenFocus, chosenBaseline)
+	);
+	const compareYearColors = $derived(
+		yearColorMap(compareYearNumbers, comparePair.focus, comparePair.baseline)
+	);
 
 	// SidePanel state for category and merchant details, backed by URL query param `detail`.
 	const rawDetail = $derived(detailOf(here(), 'detail'));
 	const detail = $derived(parseDetail(rawDetail));
 	let detailSide = $state<DetailSide | null>(null);
+	let detailYear = $state<number | null>(null);
 	let lastDetailTrigger = $state<HTMLElement | SVGElement | null>(null);
 	let resolvedDetailName = $state<string | null>(null);
 
 	$effect.pre(() => {
-		if (!detail) detailSide = null;
+		if (!detail) {
+			detailSide = null;
+			detailYear = null;
+		}
 	});
 
 	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
@@ -72,6 +115,20 @@
 		detail?.kind === 'category' && detailSide !== 'income' ? activeDetailName : null
 	);
 	const selectedMerchant = $derived(detail?.kind === 'merchant' ? activeDetailName : null);
+
+	const activeCompareYear = $derived.by(() => {
+		if (!compareReport?.years.length) return null;
+		const wanted = detailYear ?? comparePair.focus;
+		return (
+			compareReport.years.find((y) => y.year === wanted) ??
+			compareReport.years[compareReport.years.length - 1]
+		);
+	});
+	const selectedCompareCell = $derived(
+		detail?.kind === 'category' && activeDetailName && activeCompareYear
+			? { name: activeDetailName, year: activeCompareYear.year, side: detailSide }
+			: null
+	);
 
 	function openDetail(
 		kind: DetailKind,
@@ -92,15 +149,36 @@
 		void setDetail('detail', encoded);
 	}
 
+	function openCompareDetail(
+		kind: DetailKind,
+		name: string,
+		year: number,
+		side: DetailSide | null,
+		trigger?: HTMLElement | null
+	) {
+		if (trigger) lastDetailTrigger = trigger;
+		const encoded = formatDetail(kind, name);
+		const sameTarget =
+			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
+		if (sameTarget && detailSide === side && detailYear === year) {
+			detailSide = null;
+			detailYear = null;
+			void setDetail('detail', null);
+			return;
+		}
+		detailSide = side;
+		detailYear = year;
+		void setDetail('detail', encoded);
+	}
+
 	function closeDetail() {
 		detailSide = null;
+		detailYear = null;
 		void setDetail('detail', null);
 	}
 
-	// The range asked for: one offered, by its ends or by the period another page chose; none
-	// asked is the year to date.
-	const flowRanges = $derived(splitOfferedRanges(flow.ranges));
-	const chosen = $derived(presetOf(flow.ranges, page.url, 'ytd'));
+	// Overview range controls.
+	const chosen = $derived(flow ? presetOf(flow.ranges, page.url, 'ytd') : 'ytd');
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
 		{ value: 'quarter' as const, label: t('cashflow.byQuarter') },
@@ -111,21 +189,22 @@
 	const tableOpen = $derived(isTableOpen(here()));
 	let tableButton = $state<HTMLButtonElement | null>(null);
 
-	// The transactions behind a line: the same person, the same range, and the same currency
-	// for the months shown above them.
-	const transactions = (changes: Record<string, string>) => {
+	const transactions = (
+		changes: Record<string, string>,
+		bounds?: { first: string | null; last: string | null }
+	) => {
 		const query = new URLSearchParams();
 		for (const name of ['owner', 'currency']) {
 			const value = page.url.searchParams.get(name);
 			if (value) query.set(name, value);
 		}
-		if (flow.first) query.set('from', flow.first);
-		if (flow.last) query.set('to', flow.last);
+		const first = bounds ? bounds.first : (flow?.first ?? null);
+		const last = bounds ? bounds.last : (flow?.last ?? null);
+		if (first) query.set('from', first);
+		if (last) query.set('to', last);
 		for (const [name, value] of Object.entries(changes)) query.set(name, value);
 		return `${resolve('/transactions')}?${query}`;
 	};
-	// The transactions of a recurring payment: all of them, whenever they were, in the same
-	// currency, and of the same person unless the payment names its own.
 	const allTransactions = (changes: Record<string, string>) => {
 		const query = new URLSearchParams(changes);
 		for (const name of ['owner', 'currency']) {
@@ -143,16 +222,52 @@
 		await post('/api/recurring/restore', { id }, data.session.token);
 		await invalidate('api:recurring');
 	};
+
+	function exportCompareCsv() {
+		if (!compareReport) return;
+		const csv = compareCsv(compareReport, {
+			unit: compareUnit,
+			focusYear: comparePair.focus,
+			baselineYear: comparePair.baseline,
+			salaryMetrics: data.session.ui.cashflow_salary_metrics
+		});
+		const unitSlug = compareUnit === 'monthly' ? 'monthly' : 'total';
+		downloadCsv(
+			`cashflow-compare-${compareReport.align}-${unitSlug}-${compareReport.currency.toLowerCase()}.csv`,
+			csv
+		);
+	}
 </script>
 
 <svelte:head>
-	<title>{t('cashflow.pageTitle')}</title>
+	<title>{pageTitle}</title>
 </svelte:head>
 
 <h1 class="sr-only">{t('cashflow.title')}</h1>
 
-{#if flow.ranges.length}
-	<div class="mb-4 flex justify-end">
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+	<Segmented
+		label={t('cashflow.viewSwitcherAria')}
+		value={view}
+		options={viewOptions}
+		onchange={(next) =>
+			show(
+				here(),
+				next === 'overview'
+					? { view: null, align: null, detail: null }
+					: {
+							view: 'compare',
+							from: null,
+							to: null,
+							by: null,
+							range: null,
+							table: null,
+							detail: null
+						}
+			)}
+	/>
+	{#if view === 'overview' && flow && flow.ranges.length}
+		{@const flowRanges = splitOfferedRanges(flow.ranges)}
 		<RangePicker
 			label={t('overview.rangeAria')}
 			value={chosen}
@@ -160,172 +275,311 @@
 			years={flowRanges.years}
 			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
 		/>
-	</div>
-{/if}
-
-{#each flow.errors as error (error)}
-	<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
-{/each}
-
-{#if !report?.totals}
-	<EmptyState
-		level="h2"
-		heading={t('cashflow.emptyHeading')}
-		body={t('cashflow.emptyBody')}
-		importCta={!data.session.read_only}
-	/>
-{:else}
-	{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
-	{@const leadRange = leadRangeLabel(chosen || null, flow.first, flow.last, report.through)}
-	<Lead
-		totals={report.totals}
-		yearBefore={report.year_before}
-		currency={report.currency}
-		range={leadRange}
-		first={flow.first}
-		last={flow.last}
-		through={report.through}
-		paidBack={report.paid_back}
-		salaryMetrics={data.session.ui.cashflow_salary_metrics}
-	/>
-
-	<Flow
-		{report}
-		{colors}
-		rangeSlug={flowRangeSlug(chosen || null, flow.first, flow.last)}
-		selected={selectedFlowCategory}
-		onselect={(category, side, trigger) => openDetail('category', category, trigger, side)}
-		class="mt-6"
-	/>
-
-	<Panel class="mt-6" title={t('cashflow.viewTime')}>
-		{#snippet actions()}
-			<Segmented
-				label={t('cashflow.eachColumnAria')}
-				value={by}
-				options={byOptions}
-				onchange={(value) => show(here(), { by: value === 'month' ? null : value })}
-			/>
-			<TableButton
-				bind:ref={tableButton}
-				label={t('cashflow.openTableAria')}
-				open={tableOpen}
-				onclick={() => void setTableOpen(!tableOpen)}
-			/>
-		{/snippet}
-		<OverTime
-			periods={report.periods}
-			{colors}
-			currency={report.currency}
-			salaryMetrics={data.session.ui.cashflow_salary_metrics}
+	{:else if view === 'compare' && compareReport && compareReport.years.length > 0}
+		<CompareControls
+			report={compareReport}
+			unit={compareUnit}
+			focusYear={comparePair.focus}
+			baselineYear={comparePair.baseline}
+			onalign={(next) =>
+				show(here(), {
+					align: next === compareReport.default_align ? null : next,
+					detail: null
+				})}
+			onunit={(next) => (compareUnit = next)}
+			onpair={(nextFocus, nextBaseline) => {
+				chosenFocus = nextFocus;
+				chosenBaseline = nextBaseline;
+			}}
 		/>
-	</Panel>
-
-	<TableDialog
-		open={tableOpen}
-		title={t('cashflow.tableDialogTitle')}
-		description={t('cashflow.tableDialogMeta', {
-			currency: report.currency,
-			by: byLabel,
-			range: rangeText
-		})}
-		onclose={() => void setTableOpen(false)}
-		returnFocus={() => tableButton}
-		canDownload={report.periods.length > 0}
-		ondownload={() => {
-			const span = flow.first && flow.last ? `${flow.first}-to-${flow.last}` : chosen || 'range';
-			downloadCsv(
-				`cashflow-${by}-${span}-${report.currency.toLowerCase()}.csv`,
-				cashflowCsv(report.periods, report.totals!, report.currency, {
-					first: flow.first,
-					last: flow.last
-				})
-			);
-		}}
-	>
-		<Table
-			periods={report.periods}
-			totals={report.totals}
-			currency={report.currency}
-			salaryMetrics={data.session.ui.cashflow_salary_metrics}
-		/>
-	</TableDialog>
-
-	<div class="mt-6">
-		<Income
-			{report}
-			selected={selectedIncome}
-			onselect={(name, trigger) => openDetail('category', name, trigger, 'income')}
-		/>
-	</div>
-
-	<div class="mt-6">
-		<Spending
-			{report}
-			{colors}
-			{recurrences}
-			selectedCategory={selectedSpendingCategory}
-			{selectedMerchant}
-			onselectCategory={(name, trigger) => openDetail('category', name, trigger, 'expenses')}
-			onselectMerchant={(name, trigger) => openDetail('merchant', name, trigger, 'expenses')}
-		/>
-	</div>
-
-	{@const showRecurring = anyRecurring(data.recurring, data.session.read_only)}
-	{@const showWhoPaid = Boolean(report.paid_by)}
-	{#if showRecurring || showWhoPaid}
-		<div
-			class={cn('mt-6 grid grid-cols-1 gap-6', showRecurring && showWhoPaid && 'lg:grid-cols-2')}
-		>
-			{#if showRecurring}
-				<Recurring
-					recurring={data.recurring}
-					transactions={allTransactions}
-					people={data.session.people}
-					showOwner={data.session.people.length > 1 && !owner}
-					readOnly={data.session.read_only}
-					compact={showWhoPaid}
-					ondismiss={dismissRecurring}
-					onrestore={restoreRecurring}
-				/>
-			{/if}
-
-			{#if report.paid_by}
-				<WhoPaid paidBy={report.paid_by} currency={report.currency} people={data.session.people} />
-			{/if}
-		</div>
 	{/if}
+</div>
 
-	<ContextPanel
-		raw={rawDetail}
-		{owner}
-		people={data.session.people.length > 1 && !owner}
-		currency={detailCurrency}
-		language={data.session.language}
-		side={detailSide}
-		from={flow.first}
-		to={flow.last}
-		rangeLabel={leadRange}
-		bind:resolvedName={resolvedDetailName}
-		actionHref={(kind, name, ctx) => {
-			const changes: Record<string, string> =
-				kind === 'category' ? { category: name } : { merchant: name };
-			if (ctx) {
-				if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
-				else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
-			}
-			return transactions(changes);
-		}}
-		actionLabel={(kind) =>
-			t(
-				kind === 'category'
-					? 'cashflow.viewCategoryTransactions'
-					: 'cashflow.viewMerchantTransactions'
-			)}
-		actionIcon="link"
-		returnFocus={() => lastDetailTrigger}
-		onclose={closeDetail}
-		onmerchant={(name, side) => openDetail('merchant', name, null, side)}
-		oncategory={(name, side) => openDetail('category', name, null, side)}
-	/>
+{#if view === 'compare'}
+	{#each compareData?.errors ?? [] as error (error)}
+		<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
+	{/each}
+
+	{#if !compareReport || compareReport.years.length === 0}
+		{#if !(compareData?.errors.length ?? 0)}
+			<EmptyState
+				level="h2"
+				heading={t('cashflow.emptyHeading')}
+				body={t('cashflow.emptyBody')}
+				importCta={!data.session.read_only}
+			/>
+		{/if}
+	{:else}
+		{#if compareReport.years.length === 1}
+			<Notice tone="waiting" icon={Info} role="status" class="mb-4">
+				{t('cashflow.compareSingleYearNotice', { year: compareReport.years[0].year })}
+			</Notice>
+		{/if}
+
+		<CompareSummary
+			report={compareReport}
+			unit={compareUnit}
+			focusYear={comparePair.focus}
+			baselineYear={comparePair.baseline}
+			yearColors={compareYearColors}
+			salaryMetrics={data.session.ui.cashflow_salary_metrics}
+			onexport={exportCompareCsv}
+		/>
+
+		<CompareChart
+			report={compareReport}
+			focusYear={comparePair.focus}
+			baselineYear={comparePair.baseline}
+			yearColors={compareYearColors}
+			class="mt-6"
+		/>
+
+		<CompareMatrix
+			side="income"
+			report={compareReport}
+			unit={compareUnit}
+			focusYear={comparePair.focus}
+			baselineYear={comparePair.baseline}
+			yearColors={compareYearColors}
+			selected={selectedCompareCell}
+			onselect={(name, year, side, trigger) =>
+				openCompareDetail('category', name, year, side, trigger)}
+			class="mt-6"
+		/>
+
+		<CompareMatrix
+			side="expenses"
+			report={compareReport}
+			unit={compareUnit}
+			focusYear={comparePair.focus}
+			baselineYear={comparePair.baseline}
+			yearColors={compareYearColors}
+			selected={selectedCompareCell}
+			onselect={(name, year, side, trigger) =>
+				openCompareDetail('category', name, year, side, trigger)}
+			class="mt-6"
+		/>
+
+		<ContextPanel
+			raw={rawDetail}
+			{owner}
+			people={data.session.people.length > 1 && !owner}
+			currency={detailCurrency}
+			language={data.session.language}
+			side={detailSide}
+			from={activeCompareYear?.first ?? null}
+			to={activeCompareYear?.last ?? null}
+			rangeLabel={activeCompareYear
+				? compareYearContextLabel(activeCompareYear, compareReport.cutoff)
+				: null}
+			bind:resolvedName={resolvedDetailName}
+			actionHref={(kind, name, ctx) => {
+				const changes: Record<string, string> =
+					kind === 'category' ? { category: name } : { merchant: name };
+				if (ctx) {
+					if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
+					else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
+				}
+				return transactions(changes, {
+					first: activeCompareYear?.first ?? null,
+					last: activeCompareYear?.last ?? null
+				});
+			}}
+			actionLabel={(kind) =>
+				t(
+					kind === 'category'
+						? 'cashflow.viewCategoryTransactions'
+						: 'cashflow.viewMerchantTransactions'
+				)}
+			actionIcon="link"
+			returnFocus={() => lastDetailTrigger}
+			onclose={closeDetail}
+			onmerchant={(name, side) => {
+				if (activeCompareYear) {
+					openCompareDetail('merchant', name, activeCompareYear.year, side);
+				}
+			}}
+			oncategory={(name, side) => {
+				if (activeCompareYear) {
+					openCompareDetail('category', name, activeCompareYear.year, side);
+				}
+			}}
+		/>
+	{/if}
+{:else if flow}
+	{#each flow.errors as error (error)}
+		<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
+	{/each}
+
+	{#if !report?.totals}
+		<EmptyState
+			level="h2"
+			heading={t('cashflow.emptyHeading')}
+			body={t('cashflow.emptyBody')}
+			importCta={!data.session.read_only}
+		/>
+	{:else}
+		{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
+		{@const leadRange = leadRangeLabel(chosen || null, flow.first, flow.last, report.through)}
+		<Lead
+			totals={report.totals}
+			yearBefore={report.year_before}
+			currency={report.currency}
+			range={leadRange}
+			first={flow.first}
+			last={flow.last}
+			through={report.through}
+			paidBack={report.paid_back}
+			salaryMetrics={data.session.ui.cashflow_salary_metrics}
+		/>
+
+		<Flow
+			{report}
+			{colors}
+			rangeSlug={flowRangeSlug(chosen || null, flow.first, flow.last)}
+			selected={selectedFlowCategory}
+			onselect={(category, side, trigger) => openDetail('category', category, trigger, side)}
+			class="mt-6"
+		/>
+
+		<Panel class="mt-6" title={t('cashflow.viewTime')}>
+			{#snippet actions()}
+				<Segmented
+					label={t('cashflow.eachColumnAria')}
+					value={by}
+					options={byOptions}
+					onchange={(value) => show(here(), { by: value === 'month' ? null : value })}
+				/>
+				<TableButton
+					bind:ref={tableButton}
+					label={t('cashflow.openTableAria')}
+					open={tableOpen}
+					onclick={() => void setTableOpen(!tableOpen)}
+				/>
+			{/snippet}
+			<OverTime
+				periods={report.periods}
+				{colors}
+				currency={report.currency}
+				salaryMetrics={data.session.ui.cashflow_salary_metrics}
+			/>
+		</Panel>
+
+		<TableDialog
+			open={tableOpen}
+			title={t('cashflow.tableDialogTitle')}
+			description={t('cashflow.tableDialogMeta', {
+				currency: report.currency,
+				by: byLabel,
+				range: rangeText
+			})}
+			onclose={() => void setTableOpen(false)}
+			returnFocus={() => tableButton}
+			canDownload={report.periods.length > 0}
+			ondownload={() => {
+				const span = flow.first && flow.last ? `${flow.first}-to-${flow.last}` : chosen || 'range';
+				downloadCsv(
+					`cashflow-${by}-${span}-${report.currency.toLowerCase()}.csv`,
+					cashflowCsv(report.periods, report.totals!, report.currency, {
+						first: flow.first,
+						last: flow.last
+					})
+				);
+			}}
+		>
+			<Table
+				periods={report.periods}
+				totals={report.totals}
+				currency={report.currency}
+				salaryMetrics={data.session.ui.cashflow_salary_metrics}
+			/>
+		</TableDialog>
+
+		<div class="mt-6">
+			<Income
+				{report}
+				selected={selectedIncome}
+				onselect={(name, trigger) => openDetail('category', name, trigger, 'income')}
+			/>
+		</div>
+
+		<div class="mt-6">
+			<Spending
+				{report}
+				{colors}
+				{recurrences}
+				selectedCategory={selectedSpendingCategory}
+				{selectedMerchant}
+				onselectCategory={(name, trigger) => openDetail('category', name, trigger, 'expenses')}
+				onselectMerchant={(name, trigger) => openDetail('merchant', name, trigger, 'expenses')}
+			/>
+		</div>
+
+		{#if data.recurring}
+			{@const showRecurring = anyRecurring(data.recurring, data.session.read_only)}
+			{@const showWhoPaid = Boolean(report.paid_by)}
+			{#if showRecurring || showWhoPaid}
+				<div
+					class={cn(
+						'mt-6 grid grid-cols-1 gap-6',
+						showRecurring && showWhoPaid && 'lg:grid-cols-2'
+					)}
+				>
+					{#if showRecurring}
+						<Recurring
+							recurring={data.recurring}
+							transactions={allTransactions}
+							people={data.session.people}
+							showOwner={data.session.people.length > 1 && !owner}
+							readOnly={data.session.read_only}
+							compact={showWhoPaid}
+							ondismiss={dismissRecurring}
+							onrestore={restoreRecurring}
+						/>
+					{/if}
+
+					{#if report.paid_by}
+						<WhoPaid
+							paidBy={report.paid_by}
+							currency={report.currency}
+							people={data.session.people}
+						/>
+					{/if}
+				</div>
+			{/if}
+		{/if}
+
+		<ContextPanel
+			raw={rawDetail}
+			{owner}
+			people={data.session.people.length > 1 && !owner}
+			currency={detailCurrency}
+			language={data.session.language}
+			side={detailSide}
+			from={flow.first}
+			to={flow.last}
+			rangeLabel={leadRange}
+			bind:resolvedName={resolvedDetailName}
+			actionHref={(kind, name, ctx) => {
+				const changes: Record<string, string> =
+					kind === 'category' ? { category: name } : { merchant: name };
+				if (ctx) {
+					if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
+					else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
+				}
+				return transactions(changes);
+			}}
+			actionLabel={(kind) =>
+				t(
+					kind === 'category'
+						? 'cashflow.viewCategoryTransactions'
+						: 'cashflow.viewMerchantTransactions'
+				)}
+			actionIcon="link"
+			returnFocus={() => lastDetailTrigger}
+			onclose={closeDetail}
+			onmerchant={(name, side) => openDetail('merchant', name, null, side)}
+			oncategory={(name, side) => openDetail('category', name, null, side)}
+		/>
+	{/if}
 {/if}

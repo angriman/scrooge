@@ -687,6 +687,46 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Cash Flow Compare view controls, summary, chart, matrix, and CSV copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('cashflow.viewOverview')).toBe('Overview');
+		expect(t('cashflow.viewCompare')).toBe('Compare');
+		expect(t('cashflow.pageTitleCompare')).toBe('Compare · Cash flow · scrooge');
+		expect(t('cashflow.compareAlignYtd')).toBe('Same period (YTD)');
+		expect(t('cashflow.compareAlignFull')).toBe('Full years');
+		expect(t('cashflow.compareUnitTotal')).toBe('Totals');
+		expect(t('cashflow.compareUnitMonthly')).toBe('Per month');
+		expect(t('cashflow.compareSpanYtd', { from: '1 Jan', to: '31 Jul' })).toBe(
+			'1 Jan – 31 Jul each year'
+		);
+		expect(t('cashflow.compareSingleYearNotice', { year: 2026 })).toContain('2026');
+		expect(t('cashflow.compareChartCumulative')).toBe('Cumulative');
+		expect(t('cashflow.compareChartMonthly')).toBe('Monthly');
+		expect(t('cashflow.compareSortIncrease')).toBe('Biggest increase');
+		expect(t('cashflow.compareSortDecrease')).toBe('Biggest decrease');
+		expect(t('cashflow.compareExportCsv')).toBe('Export CSV');
+
+		setLanguage('it');
+		expect(t('cashflow.viewOverview')).toBe('Panoramica');
+		expect(t('cashflow.viewCompare')).toBe('Confronto');
+		expect(t('cashflow.pageTitleCompare')).toBe('Confronto · Flussi di cassa · scrooge');
+		expect(t('cashflow.compareAlignYtd')).toBe('Stesso periodo');
+		expect(t('cashflow.compareAlignFull')).toBe('Anni interi');
+		expect(t('cashflow.compareUnitTotal')).toBe('Totali');
+		expect(t('cashflow.compareUnitMonthly')).toBe('Al mese');
+		expect(t('cashflow.compareSpanYtd', { from: '1 Gen', to: '31 Lug' })).toBe(
+			'1 Gen – 31 Lug di ogni anno'
+		);
+		expect(t('cashflow.compareSingleYearNotice', { year: 2026 })).toContain('2026');
+		expect(t('cashflow.compareChartCumulative')).toBe('Cumulato');
+		expect(t('cashflow.compareChartMonthly')).toBe('Mensile');
+		expect(t('cashflow.compareSortIncrease')).toBe('Maggior aumento');
+		expect(t('cashflow.compareSortDecrease')).toBe('Maggior calo');
+		expect(t('cashflow.compareExportCsv')).toBe('Esporta CSV');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
