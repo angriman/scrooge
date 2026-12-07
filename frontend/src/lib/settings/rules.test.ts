@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { Rule, RulesFile } from '#lib/types.js';
+import type { Headed, Rule, RulesFile } from '#lib/types.js';
 import {
+	DEFAULT_RULE_FILTERS,
 	LIVE_TEST_DEBOUNCE_MS,
 	addRuleTargets,
 	addedRulePayload,
@@ -17,15 +18,22 @@ import {
 	fileNote,
 	fileOwner,
 	fileTitle,
+	filterCategoryOptions,
+	filterRuleGroups,
 	isFlatSingleRules,
+	isRuleFilterActive,
 	matchesName,
+	matchesRuleFilter,
 	moveTargets,
 	moved,
 	movedTo,
 	patternRowMeta,
+	ruleCategoryOptions,
 	ruleKey,
 	ruleScope,
+	rulesMatchSummary,
 	testQuery,
+	totalRulesCount,
 	visibleRuleGroups
 } from './rules.js';
 
@@ -502,6 +510,195 @@ describe('appliedStatus', () => {
 			expect(appliedStatus(0)).toBeNull();
 			expect(appliedStatus(1)).toBe('Aggiornato 1 movimento.');
 			expect(appliedStatus(12)).toBe('Aggiornati 12 movimenti.');
+		} finally {
+			setLanguage('en');
+		}
+	});
+});
+
+describe('rule search and facet filtering helpers', () => {
+	const customRule = (file: RulesFile, position: number, overrides: Partial<Rule> = {}): Rule => ({
+		...rule(file, position),
+		...overrides
+	});
+
+	it('detects when any search or facet filter is active', () => {
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS })).toBe(false);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, query: '   \t ' })).toBe(false);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, query: 'cafe' })).toBe(true);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, category: 'Groceries' })).toBe(true);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, direction: 'out' })).toBe(true);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, direction: 'in' })).toBe(true);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, direction: 'both' })).toBe(true);
+		expect(isRuleFilterActive({ ...DEFAULT_RULE_FILTERS, file: shared.key })).toBe(true);
+	});
+
+	it('matches queries accent- and case-insensitively across match, category, and account without cross-field boundary false positives', () => {
+		const r = customRule(shared, 1, {
+			match: 'CAFÉ|ZÜRICH',
+			category: 'Eating out',
+			account: 'Revolut CHF',
+			direction: 'out'
+		});
+
+		expect(matchesRuleFilter(r, { ...DEFAULT_RULE_FILTERS, query: 'cafe zurich' })).toBe(true);
+		expect(matchesRuleFilter(r, { ...DEFAULT_RULE_FILTERS, query: 'EATING revolut' })).toBe(true);
+		expect(matchesRuleFilter(r, { ...DEFAULT_RULE_FILTERS, query: 'chf café' })).toBe(true);
+		expect(matchesRuleFilter(r, { ...DEFAULT_RULE_FILTERS, query: '   ' })).toBe(true);
+		expect(matchesRuleFilter(r, { ...DEFAULT_RULE_FILTERS, query: 'zurich migros' })).toBe(false);
+
+		// Cross-field boundary check: 'FOO' + 'BAR' must not match 'ooba'.
+		const boundary = customRule(shared, 2, { match: 'FOO', category: 'BAR', account: 'BAZ' });
+		expect(matchesRuleFilter(boundary, { ...DEFAULT_RULE_FILTERS, query: 'ooba' })).toBe(false);
+		expect(matchesRuleFilter(boundary, { ...DEFAULT_RULE_FILTERS, query: 'arbaz' })).toBe(false);
+		expect(matchesRuleFilter(boundary, { ...DEFAULT_RULE_FILTERS, query: 'foo bar baz' })).toBe(
+			true
+		);
+	});
+
+	it('distinguishes All, Money out, Money in, and Both directions and combines facets', () => {
+		const outRule = customRule(shared, 1, {
+			match: 'KONSUM',
+			category: 'Groceries',
+			direction: 'out'
+		});
+		const inRule = customRule(shared, 2, { match: 'ACME', category: 'Salary', direction: 'in' });
+		const bothRule = customRule(own, 1, {
+			match: 'TWINT',
+			category: 'Eating out',
+			direction: '',
+			account: 'Migros'
+		});
+
+		for (const candidate of [outRule, inRule, bothRule]) {
+			expect(matchesRuleFilter(candidate, { ...DEFAULT_RULE_FILTERS, direction: 'all' })).toBe(
+				true
+			);
+		}
+		expect(matchesRuleFilter(outRule, { ...DEFAULT_RULE_FILTERS, direction: 'out' })).toBe(true);
+		expect(matchesRuleFilter(inRule, { ...DEFAULT_RULE_FILTERS, direction: 'out' })).toBe(false);
+		expect(matchesRuleFilter(bothRule, { ...DEFAULT_RULE_FILTERS, direction: 'out' })).toBe(false);
+
+		expect(matchesRuleFilter(inRule, { ...DEFAULT_RULE_FILTERS, direction: 'in' })).toBe(true);
+		expect(matchesRuleFilter(bothRule, { ...DEFAULT_RULE_FILTERS, direction: 'in' })).toBe(false);
+
+		expect(matchesRuleFilter(bothRule, { ...DEFAULT_RULE_FILTERS, direction: 'both' })).toBe(true);
+		expect(matchesRuleFilter(outRule, { ...DEFAULT_RULE_FILTERS, direction: 'both' })).toBe(false);
+		expect(matchesRuleFilter(inRule, { ...DEFAULT_RULE_FILTERS, direction: 'both' })).toBe(false);
+
+		// Combined facets (file + category + direction + query)
+		expect(
+			matchesRuleFilter(bothRule, {
+				query: 'migros',
+				category: 'Eating out',
+				direction: 'both',
+				file: own.key
+			})
+		).toBe(true);
+		expect(
+			matchesRuleFilter(bothRule, {
+				query: 'migros',
+				category: 'Eating out',
+				direction: 'both',
+				file: shared.key
+			})
+		).toBe(false);
+	});
+
+	it('preserves empty personal groups when unfiltered and hides zero-match groups when filtering', () => {
+		const sharedRules = [
+			customRule(shared, 1, { match: 'KONSUM', category: 'Groceries', direction: 'out' }),
+			customRule(shared, 2, { match: 'ACME', category: 'Salary', direction: 'in' })
+		];
+		const lukasRules = [
+			customRule(own, 1, { match: 'KONSUM CITY', category: 'Groceries', direction: 'out' })
+		];
+		const multiGroups = visibleRuleGroups(
+			[own, anna, shared],
+			[...lukasRules, ...sharedRules],
+			false
+		);
+
+		// Unfiltered keeps Anna's empty personal section intact.
+		expect(filterRuleGroups(multiGroups, { ...DEFAULT_RULE_FILTERS })).toEqual(multiGroups);
+		expect(totalRulesCount(multiGroups)).toBe(3);
+
+		// Query filter omits Anna's empty section and non-matching rules.
+		const groceries = filterRuleGroups(multiGroups, {
+			...DEFAULT_RULE_FILTERS,
+			query: 'konsum'
+		});
+		expect(groceries).toEqual([
+			{ file: own, rules: [lukasRules[0]] },
+			{ file: shared, rules: [sharedRules[0]] }
+		]);
+		expect(totalRulesCount(groceries)).toBe(2);
+
+		// File filter isolates Lukas's file even if Anna is empty.
+		expect(filterRuleGroups(multiGroups, { ...DEFAULT_RULE_FILTERS, file: anna.key })).toEqual([]);
+		expect(filterRuleGroups(multiGroups, { ...DEFAULT_RULE_FILTERS, file: own.key })).toEqual([
+			{ file: own, rules: lukasRules }
+		]);
+
+		// Single-person flat and leftover personal setups filter cleanly.
+		const singleFlat = visibleRuleGroups([shared], sharedRules, true);
+		expect(filterRuleGroups(singleFlat, { ...DEFAULT_RULE_FILTERS, direction: 'in' })).toEqual([
+			{ file: shared, rules: [sharedRules[1]] }
+		]);
+
+		const singleLeftover = visibleRuleGroups([own, shared], [...lukasRules, ...sharedRules], true);
+		expect(
+			filterRuleGroups(singleLeftover, { ...DEFAULT_RULE_FILTERS, category: 'Salary' })
+		).toEqual([{ file: shared, rules: [sharedRules[1]] }]);
+	});
+
+	it('derives ruleCategoryOptions in taxonomy order, deduplicates dual-side leaves, and filters accent-insensitively', () => {
+		const leaves: Headed[] = [
+			{ heading: 'Food', side: 'expenses', names: ['Groceries', 'Eating out', 'Café & Bars'] },
+			{ heading: 'Other', side: 'expenses', names: ['Refunds'] },
+			{ heading: 'Income', side: 'income', names: ['Salary', 'Refunds'] }
+		];
+		const list = [
+			customRule(shared, 1, { category: 'Salary' }),
+			customRule(shared, 2, { category: 'Groceries' }),
+			customRule(shared, 3, { category: 'Groceries' }),
+			customRule(shared, 4, { category: 'Refunds' }),
+			customRule(shared, 5, { category: 'Café & Bars' }),
+			customRule(shared, 6, { category: 'Zebra custom' }),
+			customRule(shared, 7, { category: 'Alpha custom' })
+		];
+
+		const options = ruleCategoryOptions(list, leaves);
+		expect(options).toEqual([
+			{ name: 'Groceries', count: 2 },
+			{ name: 'Café & Bars', count: 1 },
+			{ name: 'Refunds', count: 1 },
+			{ name: 'Salary', count: 1 },
+			{ name: 'Alpha custom', count: 1 },
+			{ name: 'Zebra custom', count: 1 }
+		]);
+
+		expect(filterCategoryOptions(options, '')).toEqual(options);
+		expect(filterCategoryOptions(options, '   ')).toEqual(options);
+		expect(filterCategoryOptions(options, 'cafe')).toEqual([{ name: 'Café & Bars', count: 1 }]);
+		expect(filterCategoryOptions(options, 'bars cafe')).toEqual([
+			{ name: 'Café & Bars', count: 1 }
+		]);
+		expect(filterCategoryOptions(options, 'unknown')).toEqual([]);
+	});
+
+	it('formats localized rulesMatchSummary in English and Italian', () => {
+		expect(rulesMatchSummary(0, 1)).toBe('Showing 0 of 1 rule');
+		expect(rulesMatchSummary(1, 1)).toBe('Showing 1 of 1 rule');
+		expect(rulesMatchSummary(1, 84)).toBe('Showing 1 of 84 rules');
+		expect(rulesMatchSummary(12, 84)).toBe('Showing 12 of 84 rules');
+
+		setLanguage('it');
+		try {
+			expect(rulesMatchSummary(0, 1)).toBe('Regole visibili: 0 su 1');
+			expect(rulesMatchSummary(1, 1)).toBe('Regole visibili: 1 su 1');
+			expect(rulesMatchSummary(1, 84)).toBe('Regole visibili: 1 su 84');
+			expect(rulesMatchSummary(12, 84)).toBe('Regole visibili: 12 su 84');
 		} finally {
 			setLanguage('en');
 		}

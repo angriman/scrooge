@@ -779,6 +779,36 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Settings Rules search and filter bar copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.rulesSearchPlaceholder')).toBe('Search by pattern, category, or account…');
+		expect(t('settings.rulesDirectionAll')).toBe('All');
+		expect(t('settings.rulesDirectionOut')).toBe('Money out');
+		expect(t('settings.rulesDirectionIn')).toBe('Money in');
+		expect(t('settings.rulesDirectionBoth')).toBe('Both');
+		expect(t('settings.rulesFilterAllFiles')).toBe('All rule lists');
+		expect(t('settings.rulesShowingMany', { shown: 12, total: 84 })).toBe('Showing 12 of 84 rules');
+		expect(t('settings.rulesReorderDisabledHint')).toBe('Clear filters to change rule order.');
+		expect(t('settings.rulesNoMatches')).toBe('No rules match this filter.');
+
+		setLanguage('it');
+		expect(t('settings.rulesSearchPlaceholder')).toBe('Cerca per pattern, categoria o conto…');
+		expect(t('settings.rulesDirectionAll')).toBe('Tutte');
+		expect(t('settings.rulesDirectionOut')).toBe('In uscita');
+		expect(t('settings.rulesDirectionIn')).toBe('In entrata');
+		expect(t('settings.rulesDirectionBoth')).toBe('Entrambe');
+		expect(t('settings.rulesFilterAllFiles')).toBe('Tutti gli elenchi');
+		expect(t('settings.rulesShowingMany', { shown: 12, total: 84 })).toBe(
+			'Regole visibili: 12 su 84'
+		);
+		expect(t('settings.rulesReorderDisabledHint')).toBe(
+			'Azzera i filtri per cambiare l’ordine delle regole.'
+		);
+		expect(t('settings.rulesNoMatches')).toBe('Nessuna regola corrisponde a questo filtro.');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
