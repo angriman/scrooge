@@ -48,6 +48,9 @@ changed here, and a row waiting can be given one of its own, apart from its coun
 						onchange={(value) => (own[row.id] = value)}
 						{leaves}
 						placeholder={row.category ?? t('import.waitingForCategory')}
+						clearable={Boolean(own[row.id] || row.category)}
+						emptyHint={row.category ? t('import.defaultCategoryHint') : undefined}
+						selectEmptyOnUnset={Boolean(row.category)}
 						label={t('import.categoryOfRowOnDateAria', {
 							name: row.counterparty || row.description,
 							date: dayOfYear(row.date)

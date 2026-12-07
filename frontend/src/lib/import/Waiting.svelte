@@ -91,6 +91,7 @@ of them, and, where rules are kept, to the counterparty's rows of every import t
 						<CategorySelect
 							bind:value={choice.category}
 							{leaves}
+							clearable={Boolean(choice.category)}
 							label={t('import.categoryForAria', {
 								name: group.name || t('import.rowsWithoutDescriptionLower')
 							})}

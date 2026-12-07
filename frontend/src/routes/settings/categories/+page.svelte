@@ -301,6 +301,8 @@
 				label={t('settings.unmatchedLabel')}
 				placeholder={t('settings.unmatchedNoneOption')}
 				disabled={!listed.unmatched_editable}
+				clearable
+				selectEmptyOnUnset
 				onchange={(value) => void updateUnmatched(value)}
 			/>
 			{#if listed.unmatched_editable && listed.unmatched !== null}

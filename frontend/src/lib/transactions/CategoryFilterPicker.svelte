@@ -15,6 +15,7 @@ through items, Enter picks the highlighted item.
 	import type { Headed } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import {
+		EMPTY_CATEGORY_VALUE,
 		buildCategoryFilterGroups,
 		findActiveCategoryValue,
 		firstCategoryValue,
@@ -23,30 +24,58 @@ through items, Enter picks the highlighted item.
 	} from './categoryFilter.js';
 
 	interface Props {
-		/** The category the transactions are filtered to; empty when none. */
+		/** The active category; empty when none. */
 		current: string;
-		/** Grouped category choices as returned by `/api/transactions`. */
+		/** Grouped category choices as returned by `/api/transactions` or `/api/settings/*`. */
 		categories: Headed[];
+		/** Show subtle "Group"/"Gruppo" hints on multi-leaf expense parent rows (filter view). */
+		markParentGroups?: boolean;
+		/** Optional clear/reset row at the top of the Browse list that emits `''` when picked. */
+		emptyLabel?: string;
+		/** Optional muted trailing hint beside `emptyLabel` (e.g. `Default` / `Predefinita`). */
+		emptyHint?: string;
+		/** Mark `emptyLabel` as the active chosen row when `current` is empty. */
+		selectEmptyOnUnset?: boolean;
+		/** Bindable reference to the search `<input>` for parent popover focus management. */
+		inputRef?: HTMLInputElement | null;
 		onpick: (name: string) => void;
 	}
 
-	let { current, categories, onpick }: Props = $props();
+	let {
+		current,
+		categories,
+		markParentGroups = true,
+		emptyLabel,
+		emptyHint,
+		selectEmptyOnUnset = false,
+		inputRef = $bindable<HTMLInputElement | null>(null),
+		onpick
+	}: Props = $props();
 
 	let typed = $state('');
-	let searchInputRef = $state<HTMLInputElement | null>(null);
 	let listRef = $state<HTMLDivElement | null>(null);
 
 	const groups = $derived(
-		buildCategoryFilterGroups(categories, {
-			income: t('settings.sideIncome'),
-			transfer: t('settings.sideTransfer')
-		})
+		buildCategoryFilterGroups(
+			categories,
+			{
+				income: t('settings.sideIncome'),
+				transfer: t('settings.sideTransfer')
+			},
+			{ markParentGroups }
+		)
 	);
+	const hasEmptyOption = $derived(Boolean(emptyLabel));
+	const emptyActive = $derived(hasEmptyOption && selectEmptyOnUnset && !current.trim());
 	const trimmedQuery = $derived(typed.trim());
 	const isSearching = $derived(trimmedQuery.length > 0);
 	const hits = $derived(isSearching ? searchCategoryFilter(groups, trimmedQuery) : []);
-	const activeItemValue = $derived(findActiveCategoryValue(groups, current));
-	const firstItemValue = $derived(firstCategoryValue(groups));
+	const activeItemValue = $derived(
+		emptyActive ? EMPTY_CATEGORY_VALUE : findActiveCategoryValue(groups, current)
+	);
+	const firstItemValue = $derived(
+		hasEmptyOption ? EMPTY_CATEGORY_VALUE : firstCategoryValue(groups)
+	);
 
 	// Highlight the active category on open (or first item when none is active), and highlight the
 	// top match while typing so Enter picks immediately.
@@ -112,7 +141,7 @@ through items, Enter picks the highlighted item.
 
 	function clearSearch() {
 		typed = '';
-		focusIfFinePointer(searchInputRef);
+		focusIfFinePointer(inputRef);
 	}
 
 	const item =
@@ -132,7 +161,7 @@ through items, Enter picks the highlighted item.
 			aria-hidden="true"
 		/>
 		<Command.Input
-			bind:ref={searchInputRef}
+			bind:ref={inputRef}
 			bind:value={typed}
 			placeholder={t('transactions.pickerSearchPlaceholder')}
 			aria-label={t('transactions.pickerSearchAria')}
@@ -184,6 +213,29 @@ through items, Enter picks the highlighted item.
 					</Command.Item>
 				{/each}
 			{:else}
+				{#if hasEmptyOption}
+					<Command.Item
+						value={EMPTY_CATEGORY_VALUE}
+						onSelect={() => onpick('')}
+						class={cn(item, !emptyActive && 'text-ink-secondary')}
+					>
+						<span class="min-w-0 flex-1 truncate">{emptyLabel}</span>
+						{#if emptyHint || emptyActive}
+							<span class="flex shrink-0 items-center gap-1.5">
+								{#if emptyHint}
+									<span class="text-caption text-ink-muted">{emptyHint}</span>
+								{/if}
+								{#if emptyActive}
+									<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+									<span class="sr-only">{t('transactions.chosenSr')}</span>
+								{/if}
+							</span>
+						{/if}
+					</Command.Item>
+					{#if groups.length > 0}
+						<Command.Separator class="my-1 h-px bg-line" />
+					{/if}
+				{/if}
 				{#each groups as group, index (group.id)}
 					<Command.Group value={group.id}>
 						<Command.GroupHeading
