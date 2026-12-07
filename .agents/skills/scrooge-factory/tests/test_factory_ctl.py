@@ -854,5 +854,83 @@ class TestAutoMerge(unittest.TestCase):
             self.assertEqual(res["mode"], "github_auto")
 
 
+class TestUiSkillIntegration(unittest.TestCase):
+    def test_config_and_references_wire_ui_reviewer_and_scrooge_ui(self) -> None:
+        cfg = factory_ctl.load_config()
+        self.assertIn("ui_reviewer", cfg["stages"])
+        self.assertEqual(cfg["stages"]["ui_reviewer"]["engine"], "antigravity")
+        self.assertEqual(cfg["stages"]["ui_reviewer"]["model"], "pro")
+
+        skill_root = factory_ctl.SKILL_DIR
+        rubrics = (skill_root / "references" / "review-rubrics.md").read_text(encoding="utf-8")
+        tracks = (skill_root / "references" / "tracks.md").read_text(encoding="utf-8")
+        self.assertIn("ui_reviewer", rubrics)
+        self.assertIn(".agents/skills/scrooge-ui/SKILL.md", rubrics)
+        self.assertIn(".agents/skills/scrooge-ui/references/checklist.md", rubrics)
+        self.assertIn(".agents/skills/scrooge-ui/SKILL.md", tracks)
+
+    def test_detect_track_and_mini_plan_cover_ui_design_issues(self) -> None:
+        self.assertEqual(
+            factory_ctl.detect_track("Settings → System: add backup panel", "", ["enhancement"]),
+            "ui",
+        )
+        self.assertEqual(
+            factory_ctl.detect_track("Polish Alpine contrast in navbar", "", []),
+            "ui",
+        )
+        run_panel, _ = factory_ctl.should_run_mini_plan(
+            {"title": "Add backup panel in Settings", "body": "Short body."},
+            "ui",
+        )
+        self.assertTrue(run_panel)
+
+    def test_pick_free_port_and_capture_media_port_flag(self) -> None:
+        import socket
+
+        ephemeral = factory_ctl._pick_free_port(0)
+        self.assertGreater(ephemeral, 0)
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+            held.bind(("127.0.0.1", 0))
+            held.listen(1)
+            busy_port = int(held.getsockname()[1])
+            fallback = factory_ctl._pick_free_port(busy_port)
+            self.assertGreater(fallback, 0)
+            self.assertNotEqual(fallback, busy_port)
+
+        ns = factory_ctl.build_parser().parse_args(
+            ["capture-media", "--repo", ".", "--port", "0", "--no-upload"]
+        )
+        self.assertEqual(ns.port, 0)
+
+    def test_format_pr_body_includes_ui_reviewer_row(self) -> None:
+        body = factory_ctl.format_pr_body(
+            {"number": 467, "title": "Settings → System", "track": "ui"},
+            {
+                "status": "approved",
+                "summary": "Added Settings → System.",
+                "gates": {
+                    "verify_diff_ok": True,
+                    "make_check_ok": True,
+                    "web_check_ran": True,
+                    "web_check_ok": True,
+                },
+                "reviews": [
+                    {"reviewer": "spec", "verdict": "approve", "blocking_issues": []},
+                    {"reviewer": "invariants", "verdict": "approve", "blocking_issues": []},
+                    {"reviewer": "privacy", "verdict": "approve", "blocking_issues": []},
+                    {
+                        "reviewer": "ui",
+                        "verdict": "approve",
+                        "blocking_issues": [],
+                        "non_blocking_notes": ["Verified Night, Alpine, and 390px mobile"],
+                    },
+                ],
+            },
+            "<!-- scrooge-factory -->",
+        )
+        self.assertIn("| `ui` | `approve` | Verified Night, Alpine, and 390px mobile |", body)
+
+
 if __name__ == "__main__":
     unittest.main()

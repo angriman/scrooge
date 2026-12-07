@@ -286,6 +286,10 @@ async function main() {
 	const needsVideo = Boolean(plan.needs_video && actions.length > 0);
 	const screenshotCaption = plan.screenshot_caption || `Preview of ${route}`;
 	const videoCaption = plan.video_caption || `Interaction demo on ${route}`;
+	const theme = String(plan.theme || 'night').toLowerCase() === 'alpine' ? 'alpine' : 'night';
+	const themePref = theme === 'alpine' ? 'light' : 'dark';
+	const lang = String(plan.locale || 'en').toLowerCase().startsWith('it') ? 'it' : 'en';
+	const browserLocale = lang === 'it' ? 'it-IT' : 'en-US';
 
 	const { chromium } = loadPlaywright(args['tools-dir']);
 	const browser = await chromium.launch({ headless: true });
@@ -294,13 +298,28 @@ async function main() {
 	const files = [];
 	const measurements = [];
 
+	const applyContextPrefs = async (ctx) => {
+		await ctx.addInitScript((pref) => {
+			try {
+				localStorage.setItem('scrooge-theme', pref);
+			} catch {
+				// ignore storage errors on non-origin blank docs
+			}
+		}, themePref);
+		if (lang === 'it') {
+			await ctx.addCookies([{ name: 'scrooge_language', value: 'it', url: baseUrl }]);
+		}
+	};
+
 	try {
 		// 1. High-DPI static screenshot (+ optional DOM/bounding-box measurements per step)
 		const shotCtx = await browser.newContext({
 			viewport,
 			deviceScaleFactor: 2,
-			locale: 'en-US'
+			locale: browserLocale,
+			colorScheme: themePref
 		});
+		await applyContextPrefs(shotCtx);
 		const shotPage = await shotCtx.newPage();
 		shotPage.on('console', (msg) => {
 			if (msg.type() === 'error') consoleErrors.push(msg.text());
@@ -357,9 +376,11 @@ async function main() {
 				fs.mkdirSync(videoTmp, { recursive: true });
 				const vidCtx = await browser.newContext({
 					viewport,
-					locale: 'en-US',
+					locale: browserLocale,
+					colorScheme: themePref,
 					recordVideo: { dir: videoTmp, size: viewport }
 				});
+				await applyContextPrefs(vidCtx);
 				await vidCtx.addInitScript(CURSOR_INIT_SCRIPT);
 				const vidPage = await vidCtx.newPage();
 				await vidPage.goto(targetUrl, { waitUntil: 'networkidle', timeout: 20000 });

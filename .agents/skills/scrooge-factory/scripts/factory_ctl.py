@@ -14,6 +14,7 @@ import datetime as dt
 import json
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -128,7 +129,20 @@ def detect_track(title: str, body: str, labels: list[str]) -> str:
         "viewport",
         "sidebar",
         "header",
+        "navbar",
         "button",
+        "dialog",
+        "side panel",
+        "modal",
+        "popover",
+        "settings →",
+        "settings ->",
+        "scrooge-ui",
+        "web ui",
+        "alpine",
+        "night theme",
+        "light theme",
+        "dark mode",
         "localization",
         "en/it",
     )
@@ -170,9 +184,27 @@ def should_run_mini_plan(
         "side panel",
         "dialog",
     )
+    ui_design_keywords = (
+        "panel",
+        "card",
+        "settings",
+        "popover",
+        "notice",
+        "banner",
+        "picker",
+        "chart",
+        "table",
+        "modal",
+    )
     haystack = f"{issue.get('title', '')}\n{body}".lower()
-    if len(body) >= 900 or headings >= 2 or bullets >= 5 or any(k in haystack for k in arch_keywords):
-        return True, "multi-part or architectural issue specification"
+    if (
+        len(body) >= 900
+        or headings >= 2
+        or bullets >= 5
+        or any(k in haystack for k in arch_keywords)
+        or (track == "ui" and any(k in haystack for k in ui_design_keywords))
+    ):
+        return True, "multi-part, UI design, or architectural issue specification"
     return False, "small focused issue"
 
 
@@ -1012,6 +1044,21 @@ def _wait_for_http(url: str, timeout_sec: float = 20.0) -> None:
     raise FactoryError(f"Timed out waiting for local Scrooge server at {url}")
 
 
+def _pick_free_port(preferred: int = 0) -> int:
+    """Return `preferred` when available on 127.0.0.1, else an OS-assigned free ephemeral port."""
+    if preferred > 0:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", preferred))
+                return preferred
+            except OSError:
+                pass
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
 def capture_and_upload_media(
     *,
     repo_dir: Path,
@@ -1023,6 +1070,7 @@ def capture_and_upload_media(
     upload: bool = True,
     prefix: str = "after",
     extra_files: list[dict[str, Any]] | None = None,
+    port: int | None = None,
 ) -> dict[str, Any]:
     """Build synthetic make dev-db, serve locally, capture screenshot/GIF via Playwright, and upload."""
     spa_index = repo_dir / "src" / "scrooge" / "web" / "spa" / "index.html"
@@ -1036,7 +1084,8 @@ def capture_and_upload_media(
     # Strictly synthetic dev database (never real user data)
     run_cmd(["make", "dev-db"], cwd=repo_dir, timeout=180)
 
-    port = int(config.get("pr_media_port", 18766))
+    preferred_port = int(config.get("pr_media_port", 18766)) if port is None else int(port)
+    chosen_port = _pick_free_port(preferred_port)
     uv_bin = str(repo_dir / "uv") if (repo_dir / ".local" / "bin" / "uv").exists() else find_uv_executable(main_repo)
     serve_cmd = [
         uv_bin,
@@ -1050,7 +1099,7 @@ def capture_and_upload_media(
         "--instruments",
         "output/dev/instruments.yaml",
         "--port",
-        str(port),
+        str(chosen_port),
     ]
     out_dir.mkdir(parents=True, exist_ok=True)
     plan_file = out_dir / f"{prefix}_plan.json"
@@ -1066,13 +1115,13 @@ def capture_and_upload_media(
         text=True,
     )
     try:
-        _wait_for_http(f"http://127.0.0.1:{port}/app", timeout_sec=25.0)
+        _wait_for_http(f"http://127.0.0.1:{chosen_port}/app", timeout_sec=25.0)
         proc = run_cmd(
             [
                 "node",
                 str(capture_script),
                 "--url",
-                f"http://127.0.0.1:{port}",
+                f"http://127.0.0.1:{chosen_port}",
                 "--plan",
                 str(plan_file),
                 "--out-dir",
@@ -1971,6 +2020,7 @@ def cmd_capture_media(args: argparse.Namespace, config: dict[str, Any]) -> dict[
             config=config,
             upload=not args.no_upload,
             prefix=args.prefix,
+            port=args.port,
         )
         result["media"] = outcome["media"]
         result_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -1988,6 +2038,7 @@ def cmd_capture_media(args: argparse.Namespace, config: dict[str, Any]) -> dict[
         config=config,
         upload=not args.no_upload,
         prefix=args.prefix,
+        port=args.port,
     )
 
 
@@ -2596,6 +2647,7 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--plan", default=None)
     cm.add_argument("--out-dir", default=".")
     cm.add_argument("--prefix", default="after")
+    cm.add_argument("--port", type=int, default=None, help="Bind port (0 for OS-assigned ephemeral free port)")
     cm.add_argument("--no-upload", action="store_true")
 
     pubr = sub.add_parser("publish-respond", help="Push PR fix commits, post response comment, and schedule auto-merge")
