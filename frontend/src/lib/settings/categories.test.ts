@@ -54,6 +54,27 @@ describe('sections', () => {
 			['Between accounts', ['Own transfer', 'Revolut top-up']]
 		]);
 	});
+
+	it('groups income categories that declare a parent (e.g. Dividends/Interest under Investments) into that section', () => {
+		const grouped = [
+			category('Securities', 'expenses', 'Investments', { rows: 12 }),
+			category('Dividends', 'income', 'Investments', { rows: 4 }),
+			category('Interest', 'income', 'Investments', { rows: 2 }),
+			category('Withholding tax', 'expenses', 'Investments', { rows: 3 }),
+			category('Salary', 'income'),
+			category('Cashback', 'income', null, { built_in: false, rows: 1 })
+		];
+		expect(
+			sections(grouped).map((s) => [s.heading, s.isGroup, s.categories.map((c) => c.name)])
+		).toEqual([
+			['Investments', true, ['Securities', 'Dividends', 'Interest', 'Withholding tax']],
+			['Income', false, ['Salary', 'Cashback']]
+		]);
+		expect(mergeInto(grouped, grouped[5])).toEqual([
+			{ heading: 'Investments', names: ['Dividends', 'Interest'] },
+			{ heading: 'Income', names: ['Salary'] }
+		]);
+	});
 });
 
 describe('mergeInto', () => {

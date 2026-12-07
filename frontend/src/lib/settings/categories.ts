@@ -137,7 +137,7 @@ export function removeBlockReason(
 export function sections(listed: readonly ListedCategory[]): Section[] {
 	const found = new Map<string, Section>();
 	for (const category of listed) {
-		const isGroup = category.side === 'expenses' && category.parent !== null;
+		const isGroup = category.parent !== null;
 		const heading = isGroup ? category.parent! : t(SIDE_KEYS[category.side]);
 		const key = isGroup ? `group|${heading}` : `side|${category.side}`;
 		const existing = found.get(key);

@@ -149,8 +149,8 @@ def test_securities_and_trading_are_investing_not_income_or_expenses(
     august = cashflow.run(conn, first=date(2026, 8, 1), last=END)
     assert august.lines == (
         line("2026-08 CHF income", categories.INTEREST, 1, "80"),
-        line("2026-08 CHF investing", categories.TRADING, 1, "-35"),
         line("2026-08 CHF investing", categories.INVESTMENTS, 2, "0"),
+        line("2026-08 CHF investing", categories.TRADING, 1, "-35"),
     )
     (month,) = august.balances
     assert month == Balance("2026-08", "CHF", Decimal(80), Decimal(0), Decimal(-35))

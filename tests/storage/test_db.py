@@ -549,13 +549,26 @@ _PRE_0010_EXPENSE_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 
+# Historical pre-0010 labels/keys frozen for 0010 and 0011 migration tests.
+_PRE_0010_LABELS_IT = {
+    **categories.LABELS_IT,
+    categories.GROUP_BANKING: "Banca e broker",
+    categories.INVESTMENTS: "Investimenti",
+}
+_PRE_0010_LABELS_EN = {
+    **categories.LABELS_EN,
+    categories.INVESTMENTS: "Investments",
+}
+_PRE_0020_KEYS = {categories.INVESTMENTS: "investments"}
+
+
 def test_migration_0010_gives_the_taxonomy_its_english_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     conn = db.connect(":memory:")
     assert _migrate_up_to(conn, monkeypatch, 9) == list(range(1, 10))
     monkeypatch.undo()
-    italian, english = categories.LABELS_IT, categories.LABELS_EN
+    italian, english = _PRE_0010_LABELS_IT, _PRE_0010_LABELS_EN
     insert = "INSERT INTO categories (name, parent_id, side) VALUES (?, ?, ?)"
     expected: list[tuple[str, str, str | None]] = []
 
@@ -600,11 +613,11 @@ def _italian_taxonomy(conn: sqlite3.Connection) -> dict[str, int]:
     insert = "INSERT INTO categories (name, parent_id, side) VALUES (?, ?, ?)"
     ids: dict[str, int] = {}
     for group, leaves in _PRE_0010_EXPENSE_GROUPS.items():
-        top = conn.execute(insert, (categories.LABELS_IT[group], None, "uscite")).lastrowid
+        top = conn.execute(insert, (_PRE_0010_LABELS_IT[group], None, "uscite")).lastrowid
         assert top is not None
         ids[f"group:{group}"] = top
         for leaf in leaves:
-            row = conn.execute(insert, (categories.LABELS_IT[leaf], top, "uscite")).lastrowid
+            row = conn.execute(insert, (_PRE_0010_LABELS_IT[leaf], top, "uscite")).lastrowid
             assert row is not None
             ids[f"uscite:{leaf}"] = row
     pre_0017_income = tuple(
@@ -612,7 +625,7 @@ def _italian_taxonomy(conn: sqlite3.Connection) -> dict[str, int]:
     )
     for side, names in (("entrate", pre_0017_income), ("transfer", categories.TRANSFERS)):
         for name in names:
-            row = conn.execute(insert, (categories.LABELS_IT[name], None, side)).lastrowid
+            row = conn.execute(insert, (_PRE_0010_LABELS_IT[name], None, side)).lastrowid
             assert row is not None
             ids[f"{side}:{name}"] = row
     return ids
@@ -666,7 +679,8 @@ def test_migration_0011_gives_each_category_a_key_and_the_rows_their_keys(
     assert _migrate_up_to(conn, monkeypatch, 11) == list(range(7, 12))
     keys = {row["id"]: row["key"] for row in conn.execute("SELECT id, key FROM categories")}
     for name, number in ids.items():
-        assert keys[number] == name.partition(":")[2]  # every built-in one found where it is
+        expected_key = name.partition(":")[2]
+        assert keys[number] == _PRE_0020_KEYS.get(expected_key, expected_key)
     assert {name: keys[number] for name, number in mine.items()} == {
         "Spedizioni": "spedizioni",
         "Corriere espresso": "corriere_espresso",
@@ -1617,3 +1631,73 @@ def test_committed_row_changeable_rows_and_delete_override(conn: sqlite3.Connect
     store.set_override(conn, "c-exp", groceries, None, db.timestamp(NOW))
     assert store.delete_override(conn, "c-exp") is True
     assert store.delete_override(conn, "c-exp") is False
+
+
+def test_migration_0020_separates_securities_leaf_and_moves_withholding_tax(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Empty DB stays empty through migration 0020 so seed_categories populates cleanly.
+    empty = db.connect(":memory:")
+    assert _migrate_up_to(empty, monkeypatch, 20) == list(range(1, 21))
+    assert empty.execute("SELECT count(*) FROM categories").fetchone()[0] == 0
+    empty.close()
+    monkeypatch.undo()
+
+    # 2. Populated schema-19 DB upgrades cleanly: `investments` leaves become `securities`
+    #    (Securities), `withholding_tax` moves under `investments`, and rows/overrides follow.
+    conn = db.connect(":memory:")
+    assert _migrate_up_to(conn, monkeypatch, 19) == list(range(1, 20))
+    monkeypatch.undo()
+    conn.executescript(
+        """
+        INSERT INTO categories (id, key, name, parent_id, side, sort_order) VALUES
+            (1, 'banking', 'Banca e broker', NULL, 'expenses', 1),
+            (2, 'fees', 'Fees', 1, 'expenses', 2),
+            (3, 'withholding_tax', 'Withholding tax', 1, 'expenses', 3),
+            (4, 'investments', 'Investments', NULL, 'expenses', 4),
+            (5, 'trading', 'Trading', 4, 'expenses', 5),
+            (6, 'investments', 'Investments', 4, 'expenses', 6),
+            (7, 'investments', 'Investments', NULL, 'income', 7);
+        INSERT INTO owners (id, name) VALUES (1, 'Lukas');
+        INSERT INTO currencies (code, decimals) VALUES ('USD', 2);
+        INSERT INTO accounts (id, owner_id, name, kind, currency, source)
+            VALUES (1, 1, 'IBKR USD', 'broker_cash', 'USD', 'ibkr');
+        INSERT INTO transactions (id, account_id, date, booking_date, amount_nano, currency,
+            description, kind, category_id, category_source) VALUES
+            ('buy1', 1, '2026-08-01', '2026-08-01', -100000000000, 'USD',
+                'Buy 1 ACME', 'security_trade', 6, 'rule'),
+            ('sell1', 1, '2026-08-02', '2026-08-02', 110000000000, 'USD',
+                'Sell 1 ACME', 'security_trade', 7, 'rule'),
+            ('wht1', 1, '2026-08-03', '2026-08-03', -15000000000, 'USD',
+                'ACME Tax', 'tax', 3, 'rule');
+        INSERT INTO overrides (transaction_id, category_id, kind, created_at)
+            VALUES ('wht1', 3, NULL, '2026-08-03T10:00:00+00:00');
+        """
+    )
+
+    assert _migrate_up_to(conn, monkeypatch, 20) == [20]
+    cats = {
+        row["id"]: (row["key"], row["name"], row["parent_id"], row["side"])
+        for row in conn.execute("SELECT id, key, name, parent_id, side FROM categories")
+    }
+    assert cats[1] == ("banking", "Banking", None, "expenses")
+    assert cats[3] == ("withholding_tax", "Withholding tax", 4, "expenses")
+    assert cats[4] == ("investments", "Investments", None, "expenses")
+    assert cats[6] == ("securities", "Securities", 4, "expenses")
+    assert cats[7] == ("securities", "Securities", None, "income")
+
+    committed = {
+        row["id"]: (row["category_parent"], row["category"])
+        for row in conn.execute("SELECT id, category_parent, category FROM committed_transactions")
+    }
+    assert committed == {
+        "buy1": ("investments", "securities"),
+        "sell1": (None, "securities"),
+        "wht1": ("investments", "withholding_tax"),
+    }
+    # Re-seeding is a no-op for the migrated rows.
+    store.seed_categories(conn)
+    assert (
+        conn.execute("SELECT count(*) FROM categories WHERE key = 'securities'").fetchone()[0] == 2
+    )
+    conn.close()

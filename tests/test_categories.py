@@ -181,7 +181,9 @@ def test_review_adds_categories_on_the_side_the_money_went(tmp_path: Path) -> No
     review.ask_categories([replace(LENT, description="New")], rules, out, lambda _: "q")
     listed = out.getvalue()
     rows = [re.split(r" {2,}", line.strip()) for line in listed.splitlines()]
-    assert next(row for row in rows if row[0] == "Home")[-1] == f"{garden_num} Garden"
+    home_idx = next(i for i, row in enumerate(rows) if row[0] == "Home")
+    home_entries = [cell for row in rows[home_idx : home_idx + 2] for cell in row]
+    assert f"{garden_num} Garden" in home_entries
     assert rows[rows.index(["Income"]) - 1] == ["Prestiti", f"{prestiti_num} Prestiti"]
     assert f"   {prestiti_num} Prestiti\nTransfers\n" in listed  # the same number on both sides
     assert f"{wise_num} Wise top-up" in listed

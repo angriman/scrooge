@@ -28,9 +28,8 @@ from scrooge.storage.money import from_nano
 
 INCOME, EXPENSES, INVESTING = "income", "expenses", "investing"
 _SHOWN = (INCOME, INVESTING, EXPENSES)  # the order the sides are shown in
-# The top-level categories, on either side of the taxonomy, that are investing: an income
-# leaf is its own top-level category.
-_INVESTING = frozenset({categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING})
+# The leaves, on either side of the taxonomy, that are investing (security principal and trading).
+_INVESTING = frozenset({categories.INVESTMENTS, categories.TRADING})
 # Account kinds fed by a broker and the Banking leaves that count as investment costs on them
 # (matching `costs.py`): withholding tax is an investment cost regardless of account kind.
 _BROKERS = frozenset(query.ACCOUNTS["broker"])
@@ -131,7 +130,7 @@ class Counted:
 
     @property
     def investing(self) -> bool:
-        return self.top in _INVESTING
+        return self.leaf in _INVESTING
 
     @property
     def investment_cost(self) -> bool:

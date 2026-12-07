@@ -1693,6 +1693,32 @@ def _taxonomy(extras: Sequence[categories.Extra]) -> list[tuple[str, str, str | 
     ]
 
 
+def _listed_taxonomy(extras: Sequence[categories.Extra]) -> list[tuple[str, str, str | None, bool]]:
+    """Display order for Settings -> Categories: dual-side system leaves appear once (under their
+    expense group) and Dividends / Interest sit under Investments."""
+    tax = categories.taxonomy(extras)
+    inv_income = [
+        (name, "income", categories.GROUP_INVESTMENTS, True)
+        for name in categories.INVESTMENT_INCOME_LEAVES
+        if name in tax.income
+    ]
+    out: list[tuple[str, str, str | None, bool]] = []
+    for group, leaves in tax.expenses.items():
+        for leaf in leaves:
+            out.append((leaf, "expenses", group, leaf in categories.SYSTEM))
+            if group == categories.GROUP_INVESTMENTS and leaf == categories.INVESTMENTS:
+                out.extend(inv_income)
+    for name in tax.income:
+        if (
+            name in categories.DUAL_SIDE_SYSTEM_LEAVES
+            or name in categories.INVESTMENT_INCOME_LEAVES
+        ):
+            continue
+        out.append((name, "income", None, name in categories.SYSTEM))
+    out.extend((name, "transfer", None, False) for name in tax.transfer)
+    return out
+
+
 def listed_categories(
     conn: sqlite3.Connection,
     categories_file: Path | None,
@@ -1703,11 +1729,24 @@ def listed_categories(
     extras = _extras(categories_file)
     label = categories.Labels.of(extras, language=language)
     rows = Counter((r.category, r.category_parent) for r in query.run(conn, query.Filter()).rows)
+
+    def count(name: str, side: str, parent: str | None) -> int:
+        if name in categories.DUAL_SIDE_SYSTEM_LEAVES:
+            return rows[name, parent] + rows[name, None]
+        if side == "income":
+            return rows[name, None]
+        return rows[name, parent]
+
     return [
         ListedCategory(
-            name, label(name), side, parent and label(parent), built_in, rows[name, parent]
+            name,
+            label(name),
+            side,
+            parent and label(parent),
+            built_in,
+            count(name, side, parent),
         )
-        for name, side, parent, built_in in _taxonomy(extras)
+        for name, side, parent, built_in in _listed_taxonomy(extras)
     ]
 
 

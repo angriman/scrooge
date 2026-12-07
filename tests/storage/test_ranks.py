@@ -35,8 +35,8 @@ def test_the_taxonomy_ranks_as_categories_py_lists_it(conn: sqlite3.Connection) 
 def test_a_name_on_both_sides_is_ranked_on_the_side_asked_first(conn: sqlite3.Connection) -> None:
     store.seed_categories(conn)
     ranks = store.category_ranks(conn)
-    assert ranks.leaf(categories.TRADING, "expenses") < ranks.leaf(
-        categories.INVESTMENTS, "expenses"
+    assert ranks.leaf(categories.INVESTMENTS, "expenses") < ranks.leaf(
+        categories.TRADING, "expenses"
     )
     assert ranks.leaf(categories.TRADING, "income") < ranks.leaf(categories.INVESTMENTS, "income")
     assert ranks.leaf(categories.TRADING, "income") > ranks.leaf(categories.SALARY, "income")
@@ -74,11 +74,14 @@ def test_what_categories_yaml_adds_comes_after_the_taxonomy_it_joins(
     )
     ranks = store.category_ranks(conn)
     leaves = _leaves(ranks, "expenses")
-    assert leaves[:5] == [
+    assert leaves[:8] == [
         categories.RENT,
         categories.UTILITIES,
         categories.HOUSEHOLD,
         categories.CLEANING,
+        categories.INSURANCE,
+        categories.TAXES,
+        categories.PAPERWORK,
         "loans",
     ]
     health_start = leaves.index(categories.HEALTH_INSURANCE)
@@ -111,7 +114,7 @@ def test_taxonomy_rename_group_and_merge_group(conn: sqlite3.Connection) -> None
     store.seed_categories(conn, (*categories.seed(), Extra("Pet food", "expenses", "Pets")))
     # Renaming an editable group updates only the top-level expense row, not child leaves.
     assert taxonomy.rename_group(conn, categories.GROUP_GIFTS, "Generosity") == 2
-    assert taxonomy.rename_group(conn, categories.GROUP_HOME, "Housing") == 4
+    assert taxonomy.rename_group(conn, categories.GROUP_HOME, "Housing") == 7
     # System groups are untouched and report 0.
     assert taxonomy.rename_group(conn, categories.GROUP_BANKING, "Banks") == 0
 
