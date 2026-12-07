@@ -18,11 +18,13 @@ cross that clears it. Choosing it opens what it can be set to.
 		value: string | null;
 		onclear: () => void;
 		open?: boolean;
+		/** Extra classes merged onto the popover panel (e.g. a wider date range picker). */
+		contentClass?: string;
 		/** What it can be set to; `close` closes the chip once it is. */
 		children: Snippet<[close: () => void]>;
 	}
 
-	let { label, value, onclear, open = $bindable(false), children }: Props = $props();
+	let { label, value, onclear, open = $bindable(false), contentClass, children }: Props = $props();
 	const close = () => (open = false);
 </script>
 
@@ -52,8 +54,12 @@ cross that clears it. Choosing it opens what it can be set to.
 		<Popover.Portal>
 			<Popover.Content
 				sideOffset={6}
+				collisionPadding={12}
 				align="start"
-				class="z-50 max-h-[min(28rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-2 shadow-float"
+				class={cn(
+					'z-50 max-h-[min(36rem,var(--bits-popover-content-available-height))] w-72 overflow-y-auto overscroll-contain rounded-panel border border-line bg-raised p-2 shadow-float',
+					contentClass
+				)}
 			>
 				{@render children(close)}
 			</Popover.Content>

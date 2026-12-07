@@ -12,6 +12,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	import { cn } from '#lib/ui/cn.js';
 	import FilterChip from './FilterChip.svelte';
 	import MerchantPicker from './MerchantPicker.svelte';
+	import PeriodPicker from './PeriodPicker.svelte';
 	import {
 		accountKindOptions,
 		accountsName,
@@ -19,8 +20,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		directionOptions,
 		isFlagEnabled,
 		kindName,
-		periodName,
-		periods
+		periodName
 	} from './filter.js';
 
 	type Changes = Record<string, string | null>;
@@ -72,20 +72,14 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		waiting = setTimeout(() => onchange({ text: text.trim() || null }, true), 250);
 	}
 
-	// What a chip is set to, until it is applied: a period of its own, the bounds of an amount.
-	let from = $state('');
-	let to = $state('');
+	// What the Amount chip is set to, until it is applied.
 	let least = $state('');
 	let most = $state('');
-	let periodOpen = $state(false);
 	let amountOpen = $state(false);
 	let unreadable = $state(false);
 	// An amount as the API reads it: digits, a point for the cents, apostrophes or commas between
 	// thousands.
 	const readable = (text: string) => !text || /^\d[\d'’,]*(\.\d+)?$/.test(text);
-	$effect(() => {
-		if (periodOpen) [from, to] = [values.from ?? '', values.to ?? ''];
-	});
 	$effect(() => {
 		if (amountOpen) {
 			[least, most] = [values.min ?? '', values.max ?? ''];
@@ -170,65 +164,20 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			value={period &&
 				(values.booking ? t('transactions.byBookingDateSuffix', { period }) : period)}
 			onclear={() => onchange({ from: null, to: null, booking: null })}
-			bind:open={periodOpen}
+			contentClass="w-[min(22rem,calc(100vw-2rem))] p-0 sm:w-auto sm:max-w-[calc(100vw-2rem)]"
 		>
 			{#snippet children(close)}
-				{#each periods(today) as offered (offered.label)}
-					{@const chosen = values.from === offered.from && values.to === offered.to}
-					<button
-						type="button"
-						class={option}
-						aria-pressed={chosen}
-						onclick={() => {
-							onchange({ from: offered.from, to: offered.to });
-							close();
-						}}
-					>
-						{offered.label}
-						{#if chosen}<Check class="size-3.5 text-brand" aria-hidden="true" />{/if}
-					</button>
-				{/each}
-				<form
-					class="mt-2 space-y-2 border-t border-line px-2 pt-3 pb-1"
-					onsubmit={(event) => {
-						event.preventDefault();
-						onchange({ from: from || null, to: to || null });
+				<PeriodPicker
+					from={values.from ?? ''}
+					to={values.to ?? ''}
+					booking={Boolean(values.booking)}
+					{today}
+					onapply={(changes) => {
+						onchange(changes);
 						close();
 					}}
-				>
-					<div class="grid grid-cols-2 gap-2">
-						<label class="text-caption text-ink-secondary">
-							{t('transactions.fromDateLabel')}
-							<input
-								type="date"
-								bind:value={from}
-								max={to || undefined}
-								class={cn(field, 'mt-1')}
-							/>
-						</label>
-						<label class="text-caption text-ink-secondary">
-							{t('transactions.toDateLabel')}
-							<input
-								type="date"
-								bind:value={to}
-								min={from || undefined}
-								class={cn(field, 'mt-1')}
-							/>
-						</label>
-					</div>
-					<label
-						class="flex min-h-11 items-center gap-2 py-2 text-small text-ink sm:min-h-0 sm:py-1"
-					>
-						<input
-							type="checkbox"
-							checked={Boolean(values.booking)}
-							onchange={(event) => onchange({ booking: event.currentTarget.checked ? '1' : null })}
-							class="size-4 accent-brand"
-						/>
-						{t('transactions.byBookingDateCheckbox')}
-					</label>
-					<button type="submit" class={apply}>{t('transactions.applyPeriod')}</button>
-				</form>
+					onbooking={(checked) => onchange({ booking: checked ? '1' : null })}
+				/>
 			{/snippet}
 		</FilterChip>
 

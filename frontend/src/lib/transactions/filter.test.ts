@@ -5,14 +5,18 @@ import Filters from './Filters.svelte';
 import {
 	FIELDS,
 	accountsName,
+	activePeriodPreset,
 	dimension,
 	directionName,
 	directionOptions,
 	filtered,
+	hydratePeriodBounds,
 	isFlagEnabled,
 	kindName,
+	matchesPeriodPreset,
 	periodName,
-	periods
+	periods,
+	validatePeriodDraft
 } from './filter.js';
 
 afterEach(() => {
@@ -59,6 +63,8 @@ describe('the filter of the transactions page', () => {
 		expect(offered.map((period) => [period.from, period.to])).toEqual([
 			['2026-01', '2026-01'],
 			['2025-12', '2025-12'],
+			['2025-12-14', '2026-01-12'],
+			['2025-10-15', '2026-01-12'],
 			['2025-02', '2026-01'],
 			['2026', '2026'],
 			['2025', '2025']
@@ -67,10 +73,73 @@ describe('the filter of the transactions page', () => {
 
 	it('names a period it offers by its name and any other by its ends', () => {
 		expect(periodName('2026-10', '2026-10', '2026-11-23')).toBe('Last month');
+		expect(periodName('2026-10-25', '2026-11-23', '2026-11-23')).toBe('Last 30 days');
+		expect(periodName('2026-08-26', '2026-11-23', '2026-11-23')).toBe('Last 90 days');
 		expect(periodName('2024', '2024', '2026-11-23')).toBe('2024');
 		expect(periodName('2026-03', '2026-05', '2026-11-23')).toBe('Mar 2026 to May 2026');
 		expect(periodName('2026-03-02', '', '2026-11-23')).toBe('Since 2 Mar 2026');
 		expect(periodName('', '', '2026-11-23')).toBeNull();
+	});
+
+	it('hydrates URL bounds, matches presets across compact/expanded forms, and validates drafts', () => {
+		expect(hydratePeriodBounds('2026', '2026')).toEqual({
+			from: '2026-01-01',
+			to: '2026-12-31'
+		});
+		expect(hydratePeriodBounds('2026-03', '2026-05-15')).toEqual({
+			from: '2026-03-01',
+			to: '2026-05-15'
+		});
+		expect(hydratePeriodBounds('2026-09-01', '')).toEqual({ from: '2026-09-01', to: '' });
+		expect(hydratePeriodBounds('', '2024-02')).toEqual({ from: '', to: '2024-02-29' });
+		expect(hydratePeriodBounds('invalid', '2026-02-30')).toEqual({ from: '', to: '' });
+
+		const offered = periods('2026-11-23');
+		const thisYear = offered.find((p) => p.from === '2026' && p.to === '2026')!;
+		expect(matchesPeriodPreset(thisYear, '2026', '2026')).toBe(true);
+		expect(matchesPeriodPreset(thisYear, '2026-01-01', '2026-12-31')).toBe(true);
+		expect(matchesPeriodPreset(thisYear, '2026-01-01', '2026-12-30')).toBe(false);
+		expect(matchesPeriodPreset(thisYear, '2026', '')).toBe(false);
+
+		// In December, Last 12 months (`2026-01..2026-12`) and This year (`2026..2026`) share
+		// hydrated bounds; activePeriodPreset prefers the exact match so only one preset lights up.
+		const decOffered = periods('2026-12-07');
+		expect(activePeriodPreset(decOffered, '2026', '2026')?.label).toBe('This year');
+		expect(activePeriodPreset(decOffered, '2026-01', '2026-12')?.label).toBe('Last 12 months');
+		expect(activePeriodPreset(decOffered, '2026-09-01', '2026-09-15')).toBeNull();
+
+		expect(validatePeriodDraft('', '')).toEqual({
+			ok: true,
+			from: '',
+			to: '',
+			fromInvalid: false,
+			toInvalid: false,
+			error: null
+		});
+		expect(validatePeriodDraft('2026-09-01', '')).toMatchObject({ ok: true, error: null });
+		expect(validatePeriodDraft('', '2026-09-30')).toMatchObject({ ok: true, error: null });
+		expect(validatePeriodDraft('2026-09-12', '2026-09-12')).toMatchObject({
+			ok: true,
+			error: null
+		});
+		expect(validatePeriodDraft('2026-02-30', '2026-03-01')).toMatchObject({
+			ok: false,
+			fromInvalid: true,
+			toInvalid: false,
+			error: 'invalidFrom'
+		});
+		expect(validatePeriodDraft('2026-02-01', '2025-02-29')).toMatchObject({
+			ok: false,
+			fromInvalid: false,
+			toInvalid: true,
+			error: 'invalidTo'
+		});
+		expect(validatePeriodDraft('2026-10-15', '2026-10-01')).toMatchObject({
+			ok: false,
+			fromInvalid: true,
+			toInvalid: true,
+			error: 'invertedRange'
+		});
 	});
 
 	it('names every kind of row in words', () => {
@@ -88,6 +157,8 @@ describe('the filter of the transactions page', () => {
 	it('translates period, kind and account labels into Italian', () => {
 		setLanguage('it');
 		expect(periodName('2026-10', '2026-10', '2026-11-23')).toBe('Mese scorso');
+		expect(periodName('2026-10-25', '2026-11-23', '2026-11-23')).toBe('Ultimi 30 giorni');
+		expect(periodName('2026-08-26', '2026-11-23', '2026-11-23')).toBe('Ultimi 90 giorni');
 		expect(kindName('internal')).toBe('Tra propri conti');
 		expect(kindName('dividend,interest,tax')).toBe('Dividendi, Interessi, Ritenute');
 		expect(accountsName('broker')).toBe('Conti broker');
