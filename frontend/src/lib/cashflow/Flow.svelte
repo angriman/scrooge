@@ -2,9 +2,10 @@
 @component
 The range as one flow: where the money came from on the left, all of it together in the
 middle, and where it went on the right, the categories and what was saved, each as thick as
-its amount. When more went out than came in, the difference comes from savings; what was paid
-back and refunds come in on the left, income groups that lost money go out on the right, so
-both sides of the middle always carry the same total. Hovering,
+its amount. When more went out than came in, the difference comes from savings; net-negative
+spending categories fold into Others on the right (falling back to Refunded spending on the left
+only when they exceed Others), what was paid back comes in on the left, and income groups that
+lost money go out on the right, so both sides of the middle always carry the same total. Hovering,
 tapping, or focusing a node or band highlights its path and shows its exact amount and share;
 clicking or activating one that stands for a single category opens its details in the side panel
 (on a phone, the first tap shows the figures and a second opens it), while one that merges several
