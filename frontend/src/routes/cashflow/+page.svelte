@@ -1,6 +1,8 @@
 <script lang="ts">
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Info from '@lucide/svelte/icons/info';
+	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -22,6 +24,15 @@
 	import Income from '#lib/cashflow/Income.svelte';
 	import Lead from '#lib/cashflow/Lead.svelte';
 	import OverTime from '#lib/cashflow/OverTime.svelte';
+	import {
+		customSubRangeLabel,
+		periodContextLabel,
+		periodDateBounds,
+		periodFocusQuery,
+		resolveCustomReturnTarget,
+		type PeriodBounds,
+		type RememberedRange
+	} from '#lib/cashflow/overTime.js';
 	import Recurring from '#lib/cashflow/Recurring.svelte';
 	import Spending from '#lib/cashflow/Spending.svelte';
 	import Table from '#lib/cashflow/Table.svelte';
@@ -38,6 +49,8 @@
 		type DetailKind,
 		type DetailSide
 	} from '#lib/transactions/detail.js';
+	import type { CashFlowPeriod } from '#lib/types.js';
+	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
@@ -92,6 +105,7 @@
 	const detail = $derived(parseDetail(rawDetail));
 	let detailSide = $state<DetailSide | null>(null);
 	let detailYear = $state<number | null>(null);
+	let detailPeriod = $state<{ name: string; first: string; last: string } | null>(null);
 	let lastDetailTrigger = $state<HTMLElement | SVGElement | null>(null);
 	let resolvedDetailName = $state<string | null>(null);
 
@@ -99,22 +113,44 @@
 		if (!detail) {
 			detailSide = null;
 			detailYear = null;
+			detailPeriod = null;
+		}
+	});
+
+	$effect.pre(() => {
+		if (view !== 'overview') {
+			detailPeriod = null;
+			returnTarget = null;
 		}
 	});
 
 	const activeDetailName = $derived(resolvedDetailName ?? detail?.name ?? null);
 	const selectedFlowCategory = $derived(
-		detail?.kind === 'category' && activeDetailName
+		detailPeriod === null && detail?.kind === 'category' && activeDetailName
 			? { category: activeDetailName, side: detailSide }
 			: null
 	);
 	const selectedIncome = $derived(
-		detail?.kind === 'category' && detailSide !== 'expenses' ? activeDetailName : null
+		detailPeriod === null && detail?.kind === 'category' && detailSide !== 'expenses'
+			? activeDetailName
+			: null
 	);
 	const selectedSpendingCategory = $derived(
-		detail?.kind === 'category' && detailSide !== 'income' ? activeDetailName : null
+		detailPeriod === null && detail?.kind === 'category' && detailSide !== 'income'
+			? activeDetailName
+			: null
 	);
-	const selectedMerchant = $derived(detail?.kind === 'merchant' ? activeDetailName : null);
+	const selectedMerchant = $derived(
+		detailPeriod === null && detail?.kind === 'merchant' ? activeDetailName : null
+	);
+	const selectedOverTimeCategory = $derived(
+		detailPeriod !== null &&
+			detail?.kind === 'category' &&
+			detailSide !== 'income' &&
+			activeDetailName
+			? { category: activeDetailName, period: detailPeriod.name }
+			: null
+	);
 
 	const activeCompareYear = $derived.by(() => {
 		if (!compareReport?.years.length) return null;
@@ -140,11 +176,41 @@
 		const encoded = formatDetail(kind, name);
 		const sameTarget =
 			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
-		if (sameTarget && detailSide === side) {
+		if (sameTarget && detailSide === side && detailPeriod === null) {
 			detailSide = null;
 			void setDetail('detail', null);
 			return;
 		}
+		detailPeriod = null;
+		detailSide = side;
+		void setDetail('detail', encoded);
+	}
+
+	function openPeriodDetail(category: string, period: CashFlowPeriod, trigger: HTMLElement) {
+		lastDetailTrigger = trigger;
+		const bounds = periodDateBounds(period, activeRange);
+		const encoded = formatDetail('category', category);
+		const sameTarget =
+			rawDetail === encoded || (detail?.kind === 'category' && activeDetailName === category);
+		if (
+			sameTarget &&
+			detailSide === 'expenses' &&
+			detailPeriod?.name === period.name &&
+			detailPeriod.first === bounds.first &&
+			detailPeriod.last === bounds.last
+		) {
+			detailSide = null;
+			detailPeriod = null;
+			void setDetail('detail', null);
+			return;
+		}
+		detailPeriod = { name: period.name, first: bounds.first, last: bounds.last };
+		detailSide = 'expenses';
+		void setDetail('detail', encoded);
+	}
+
+	function drillDetail(kind: DetailKind, name: string, side: DetailSide | null = null) {
+		const encoded = formatDetail(kind, name);
 		detailSide = side;
 		void setDetail('detail', encoded);
 	}
@@ -174,6 +240,7 @@
 	function closeDetail() {
 		detailSide = null;
 		detailYear = null;
+		detailPeriod = null;
 		void setDetail('detail', null);
 	}
 
@@ -188,6 +255,49 @@
 	const byLabel = $derived(byOptions.find((option) => option.value === by)?.label ?? by);
 	const tableOpen = $derived(isTableOpen(here()));
 	let tableButton = $state<HTMLButtonElement | null>(null);
+
+	const activeRange = $derived({
+		first: flow?.first ?? null,
+		last: flow?.last ?? null,
+		through: report?.through ?? null
+	});
+	let returnTarget = $state<RememberedRange | null>(null);
+	let previousChosen = $state<string | null>(null);
+	$effect.pre(() => {
+		const current = chosen;
+		const prev = untrack(() => previousChosen);
+		if (prev !== null && current !== '' && current !== prev) {
+			returnTarget = null;
+		}
+		previousChosen = current;
+	});
+	const customRangeText = $derived(
+		view === 'overview' && flow && chosen === ''
+			? customSubRangeLabel(flow.first, flow.last, report?.through ?? null)
+			: null
+	);
+	const customReturn = $derived(
+		view === 'overview' && flow && chosen === ''
+			? resolveCustomReturnTarget(
+					flow.ranges,
+					returnTarget,
+					flow.first,
+					flow.last ?? report?.through ?? null
+				)
+			: null
+	);
+
+	function focusPeriod(period: CashFlowPeriod) {
+		if (chosen !== '') {
+			returnTarget = { key: chosen, by };
+		}
+		detailPeriod = null;
+		const changes = periodFocusQuery(period, activeRange);
+		if (here().searchParams.get('view') === 'table') {
+			changes.view = null;
+		}
+		void show(here(), changes);
+	}
 
 	const transactions = (
 		changes: Record<string, string>,
@@ -205,6 +315,7 @@
 		for (const [name, value] of Object.entries(changes)) query.set(name, value);
 		return `${resolve('/transactions')}?${query}`;
 	};
+	const periodTransactionsHref = (bounds: PeriodBounds) => transactions({}, bounds);
 	const allTransactions = (changes: Record<string, string>) => {
 		const query = new URLSearchParams(changes);
 		for (const name of ['owner', 'currency']) {
@@ -268,13 +379,53 @@
 	/>
 	{#if view === 'overview' && flow && flow.ranges.length}
 		{@const flowRanges = splitOfferedRanges(flow.ranges)}
-		<RangePicker
-			label={t('overview.rangeAria')}
-			value={chosen}
-			presets={flowRanges.presets}
-			years={flowRanges.years}
-			onchange={(key) => show(here(), choose(flow.ranges, key, 'ytd'))}
-		/>
+		<div class="flex max-w-full flex-wrap items-center justify-start gap-2 sm:justify-end">
+			{#if chosen === '' && (customRangeText || customReturn)}
+				<div data-custom-range-bar class="flex max-w-full flex-wrap items-center gap-1.5">
+					{#if customRangeText}
+						<span
+							data-custom-range-label
+							aria-label={t('cashflow.customRangeAria', { period: customRangeText })}
+							class="inline-flex h-11 max-w-full items-center truncate rounded-control border border-brand/40 bg-brand-soft px-2.5 text-small font-medium text-ink tabular-nums sm:h-8"
+						>
+							{customRangeText}
+						</span>
+					{/if}
+					{#if customReturn}
+						<Button
+							variant="secondary"
+							size="md"
+							data-custom-range-back
+							onclick={() => {
+								const target = customReturn;
+								returnTarget = null;
+								detailPeriod = null;
+								void show(here(), {
+									...choose(flow.ranges, target.key, 'ytd'),
+									by: target.by,
+									detail: null,
+									table: null
+								});
+							}}
+						>
+							<ArrowLeft class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+							<span>{t('cashflow.customRangeBack', { range: customReturn.label })}</span>
+						</Button>
+					{/if}
+				</div>
+			{/if}
+			<RangePicker
+				label={t('overview.rangeAria')}
+				value={chosen}
+				presets={flowRanges.presets}
+				years={flowRanges.years}
+				onchange={(key) => {
+					returnTarget = null;
+					detailPeriod = null;
+					void show(here(), choose(flow.ranges, key, 'ytd'));
+				}}
+			/>
+		</div>
 	{:else if view === 'compare' && compareReport && compareReport.years.length > 0}
 		<CompareControls
 			report={compareReport}
@@ -462,6 +613,13 @@
 				{colors}
 				currency={report.currency}
 				salaryMetrics={data.session.ui.cashflow_salary_metrics}
+				rangeFirst={flow.first}
+				rangeLast={flow.last}
+				through={report.through}
+				selectedCategory={selectedOverTimeCategory}
+				onfocusPeriod={focusPeriod}
+				onselectCategory={openPeriodDetail}
+				transactionsHref={periodTransactionsHref}
 			/>
 		</Panel>
 
@@ -492,6 +650,11 @@
 				totals={report.totals}
 				currency={report.currency}
 				salaryMetrics={data.session.ui.cashflow_salary_metrics}
+				rangeFirst={flow.first}
+				rangeLast={flow.last}
+				through={report.through}
+				onfocusPeriod={focusPeriod}
+				transactionsHref={periodTransactionsHref}
 			/>
 		</TableDialog>
 
@@ -556,9 +719,9 @@
 			currency={detailCurrency}
 			language={data.session.language}
 			side={detailSide}
-			from={flow.first}
-			to={flow.last}
-			rangeLabel={leadRange}
+			from={detailPeriod?.first ?? flow.first}
+			to={detailPeriod?.last ?? flow.last}
+			rangeLabel={detailPeriod ? periodContextLabel(detailPeriod, activeRange) : leadRange}
 			bind:resolvedName={resolvedDetailName}
 			actionHref={(kind, name, ctx) => {
 				const changes: Record<string, string> =
@@ -567,7 +730,9 @@
 					if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
 					else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
 				}
-				return transactions(changes);
+				return detailPeriod
+					? transactions(changes, { first: detailPeriod.first, last: detailPeriod.last })
+					: transactions(changes);
 			}}
 			actionLabel={(kind) =>
 				t(
@@ -578,8 +743,8 @@
 			actionIcon="link"
 			returnFocus={() => lastDetailTrigger}
 			onclose={closeDetail}
-			onmerchant={(name, side) => openDetail('merchant', name, null, side)}
-			oncategory={(name, side) => openDetail('category', name, null, side)}
+			onmerchant={(name, side) => drillDetail('merchant', name, side)}
+			oncategory={(name, side) => drillDetail('category', name, side)}
 		/>
 	{/if}
 {/if}

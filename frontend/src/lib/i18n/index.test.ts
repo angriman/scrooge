@@ -809,6 +809,52 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Cash Flow Over time period drill-down, custom sub-range reset, and table action copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('cashflow.overTimeColumnHint')).toContain('Enter or Space');
+		expect(t('cashflow.overTimePinnedAria', { period: 'Jul 2025' })).toBe(
+			'Jul 2025 breakdown and actions'
+		);
+		expect(t('cashflow.overTimePinnedStatus', { period: 'Jul 2025' })).toContain('Jul 2025');
+		expect(t('cashflow.overTimeFocusPeriod', { period: 'Jul 2025' })).toBe('Focus Jul 2025');
+		expect(t('cashflow.overTimeViewTransactions')).toBe('View transactions');
+		expect(t('cashflow.overTimeCategoryAria', { category: 'Food', period: 'Jul 2025' })).toBe(
+			'Food in Jul 2025: open details'
+		);
+		expect(t('cashflow.customRangeBack', { range: '2025' })).toBe('Back to 2025');
+		expect(t('cashflow.customRangeAria', { period: 'Jul 2025' })).toBe('Focused period: Jul 2025');
+		expect(t('cashflow.tableFocusPeriodAria', { period: 'Jul 2025' })).toBe(
+			'Jul 2025: focus on Cash flow'
+		);
+		expect(t('cashflow.tableViewTransactionsAria', { period: 'Jul 2025' })).toBe(
+			'View transactions for Jul 2025'
+		);
+
+		setLanguage('it');
+		expect(t('cashflow.overTimeColumnHint')).toContain('Invio o Spazio');
+		expect(t('cashflow.overTimePinnedAria', { period: 'Lug 2025' })).toBe(
+			'Dettaglio e azioni per Lug 2025'
+		);
+		expect(t('cashflow.overTimePinnedStatus', { period: 'Lug 2025' })).toContain('Lug 2025');
+		expect(t('cashflow.overTimeFocusPeriod', { period: 'Lug 2025' })).toBe('Mostra Lug 2025');
+		expect(t('cashflow.overTimeViewTransactions')).toBe('Vedi movimenti');
+		expect(t('cashflow.overTimeCategoryAria', { category: 'Alimentari', period: 'Lug 2025' })).toBe(
+			'Alimentari in Lug 2025: apri dettagli'
+		);
+		expect(t('cashflow.customRangeBack', { range: '2025' })).toBe('Torna a 2025');
+		expect(t('cashflow.customRangeAria', { period: 'Lug 2025' })).toBe(
+			'Periodo selezionato: Lug 2025'
+		);
+		expect(t('cashflow.tableFocusPeriodAria', { period: 'Lug 2025' })).toBe(
+			'Lug 2025: mostra in Flussi di cassa'
+		);
+		expect(t('cashflow.tableViewTransactionsAria', { period: 'Lug 2025' })).toBe(
+			'Vedi movimenti per Lug 2025'
+		);
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

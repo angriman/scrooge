@@ -153,7 +153,7 @@ describe('Table.svelte rendering and settings', () => {
 		expect(body).toContain('50.0%');
 	});
 
-	it('wires salaryMetrics from session UI config in Cash Flow page and uses ColumnHint in Table.svelte', () => {
+	it('wires salaryMetrics and drill-down props from Cash Flow page and uses ColumnHint in Table.svelte', () => {
 		const pageSource = readFileSync(
 			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
 			'utf8'
@@ -161,7 +161,82 @@ describe('Table.svelte rendering and settings', () => {
 		const tableSource = readFileSync(new URL('./Table.svelte', import.meta.url), 'utf8');
 		expect(pageSource).toContain('<Table');
 		expect(pageSource).toContain('salaryMetrics={data.session.ui.cashflow_salary_metrics}');
+		expect(pageSource).toContain('onfocusPeriod={focusPeriod}');
+		expect(pageSource).toContain('transactionsHref={periodTransactionsHref}');
 		expect(tableSource).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
 		expect(tableSource).not.toContain('title={t(');
+	});
+
+	it('renders row focus buttons and transactions links with clamped dates, mobile targets, and EN/IT aria labels', () => {
+		setLanguage('en');
+		const multiPeriods = [
+			{
+				...period('2026-07', '2026-07-01', saved('4000.00', '3500.00', '2000.00', '2000.00')),
+				last: '2026-07-31'
+			},
+			{
+				...period('2026-08', '2026-08-01', saved('5000.00', '4000.00', '2500.00', '2500.00')),
+				last: '2026-08-31'
+			}
+		];
+		const multiRender = render(Table, {
+			props: {
+				periods: multiPeriods,
+				totals,
+				currency: 'EUR',
+				rangeFirst: '2026-07-01',
+				rangeLast: null,
+				through: '2026-08-15',
+				onfocusPeriod: () => {},
+				transactionsHref: ({ first, last }) => `/transactions?owner=Lukas&from=${first}&to=${last}`
+			}
+		});
+		expect(multiRender.body).toContain('data-table-focus="2026-07"');
+		expect(multiRender.body).toContain('data-table-focus="2026-08"');
+		expect(multiRender.body).toContain('aria-label="Jul 2026: focus on Cash flow"');
+		expect(multiRender.body).toContain('data-table-transactions="2026-08"');
+		expect(multiRender.body).toContain('aria-label="View transactions for Aug 2026"');
+		// Aug 2026 is clamped to through=2026-08-15
+		expect(multiRender.body).toContain(
+			'/transactions?owner=Lukas&amp;from=2026-08-01&amp;to=2026-08-15'
+		);
+		expect(multiRender.body).toContain('size-11');
+		expect(multiRender.body).toContain('min-h-11');
+		expect(multiRender.body).toContain('sm:group-hover/row:opacity-100');
+
+		// Single-period scope omits Focus button on the matching row while keeping the transactions link
+		const singleRender = render(Table, {
+			props: {
+				periods: [multiPeriods[1]],
+				totals,
+				currency: 'EUR',
+				rangeFirst: '2026-08-01',
+				rangeLast: '2026-08-31',
+				through: '2026-08-31',
+				onfocusPeriod: () => {},
+				transactionsHref: ({ first, last }) => `/transactions?from=${first}&to=${last}`
+			}
+		});
+		expect(singleRender.body).not.toContain('data-table-focus="2026-08"');
+		expect(singleRender.body).toContain('data-table-transactions="2026-08"');
+
+		setLanguage('it');
+		try {
+			const itRender = render(Table, {
+				props: {
+					periods: multiPeriods,
+					totals,
+					currency: 'EUR',
+					rangeFirst: '2026-07-01',
+					rangeLast: '2026-08-31',
+					onfocusPeriod: () => {},
+					transactionsHref: ({ first, last }) => `/transactions?from=${first}&to=${last}`
+				}
+			});
+			expect(itRender.body).toContain('aria-label="Lug 2026: mostra in Flussi di cassa"');
+			expect(itRender.body).toContain('aria-label="Vedi movimenti per Ago 2026"');
+		} finally {
+			setLanguage('en');
+		}
 	});
 });
