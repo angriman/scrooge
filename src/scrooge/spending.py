@@ -99,7 +99,7 @@ class Spending:
 
 def is_spent(row: Counted) -> bool:
     """An expense, a refund of one, or (for one person) what the other paid them."""
-    if row.investing:
+    if row.investing or row.investment_cost:
         return False
     return row.side == cashflow.EXPENSES or row.counterparty_owner is not None
 

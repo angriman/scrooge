@@ -56,6 +56,20 @@ LUKAS_USD = [
         source_ref="1",
         kind=Kind.COMMISSION,
         category=categories.FEES,
+        counterparty="Card Fee",
+        account="Revolut USD",
+        currency="USD",
+        source_file="revolut.tsv",
+    )
+]
+LUKAS_BROKER = [
+    # Broker commission: counted in investment income, never a spending merchant.
+    txn(
+        "-10",
+        date=date(2026, 2, 1),
+        source_ref="1",
+        kind=Kind.COMMISSION,
+        category=categories.FEES,
         counterparty="/ESZ6",
         account="IBKR USD",
         currency="USD",
@@ -69,7 +83,15 @@ ANNA = [txn("-40", date=date(2026, 8, 12), source_ref="1", counterparty="Hotel A
 def conn() -> Iterator[sqlite3.Connection]:
     connection = db.connect(":memory:")
     db.migrate(connection, CLOSED_AT)
-    close(connection, OWNER, (START, END), END, ("migros", LUKAS), ("ibkr", LUKAS_USD))
+    close(
+        connection,
+        OWNER,
+        (START, END),
+        END,
+        ("migros", LUKAS),
+        ("revolut", LUKAS_USD),
+        ("ibkr", LUKAS_BROKER),
+    )
     close(connection, PARTNER, (date(2026, 8, 1), END), END, ("migros", ANNA))
     store.set_rate(connection, START, "USD", Decimal("0.90"), source="fetched:yahoo")
     yield connection
@@ -82,8 +104,8 @@ def test_every_merchant_spent_at_the_largest_first(conn: sqlite3.Connection) -> 
     assert found.merchants == (
         Merchant("KONSUM ZUERICH", Decimal(1230), 14, date(2026, 8, 10)),
         Merchant("Hotel Adler", Decimal(300), 1, date(2025, 9, 1)),
-        # A fee is its account's, converted on its day.
-        Merchant("IBKR USD", Decimal(9), 1, date(2026, 2, 1)),
+        # A bank fee is its account's, converted on its day; broker commissions stay out.
+        Merchant("Revolut USD", Decimal(9), 1, date(2026, 2, 1)),
         # The ones not spent at in the twelve months, the latest first.
         Merchant("Jelmoli", Decimal(0), 0, date(2025, 6, 3)),
         Merchant("Coop Bern", Decimal(0), 0, date(2025, 3, 3)),
@@ -96,7 +118,7 @@ def test_only_the_first_come_with_their_figures_the_rest_by_name(
     monkeypatch.setattr(merchants, "SHOWN", 2)
     found = merchants.run(conn, owner=OWNER, currency="CHF")
     assert [each.name for each in found.merchants] == ["KONSUM ZUERICH", "Hotel Adler"]
-    assert found.others == ("IBKR USD", "Jelmoli", "Coop Bern")
+    assert found.others == ("Revolut USD", "Jelmoli", "Coop Bern")
 
 
 def test_each_name_lists_the_rows_the_merchant_filter_finds(conn: sqlite3.Connection) -> None:

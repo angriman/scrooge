@@ -31,6 +31,10 @@ _SHOWN = (INCOME, INVESTING, EXPENSES)  # the order the sides are shown in
 # The top-level categories, on either side of the taxonomy, that are investing: an income
 # leaf is its own top-level category.
 _INVESTING = frozenset({categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING})
+# Account kinds fed by a broker and the Banking leaves that count as investment costs on them
+# (matching `costs.py`): withholding tax is an investment cost regardless of account kind.
+_BROKERS = frozenset(query.ACCOUNTS["broker"])
+_BROKER_COSTS = frozenset({categories.FEES, categories.INTEREST_CHARGED})
 # Money that only changes place: stored and listed, never income or an expense.
 _NOT_COUNTED = (Kind.TRANSFER, Kind.FX, Kind.INTERNAL)
 _KINDS = {kind.value: kind for kind in Kind}
@@ -123,16 +127,32 @@ class Counted:
     counterparty: str
     counterparty_owner: str | None  # the other person, when they are the counterparty
     id: str  # of the transaction: the transactions page lists the rows a figure adds up
+    account_kind: str = ""  # accounts.kind (e.g. "bank", "broker_cash")
 
     @property
     def investing(self) -> bool:
         return self.top in _INVESTING
+
+    @property
+    def investment_cost(self) -> bool:
+        """Whether this row is a cost of investing (`costs.py`): tax withheld from investment
+        payouts (on any account), or fees / debit interest charged on a broker account. Like
+        trading P&L, these reduce net investment income rather than counting as living spending."""
+        if self.leaf == categories.WITHHOLDING_TAX:
+            return True
+        return self.leaf in _BROKER_COSTS and self.account_kind in _BROKERS
 
 
 def counted(conn: sqlite3.Connection, owner: str | None = None) -> list[Counted]:
     """Every committed row of `owner` (of everyone) that counts, oldest first. For everyone,
     what the two paid each other is left out; for one person it is there, and marked."""
     query.check_names(conn, query.Filter(owner=owner))
+    kinds = {
+        (str(whose), str(name)): str(kind)
+        for whose, name, kind in conn.execute(
+            "SELECT o.name, a.name, a.kind FROM accounts a JOIN owners o ON o.id = a.owner_id"
+        )
+    }
     found = conn.execute(
         "SELECT date, owner, account, kind, currency, category_side, "  # noqa: S608  # only "?" marks are interpolated
         "coalesce(category_parent, category), category, amount_nano, counterparty, "
@@ -155,7 +175,21 @@ def counted(conn: sqlite3.Connection, owner: str | None = None) -> list[Counted]
         if categories.charged(leaf, nano):
             side, top, leaf = EXPENSES, categories.GROUP_BANKING, categories.INTEREST_CHARGED
         counted_rows.append(
-            Counted(day, r[1], r[2], _KINDS[r[3]], r[4], side, top, leaf, nano, r[9], r[10], r[11])
+            Counted(
+                day,
+                r[1],
+                r[2],
+                _KINDS[r[3]],
+                r[4],
+                side,
+                top,
+                leaf,
+                nano,
+                r[9],
+                r[10],
+                r[11],
+                kinds.get((str(r[1]), str(r[2])), ""),
+            )
         )
     return counted_rows
 
@@ -175,7 +209,13 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, and optional pre-rea
         if (first and row.day < first) or (last and row.day > last):
             continue
         # Investing is named by the leaf, which is the same whether money went in or came out.
-        where, category = (INVESTING, row.leaf) if row.investing else (row.side, row.top)
+        # Investment costs (withholding tax, broker fees and broker debit interest) reduce income.
+        if row.investing:
+            where, category = INVESTING, row.leaf
+        elif row.investment_cost:
+            where, category = INCOME, row.leaf
+        else:
+            where, category = row.side, row.top
         for name in (period(row.day, grouping), ""):
             key = (name, row.currency, where, category)
             count, total = sums.get(key, (0, 0))
@@ -186,6 +226,8 @@ def run(  # noqa: PLR0913  # the range, whose, how grouped, and optional pre-rea
         name, currency, where, category = key
         if where == INVESTING:  # a leaf, of the expenses first: where the taxonomy puts it
             return name, currency, _SHOWN.index(where), ranks.leaf(category, EXPENSES, INCOME)
+        if where == INCOME:
+            return name, currency, _SHOWN.index(where), ranks.leaf(category, INCOME, EXPENSES)
         return name, currency, _SHOWN.index(where), ranks.top(category, where)
 
     every = [Line(*key, sums[key][0], from_nano(sums[key][1])) for key in sorted(sums, key=placed)]
