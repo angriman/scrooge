@@ -30,7 +30,7 @@ cross that clears it. Choosing it opens what it can be set to.
 
 <span
 	class={cn(
-		'inline-flex h-11 items-center rounded-full border text-small transition-colors sm:h-8',
+		'inline-flex h-11 items-center rounded-full border text-small transition-colors motion-reduce:transition-none sm:h-8',
 		value
 			? 'border-brand/40 bg-brand-soft text-ink'
 			: 'border-line bg-sunken text-ink-secondary hover:border-line-strong hover:text-ink'
@@ -39,7 +39,7 @@ cross that clears it. Choosing it opens what it can be set to.
 	<Popover.Root bind:open>
 		<Popover.Trigger
 			class={cn(
-				'inline-flex h-full items-center gap-1.5 rounded-full pl-3',
+				'inline-flex h-full items-center gap-1.5 rounded-full pl-3 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
 				value ? 'pr-1.5' : 'pr-2.5'
 			)}
 		>
@@ -70,7 +70,7 @@ cross that clears it. Choosing it opens what it can be set to.
 			type="button"
 			onclick={onclear}
 			aria-label={t('transactions.clearFilterAria', { label: label.toLowerCase() })}
-			class="-my-px grid size-11 shrink-0 place-items-center rounded-full text-ink-secondary hover:bg-sunken hover:text-ink sm:my-0 sm:mr-0.5 sm:size-7 dark:hover:bg-raised"
+			class="-my-px grid size-11 shrink-0 place-items-center rounded-full text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:mr-0.5 sm:size-7 dark:hover:bg-raised"
 		>
 			<X class="size-3.5" aria-hidden="true" />
 		</button>

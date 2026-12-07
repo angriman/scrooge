@@ -28,6 +28,15 @@ export function fold(text: string): string {
 		.join(' ');
 }
 
+const TOKEN_SPLIT = /[\s/&\-]+/;
+
+/** Split `text` into accent-folded tokens across whitespace and `/`, `&`, `-` separators. */
+export function tokenizeText(text: string): string[] {
+	const folded = fold(text);
+	if (!folded) return [];
+	return folded.split(TOKEN_SPLIT).filter(Boolean);
+}
+
 /** The merchants whose name holds every word typed, as many as `most`: those whose name
  * starts with what is typed first, then those with a word that starts with its first word,
  * then the others, each in the order given (the largest first). Nothing typed: the first

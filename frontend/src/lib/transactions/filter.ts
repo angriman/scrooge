@@ -360,6 +360,20 @@ export function validateAmountDraft(least: string, most: string): AmountDraftVal
 	return { ok: true, min, max, minInvalid: false, maxInvalid: false, error: null };
 }
 
+/** Focus `el` on non-coarse-pointer devices (desktop/trackpad) so clearing a search box lets
+ * keyboard users keep typing without forcing the mobile soft keyboard back open. */
+export function focusIfFinePointer(el: HTMLElement | null): void {
+	if (!el) return;
+	if (
+		typeof window !== 'undefined' &&
+		typeof window.matchMedia === 'function' &&
+		window.matchMedia('(pointer: coarse)').matches
+	) {
+		return;
+	}
+	el.focus({ preventScroll: true });
+}
+
 /** What the API sums the rows without a category as (`query.TRANSFERS`): money between one's
  * own accounts, which is neither spent nor earned. */
 export const TRANSFERS = 'Transfers';

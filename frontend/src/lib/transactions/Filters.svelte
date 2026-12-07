@@ -5,11 +5,13 @@ for each other field. Every change goes in the address, so a filter can be kept 
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Search from '@lucide/svelte/icons/search';
+	import X from '@lucide/svelte/icons/x';
+	import { untrack } from 'svelte';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup, Headed, KnownMerchants } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import AccountFilterPicker from './AccountFilterPicker.svelte';
 	import CategoryFilterPicker from './CategoryFilterPicker.svelte';
 	import FilterChip from './FilterChip.svelte';
 	import KindPicker from './KindPicker.svelte';
@@ -20,6 +22,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		accountsName,
 		directionName,
 		directionOptions,
+		focusIfFinePointer,
 		isFlagEnabled,
 		kindName,
 		periodName,
@@ -52,28 +55,29 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			? accountGroups
 			: accounts.map((name) => ({ name, parts: [name] }))
 	);
-	let accountOpen = $state(false);
-	let expandedAccountGroups = $state<Record<string, boolean>>({});
-	$effect(() => {
-		const active = values.account;
-		if (!active) return;
-		for (const group of resolvedAccountGroups) {
-			if (group.parts.length > 1 && group.name !== active && group.parts.includes(active)) {
-				if (!expandedAccountGroups[group.name]) expandedAccountGroups[group.name] = true;
-			}
-		}
-	});
 
 	// The search as it is typed: the address follows once typing stops for a moment.
-	let text = $state('');
+	let searchInputRef = $state<HTMLInputElement | null>(null);
+	let text = $state(untrack(() => values.text ?? ''));
+	let lastSyncedText = untrack(() => values.text ?? '');
 	let waiting: ReturnType<typeof setTimeout> | undefined;
 	$effect.pre(() => {
-		if (document.activeElement?.id !== 'search') text = values.text ?? '';
+		const incoming = values.text ?? '';
+		if (incoming !== lastSyncedText) {
+			lastSyncedText = incoming;
+			if (document.activeElement !== searchInputRef) text = incoming;
+		}
 	});
 	$effect(() => () => clearTimeout(waiting));
 	function typed() {
 		clearTimeout(waiting);
 		waiting = setTimeout(() => onchange({ text: text.trim() || null }, true), 250);
+	}
+	function clearSearch() {
+		clearTimeout(waiting);
+		text = '';
+		if (values.text) onchange({ text: null });
+		focusIfFinePointer(searchInputRef);
 	}
 
 	// What the Amount chip is set to, until it is applied.
@@ -114,7 +118,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	const excludeTransfers = $derived(isFlagEnabled(values.exclude_transfers));
 
 	const option =
-		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink hover:bg-brand-soft sm:min-h-0 sm:py-1.5';
+		'flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink transition-colors motion-reduce:transition-none hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:py-1.5';
 	const field =
 		'mt-1 h-11 w-full rounded-control border bg-sunken px-2 text-small text-ink tabular-nums placeholder:text-ink-muted transition-colors motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 	const apply =
@@ -144,8 +148,8 @@ for each other field. Every change goes in the address, so a filter can be kept 
 {/snippet}
 
 <div class="space-y-3">
-	<label class="relative block">
-		<span class="sr-only">{t('transactions.searchSr')}</span>
+	<div class="relative">
+		<label for="search" class="sr-only">{t('transactions.searchSr')}</label>
 		<Search
 			class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-muted"
 			aria-hidden="true"
@@ -153,21 +157,40 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		<input
 			id="search"
 			name="search"
-			type="search"
+			type="text"
+			role="searchbox"
+			bind:this={searchInputRef}
 			bind:value={text}
 			oninput={typed}
 			onkeydown={(event) => {
 				if (event.key === 'Enter') {
 					clearTimeout(waiting);
 					onchange({ text: text.trim() || null });
+				} else if (event.key === 'Escape' && text) {
+					event.preventDefault();
+					event.stopPropagation();
+					clearSearch();
 				}
 			}}
 			placeholder={t('transactions.searchPlaceholder')}
 			autocomplete="off"
 			spellcheck="false"
-			class="h-11 w-full rounded-control border border-line bg-panel pr-3.5 pl-10 text-body text-ink transition-colors placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-9"
+			class={cn(
+				'h-11 w-full rounded-control border border-line bg-panel pl-10 text-body text-ink transition-colors motion-reduce:transition-none placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-9',
+				text ? 'pr-11 sm:pr-9' : 'pr-3.5'
+			)}
 		/>
-	</label>
+		{#if text}
+			<button
+				type="button"
+				onclick={clearSearch}
+				aria-label={t('transactions.pickerClearSearch')}
+				class="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-muted transition-colors motion-reduce:transition-none hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:right-1 sm:size-7"
+			>
+				<X class="size-3.5" aria-hidden="true" />
+			</button>
+		{/if}
+	</div>
 
 	<div
 		class="flex flex-wrap items-center gap-2"
@@ -201,83 +224,17 @@ for each other field. Every change goes in the address, so a filter can be kept 
 				label={t('transactions.chipAccount')}
 				value={values.account || null}
 				onclear={() => onchange({ account: null })}
-				bind:open={accountOpen}
+				contentClass="flex flex-col overflow-hidden"
 			>
 				{#snippet children(close)}
-					{#each resolvedAccountGroups as group (group.name)}
-						{#if group.parts.length > 1}
-							{@const isExpanded = Boolean(expandedAccountGroups[group.name])}
-							<div class="flex items-center gap-0.5">
-								<button
-									type="button"
-									aria-expanded={isExpanded}
-									aria-label={t(
-										isExpanded ? 'accounts.collapseSubAccounts' : 'accounts.expandSubAccounts',
-										{ account: group.name }
-									)}
-									onclick={() => (expandedAccountGroups[group.name] = !isExpanded)}
-									class="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-brand-soft hover:text-ink sm:size-7 sm:min-h-0 sm:min-w-7"
-								>
-									<ChevronDown
-										class={cn(
-											'size-3.5 transition-transform motion-reduce:transition-none',
-											!isExpanded && '-rotate-90'
-										)}
-										aria-hidden="true"
-									/>
-								</button>
-								<button
-									type="button"
-									class={cn(option, 'min-w-0 flex-1')}
-									aria-pressed={values.account === group.name}
-									onclick={() => {
-										onchange({ account: group.name });
-										close();
-									}}
-								>
-									<span class="truncate">{group.name}</span>
-									{#if values.account === group.name}
-										<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-									{/if}
-								</button>
-							</div>
-							{#if isExpanded}
-								<div class="ml-3.5 border-l border-line pl-2">
-									{#each group.parts as part (part)}
-										<button
-											type="button"
-											class={option}
-											aria-pressed={values.account === part}
-											onclick={() => {
-												onchange({ account: part });
-												close();
-											}}
-										>
-											<span class="truncate">{part}</span>
-											{#if values.account === part}
-												<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-											{/if}
-										</button>
-									{/each}
-								</div>
-							{/if}
-						{:else}
-							<button
-								type="button"
-								class={option}
-								aria-pressed={values.account === group.name}
-								onclick={() => {
-									onchange({ account: group.name });
-									close();
-								}}
-							>
-								<span class="truncate">{group.name}</span>
-								{#if values.account === group.name}
-									<Check class="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-								{/if}
-							</button>
-						{/if}
-					{/each}
+					<AccountFilterPicker
+						current={values.account ?? ''}
+						groups={resolvedAccountGroups}
+						onpick={(name) => {
+							onchange({ account: name });
+							close();
+						}}
+					/>
 				{/snippet}
 			</FilterChip>
 		{/if}
@@ -314,6 +271,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			label={t('transactions.chipMerchant')}
 			value={values.merchant || null}
 			onclear={() => onchange({ merchant: null })}
+			contentClass="flex flex-col overflow-hidden"
 		>
 			{#snippet children(close)}
 				<MerchantPicker

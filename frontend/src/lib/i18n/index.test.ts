@@ -763,6 +763,22 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Transactions AccountFilterPicker search and empty-state copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('transactions.accountPickerSearchPlaceholder')).toBe('Search accounts…');
+		expect(t('transactions.accountPickerSearchAria')).toBe('Search accounts');
+		expect(t('transactions.accountPickerListAria')).toBe('Accounts');
+		expect(t('transactions.accountPickerNoMatches')).toBe('No matching accounts.');
+
+		setLanguage('it');
+		expect(t('transactions.accountPickerSearchPlaceholder')).toBe('Cerca conti…');
+		expect(t('transactions.accountPickerSearchAria')).toBe('Cerca conti');
+		expect(t('transactions.accountPickerListAria')).toBe('Conti');
+		expect(t('transactions.accountPickerNoMatches')).toBe('Nessun conto corrispondente.');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

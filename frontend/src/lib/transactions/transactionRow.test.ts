@@ -135,17 +135,33 @@ describe('TransactionRow category edit trigger', () => {
 });
 
 describe('Transactions filter targets and route structure', () => {
-	it('keeps mobile touch targets >= 44px on FilterChip clear button and Filters expand chevron', () => {
+	it('keeps mobile touch targets >= 44px, focus-visible rings, and reduced-motion hygiene across filter controls', () => {
 		const chipSource = readFileSync(new URL('./FilterChip.svelte', import.meta.url), 'utf8');
 		const filtersSource = readFileSync(new URL('./Filters.svelte', import.meta.url), 'utf8');
+		const accountPickerSource = readFileSync(
+			new URL('./AccountFilterPicker.svelte', import.meta.url),
+			'utf8'
+		);
 
 		expect(chipSource).toContain('size-11');
 		expect(chipSource).toContain('sm:size-7');
 		expect(chipSource).not.toContain('size-10');
+		expect(
+			chipSource.match(/focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/g)
+				?.length
+		).toBeGreaterThanOrEqual(2);
+		expect(chipSource.match(/motion-reduce:transition-none/g)?.length).toBeGreaterThanOrEqual(3);
 
-		expect(filtersSource).toContain('min-h-11 min-w-11');
-		expect(filtersSource).toContain('sm:min-w-7');
-		expect(filtersSource).not.toContain('min-w-9');
+		expect(accountPickerSource).toContain('min-h-11 min-w-11');
+		expect(accountPickerSource).toContain('sm:min-w-7');
+		expect(accountPickerSource).not.toContain('min-w-9');
+		expect(accountPickerSource).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+		expect(accountPickerSource).toContain('motion-reduce:transition-none');
+
+		expect(filtersSource).toContain('size-11');
+		expect(filtersSource).toContain('sm:size-7');
+		expect(filtersSource).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+		expect(filtersSource).toContain('motion-reduce:transition-none');
 	});
 
 	it('renders an unconditional sr-only h1, EmptyState h2, zero-match h2, and singular summary verb', () => {

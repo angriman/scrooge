@@ -1,9 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { AccountGroup } from '#lib/types.js';
+import AccountFilterPicker from './AccountFilterPicker.svelte';
 import Filters from './Filters.svelte';
 import KindPicker from './KindPicker.svelte';
+import {
+	ACCOUNT_VALUE_SEP,
+	accountParentValue,
+	accountPartValue,
+	buildAccountFilterEntries,
+	findActiveAccountValue,
+	firstAccountValue,
+	initialExpandedAccountGroups,
+	isActiveAccount,
+	parentGroupForAccount,
+	searchAccountFilter,
+	subAccountsFor
+} from './accountFilter.js';
 import {
 	FIELDS,
 	accountsName,
@@ -12,6 +27,7 @@ import {
 	directionName,
 	directionOptions,
 	filtered,
+	focusIfFinePointer,
 	hydratePeriodBounds,
 	isFlagEnabled,
 	kindName,
@@ -593,5 +609,261 @@ describe('the filter of the transactions page', () => {
 		}).body;
 		expect(multiKindIt).toContain('Dividendi, Interessi, Ritenute');
 		expect(multiKindIt).toContain('Cancella filtro tipo');
+	});
+
+	it('normalizes multi-currency account groups, detects active sub-accounts, and ranks search hits', () => {
+		const groups: AccountGroup[] = [
+			{ name: 'IBKR', parts: ['IBKR CHF', 'IBKR EUR', 'IBKR USD'] },
+			{ name: 'Migros', parts: ['Migros'] },
+			{ name: 'Revolut', parts: ['Revolut CHF', 'Revolut EUR', 'Revolut USD'] },
+			{ name: 'Wise', parts: ['Wise', 'Wise CHF', 'Wise EUR', 'Wise USD', 'Wise EUR'] },
+			{ name: 'Crédit Agricole', parts: ['Crédit Agricole'] },
+			{ name: 'Post-Finance', parts: [] },
+			{ name: 'Broker', parts: ['Broker CHF', 'EUR Margin'] }
+		];
+
+		expect(subAccountsFor(groups[0])).toEqual(['IBKR CHF', 'IBKR EUR', 'IBKR USD']);
+		expect(subAccountsFor(groups[1])).toEqual([]);
+		expect(subAccountsFor(groups[3])).toEqual(['Wise CHF', 'Wise EUR', 'Wise USD']);
+		expect(subAccountsFor(groups[5])).toEqual([]);
+
+		const entries = buildAccountFilterEntries(groups);
+		const values = entries.map((e) => e.value);
+		expect(new Set(values).size).toBe(values.length);
+		expect(values.every((v) => !v.includes('\u0000'))).toBe(true);
+		expect(accountParentValue('Wise')).toBe(`group${ACCOUNT_VALUE_SEP}Wise`);
+		expect(accountPartValue('Wise', 'Wise EUR')).toBe(
+			`part${ACCOUNT_VALUE_SEP}Wise${ACCOUNT_VALUE_SEP}Wise EUR`
+		);
+		expect(entries.find((e) => e.name === 'Wise')).toMatchObject({
+			parentName: null,
+			currencyCount: 3,
+			isSubAccount: false
+		});
+		expect(entries.find((e) => e.name === 'Migros')).toMatchObject({
+			parentName: null,
+			currencyCount: 0,
+			isSubAccount: false
+		});
+		expect(entries.find((e) => e.name === 'Wise EUR')).toMatchObject({
+			parentName: 'Wise',
+			currencyCount: 0,
+			isSubAccount: true
+		});
+
+		expect(firstAccountValue(groups)).toBe('group^@IBKR');
+		expect(firstAccountValue([])).toBe('');
+		expect(isActiveAccount('Wise EUR', ' wise eur ')).toBe(true);
+		expect(isActiveAccount('Wise', '')).toBe(false);
+		expect(parentGroupForAccount(groups, 'Wise EUR')).toBe('Wise');
+		expect(parentGroupForAccount(groups, 'Wise')).toBeNull();
+		expect(parentGroupForAccount(groups, 'Migros')).toBeNull();
+		expect(initialExpandedAccountGroups(groups, 'Wise EUR')).toEqual({ Wise: true });
+		expect(initialExpandedAccountGroups(groups, 'Wise')).toEqual({});
+		expect(findActiveAccountValue(groups, 'Wise EUR')).toBe('part^@Wise^@Wise EUR');
+		expect(findActiveAccountValue(groups, 'wise')).toBe('group^@Wise');
+		expect(findActiveAccountValue(groups, 'unknown')).toBe('');
+
+		// Exact parent ("Wise") ranks ahead of its prefix sub-accounts.
+		expect(searchAccountFilter(entries, 'Wise').map((h) => h.name)).toEqual([
+			'Wise',
+			'Wise CHF',
+			'Wise EUR',
+			'Wise USD'
+		]);
+
+		// Currency query ("EUR") matches currency sub-accounts directly without picking parent groups.
+		expect(searchAccountFilter(entries, 'EUR').map((h) => h.name)).toEqual([
+			'EUR Margin',
+			'IBKR EUR',
+			'Revolut EUR',
+			'Wise EUR'
+		]);
+
+		// Multi-word and reversed-order queries narrow to the exact sub-account and rank prefix over substring.
+		expect(searchAccountFilter(entries, 'wise eur').map((h) => h.name)).toEqual(['Wise EUR']);
+		expect(searchAccountFilter(entries, 'eur wise').map((h) => h.name)).toEqual(['Wise EUR']);
+		expect(searchAccountFilter(entries, 'ibkr u').map((h) => h.name)).toEqual([
+			'IBKR USD',
+			'IBKR EUR'
+		]);
+		expect(searchAccountFilter(entries, 'ibkr us').map((h) => h.name)).toEqual(['IBKR USD']);
+
+		// Name substring matches group and sub-accounts in group order.
+		expect(searchAccountFilter(entries, 'vol').map((h) => h.name)).toEqual([
+			'Revolut',
+			'Revolut CHF',
+			'Revolut EUR',
+			'Revolut USD'
+		]);
+
+		// Cross-field (part + parentName) and parent-only hits surface sub-accounts automatically.
+		expect(searchAccountFilter(entries, 'broker margin').map((h) => h.name)).toEqual([
+			'EUR Margin'
+		]);
+		expect(searchAccountFilter(entries, 'broker').map((h) => h.name)).toEqual([
+			'Broker',
+			'Broker CHF',
+			'EUR Margin'
+		]);
+
+		// Accent-insensitive matching, punctuation fallback, and empty/unmatched queries.
+		expect(searchAccountFilter(entries, 'credit').map((h) => h.name)).toEqual(['Crédit Agricole']);
+		expect(searchAccountFilter(entries, '-').map((h) => h.name)).toEqual(['Post-Finance']);
+		expect(searchAccountFilter(entries, '')).toEqual([]);
+		expect(searchAccountFilter(entries, '   ')).toEqual([]);
+		expect(searchAccountFilter(entries, 'zzzz')).toEqual([]);
+	});
+
+	it('focusIfFinePointer focuses on fine pointers and skips on coarse pointers or null', () => {
+		const focus = vi.fn();
+		const el = { focus } as unknown as HTMLElement;
+		const originalWindow = globalThis.window;
+
+		try {
+			focusIfFinePointer(null);
+			expect(focus).not.toHaveBeenCalled();
+
+			Object.defineProperty(globalThis, 'window', {
+				configurable: true,
+				value: { matchMedia: () => ({ matches: true }) }
+			});
+			focusIfFinePointer(el);
+			expect(focus).not.toHaveBeenCalled();
+
+			Object.defineProperty(globalThis, 'window', {
+				configurable: true,
+				value: { matchMedia: () => ({ matches: false }) }
+			});
+			focusIfFinePointer(el);
+			expect(focus).toHaveBeenCalledTimes(1);
+			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+		} finally {
+			Object.defineProperty(globalThis, 'window', {
+				configurable: true,
+				value: originalWindow
+			});
+		}
+	});
+
+	it('renders AccountFilterPicker collapsible tree, active sub-account expansion, and a11y invariants in EN and IT', () => {
+		const groups: AccountGroup[] = [
+			{ name: 'IBKR', parts: ['IBKR CHF', 'IBKR EUR', 'IBKR USD'] },
+			{ name: 'Migros', parts: ['Migros'] },
+			{ name: 'Wise', parts: ['Wise CHF', 'Wise EUR'] }
+		];
+
+		const idleEn = render(AccountFilterPicker, {
+			props: { current: '', groups, onpick: () => {} }
+		}).body;
+		expect(idleEn).toContain('placeholder="Search accounts…"');
+		expect(idleEn).toContain('aria-label="Accounts"');
+		expect(idleEn).toContain('3 currencies');
+		expect(idleEn).toContain('aria-expanded="false"');
+		expect(idleEn).not.toContain('Wise EUR');
+
+		const activeSubEn = render(AccountFilterPicker, {
+			props: { current: 'Wise EUR', groups, onpick: () => {} }
+		}).body;
+		expect(activeSubEn).toContain('aria-expanded="true"');
+		expect(activeSubEn).toContain('Wise CHF');
+		expect(activeSubEn).toContain('Wise EUR');
+		const wiseEurItem =
+			activeSubEn.match(
+				/<div[^>]*data-value="part\^@Wise\^@Wise EUR"[^>]*role="option"[\s\S]*?<\/div>/
+			)?.[0] ??
+			activeSubEn.match(
+				/<div[^>]*role="option"[^>]*data-value="part\^@Wise\^@Wise EUR"[\s\S]*?<\/div>/
+			)?.[0] ??
+			'';
+		expect(wiseEurItem).toContain('aria-selected="true"');
+		expect(wiseEurItem).toContain('(chosen)');
+
+		setLanguage('it');
+		const activeSubIt = render(AccountFilterPicker, {
+			props: { current: 'Wise EUR', groups, onpick: () => {} }
+		}).body;
+		expect(activeSubIt).toContain('placeholder="Cerca conti…"');
+		expect(activeSubIt).toContain('aria-label="Conti"');
+		expect(activeSubIt).toContain('3 valute');
+		expect(activeSubIt).toContain('(selezionato)');
+
+		const pickerSource = readFileSync(
+			new URL('./AccountFilterPicker.svelte', import.meta.url),
+			'utf8'
+		);
+		const pickerMarkup = pickerSource.slice(pickerSource.indexOf('</script>'));
+		expect(pickerSource).toContain('shouldFilter={false}');
+		expect(pickerSource).toContain('loop');
+		expect(pickerSource).toContain('--bits-popover-content-available-height');
+		expect(pickerSource).toContain('overscroll-contain');
+		expect(pickerSource).toContain('min-h-11');
+		expect(pickerSource).toContain('size-11');
+		expect(pickerSource).toContain('sm:size-7');
+		expect(pickerSource).toContain('focus-visible:ring-2');
+		expect(pickerSource).toContain('focus-visible:ring-focus');
+		expect(pickerSource).toContain('motion-reduce:transition-none');
+		expect(pickerSource).toContain('role="status"');
+		expect(pickerSource).toContain("t('transactions.accountPickerNoMatches')");
+		expect(pickerSource).toContain("event.key === 'Enter'");
+		expect(pickerSource).toContain('event.stopPropagation()');
+		expect(pickerMarkup).not.toMatch(/<label[\s>]/);
+	});
+
+	it('wires AccountFilterPicker, main search clear button, and focus-visible polish into Filters', () => {
+		const filtersSource = readFileSync(new URL('./Filters.svelte', import.meta.url), 'utf8');
+		expect(filtersSource).toContain('<AccountFilterPicker');
+		expect(filtersSource).toContain('role="searchbox"');
+		expect(filtersSource).not.toContain('type="search"');
+		expect(filtersSource).toContain('focusIfFinePointer');
+		expect(filtersSource.match(/contentClass="flex flex-col overflow-hidden"/g)?.length).toBe(3);
+		expect(filtersSource).toMatch(
+			/const option =\s*'[^']*motion-reduce:transition-none[^']*focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/
+		);
+
+		const baseProps = {
+			accounts: ['Migros', 'Wise CHF', 'Wise EUR'],
+			accountGroups: [
+				{ name: 'Migros', parts: ['Migros'] },
+				{ name: 'Wise', parts: ['Wise CHF', 'Wise EUR'] }
+			],
+			categories: [],
+			kinds: ['expense', 'income'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		const emptySearchEn = render(Filters, { props: { ...baseProps, values: {} } }).body;
+		expect(emptySearchEn).toContain('type="text"');
+		expect(emptySearchEn).toContain('role="searchbox"');
+		expect(emptySearchEn).not.toContain('aria-label="Clear search"');
+
+		const filledSearchEn = render(Filters, {
+			props: { ...baseProps, values: { text: 'Coop', account: 'Wise EUR' } }
+		}).body;
+		const clearSearchBtn =
+			filledSearchEn.match(/<button[^>]*aria-label="Clear search"[^>]*>[\s\S]*?<\/button>/)?.[0] ??
+			'';
+		expect(clearSearchBtn).toContain('size-11');
+		expect(clearSearchBtn).toContain('sm:size-7');
+		expect(clearSearchBtn).toContain('focus-visible:ring-2');
+		expect(clearSearchBtn).toContain('focus-visible:ring-focus');
+		expect(clearSearchBtn).toContain('motion-reduce:transition-none');
+		expect(filledSearchEn).toContain('Wise EUR');
+		expect(filledSearchEn).toContain('Clear account');
+
+		setLanguage('it');
+		const filledSearchIt = render(Filters, {
+			props: { ...baseProps, values: { text: 'Coop' } }
+		}).body;
+		expect(filledSearchIt).toContain('aria-label="Cancella ricerca"');
 	});
 });
