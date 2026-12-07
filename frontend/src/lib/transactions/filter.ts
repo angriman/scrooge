@@ -4,7 +4,20 @@
 import { addDays, day, month } from '#lib/format/date.js';
 import { difference } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import { expandBound, parseIsoDay } from '#lib/ui/dateRange.js';
+import {
+	hydratePeriodBounds,
+	parseIsoDay,
+	validatePeriodDraft,
+	type PeriodDraftValidation,
+	type PeriodValidationError
+} from '#lib/ui/dateRange.js';
+
+export {
+	hydratePeriodBounds,
+	validatePeriodDraft,
+	type PeriodDraftValidation,
+	type PeriodValidationError
+};
 import type { Address } from '#lib/view.js';
 
 /** The fields of the address the API filters by (`owner` is the header's). */
@@ -211,15 +224,6 @@ export function periods(today: string): Period[] {
 	];
 }
 
-/** Expand URL period bounds (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) to concrete ISO days for the
- * calendar and text fields while preserving open-ended empty bounds. */
-export function hydratePeriodBounds(from: string, to: string): { from: string; to: string } {
-	return {
-		from: expandBound(from, 'start'),
-		to: expandBound(to, 'end')
-	};
-}
-
 /** Whether active URL bounds match an offered preset — either literally (`2026` / `2026`) or
  * after expanding compact bounds into full ISO days (`2026-01-01` / `2026-12-31`). */
 export function matchesPeriodPreset(offered: Period, from: string, to: string): boolean {
@@ -243,67 +247,6 @@ export function activePeriodPreset(
 		offered.find((preset) => matchesPeriodPreset(preset, from, to)) ??
 		null
 	);
-}
-
-export type PeriodValidationError = 'invalidFrom' | 'invalidTo' | 'invertedRange';
-
-export interface PeriodDraftValidation {
-	ok: boolean;
-	from: string;
-	to: string;
-	fromInvalid: boolean;
-	toInvalid: boolean;
-	error: PeriodValidationError | null;
-}
-
-/** Validate manual `From` / `To` ISO-day draft inputs: empty bounds are allowed (open-ended),
- * impossible calendar dates (e.g. `2026-02-30`) and `From > To` are rejected. */
-export function validatePeriodDraft(from: string, to: string): PeriodDraftValidation {
-	const cleanFrom = from.trim();
-	const cleanTo = to.trim();
-	const parsedFrom = cleanFrom ? parseIsoDay(cleanFrom) : null;
-	const parsedTo = cleanTo ? parseIsoDay(cleanTo) : null;
-	const fromInvalid = Boolean(cleanFrom && !parsedFrom);
-	const toInvalid = Boolean(cleanTo && !parsedTo);
-
-	if (fromInvalid) {
-		return {
-			ok: false,
-			from: cleanFrom,
-			to: cleanTo,
-			fromInvalid: true,
-			toInvalid,
-			error: 'invalidFrom'
-		};
-	}
-	if (toInvalid) {
-		return {
-			ok: false,
-			from: cleanFrom,
-			to: cleanTo,
-			fromInvalid: false,
-			toInvalid: true,
-			error: 'invalidTo'
-		};
-	}
-	if (parsedFrom && parsedTo && parsedFrom.compare(parsedTo) > 0) {
-		return {
-			ok: false,
-			from: cleanFrom,
-			to: cleanTo,
-			fromInvalid: true,
-			toInvalid: true,
-			error: 'invertedRange'
-		};
-	}
-	return {
-		ok: true,
-		from: cleanFrom,
-		to: cleanTo,
-		fromInvalid: false,
-		toInvalid: false,
-		error: null
-	};
 }
 
 /** `2026-09` as `Sep 2026`, `2026` as itself, a day as `15 Sep 2026`. */

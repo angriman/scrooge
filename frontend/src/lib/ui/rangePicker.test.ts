@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import RangePicker from './RangePicker.svelte';
-import { resolveRangeSelection, yearTriggerAria } from './rangePicker.js';
+import { customTriggerAria, resolveRangeSelection, yearTriggerAria } from './rangePicker.js';
 
 const source = readFileSync(new URL('./RangePicker.svelte', import.meta.url), 'utf8');
 
@@ -55,11 +55,20 @@ describe('rangePicker helpers', () => {
 		});
 	});
 
-	it('preserves visible text in the Year trigger aria-label at rest and when active', () => {
+	it('preserves visible text in the Year and Custom trigger aria-labels at rest and when active', () => {
 		expect(yearTriggerAria('Calendar year', null)).toBe('Calendar year');
 		expect(yearTriggerAria('Calendar year', '2023')).toBe('Calendar year: 2023');
 		expect(yearTriggerAria('Anno solare', null)).toBe('Anno solare');
 		expect(yearTriggerAria('Anno solare', '2023')).toBe('Anno solare: 2023');
+
+		expect(customTriggerAria('Custom range', null)).toBe('Custom range');
+		expect(customTriggerAria('Custom range', '1 Aug – 30 Nov 2025')).toBe(
+			'Custom range: 1 Aug – 30 Nov 2025'
+		);
+		expect(customTriggerAria('Periodo personalizzato', null)).toBe('Periodo personalizzato');
+		expect(customTriggerAria('Periodo personalizzato', 'Q3 2025')).toBe(
+			'Periodo personalizzato: Q3 2025'
+		);
 	});
 });
 
@@ -148,5 +157,135 @@ describe('RangePicker.svelte rendering', () => {
 		expect(source).toContain('max-h-64');
 		expect(source).toContain('overflow-y-auto overscroll-contain');
 		expect(source).toContain('flex-wrap items-center justify-end gap-1.5');
+		expect(source).toContain('w-[min(22rem,calc(100vw-2rem))]');
+		expect(source).toContain('collisionPadding={12}');
+	});
+
+	it('omits custom trigger when custom prop is absent and renders inactive vs active custom pill in EN and IT', () => {
+		const withoutCustom = render(RangePicker, {
+			props: {
+				label: 'Range',
+				value: 'ytd',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {}
+			}
+		}).body;
+		expect(withoutCustom).not.toContain('data-custom-range-trigger');
+		expect(withoutCustom).not.toContain('Custom…');
+
+		const inactiveEn = render(RangePicker, {
+			props: {
+				label: 'Range',
+				value: 'ytd',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				custom: {
+					active: false,
+					from: '',
+					to: '',
+					today: '2026-09-30',
+					onapply: () => {},
+					onreset: () => {}
+				}
+			}
+		}).body;
+		expect(inactiveEn).toContain('data-custom-range-trigger');
+		expect(inactiveEn).toContain('Custom…');
+		expect(inactiveEn).toContain('aria-label="Custom range"');
+		expect(inactiveEn).not.toContain('data-custom-range-pill=""');
+		expect(inactiveEn).not.toContain('data-custom-range-reset');
+
+		const activeEn = render(RangePicker, {
+			props: {
+				label: 'Range',
+				value: '',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				custom: {
+					active: true,
+					from: '2025-08-01',
+					to: '2025-11-30',
+					today: '2026-09-30',
+					label: '1 Aug – 30 Nov 2025',
+					onapply: () => {},
+					onreset: () => {}
+				}
+			}
+		}).body;
+		expect(activeEn).toContain('data-custom-range-pill=""');
+		expect(activeEn).toContain('1 Aug – 30 Nov 2025');
+		expect(activeEn).toContain('aria-label="Custom range: 1 Aug – 30 Nov 2025"');
+		expect(activeEn).toContain('border-brand/40 bg-brand-soft font-medium text-ink');
+		expect(activeEn).toContain('data-custom-range-reset');
+		expect(activeEn).toContain('aria-label="Reset custom range"');
+		expect(activeEn).toContain('size-11');
+		expect(activeEn).not.toContain('data-state="on"');
+
+		setLanguage('it');
+		const inactiveIt = render(RangePicker, {
+			props: {
+				label: 'Periodo',
+				value: '1y',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				custom: {
+					active: false,
+					from: '',
+					to: '',
+					today: '2026-09-30',
+					onapply: () => {},
+					onreset: () => {}
+				}
+			}
+		}).body;
+		expect(inactiveIt).toContain('Personalizzato…');
+		expect(inactiveIt).toContain('aria-label="Periodo personalizzato"');
+
+		const activeIt = render(RangePicker, {
+			props: {
+				label: 'Periodo',
+				value: '',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				custom: {
+					active: true,
+					from: '2025-07-01',
+					to: '2025-09-30',
+					today: '2026-09-30',
+					label: 'Q3 2025',
+					onapply: () => {},
+					onreset: () => {}
+				}
+			}
+		}).body;
+		expect(activeIt).toContain('aria-label="Periodo personalizzato: Q3 2025"');
+		expect(activeIt).toContain('aria-label="Ripristina periodo personalizzato"');
+	});
+
+	it('wires Cash Flow and Investments Payouts with custom RangePicker without duplicating labels', () => {
+		const cashflowSource = readFileSync(
+			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		const investmentsSource = readFileSync(
+			new URL('../../routes/investments/+page.svelte', import.meta.url),
+			'utf8'
+		);
+
+		expect(cashflowSource).toContain('isCustomRangeActive(');
+		expect(cashflowSource).toContain('applyCustomRange(');
+		expect(cashflowSource).toContain('class="justify-start sm:justify-end"');
+		expect(cashflowSource).not.toContain('data-custom-range-label');
+		expect(cashflowSource).toContain('returnTarget !== null');
+
+		expect(investmentsSource).toContain('isCustomRangeActive(');
+		expect(investmentsSource).toContain('applyCustomRange(');
+		expect(investmentsSource).toContain('customSubRangeLabel(');
+		expect(investmentsSource).toContain('class="justify-start sm:justify-end"');
 	});
 });

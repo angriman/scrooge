@@ -41,6 +41,7 @@
 	import { anyRecurring, merchantRecurrences } from '#lib/cashflow/recurring.js';
 	import { cashflowCsv } from '#lib/cashflow/table.js';
 	import { downloadCsv } from '#lib/format/csv.js';
+	import { todayIso } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
 	import {
@@ -59,7 +60,13 @@
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { choose, chosen as presetOf, splitOfferedRanges } from '#lib/period.js';
+	import {
+		applyCustomRange,
+		choose,
+		chosen as presetOf,
+		isCustomRangeActive,
+		splitOfferedRanges
+	} from '#lib/period.js';
 	import { detailOf, here, isTableOpen, oneOf, setDetail, setTableOpen, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
@@ -246,6 +253,7 @@
 
 	// Overview range controls.
 	const chosen = $derived(flow ? presetOf(flow.ranges, page.url, 'ytd') : 'ytd');
+	const isCustom = $derived(flow ? isCustomRangeActive(flow.ranges, page.url, 'ytd') : false);
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
 		{ value: 'quarter' as const, label: t('cashflow.byQuarter') },
@@ -272,12 +280,12 @@
 		previousChosen = current;
 	});
 	const customRangeText = $derived(
-		view === 'overview' && flow && chosen === ''
+		view === 'overview' && flow && isCustom
 			? customSubRangeLabel(flow.first, flow.last, report?.through ?? null)
 			: null
 	);
 	const customReturn = $derived(
-		view === 'overview' && flow && chosen === ''
+		view === 'overview' && flow && isCustom && returnTarget !== null
 			? resolveCustomReturnTarget(
 					flow.ranges,
 					returnTarget,
@@ -380,38 +388,27 @@
 	{#if view === 'overview' && flow && flow.ranges.length}
 		{@const flowRanges = splitOfferedRanges(flow.ranges)}
 		<div class="flex max-w-full flex-wrap items-center justify-start gap-2 sm:justify-end">
-			{#if chosen === '' && (customRangeText || customReturn)}
+			{#if customReturn}
 				<div data-custom-range-bar class="flex max-w-full flex-wrap items-center gap-1.5">
-					{#if customRangeText}
-						<span
-							data-custom-range-label
-							aria-label={t('cashflow.customRangeAria', { period: customRangeText })}
-							class="inline-flex h-11 max-w-full items-center truncate rounded-control border border-brand/40 bg-brand-soft px-2.5 text-small font-medium text-ink tabular-nums sm:h-8"
-						>
-							{customRangeText}
-						</span>
-					{/if}
-					{#if customReturn}
-						<Button
-							variant="secondary"
-							size="md"
-							data-custom-range-back
-							onclick={() => {
-								const target = customReturn;
-								returnTarget = null;
-								detailPeriod = null;
-								void show(here(), {
-									...choose(flow.ranges, target.key, 'ytd'),
-									by: target.by,
-									detail: null,
-									table: null
-								});
-							}}
-						>
-							<ArrowLeft class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
-							<span>{t('cashflow.customRangeBack', { range: customReturn.label })}</span>
-						</Button>
-					{/if}
+					<Button
+						variant="secondary"
+						size="md"
+						data-custom-range-back
+						onclick={() => {
+							const target = customReturn;
+							returnTarget = null;
+							detailPeriod = null;
+							void show(here(), {
+								...choose(flow.ranges, target.key, 'ytd'),
+								by: target.by,
+								detail: null,
+								table: null
+							});
+						}}
+					>
+						<ArrowLeft class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
+						<span>{t('cashflow.customRangeBack', { range: customReturn.label })}</span>
+					</Button>
 				</div>
 			{/if}
 			<RangePicker
@@ -419,10 +416,32 @@
 				value={chosen}
 				presets={flowRanges.presets}
 				years={flowRanges.years}
+				class="justify-start sm:justify-end"
 				onchange={(key) => {
 					returnTarget = null;
 					detailPeriod = null;
 					void show(here(), choose(flow.ranges, key, 'ytd'));
+				}}
+				custom={{
+					active: isCustom,
+					from: page.url.searchParams.get('from') ?? '',
+					to: page.url.searchParams.get('to') ?? '',
+					today: report?.through ?? todayIso(),
+					label: customRangeText,
+					onapply: ({ from, to }) => {
+						returnTarget = null;
+						detailPeriod = null;
+						void show(here(), {
+							...applyCustomRange(flow.ranges, from, to, 'ytd'),
+							detail: null,
+							table: null
+						});
+					},
+					onreset: () => {
+						returnTarget = null;
+						detailPeriod = null;
+						void show(here(), { from: null, to: null, range: null, detail: null, table: null });
+					}
 				}}
 			/>
 		</div>

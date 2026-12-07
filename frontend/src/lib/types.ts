@@ -218,6 +218,9 @@ export interface MonthRecap {
 	missing: Account[];
 	earlier: string | null;
 	later: string | null;
+	/** Earliest and latest selectable months in this scope (`YYYY-MM`). */
+	first_month?: string | null;
+	last_month?: string | null;
 }
 
 export interface Month {

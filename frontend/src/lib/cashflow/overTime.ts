@@ -568,20 +568,24 @@ function exactPeriodKey(first: string, last: string): string | null {
 	return null;
 }
 
-/** Compact label for the Cash Flow utility bar when zoomed into a custom sub-range (`Jul 2025`,
- * `Q3 2025`, or concrete date span). */
+/** Compact label for a custom sub-range trigger (`Jul 2025`, `Q3 2025`, concrete date span,
+ * `Since …`, or `Up to …`). Never clamps an explicit post-`through` `last` below `first`. */
 export function customSubRangeLabel(
 	first: string | null,
 	last: string | null,
 	through: string | null = null
 ): string | null {
-	const effectiveLast = effectiveRangeLast(last, through);
+	if (!first && !last) return null;
+	let effectiveLast = effectiveRangeLast(last, through);
+	if (first && last && effectiveLast && first > effectiveLast && first <= last) {
+		effectiveLast = last;
+	}
 	if (first && effectiveLast && first <= effectiveLast) {
 		const exact = exactPeriodKey(first, effectiveLast);
 		return exact ? periodName(exact) : formatContextSpan(first, effectiveLast);
 	}
 	if (first) return t('range.sinceDay', { date: day(first) });
-	if (effectiveLast) return day(effectiveLast);
+	if (effectiveLast) return t('range.upToDay', { date: day(effectiveLast) });
 	return null;
 }
 

@@ -459,6 +459,7 @@ def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestC
         True,
     )
     assert (shown["earlier"], shown["later"]) == ("2026-08", None)
+    assert (shown["first_month"], shown["last_month"]) == ("2026-08", "2026-09")
     assert shown["before_day"] == "2026-08-31"
     assert [shown[k] for k in ("before", "after", "moved", "income", "spent", "saved")] == [
         "30975.00",
@@ -554,13 +555,19 @@ def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
     assert (
         default_month["month"],
         default_month["later"],
+        default_month["first_month"],
+        default_month["last_month"],
         default_month["ytd"],
         default_month["months"],
-    ) == ("2026-09", None, False, 1)
+    ) == ("2026-09", None, "2026-08", "2026-09", False, 1)
     # Explicit future month clamps to latest statement month.
     clamped = client.get("/api/month", params={"month": "2026-11"}).json()["month"]
-    assert (clamped["month"], clamped["later"]) == ("2026-09", None)
-    # YTD endpoint returns Jan..Sep with ytd=True, months=9, and no stepping links.
+    assert (clamped["month"], clamped["later"], clamped["last_month"]) == (
+        "2026-09",
+        None,
+        "2026-09",
+    )
+    # YTD endpoint returns Jan..Sep with ytd=True, months=9, no stepping links, and history bounds.
     ytd = client.get("/api/month", params={"recap": "ytd"}).json()["month"]
     assert (
         ytd["ytd"],
@@ -571,8 +578,22 @@ def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
         ytd["over"],
         ytd["earlier"],
         ytd["later"],
+        ytd["first_month"],
+        ytd["last_month"],
         ytd["before_day"],
-    ) == (True, 9, "2026-01", "2026-01-01", "2026-09-30", True, None, None, "2026-08-31")
+    ) == (
+        True,
+        9,
+        "2026-01",
+        "2026-01-01",
+        "2026-09-30",
+        True,
+        None,
+        None,
+        "2026-08",
+        "2026-09",
+        "2026-08-31",
+    )
     assert [ytd[k] for k in ("before", "after", "moved", "arrived", "other", "spent")] == [
         "30975.00",
         "30847.50",
@@ -581,6 +602,35 @@ def test_ytd_month_endpoint_and_price_cap(tmp_path: Path) -> None:
         "22.50",
         "150.00",
     ]
+
+
+def test_month_endpoint_scopes_history_bounds_by_owner(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(conn, account("migros", "Migros", "CHF", "1000"), owner="Lukas", month=date(2026, 9, 1))
+    close(
+        conn,
+        account("migros", "Migros", "CHF", "1000", month=OCTOBER),
+        owner="Lukas",
+        month=OCTOBER,
+    )
+    staging.type_balance(
+        conn,
+        owner="Anna",
+        account="Vault",
+        day=date(2026, 10, 15),
+        amount=Decimal(500),
+        currency="CHF",
+    )
+    conn.close()
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    everyone = client.get("/api/month").json()["month"]
+    lukas = client.get("/api/month", params={"owner": "Lukas"}).json()["month"]
+    anna = client.get("/api/month", params={"owner": "Anna"}).json()["month"]
+    assert (everyone["first_month"], everyone["last_month"]) == ("2026-08", "2026-10")
+    assert (lukas["first_month"], lukas["last_month"]) == ("2026-08", "2026-10")
+    assert (anna["first_month"], anna["last_month"]) == ("2026-10", "2026-10")
 
 
 def test_what_waits_is_what_is_staged_and_the_accounts_left_behind(tmp_path: Path) -> None:
