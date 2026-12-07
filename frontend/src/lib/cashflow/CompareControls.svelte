@@ -1,15 +1,15 @@
 <!--
 @component
-Compact comparison controls for the Cash Flow Compare view: alignment (`Same period (YTD)` |
-`Full years`), display unit (`Totals` | `Per month`), and (when 3+ years exist) Focus vs Baseline
-year selectors.
+Compact comparison controls for the Cash Flow Compare view: alignment (`Same period` | `Full years`,
+hidden when it would be a no-op), display unit (`Totals` | `Per month`), and (when 3+ years exist)
+Compare vs Baseline year selectors.
 -->
 <script lang="ts">
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowCompareReport, CompareAlign } from '#lib/types.js';
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import { resolveFocusBaseline, type CompareUnit } from './compare.js';
+	import { resolveFocusBaseline, showAlignSwitcher, type CompareUnit } from './compare.js';
 
 	interface Props {
 		report: CashFlowCompareReport;
@@ -26,6 +26,7 @@ year selectors.
 	const yearNumbers = $derived(report.years.map((y) => y.year));
 	const yearOptions = $derived([...yearNumbers].reverse().map(String));
 	const baselineOptions = $derived(yearOptions.filter((y) => y !== String(focusYear)));
+	const canAlign = $derived(showAlignSwitcher(report));
 	const showPairPicker = $derived(
 		yearNumbers.length >= 3 && focusYear !== null && baselineYear !== null
 	);
@@ -58,12 +59,14 @@ year selectors.
 </script>
 
 <div class="flex max-w-full flex-wrap items-center gap-2">
-	<Segmented
-		label={t('cashflow.compareAlignAria')}
-		value={report.align}
-		options={alignOptions}
-		onchange={onalign}
-	/>
+	{#if canAlign}
+		<Segmented
+			label={t('cashflow.compareAlignAria')}
+			value={report.align}
+			options={alignOptions}
+			onchange={onalign}
+		/>
+	{/if}
 	<Segmented
 		label={t('cashflow.compareUnitAria')}
 		value={unit}
