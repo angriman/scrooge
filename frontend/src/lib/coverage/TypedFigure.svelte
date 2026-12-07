@@ -6,10 +6,23 @@ it held. Used both scoped to one account inside the side panel and unscoped in a
 brand-new or unlisted accounts.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { controlClass } from '#lib/ui/field.js';
+	import {
+		NEW_ACCOUNT_OPTION,
+		OTHER_CURRENCY_OPTION,
+		normalizeCurrency,
+		resolveAccountSelection,
+		resolveAccountValue,
+		resolveCurrencySelection,
+		resolveCurrencyValue,
+		resolveCustomCurrencyValue,
+		uniqueCurrencies,
+		uniqueValues
+	} from './typed.js';
 
 	interface Props {
 		/** Whose accounts figures can be typed for. */
@@ -53,46 +66,102 @@ brand-new or unlisted accounts.
 		onbusy
 	}: Props = $props();
 
-	const uid = $props.id();
-
 	let chosenWhat = $state<'balance' | 'position'>('balance');
 	let whose = $state('');
-	let typedAccount = $state('');
+	let chosenAccount = $state('');
+	let newAccount = $state('');
 	let day = $state('');
 	let figure = $state('');
-	let typedCurrency = $state<string | null>(null);
+	let chosenCurrency = $state<string | null>(null);
+	let customCurrency = $state<string | null>(null);
 	let symbol = $state('');
 	let tab = $state('');
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let done = $state<string | null>(null);
 
+	let newAccountInput = $state<HTMLInputElement | null>(null);
+	let customCurrencyInput = $state<HTMLInputElement | null>(null);
+
+	const accountChoices = $derived(uniqueValues(accounts));
+	const fixedAccountChoices = $derived(fixedAccounts ? uniqueValues(fixedAccounts) : []);
+	const currencyChoices = $derived(uniqueCurrencies(currencies));
+
 	const what = $derived(allowPosition ? chosenWhat : 'balance');
 	const person = $derived(
 		fixedOwner || whose || (owner && owners.includes(owner) ? owner : owners[0]) || ''
 	);
+	const accountSelection = $derived(resolveAccountSelection(accountChoices, chosenAccount));
 	const account = $derived(
-		fixedAccounts?.length
-			? fixedAccounts.includes(typedAccount)
-				? typedAccount
-				: fixedAccounts[0]
-			: typedAccount
+		resolveAccountValue({
+			accounts: accountChoices,
+			fixedAccounts: fixedAccountChoices,
+			selectedAccount: chosenAccount,
+			newAccount
+		})
 	);
-	const currency = $derived(typedCurrency ?? defaultCurrency);
+	const currencySelection = $derived(
+		resolveCurrencySelection(currencyChoices, chosenCurrency, defaultCurrency)
+	);
+	const customCurrencyValue = $derived(
+		resolveCustomCurrencyValue({
+			currencies: currencyChoices,
+			selectedChoice: chosenCurrency,
+			customCurrency,
+			defaultCurrency
+		})
+	);
+	const currency = $derived(
+		resolveCurrencyValue({
+			currencies: currencyChoices,
+			selectedChoice: chosenCurrency,
+			customCurrency,
+			defaultCurrency
+		})
+	);
+	const showCurrencyPlaceholder = $derived(
+		!normalizeCurrency(defaultCurrency) || currencySelection === ''
+	);
+
+	function handleAccountChange(event: Event) {
+		const value = (event.currentTarget as HTMLSelectElement).value;
+		chosenAccount = value;
+		if (value === NEW_ACCOUNT_OPTION) {
+			void tick().then(() => newAccountInput?.focus());
+		}
+	}
+
+	function handleCurrencyChange(event: Event) {
+		const value = (event.currentTarget as HTMLSelectElement).value;
+		chosenCurrency = value;
+		if (value === OTHER_CURRENCY_OPTION) {
+			customCurrency = '';
+			void tick().then(() => customCurrencyInput?.focus());
+		} else {
+			customCurrency = null;
+		}
+	}
 
 	async function submit(remove: boolean) {
+		const submittedAccount = account;
+		const submittedDay = day;
+		const submittedCurrency = currency;
+		if (busy || !submittedAccount) return;
+		if (!remove && (!figure.trim() || !submittedCurrency)) return;
+		if (remove && (!submittedDay || (what === 'position' && !symbol.trim()))) return;
+
 		busy = true;
 		onbusy?.(true);
 		problem = null;
 		done = null;
 		const body = {
 			owner: person,
-			account,
-			day,
+			account: submittedAccount,
+			day: submittedDay,
 			what,
 			remove,
 			symbol,
-			currency,
+			currency: submittedCurrency,
 			...(what === 'balance' ? { amount: figure } : { quantity: figure }),
 			...(tab ? { tab } : {})
 		};
@@ -103,9 +172,24 @@ brand-new or unlisted accounts.
 			problem = errorMessage(answer);
 			return;
 		}
-		done = remove ? t('typed.removed', { account, day }) : t('typed.kept', { account, day });
+		done = remove
+			? t('typed.removed', { account: submittedAccount, day: submittedDay })
+			: t('typed.kept', { account: submittedAccount, day: submittedDay });
 		figure = '';
 		await ondone();
+		await tick();
+		if (!fixedAccountChoices.length) {
+			if (!remove && accountChoices.includes(submittedAccount)) {
+				chosenAccount = submittedAccount;
+				newAccount = '';
+			} else if (
+				remove &&
+				chosenAccount !== NEW_ACCOUNT_OPTION &&
+				!accountChoices.includes(chosenAccount)
+			) {
+				chosenAccount = '';
+			}
+		}
 	}
 
 	function typeIt(event: SubmitEvent) {
@@ -113,7 +197,19 @@ brand-new or unlisted accounts.
 		void submit(false);
 	}
 
-	const field = controlClass({ className: 'w-full border-line-strong/50 bg-panel' });
+	const field = controlClass({
+		className: 'w-full border-line-strong/50 bg-panel motion-reduce:transition-none'
+	});
+	const monoField = controlClass({
+		mono: true,
+		className: 'w-full border-line-strong/50 bg-panel uppercase motion-reduce:transition-none'
+	});
+	const numericField = controlClass({
+		className: 'w-full border-line-strong/50 bg-panel tabular-nums motion-reduce:transition-none'
+	});
+	const uppercaseField = controlClass({
+		className: 'w-full border-line-strong/50 bg-panel uppercase motion-reduce:transition-none'
+	});
 	const label = 'flex flex-col gap-1 text-caption text-ink-secondary';
 </script>
 
@@ -139,31 +235,52 @@ brand-new or unlisted accounts.
 			</select>
 		</label>
 	{/if}
-	{#if fixedAccounts && fixedAccounts.length > 1}
+	{#if fixedAccountChoices.length > 1}
 		<label class={label}>
 			{t('accounts.partLabel')}
 			<select
 				value={account}
-				onchange={(event) => (typedAccount = event.currentTarget.value)}
+				onchange={(event) => (chosenAccount = event.currentTarget.value)}
 				class={field}
 			>
-				{#each fixedAccounts as name (name)}<option value={name}>{name}</option>{/each}
+				{#each fixedAccountChoices as name (name)}<option value={name}>{name}</option>{/each}
 			</select>
 		</label>
-	{:else if !fixedAccounts?.length}
-		<label class="{label} col-span-full">
-			{t('investments.colAccount')}
-			<input
-				bind:value={typedAccount}
-				required
-				list="typed-accounts-{uid}"
-				maxlength="80"
-				class={field}
-			/>
-			<datalist id="typed-accounts-{uid}">
-				{#each accounts as name (name)}<option value={name}></option>{/each}
-			</datalist>
-		</label>
+	{:else if fixedAccountChoices.length === 0}
+		{#if accountChoices.length > 0}
+			<label class="{label} col-span-full">
+				{t('investments.colAccount')}
+				<select value={accountSelection} onchange={handleAccountChange} required class={field}>
+					<option value="">{t('typed.accountChoosePlaceholder')}</option>
+					{#each accountChoices as name (name)}<option value={name}>{name}</option>{/each}
+					<option value={NEW_ACCOUNT_OPTION}>{t('typed.newAccountOption')}</option>
+				</select>
+			</label>
+			{#if accountSelection === NEW_ACCOUNT_OPTION}
+				<label class="{label} col-span-full">
+					{t('typed.newAccountLabel')}
+					<input
+						bind:this={newAccountInput}
+						bind:value={newAccount}
+						required
+						maxlength="80"
+						placeholder={t('typed.newAccountPlaceholder')}
+						class={field}
+					/>
+				</label>
+			{/if}
+		{:else}
+			<label class="{label} col-span-full">
+				{t('investments.colAccount')}
+				<input
+					bind:value={newAccount}
+					required
+					maxlength="80"
+					placeholder={t('typed.newAccountPlaceholder')}
+					class={field}
+				/>
+			</label>
+		{/if}
 	{/if}
 	<label class={label}>
 		{t('typed.dayLabel')}
@@ -178,10 +295,7 @@ brand-new or unlisted accounts.
 				maxlength="20"
 				placeholder="NESN.SW"
 				spellcheck="false"
-				class={controlClass({
-					mono: true,
-					className: 'w-full border-line-strong/50 bg-panel uppercase'
-				})}
+				class={monoField}
 			/>
 		</label>
 	{/if}
@@ -191,23 +305,51 @@ brand-new or unlisted accounts.
 			bind:value={figure}
 			inputmode="decimal"
 			placeholder={what === 'balance' ? '1250.50' : '10'}
-			class={controlClass({ className: 'w-full border-line-strong/50 bg-panel tabular-nums' })}
+			class={numericField}
 		/>
 	</label>
-	<label class={label}>
-		{t('typed.currencyLabel')}
-		<input
-			value={currency}
-			oninput={(event) => (typedCurrency = event.currentTarget.value)}
-			list="typed-currencies-{uid}"
-			maxlength="3"
-			placeholder="CHF"
-			class={controlClass({ className: 'w-full border-line-strong/50 bg-panel uppercase' })}
-		/>
-		<datalist id="typed-currencies-{uid}">
-			{#each currencies as code (code)}<option value={code}></option>{/each}
-		</datalist>
-	</label>
+	{#if currencyChoices.length > 0}
+		<label class={label}>
+			{t('typed.currencyLabel')}
+			<select value={currencySelection} onchange={handleCurrencyChange} required class={field}>
+				{#if showCurrencyPlaceholder}
+					<option value="">{t('typed.currencyChoosePlaceholder')}</option>
+				{/if}
+				{#each currencyChoices as code (code)}<option value={code}>{code}</option>{/each}
+				<option value={OTHER_CURRENCY_OPTION}>{t('typed.otherCurrencyOption')}</option>
+			</select>
+		</label>
+		{#if currencySelection === OTHER_CURRENCY_OPTION}
+			<label class={label}>
+				{t('typed.customCurrencyLabel')}
+				<input
+					bind:this={customCurrencyInput}
+					value={customCurrencyValue}
+					oninput={(event) => (customCurrency = event.currentTarget.value)}
+					required
+					maxlength="3"
+					placeholder="CAD"
+					spellcheck="false"
+					autocomplete="off"
+					class={uppercaseField}
+				/>
+			</label>
+		{/if}
+	{:else}
+		<label class={label}>
+			{t('typed.currencyLabel')}
+			<input
+				value={customCurrencyValue}
+				oninput={(event) => (customCurrency = event.currentTarget.value)}
+				required
+				maxlength="3"
+				placeholder="CHF"
+				spellcheck="false"
+				autocomplete="off"
+				class={uppercaseField}
+			/>
+		</label>
+	{/if}
 	{#if what === 'position'}
 		<label class={label}>
 			{t('typed.tabLabel')}
@@ -219,13 +361,17 @@ brand-new or unlisted accounts.
 		</label>
 	{/if}
 	<div class="col-span-full flex flex-wrap gap-2 pt-0.5">
-		<Button type="submit" variant="primary" disabled={busy || !figure || !currency}>
+		<Button
+			type="submit"
+			variant="primary"
+			disabled={busy || !account || !figure.trim() || !currency}
+		>
 			{busy ? t('settings.saving') : t('typed.keep')}
 		</Button>
 		{#if showRemove}
 			<Button
 				variant="secondary"
-				disabled={busy || !account || !day || (what === 'position' && !symbol)}
+				disabled={busy || !account || !day || (what === 'position' && !symbol.trim())}
 				onclick={() => submit(true)}
 			>
 				{t('typed.remove')}
