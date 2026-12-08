@@ -1,7 +1,22 @@
-// Pure helpers for Settings -> Instruments (instruments.yaml).
+// Pure helpers for Settings -> Instruments (instruments.yaml and manual cost bases).
 
+import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { InstrumentConfigEntry, InstrumentTab, KnownInstrumentInfo } from '#lib/types.js';
+import type {
+	InstrumentConfigEntry,
+	InstrumentTab,
+	KnownInstrumentInfo,
+	ManualCostEntry
+} from '#lib/types.js';
+
+const KIND_TO_ASSET: Record<string, string> = {
+	etf: 'ETFs',
+	stock: 'Stocks',
+	fund: 'Funds',
+	bill: 'Bills',
+	bond: 'Bonds',
+	option: 'Options'
+};
 
 const INSTRUMENT_KIND_KEYS: Record<string, MessageKey> = {
 	etf: 'settings.instrumentKindEtf',
@@ -116,4 +131,35 @@ export function knownBySymbol(
 	known: readonly KnownInstrumentInfo[]
 ): Map<string, KnownInstrumentInfo> {
 	return new Map(known.map((item) => [item.symbol, item]));
+}
+
+/** Singular/plural summary of stored manual cost basis overrides. */
+export function manualCostsCountLabel(count: number): string {
+	return count === 1
+		? t('settings.manualCostsCountOne')
+		: t('settings.manualCostsCount', { count });
+}
+
+/** Map a Settings manual cost basis row into a `CostBasisDialog` target. */
+export function toCostBasisTarget(entry: ManualCostEntry): CostBasisTarget {
+	const kind = entry.kind.trim().toLowerCase();
+	return {
+		holding: {
+			symbol: entry.symbol,
+			name: entry.name || entry.ticker || '',
+			asset: KIND_TO_ASSET[kind] ?? entry.kind,
+			type: kind,
+			currency: entry.currency
+		},
+		position: {
+			owner: entry.owner,
+			account: entry.account,
+			quantity: entry.quantity,
+			value_native: null,
+			cost_native: entry.cost,
+			cost_source: 'manual',
+			cost_date: entry.date,
+			cost_note: entry.note
+		}
+	};
 }

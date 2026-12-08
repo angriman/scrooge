@@ -595,11 +595,11 @@ def _parse_cost_target(sent: dict[str, object] | None) -> tuple[str, str, str, s
     return owner, account, symbol, currency
 
 
-def _parse_optional_day(raw: object) -> tuple[date | None, str | None]:
+def _parse_optional_day(raw: object, *, field: str = "date") -> tuple[date | None, str | None]:
     if raw is None or raw == "":
         return None, None
     if not isinstance(raw, str):
-        return None, 'Send "date" as YYYY-MM-DD or null.'
+        return None, f'Send "{field}" as YYYY-MM-DD or null.'
     try:
         return date.fromisoformat(raw.strip()), None
     except ValueError:
@@ -658,18 +658,34 @@ async def _set_holding_cost(request: Request) -> Response:
         entry = await run_in_threadpool(act)
     except costbasis.CostBasisError as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse({"entry": wire.cost_entry(entry), "errors": []})
+
+
+def _holding_costs(request: Request) -> Response:
+    """Every stored manual cost basis override of `owner` (or everyone), with holding status."""
+    state = request.app.state
+    owner = request.query_params.get("owner") or None
+    entries: dict[str, classification.Instrument] = {}
+    errors: list[str] = []
+    if state.instruments_path is not None:
+        try:
+            entries = classification.read_instruments(state.instruments_path)
+        except ConfigError as exc:
+            errors.append(wire.sentence(exc))
+    with db.reading(state.database) as conn:
+        try:
+            listed = costbasis.list_detailed_costs(
+                conn,
+                owner=owner,
+                entries=entries,
+                show_options=state.ui.securities_show_options,
+            )
+        except costbasis.CostBasisError as exc:
+            return _refused((wire.sentence(exc),))
     return JSONResponse(
         {
-            "entry": {
-                "owner": entry.owner,
-                "account": entry.account,
-                "symbol": entry.symbol,
-                "currency": entry.currency,
-                "cost": wire.number(entry.cost),
-                "date": wire.day(entry.day),
-                "note": entry.note,
-            },
-            "errors": [],
+            "costs": [wire.manual_cost(item) for item in listed],
+            "errors": errors,
         }
     )
 
@@ -1912,11 +1928,45 @@ def _typed_where(sent: dict[str, object], owners: list[str]) -> typed.Where:
     return typed.Where(owner, account, day)
 
 
+class _BadFieldError(Exception):
+    """A JSON field on a write route had the wrong type or format."""
+
+
+def _optional_str(sent: dict[str, object], field: str, err: str) -> str | None:
+    raw = sent.get(field)
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise _BadFieldError(err)
+    return raw
+
+
+def _parse_inline_cost(sent: dict[str, object]) -> costbasis.InlineCost | None:
+    amount = _optional_str(sent, "cost_amount", 'Send "cost_amount" as a decimal text string.')
+    raw_mode = sent.get("cost_mode")
+    if raw_mode is not None and raw_mode not in costbasis.BASES:
+        msg = 'Send "cost_mode" as "total" or "per_share".'
+        raise _BadFieldError(msg)
+    currency = _optional_str(sent, "cost_currency", 'Send "cost_currency" as text.')
+    when, date_err = _parse_optional_day(sent.get("cost_date"), field="cost_date")
+    if date_err is not None:
+        raise _BadFieldError(date_err)
+    note = _optional_str(sent, "cost_note", 'Send "cost_note" as text.') or ""
+    if amount is None or not amount.strip():
+        if when is not None or note.strip():
+            msg = 'Send "cost_amount" when providing "cost_date" or "cost_note".'
+            raise _BadFieldError(msg)
+        return None
+    mode: costbasis.Basis = "per_share" if raw_mode == "per_share" else "total"
+    return costbasis.InlineCost(amount.strip(), mode, currency, when, note)
+
+
 async def _type_figure(request: Request) -> Response:
     """Type what an account held at the end of a day where no statement says it, as
     `scrooge balance` and `scrooge position` do: `{"owner", "account", "day", "what"}` with
     `what` "balance" (`amount`, `currency`) or "position" (`symbol`, `quantity`, `currency`,
-    and `tab` for an instrument not known yet); with `"remove": true` the figure typed for that
+    optional `tab` for an instrument not known yet, and optional `cost_amount`/`cost_mode`/
+    `cost_currency`/`cost_date`/`cost_note`); with `"remove": true` the figure typed for that
     day (of `symbol`, for a position) is removed instead. Refused as the command refuses it."""
     sent = await _sent(request)
     owners = _importable(request)
@@ -1925,20 +1975,28 @@ async def _type_figure(request: Request) -> Response:
     state = request.app.state
     instruments = state.imports.instruments
     position = sent["what"] == "position"
-    today = state.clock().date()
+    removing = sent.get("remove") is True
+    inline_cost: costbasis.InlineCost | None = None
+    if position and not removing:
+        try:
+            inline_cost = _parse_inline_cost(sent)
+        except _BadFieldError as exc:
+            return _refused((str(exc),))
+    now = state.clock()
+    today = now.date()
 
-    def act() -> str:
+    def act() -> tuple[str, costbasis.Entry | None]:
         where = _typed_where(sent, owners)
         symbol = str(sent.get("symbol", "")).strip()
         currency = str(sent.get("currency", "")).strip()
         conn = db.connect(state.database)
         try:
-            if sent.get("remove") is True:
+            if removing:
                 if position:
                     symbol = typed.remove_position(conn, where, symbol, instruments)
                 else:
                     typed.remove_balance(conn, where)
-                return symbol
+                return symbol, None
             if position:
                 tab = sent.get("tab")
                 holding = TypedHolding(
@@ -1947,17 +2005,28 @@ async def _type_figure(request: Request) -> Response:
                     currency,
                     str(tab) if tab else None,
                 )
-                return typed.position(conn, where, holding, today, instruments).symbol
+                kept, entry = costbasis.set_typed_position(
+                    conn,
+                    where=where,
+                    holding=holding,
+                    instruments_file=instruments,
+                    now=now,
+                    cost=inline_cost,
+                )
+                return kept.symbol, entry
             typed.balance(conn, where, typed.amount(str(sent.get("amount", ""))), currency, today)
-            return ""
+            return "", None
         finally:
             conn.close()
 
     try:
-        symbol = await run_in_threadpool(act)
+        symbol, cost_entry = await run_in_threadpool(act)
     except uploads_.REFUSED as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
-    return JSONResponse({"symbol": symbol or None, "errors": []})
+    body: wire.JSON = {"symbol": symbol or None, "errors": []}
+    if cost_entry is not None:
+        body["cost"] = wire.cost_entry(cost_entry)
+    return JSONResponse(body)
 
 
 async def _reopen(request: Request) -> Response:
@@ -2617,6 +2686,7 @@ routes = [
     Route("/attention", _attention, name="api_attention"),
     Route("/holdings", _holdings, name="api_holdings"),
     Route("/holdings/detail", _holding_detail, name="api_holding_detail"),
+    Route("/holdings/costs", _holding_costs, name="api_holding_costs"),
     Route("/holdings/cost", _set_holding_cost, methods=["POST"], name="api_set_holding_cost"),
     Route(
         "/holdings/cost/clear",

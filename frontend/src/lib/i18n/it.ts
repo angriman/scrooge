@@ -1685,6 +1685,22 @@ export const it: Messages = {
 		'Modalità sola lettura: le voci di instruments.yaml non possono essere modificate qui.',
 	'settings.instrumentsNoFileHint':
 		'Nessun file instruments.yaml configurato: impossibile salvare gli strumenti da qui.',
+	'settings.manualCostsTitle': 'Costi di carico manuali',
+	'settings.manualCostsNote':
+		'Costi manuali usati al posto dei lotti automatici, incluse le posizioni chiuse o nascoste.',
+	'settings.manualCostsEmptyHeading': 'Nessun costo di carico manuale',
+	'settings.manualCostsEmptyBody':
+		'Impostane uno da un titolo in Investimenti oppure al volo quando registri una posizione manuale in Conti.',
+	'settings.manualCostsCountOne': '1 costo manuale',
+	'settings.manualCostsCount': '{count} costi manuali',
+	'settings.manualCostsStatusClosed': 'Chiusa',
+	'settings.manualCostsStatusHidden': 'Nascosta (opzioni)',
+	'settings.manualCostsEditAria': 'Modifica costo di carico per {symbol} in {account}',
+	'settings.manualCostsClearButton': 'Rimuovi',
+	'settings.manualCostsClearAria': 'Rimuovi costo di carico per {symbol} in {account}',
+	'settings.manualCostsConfirmClearTitle': 'Rimuovere il costo di carico di {symbol}?',
+	'settings.manualCostsConfirmClear':
+		'Rimuovere il costo di carico manuale per {symbol} in {account}? Verranno usati i lotti automatici degli scambi.',
 	'settings.languageTitle': 'Lingua',
 	'settings.languageNote':
 		'Usata per titoli, controlli ed etichette delle categorie in questo browser.',
@@ -1950,6 +1966,13 @@ export const it: Messages = {
 	'typed.customCurrencyLabel': 'Codice valuta',
 	'typed.tabLabel': 'Tipo',
 	'typed.tabKnown': 'Come già noto (o Azioni)',
+	'typed.costBasisToggle': 'Costo di carico',
+	'typed.optional': 'Facoltativo',
+	'typed.costBasisAdded': 'Inserito',
+	'typed.costBasisTotalLabel': 'Costo totale',
+	'typed.costBasisPerShareLabel': 'Prezzo medio per quota',
+	'typed.costBasisRequiresAmount':
+		'Inserisci un importo per il costo quando indichi una data o una nota.',
 	'typed.keep': 'Salva',
 	'typed.remove': 'Rimuovi voce',
 	'typed.kept': 'Salvato per {account} al {day}.',

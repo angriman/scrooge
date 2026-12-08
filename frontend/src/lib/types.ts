@@ -1572,9 +1572,32 @@ export interface KnownInstrumentInfo {
 	maturity: Day | null;
 }
 
+export type ManualCostStatus = 'held' | 'closed' | 'hidden';
+
+export interface ManualCostEntry {
+	owner: string;
+	account: string;
+	symbol: string;
+	name: string;
+	ticker: string | null;
+	kind: string;
+	currency: string;
+	cost: Amount;
+	date: Day | null;
+	note: string;
+	status: ManualCostStatus;
+	quantity: Amount | null;
+}
+
+export interface ManualCostList {
+	costs: ManualCostEntry[];
+	errors: string[];
+}
+
 export interface SettingsInstruments {
 	entries: InstrumentConfigEntry[];
 	known: KnownInstrumentInfo[];
+	costs: ManualCostEntry[];
 	tabs: InstrumentTab[];
 	editable: boolean;
 	errors: string[];

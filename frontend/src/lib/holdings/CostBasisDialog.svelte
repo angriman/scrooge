@@ -154,21 +154,27 @@ an optional acquisition date for FX conversion, and an optional note.
 	{returnFocus}
 >
 	{#if shown}
-		<div
-			class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-control bg-sunken px-3 py-2 text-small"
-		>
-			<span class="text-ink-secondary tabular-nums">
-				{t('holdings.colQuantity')}:
-				<strong class="font-medium text-ink">{exact(shown.position.quantity)}</strong>
-			</span>
-			<span class="text-ink-secondary tabular-nums">
-				{t('holdings.costBasisCurrentValue')}:
-				<strong class="font-medium text-ink">
-					{money(shown.position.value_native)}
-					{currencySymbol(shown.holding.currency)}
-				</strong>
-			</span>
-		</div>
+		{#if shown.position.quantity !== null || shown.position.value_native !== null}
+			<div
+				class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-control bg-sunken px-3 py-2 text-small"
+			>
+				{#if shown.position.quantity !== null}
+					<span class="text-ink-secondary tabular-nums">
+						{t('holdings.colQuantity')}:
+						<strong class="font-medium text-ink">{exact(shown.position.quantity)}</strong>
+					</span>
+				{/if}
+				{#if shown.position.value_native !== null}
+					<span class="text-ink-secondary tabular-nums">
+						{t('holdings.costBasisCurrentValue')}:
+						<strong class="font-medium text-ink">
+							{money(shown.position.value_native)}
+							{currencySymbol(shown.holding.currency)}
+						</strong>
+					</span>
+				{/if}
+			</div>
+		{/if}
 
 		<form onsubmit={submit} class="space-y-4">
 			{#if allowPerShare}

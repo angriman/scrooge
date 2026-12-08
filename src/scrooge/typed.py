@@ -202,6 +202,23 @@ def balance(
     return code
 
 
+def prepare_position(
+    where: Where,
+    holding: TypedHolding,
+    today: date,
+    instruments_file: Path,
+) -> TypedHolding:
+    """Validate a typed position and normalize its currency and instrument symbol."""
+    if holding.tab is not None and holding.tab not in TABS:
+        msg = f"{holding.tab!r} is no kind of instrument to type: {' or '.join(TABS)}"
+        raise StagingError(msg)
+    code = currency_code(holding.currency)
+    _begun(where.day, today)
+    return TypedHolding(
+        known_as(holding.symbol, instruments_file), holding.quantity, code, holding.tab
+    )
+
+
 def position(
     conn: sqlite3.Connection,
     where: Where,
@@ -211,14 +228,7 @@ def position(
 ) -> TypedHolding:
     """Keep how many of one instrument the account held at the end of the day; returns it as
     kept, under the symbol the instruments file knows it by."""
-    if holding.tab is not None and holding.tab not in TABS:
-        msg = f"{holding.tab!r} is no kind of instrument to type: {' or '.join(TABS)}"
-        raise StagingError(msg)
-    code = currency_code(holding.currency)
-    _begun(where.day, today)
-    kept = TypedHolding(
-        known_as(holding.symbol, instruments_file), holding.quantity, code, holding.tab
-    )
+    kept = prepare_position(where, holding, today, instruments_file)
     staging.type_holding(
         conn, owner=where.owner, account=where.account, day=where.day, holding=kept
     )

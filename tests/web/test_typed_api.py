@@ -355,3 +355,130 @@ def test_swisscard_csv_is_balance_typable_while_swisscard_pdf_is_not(site: Site)
             "quantity": None,
         }
     ]
+
+
+def test_typed_position_inline_cost_basis_total_per_share_and_validation(site: Site) -> None:
+    base = {
+        "owner": "Lukas",
+        "account": "Typed Broker",
+        "day": "2026-02-27",
+        "what": "position",
+        "symbol": "widg",
+        "quantity": "10",
+        "currency": "usd",
+        "tab": "ETFs",
+    }
+
+    # Total mode with explicit currency, date, and note
+    status, body = _send(
+        site,
+        **base,
+        cost_amount="1250.50",
+        cost_mode="total",
+        cost_currency="USD",
+        cost_date="2025-06-15",
+        cost_note="opening lot",
+    )
+    assert status == 200
+    assert body == {
+        "symbol": "WIDG",
+        "cost": {
+            "owner": "Lukas",
+            "account": "Typed Broker",
+            "symbol": "WIDG",
+            "currency": "USD",
+            "cost": "1250.5",
+            "date": "2025-06-15",
+            "note": "opening lot",
+        },
+        "errors": [],
+    }
+    assert _rows(site, "SELECT cost_nano, currency, date, note FROM position_costs") == [
+        (1_250_500_000_000, "USD", "2025-06-15", "opening lot")
+    ]
+
+    # Per-share mode with omitted cost_currency defaults to position currency
+    status_ps, body_ps = _send(
+        site,
+        **(base | {"symbol": "ACME", "quantity": "4", "tab": "Stocks"}),
+        cost_amount="25.5",
+        cost_mode="per_share",
+    )
+    assert status_ps == 200
+    assert body_ps["cost"] == {
+        "owner": "Lukas",
+        "account": "Typed Broker",
+        "symbol": "ACME",
+        "currency": "USD",
+        "cost": "102",
+        "date": None,
+        "note": "",
+    }
+
+    # Blank cost fields record the position cleanly with no cost basis row or "cost" key
+    status_blank, body_blank = _send(
+        site,
+        **(base | {"symbol": "NOCOST", "quantity": "2", "tab": "Stocks"}),
+        cost_amount="",
+        cost_mode="total",
+        cost_date="",
+        cost_note="",
+    )
+    assert (status_blank, body_blank) == (200, {"symbol": "NOCOST", "errors": []})
+    assert site.count("position_costs") == 2
+
+    # Remove ignores optional cost fields
+    status_rm, body_rm = _send(
+        site,
+        owner="Lukas",
+        account="Typed Broker",
+        day="2026-02-27",
+        what="position",
+        symbol="NOCOST",
+        remove=True,
+        cost_note="ignored",
+    )
+    assert (status_rm, body_rm) == (200, {"symbol": "NOCOST", "errors": []})
+
+    # 400 structural / type errors leave positions & position_costs untouched
+    pos_before = site.count("positions")
+    cost_before = site.count("position_costs")
+    for bad in (
+        {"cost_amount": 100},
+        {"cost_amount": "100", "cost_mode": "bogus"},
+        {"cost_amount": "100", "cost_currency": 123},
+        {"cost_amount": "100", "cost_date": "not-a-date"},
+        {"cost_amount": "100", "cost_date": 20260101},
+        {"cost_amount": "100", "cost_note": 42},
+        {"cost_date": "2026-01-01"},
+        {"cost_note": "stray note"},
+    ):
+        err_status, err_body = _send(site, **(base | {"symbol": "FAIL400"} | bad))
+        assert err_status == 400, bad
+        assert err_body["errors"]
+
+    # 409 domain validation errors roll back atomically (zero positions or costs written)
+    for bad_domain in (
+        {"cost_amount": "-50"},
+        {"cost_amount": "100", "cost_currency": "EUR"},
+        {"cost_amount": "100", "cost_date": "2026-10-13"},
+        {"quantity": "0", "cost_amount": "10", "cost_mode": "per_share"},
+        {"cost_amount": "999999999999999"},
+    ):
+        err_status, err_body = _send(site, **(base | {"symbol": "FAIL409"} | bad_domain))
+        assert err_status == 409, bad_domain
+        assert err_body["errors"]
+
+    assert site.count("positions") == pos_before
+    assert site.count("position_costs") == cost_before
+
+    # Read-only copy refuses inline cost basis with 403
+    copy = site.app(imports=site.setup, read_only=True)
+    assert (
+        copy.post(
+            "/api/accounts/typed",
+            json={**base, "symbol": "RO", "cost_amount": "100"},
+            headers={"X-Token": site.token},
+        ).status_code
+        == 403
+    )

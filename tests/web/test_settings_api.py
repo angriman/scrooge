@@ -11,13 +11,13 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
-from scrooge import benchmark, categories, classification, networth, settings, staging
+from scrooge import benchmark, categories, classification, costbasis, networth, settings, staging
 from scrooge.models import TypedHolding
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from scrooge.web import auth
 from tests.storage.helpers import OWNER, PARTNER, PEOPLE, txn
-from tests.web.builders import AUGUST_DAYS, Site, close
+from tests.web.builders import AUGUST_DAYS, BUILT, Site, close
 
 OWN = "rules:\n  - {match: 'ANNA MEIER', category: Gifts}  # birthdays\n"
 
@@ -1780,6 +1780,7 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
 
     initial = client.get("/api/settings/instruments").json()
     assert initial["entries"] == []
+    assert initial["costs"] == []
     assert initial["tabs"] == ["ETFs", "Stocks", "Bonds"]
     assert initial["editable"] is True
     assert str(instruments_file) not in str(initial)
@@ -1924,8 +1925,48 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
         == 400
     )
 
-    # Without instruments_path, POST returns 404.
+    # Without instruments_path, POST returns 404 while GET still lists DB manual cost bases.
+    conn = db.connect(site.database)
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=date(2026, 8, 31),
+        holding=TypedHolding("WIDG2", Decimal(5), "USD", "Stocks"),
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        symbol="WIDG2",
+        currency="USD",
+        amount="320",
+        day=date(2025, 1, 10),
+        note="opening",
+        now=BUILT,
+    )
+    conn.close()
+
+    with_costs = client.get("/api/settings/instruments").json()["costs"]
+    assert with_costs == [
+        {
+            "owner": OWNER,
+            "account": "Typed Broker",
+            "symbol": "WIDG2",
+            "name": "",
+            "ticker": None,
+            "kind": "stock",
+            "currency": "USD",
+            "cost": "320",
+            "date": "2025-01-10",
+            "note": "opening",
+            "status": "held",
+            "quantity": "5",
+        }
+    ]
+
     no_inst = site.app()
+    assert no_inst.get("/api/settings/instruments").json()["costs"] == with_costs
     no_inst_token = no_inst.get("/api/session").json()["token"]
     assert (
         no_inst.post(
