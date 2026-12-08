@@ -19,6 +19,7 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 		category: 'Groceries',
 		direction: 'out',
 		account: '',
+		kind: null,
 		matches: 5,
 		version: 'v1',
 		fixed: null,
@@ -185,5 +186,42 @@ describe('RuleRow reorder locking while filtered', () => {
 		expect(buttonTag(body, 'data-move="down"')).toContain(
 			'title="Azzera i filtri per cambiare l’ordine delle regole."'
 		);
+	});
+});
+
+describe('RuleRow account scope and kind override metadata chips', () => {
+	it('omits metadata chips when account and kind are unset', () => {
+		const body = renderRow(makeRule({ account: '', kind: null }));
+		expect(body).not.toContain('Account:');
+		expect(body).not.toContain('Kind:');
+		expect(body).not.toContain('border-line bg-sunken');
+		expect(body).not.toContain('max-w-44');
+	});
+
+	it('renders subtle aligned chips with sr-only labels for account and kind', () => {
+		const body = renderRow(makeRule({ account: 'Revolut CHF', kind: 'transfer' }));
+		expect(body).toContain('Account:');
+		expect(body).toContain('Revolut CHF');
+		expect(body).toContain('Kind:');
+		expect(body).toContain('Transfers');
+		expect(body).toContain('rounded-control border border-line bg-sunken');
+		expect(body).toContain('max-w-44');
+		expect(body).toContain('sr-only');
+		expect(body).toContain('title="Revolut CHF"');
+		expect(body).toContain('title="Transfers"');
+	});
+
+	it('renders each chip independently and localizes labels in Italian', () => {
+		const acctOnly = renderRow(makeRule({ account: 'Migros', kind: null }));
+		expect(acctOnly).toContain('Account:');
+		expect(acctOnly).toContain('Migros');
+		expect(acctOnly).not.toContain('Kind:');
+
+		setLanguage('it');
+		const kindAndAcct = renderRow(makeRule({ account: 'Revolut CHF', kind: 'commission' }));
+		expect(kindAndAcct).toContain('Conto:');
+		expect(kindAndAcct).toContain('Revolut CHF');
+		expect(kindAndAcct).toContain('Tipo:');
+		expect(kindAndAcct).toContain('Commissioni');
 	});
 });

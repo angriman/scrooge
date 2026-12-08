@@ -1354,6 +1354,7 @@ def listed_rule(rule: settings.ListedRule, label: categories.Labels) -> JSON:
         "category": label(rule.category),
         "direction": rule.direction,
         "account": rule.account,
+        "kind": None if rule.kind is None else rule.kind.value,
         "matches": rule.matches,
         "version": rule.version,
         "fixed": rule.fixed or None,
