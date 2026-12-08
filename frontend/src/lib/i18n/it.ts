@@ -1848,6 +1848,12 @@ export const it: Messages = {
 	'settings.editCategoryTitle': 'Modifica categoria',
 	'settings.editCategoryMeta': '{side} · {rows}',
 	'settings.editCategoryAria': 'Modifica {name}',
+	'settings.moveCategoryUpAria': 'Sposta {name} in su',
+	'settings.moveCategoryDownAria': 'Sposta {name} in giù',
+	'settings.moveGroupUpAria': 'Sposta gruppo {name} in su',
+	'settings.moveGroupDownAria': 'Sposta gruppo {name} in giù',
+	'settings.moveUpTitle': 'Sposta in su',
+	'settings.moveDownTitle': 'Sposta in giù',
 	'settings.unmatchedRenameHint':
 		'Usata come predefinita per i movimenti senza regola — cambiala qui sopra per rinominarla.',
 	'settings.mergeCategorySectionTitle': 'Unisci in un’altra categoria',

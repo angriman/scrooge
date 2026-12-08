@@ -1819,6 +1819,12 @@ export const en = {
 	'settings.editCategoryTitle': 'Edit category',
 	'settings.editCategoryMeta': '{side} · {rows}',
 	'settings.editCategoryAria': 'Edit {name}',
+	'settings.moveCategoryUpAria': 'Move {name} up',
+	'settings.moveCategoryDownAria': 'Move {name} down',
+	'settings.moveGroupUpAria': 'Move group {name} up',
+	'settings.moveGroupDownAria': 'Move group {name} down',
+	'settings.moveUpTitle': 'Move up',
+	'settings.moveDownTitle': 'Move down',
 	'settings.unmatchedRenameHint':
 		'Used as the fallback for unmatched transactions — change it above to rename.',
 	'settings.mergeCategorySectionTitle': 'Merge into another category',

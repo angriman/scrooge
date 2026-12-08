@@ -2002,6 +2002,7 @@ def edit_category(  # noqa: PLR0913  # db, places, target name, optional rename/
             if target_group is not None:
                 rows = taxonomy.move(conn, current, target_group)
                 categories.move(places.categories_file, current, target_group)
+                taxonomy.sync_order(conn, categories.load(places.categories_file))
             return rows
 
         return _with_copy(conn, places, now, act)
@@ -2022,6 +2023,7 @@ def move_category(
         def act() -> int:
             rows = taxonomy.move(conn, extra.key, group)
             categories.move(places.categories_file, extra.key, group)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
             return rows
 
         return _with_copy(conn, places, now, act)
@@ -2060,7 +2062,7 @@ def _editable_group(
     label = categories.Labels.of(extras)
     group_key = categories.key(name)
     if group_key in categories.SYSTEM_GROUPS:
-        msg = f"{label(group_key)} is built in: it cannot be renamed or merged"
+        msg = f"{label(group_key)} is built in: it cannot be renamed, merged or moved"
         raise SettingsError(msg)
     if group_key not in tax.expenses:
         msg = f"there is no expense group {name!r}"
@@ -2119,7 +2121,93 @@ def merge_group(
         def act() -> int:
             moved = taxonomy.merge_group(conn, source_key, target_key)
             categories.merge_group(places.categories_file, source_key, target_key)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
             return moved
+
+        return _with_copy(conn, places, now, act)
+
+
+def reorder_group(
+    conn: sqlite3.Connection, places: Places, *, name: str, by: int, now: datetime
+) -> int:
+    """Move editable expense group `name` one place up (`by=-1`) or down (`by=1`) among editable
+    expense groups in `categories.yaml` and sync SQLite `sort_order`. Returns its category count."""
+    if isinstance(by, bool) or by not in {-1, 1}:
+        msg = "a group moves one place up or down"
+        raise SettingsError(msg)
+    with yamlfiles.LOCK:
+        group_key, _, tax, label = _editable_group(places, name)
+        editable = [g for g in tax.expenses if g not in categories.SYSTEM_GROUPS]
+        pos = editable.index(group_key)
+        if not 0 <= pos + by < len(editable):
+            where = "first" if by < 0 else "last"
+            msg = f"{label(group_key)} is already the {where} group"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            categories.reorder_group(places.categories_file, group_key, by)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
+            return len(tax.expenses[group_key])
+
+        return _with_copy(conn, places, now, act)
+
+
+def _editable_siblings(tax: categories.Taxonomy, side: str, cat_key: str, name: str) -> list[str]:
+    """Editable sibling category keys sharing `cat_key`'s group or side in display order."""
+    if side == "expenses":
+        found = next((leaves for leaves in tax.expenses.values() if cat_key in leaves), None)
+        if found is None:
+            msg = f"there is no category {name!r}"
+            raise SettingsError(msg)
+        return [leaf for leaf in found if leaf not in categories.SYSTEM]
+    if side == "income":
+        if cat_key not in tax.income:
+            msg = f"there is no category {name!r}"
+            raise SettingsError(msg)
+        return [leaf for leaf in tax.income if leaf not in categories.SYSTEM]
+    if cat_key not in tax.transfer:
+        msg = f"there is no category {name!r}"
+        raise SettingsError(msg)
+    return list(tax.transfer)
+
+
+def reorder_category(  # noqa: PLR0913  # db, places, target identity, step, and clock
+    conn: sqlite3.Connection,
+    places: Places,
+    *,
+    name: str,
+    side: str,
+    by: int,
+    now: datetime,
+) -> int:
+    """Move editable category `name` on `side` one place up (`by=-1`) or down (`by=1`) within its
+    group or side in `categories.yaml` and sync SQLite `sort_order`. Returns how many rows carry
+    it."""
+    if isinstance(by, bool) or by not in {-1, 1}:
+        msg = "a category moves one place up or down"
+        raise SettingsError(msg)
+    if side not in categories.CATEGORY_SIDES:
+        msg = "a category belongs to expenses, income or transfers"
+        raise SettingsError(msg)
+    with yamlfiles.LOCK:
+        extras = categories.load(places.categories_file)
+        tax = categories.taxonomy(extras)
+        label = categories.Labels.of(extras)
+        cat_key = categories.key(name)
+        if cat_key in categories.SYSTEM:
+            msg = f"{label(cat_key)} is built in: it cannot be renamed, moved, merged or removed"
+            raise SettingsError(msg)
+        editable = _editable_siblings(tax, side, cat_key, name)
+        pos = editable.index(cat_key)
+        if not 0 <= pos + by < len(editable):
+            where = "first" if by < 0 else "last"
+            msg = f"{label(cat_key)} is already {where}"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            categories.reorder_category(places.categories_file, cat_key, side, by)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
+            return taxonomy.carried(conn, cat_key)
 
         return _with_copy(conn, places, now, act)
 

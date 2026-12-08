@@ -1744,37 +1744,77 @@ async def _add_rule(request: Request) -> Response:
     return JSONResponse({"rule": rule, "errors": []})
 
 
+def _parse_import_category(
+    sent: dict[str, object] | None,
+) -> tuple[str, str, str, str | None] | str:
+    if sent is None:
+        return "Send the name of the category and where it goes, as JSON."
+    name = sent.get("name", "")
+    side = sent.get("side", "")
+    group = sent.get("group", "")
+    new_group = sent.get("new_group")
+    if not isinstance(name, str) or not isinstance(side, str) or not isinstance(group, str):
+        return "Send 'name', 'side' and 'group' as text."
+    if new_group is not None and not isinstance(new_group, str):
+        return "Send 'new_group' as text."
+    if new_group is not None and side != "expenses":
+        return "Only expenses can create a new group."
+    if new_group is not None and group.strip():
+        return "Send either 'group' or 'new_group', not both."
+    return name, side, group, new_group
+
+
+def _resolve_import_group(group: str, new_group: str | None, language: str) -> str:
+    if new_group is None:
+        return group
+    cleaned = " ".join(new_group.split())
+    group_key = categories.key(cleaned)
+    if not group_key:
+        msg = "a group needs a name, with a letter or a digit"
+        raise staging.StagingError(msg)
+    if group_key in categories.SYSTEM_GROUPS:
+        shown = categories.label(group_key, language=language)
+        msg = f"{shown} is a built-in group: choose it from the group list instead"
+        raise staging.StagingError(msg)
+    return cleaned
+
+
 async def _add_category(request: Request) -> Response:
     """One more category in the taxonomy, for every import from now on: `{"name", "side",
-    "group"}`, an expense (`expenses`) under `group` or a group of its own, income (`income`),
-    or between accounts (`transfer`)."""
+    "group", "new_group"?}`, an expense (`expenses`) under `group`, a new named group
+    (`new_group`), or a group of its own, income (`income`), or between accounts (`transfer`)."""
     sent = await _sent(request)
     state = request.app.state
     _importable(request)
     if state.rules is None:  # nowhere to write it down for the next import
         raise HTTPException(404)
-    if sent is None:
-        return _refused(("Send the name of the category and where it goes, as JSON.",))
+    parsed = _parse_import_category(sent)
+    if isinstance(parsed, str):
+        return _refused((parsed,))
+    name, side, group, new_group = parsed
+    language = language_of(request)
 
     def add() -> str:
+        effective_group = _resolve_import_group(group, new_group, language)
         conn = db.connect(state.database)
         try:
             added = staging.add_category(
                 conn,
                 state.rules.shared.with_name(categories.FILE),
-                name=str(sent.get("name", "")),
-                side=str(sent.get("side", "")),
-                group=str(sent.get("group", "")),
+                name=name,
+                side=side,
+                group=effective_group,
+                allow_new_group=True,
             )
         finally:
             conn.close()
         return added.name
 
     try:
-        name = await run_in_threadpool(add)
+        added_name = await run_in_threadpool(add)
     except (staging.StagingError, ConfigError) as exc:
         return JSONResponse({"errors": [f"No category was added: {wire.sentence(exc)}"]}, 409)
-    return JSONResponse({"name": name, "errors": []})
+    return JSONResponse({"name": added_name, "errors": []})
 
 
 def _discard_ids(sent: dict[str, object]) -> list[int] | None:

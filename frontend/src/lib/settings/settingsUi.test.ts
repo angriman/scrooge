@@ -158,6 +158,16 @@ describe('Settings UX architecture invariants', () => {
 
 		const categories = read('routes/settings/categories/+page.svelte');
 		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
+		expect(categories).not.toMatch(/disabled=\{[^}]*reordering/);
+		expect(categories).toContain('aria-busy={reordering || undefined}');
+		expect(categories).toContain('/api/settings/categories/reorder');
+		expect(categories).toContain('/api/settings/categories/groups/reorder');
+		expect(categories).toContain('data-group-key={section.key}');
+		expect(categories).toContain('data-move="up"');
+		expect(categories).toContain('data-move="down"');
+		expect(categories).toContain('restoreMoveFocus');
+		expect(categories).toContain('enabled:md:group-hover/section:opacity-100');
+		expect(categories).toContain('enabled:md:group-focus-within/section:opacity-100');
 		expect(categories).toContain("{#if modal?.kind === 'add'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit-group'}");
@@ -202,6 +212,10 @@ describe('Settings UX architecture invariants', () => {
 
 		const categoryRow = read('lib/settings/CategoryRow.svelte');
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).not.toMatch(/disabled=\{[^}]*moving/);
+		expect(categoryRow).toContain('aria-busy={moving || undefined}');
+		expect(categoryRow).toContain('data-category-key={key}');
+		expect(categoryRow).toContain('enabled:md:group-hover:opacity-100');
 		expect(categoryRow).toContain('align="center"');
 		expect(categoryRow).toContain('sm:min-h-8');
 		expect(categoryRow).toContain('stackActions={false}');

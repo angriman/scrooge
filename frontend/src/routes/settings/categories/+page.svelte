@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { tick } from 'svelte';
@@ -14,6 +16,7 @@
 		buildCategoryEditPayload,
 		categoryDialogMeta,
 		categoryKey,
+		editableSections,
 		groupDialogMeta,
 		groupMergeChoices,
 		groupMergeConfirmMessage,
@@ -26,6 +29,7 @@
 		otherExpenseGroups,
 		removeBlockReason,
 		renamable,
+		reorderableCategories,
 		resolveGroupInput,
 		sections,
 		unmatchedOptions,
@@ -45,10 +49,16 @@
 	const token = $derived(data.session.token);
 	const listed = $derived(data.categories);
 	const fallbackChoices = $derived(unmatchedOptions(listed.categories));
+	const groupedSections = $derived(sections(listed.categories));
+	const editableGroupKeys = $derived(
+		editableSections(groupedSections, listed.system_groups).map((section) => section.key)
+	);
 
 	let selectedUnmatched = $state('');
 	let savingUnmatched = $state(false);
 	let unmatchedProblem = $state<string | null>(null);
+	let reordering = $state(false);
+	let reorderProblem = $state<string | null>(null);
 
 	$effect(() => {
 		selectedUnmatched = listed.unmatched ?? '';
@@ -123,41 +133,118 @@
 	);
 
 	function openAdd() {
+		if (reordering || busy) return;
 		triggerRef = addButtonRef;
 		addName = '';
 		addSide = 'expenses';
 		addGroup = OWN_GROUP_OPTION;
 		addNewGroup = '';
 		problem = null;
+		reorderProblem = null;
 		modal = { kind: 'add' };
 	}
 
 	function openAddForSection(section: Section, trigger: HTMLElement | null) {
+		if (reordering || busy) return;
 		triggerRef = trigger;
 		addName = '';
 		addSide = section.side;
 		addGroup = section.isGroup ? section.heading : OWN_GROUP_OPTION;
 		addNewGroup = '';
 		problem = null;
+		reorderProblem = null;
 		modal = { kind: 'add' };
 	}
 
 	function openEdit(category: ListedCategory, trigger: HTMLElement | null) {
+		if (reordering || busy) return;
 		triggerRef = trigger;
 		editName = category.name;
 		editGroup = initialEditGroup(category);
 		editNewGroup = '';
 		mergeTarget = '';
 		problem = null;
+		reorderProblem = null;
 		modal = { kind: 'edit', category };
 	}
 
 	function openEditGroup(section: Section, trigger: HTMLElement | null) {
+		if (reordering || busy) return;
 		triggerRef = trigger;
 		editGroupName = section.heading;
 		mergeGroupTarget = '';
 		problem = null;
+		reorderProblem = null;
 		modal = { kind: 'edit-group', group: section.heading, count: section.categories.length };
+	}
+
+	function restoreMoveFocus(attr: 'data-group-key' | 'data-category-key', id: string, by: -1 | 1) {
+		const preferred = by === -1 ? 'up' : 'down';
+		const fallback = by === -1 ? 'down' : 'up';
+		const escaped = CSS.escape(id);
+		const nextBtn =
+			document.querySelector<HTMLButtonElement>(
+				`button[${attr}="${escaped}"][data-move="${preferred}"]:not(:disabled)`
+			) ??
+			document.querySelector<HTMLButtonElement>(
+				`button[${attr}="${escaped}"][data-move="${fallback}"]:not(:disabled)`
+			);
+		nextBtn?.focus();
+	}
+
+	async function moveGroup(section: Section, by: -1 | 1, trigger: HTMLButtonElement | null) {
+		if (!listed.editable || reordering || busy) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
+		reordering = true;
+		reorderProblem = null;
+		try {
+			const done = await send(
+				'/api/settings/categories/groups/reorder',
+				{ name: section.heading, by },
+				token
+			);
+			if (!done.ok) {
+				reorderProblem = errorMessage(done);
+				return;
+			}
+			await invalidate('api:settings:categories');
+			if (wasFocused) {
+				await tick();
+				restoreMoveFocus('data-group-key', section.key, by);
+			}
+		} finally {
+			reordering = false;
+		}
+	}
+
+	async function moveCategory(
+		category: ListedCategory,
+		by: -1 | 1,
+		trigger: HTMLButtonElement | null
+	) {
+		if (!listed.editable || reordering || busy) return;
+		const wasFocused = trigger !== null && document.activeElement === trigger;
+		const key = categoryKey(category);
+		reordering = true;
+		reorderProblem = null;
+		try {
+			const done = await send(
+				'/api/settings/categories/reorder',
+				{ name: category.name, side: category.side, by },
+				token
+			);
+			if (!done.ok) {
+				reorderProblem = errorMessage(done);
+				return;
+			}
+			await invalidate('api:settings:categories');
+			if (wasFocused) {
+				await tick();
+				restoreMoveFocus('data-category-key', key, by);
+			}
+		} finally {
+			reordering = false;
+		}
 	}
 
 	function closeModal() {
@@ -342,12 +429,17 @@
 		{#each listed.errors as error (error)}
 			<p class="mb-2 text-small text-caution" role="status">{error}</p>
 		{/each}
+		{#if reorderProblem}
+			<p class="mb-3 text-small text-loss" role="alert">{reorderProblem}</p>
+		{/if}
 
 		<div class="flex flex-col gap-4">
-			{#each sections(listed.categories) as section (section.key)}
+			{#each groupedSections as section (section.key)}
 				{@const canEditGroup = listed.editable && isEditableGroup(section, listed.system_groups)}
+				{@const groupIdx = editableGroupKeys.indexOf(section.key)}
+				{@const movableCategories = reorderableCategories(section)}
 				<section>
-					<div class="mb-1.5 flex items-center justify-between gap-2">
+					<div class="group/section mb-1.5 flex items-center justify-between gap-2">
 						<h3 class="min-w-0 truncate text-caption font-medium text-ink-secondary">
 							{section.heading}
 						</h3>
@@ -357,8 +449,37 @@
 									<Button
 										variant="ghost"
 										size="icon"
+										data-group-key={section.key}
+										data-move="up"
+										aria-label={t('settings.moveGroupUpAria', { name: section.heading })}
+										title={t('settings.moveUpTitle')}
+										disabled={groupIdx <= 0}
+										aria-busy={reordering || undefined}
+										class="transition-[color,background-color,opacity] motion-reduce:transition-none enabled:md:opacity-65 enabled:md:group-focus-within/section:opacity-100 enabled:md:group-hover/section:opacity-100 disabled:md:opacity-25 disabled:md:group-focus-within/section:opacity-45 disabled:md:group-hover/section:opacity-45"
+										onclick={(event) => void moveGroup(section, -1, event.currentTarget)}
+									>
+										<ArrowUp class="size-4" aria-hidden="true" />
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon"
+										data-group-key={section.key}
+										data-move="down"
+										aria-label={t('settings.moveGroupDownAria', { name: section.heading })}
+										title={t('settings.moveDownTitle')}
+										disabled={groupIdx === -1 || groupIdx === editableGroupKeys.length - 1}
+										aria-busy={reordering || undefined}
+										class="transition-[color,background-color,opacity] motion-reduce:transition-none enabled:md:opacity-65 enabled:md:group-focus-within/section:opacity-100 enabled:md:group-hover/section:opacity-100 disabled:md:opacity-25 disabled:md:group-focus-within/section:opacity-45 disabled:md:group-hover/section:opacity-45"
+										onclick={(event) => void moveGroup(section, 1, event.currentTarget)}
+									>
+										<ArrowDown class="size-4" aria-hidden="true" />
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon"
 										aria-label={t('settings.editGroupAria', { name: section.heading })}
 										title={t('settings.editGroupTitle')}
+										aria-busy={reordering || undefined}
 										onclick={(event) => openEditGroup(section, event.currentTarget)}
 									>
 										<Pencil class="size-4" aria-hidden="true" />
@@ -371,6 +492,7 @@
 										section: section.heading
 									})}
 									title={t('settings.addCategoryButton')}
+									aria-busy={reordering || undefined}
 									onclick={(event) => openAddForSection(section, event.currentTarget)}
 								>
 									<Plus class="size-4" aria-hidden="true" />
@@ -380,10 +502,16 @@
 					</div>
 					<SettingsList>
 						{#each section.categories as category (categoryKey(category))}
+							{@const catKey = categoryKey(category)}
+							{@const catIdx = movableCategories.findIndex((item) => categoryKey(item) === catKey)}
 							<CategoryRow
 								{category}
 								unmatched={listed.unmatched}
 								editable={listed.editable}
+								first={catIdx <= 0}
+								last={catIdx === -1 || catIdx === movableCategories.length - 1}
+								moving={reordering}
+								onmove={(by, el) => void moveCategory(category, by, el)}
 								onedit={(el) => openEdit(category, el)}
 							/>
 						{/each}

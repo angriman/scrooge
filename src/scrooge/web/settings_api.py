@@ -509,6 +509,65 @@ async def _merge_group(request: Request) -> Response:
     )
 
 
+def _step(sent: dict[str, object]) -> int:
+    by = sent.get("by")
+    if isinstance(by, bool) or not isinstance(by, int) or by not in {-1, 1}:
+        msg = "Send 'by' as -1 (up) or 1 (down)."
+        raise _UnreadableError(msg)
+    return by
+
+
+async def _reorder_category(request: Request) -> Response:
+    """Move an editable category one place up (`"by": -1`) or down (`1`) within its group or
+    side: `{"name", "side", "by"}`."""
+
+    def act(sent: dict[str, object]) -> object:
+        name = _text(sent, "name")
+        side = _text(sent, "side")
+        if side not in categories.CATEGORY_SIDES:
+            msg = "Send 'side' as 'expenses', 'income' or 'transfer'."
+            raise _UnreadableError(msg)
+        by = _step(sent)
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.reorder_category(
+                    conn,
+                    _places(request),
+                    name=name,
+                    side=side,
+                    by=by,
+                    now=request.app.state.clock(),
+                )
+            },
+        )
+
+    return await _change(request, act)
+
+
+async def _reorder_group(request: Request) -> Response:
+    """Move an editable expense group one place up (`"by": -1`) or down (`1`) among editable
+    expense groups: `{"name", "by"}`."""
+
+    def act(sent: dict[str, object]) -> object:
+        name = _text(sent, "name")
+        by = _step(sent)
+        return _writing(
+            request,
+            lambda conn: {
+                "categories": settings.reorder_group(
+                    conn,
+                    _places(request),
+                    name=name,
+                    by=by,
+                    now=request.app.state.clock(),
+                )
+            },
+        )
+
+    return await _change(request, act)
+
+
 async def _remove_category(request: Request) -> Response:
     """Take out an added category nothing gives: `{"name"}`."""
 
@@ -1292,6 +1351,12 @@ routes = [
     Route("/categories/rename", _rename_category, methods=["POST"], name="api_settings_rename"),
     Route("/categories/merge", _merge_category, methods=["POST"], name="api_settings_merge"),
     Route("/categories/move", _move_category, methods=["POST"], name="api_settings_move"),
+    Route(
+        "/categories/reorder",
+        _reorder_category,
+        methods=["POST"],
+        name="api_settings_category_reorder",
+    ),
     Route("/categories/remove", _remove_category, methods=["POST"], name="api_settings_remove"),
     Route(
         "/categories/groups/rename",
@@ -1304,6 +1369,12 @@ routes = [
         _merge_group,
         methods=["POST"],
         name="api_settings_group_merge",
+    ),
+    Route(
+        "/categories/groups/reorder",
+        _reorder_group,
+        methods=["POST"],
+        name="api_settings_group_reorder",
     ),
     Route("/people", _listed_people, name="api_settings_people"),
     Route("/people/test", _test_person_pattern, name="api_settings_people_test"),
