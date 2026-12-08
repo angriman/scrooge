@@ -627,6 +627,12 @@ describe('i18n', () => {
 		setLanguage('en');
 		expect(t('settings.editGroupTitle')).toBe('Edit group');
 		expect(t('settings.editGroupAria', { name: 'Home' })).toBe('Edit group Home');
+		expect(t('settings.moveCategoryUpAria', { name: 'Rent' })).toBe('Move Rent up');
+		expect(t('settings.moveCategoryDownAria', { name: 'Rent' })).toBe('Move Rent down');
+		expect(t('settings.moveGroupUpAria', { name: 'Home' })).toBe('Move group Home up');
+		expect(t('settings.moveGroupDownAria', { name: 'Home' })).toBe('Move group Home down');
+		expect(t('settings.moveUpTitle')).toBe('Move up');
+		expect(t('settings.moveDownTitle')).toBe('Move down');
 		expect(t('settings.quickAddCategoryAria', { section: 'Home' })).toBe('Add category to Home');
 		expect(t('settings.groupNameLabel')).toBe('Group name');
 		expect(t('settings.mergeGroupSectionTitle')).toBe('Merge group into…');
@@ -635,6 +641,12 @@ describe('i18n', () => {
 		setLanguage('it');
 		expect(t('settings.editGroupTitle')).toBe('Modifica gruppo');
 		expect(t('settings.editGroupAria', { name: 'Casa' })).toBe('Modifica gruppo Casa');
+		expect(t('settings.moveCategoryUpAria', { name: 'Affitto' })).toBe('Sposta Affitto in su');
+		expect(t('settings.moveCategoryDownAria', { name: 'Affitto' })).toBe('Sposta Affitto in giù');
+		expect(t('settings.moveGroupUpAria', { name: 'Casa' })).toBe('Sposta gruppo Casa in su');
+		expect(t('settings.moveGroupDownAria', { name: 'Casa' })).toBe('Sposta gruppo Casa in giù');
+		expect(t('settings.moveUpTitle')).toBe('Sposta in su');
+		expect(t('settings.moveDownTitle')).toBe('Sposta in giù');
 		expect(t('settings.quickAddCategoryAria', { section: 'Casa' })).toBe(
 			'Aggiungi categoria in Casa'
 		);
@@ -916,6 +928,47 @@ describe('i18n', () => {
 		expect(t('settings.manualCostsStatusClosed')).toBe('Chiusa');
 		expect(t('settings.manualCostsStatusHidden')).toBe('Nascosta (opzioni)');
 		expect(t('settings.manualCostsClearButton')).toBe('Rimuovi');
+
+		setLanguage('en');
+	});
+
+	test('localizes Settings -> System health checks and backup copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.sectionSystem')).toBe('System');
+		expect(t('settings.systemHealthTitle')).toBe('Setup health');
+		expect(t('settings.systemRecheck')).toBe('Re-check');
+		expect(t('settings.systemRechecking')).toBe('Checking…');
+		expect(t('settings.systemBackupsTitle')).toBe('Backups');
+		expect(t('settings.systemBackupNow')).toBe('Back up now');
+		expect(t('settings.systemBackingUp')).toBe('Backing up…');
+		expect(t('settings.systemDetailsShowAria', { name: 'Originals' })).toContain(
+			t('settings.systemDetailsShow')
+		);
+		expect(t('settings.systemDetailsHideAria', { name: 'Originals' })).toContain(
+			t('settings.systemDetailsHide')
+		);
+		expect(
+			t('settings.systemDownloadAria', { filename: 'scrooge-backup-20261012T093000Z.db' })
+		).toContain(t('settings.systemDownload'));
+		expect(t('settings.systemBackupsReadOnlyHint')).toContain('can’t');
+
+		setLanguage('it');
+		expect(t('settings.sectionSystem')).toBe('Sistema');
+		expect(t('settings.systemHealthTitle')).toBe('Salute del sistema');
+		expect(t('settings.systemRecheck')).toBe('Ricontrolla');
+		expect(t('settings.systemRechecking')).toBe('Controllo…');
+		expect(t('settings.systemBackupsTitle')).toBe('Backup');
+		expect(t('settings.systemBackupNow')).toBe('Crea backup');
+		expect(t('settings.systemBackingUp')).toBe('Backup in corso…');
+		expect(t('settings.systemDetailsShowAria', { name: 'Originali' })).toContain(
+			t('settings.systemDetailsShow')
+		);
+		expect(t('settings.systemDetailsHideAria', { name: 'Originali' })).toContain(
+			t('settings.systemDetailsHide')
+		);
+		expect(
+			t('settings.systemDownloadAria', { filename: 'scrooge-backup-20261012T093000Z.db' })
+		).toContain(t('settings.systemDownload'));
 
 		setLanguage('en');
 	});

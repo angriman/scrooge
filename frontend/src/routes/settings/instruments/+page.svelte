@@ -361,7 +361,8 @@
 	<Panel title={t('settings.manualCostsTitle')} note={t('settings.manualCostsNote')}>
 		{#if !settings.costs.length}
 			<EmptyState
-				embedded
+				variant="inline"
+				level="h3"
 				heading={t('settings.manualCostsEmptyHeading')}
 				body={t('settings.manualCostsEmptyBody')}
 			/>

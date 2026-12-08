@@ -7,6 +7,7 @@ import {
 	buildCategoryEditPayload,
 	categoryDialogMeta,
 	categoryKey,
+	editableSections,
 	groupDialogMeta,
 	groupMergeChoices,
 	groupMergeConfirmMessage,
@@ -21,6 +22,7 @@ import {
 	removable,
 	removeBlockReason,
 	renamable,
+	reorderableCategories,
 	resolveGroupInput,
 	rowsName,
 	sections,
@@ -367,5 +369,32 @@ describe('Expense group editing helpers', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('filters editable expense sections and reorderable categories cleanly', () => {
+		const mixed = [
+			category('Rent', 'expenses', 'Home', { built_in: false }),
+			category('Utilities', 'expenses', 'Home', { built_in: false }),
+			category('Fees', 'expenses', 'Banking', { built_in: true }),
+			category('Wire fee', 'expenses', 'Banking', { built_in: false }),
+			category('FX fee', 'expenses', 'Banking', { built_in: false }),
+			category('Groceries', 'expenses', 'Food', { built_in: false }),
+			category('Salary', 'income', null, { built_in: true }),
+			category('Cashback', 'income', null, { built_in: false }),
+			category('Refunds', 'income', null, { built_in: false }),
+			category('Own transfer', 'transfer', null, { built_in: false })
+		];
+		const grouped = sections(mixed);
+		expect(editableSections(grouped, ['Banking', 'Investments']).map((s) => s.heading)).toEqual([
+			'Home',
+			'Food'
+		]);
+		expect(grouped.map((s) => [s.heading, reorderableCategories(s).map((c) => c.name)])).toEqual([
+			['Home', ['Rent', 'Utilities']],
+			['Banking', ['Wire fee', 'FX fee']],
+			['Food', ['Groceries']],
+			['Income', ['Cashback', 'Refunds']],
+			['Between accounts', ['Own transfer']]
+		]);
 	});
 });

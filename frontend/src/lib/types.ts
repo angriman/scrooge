@@ -1398,6 +1398,8 @@ export interface Rule {
 	/** `in`, `out`, or empty for both. */
 	direction: '' | 'in' | 'out';
 	account: string;
+	/** Optional `Kind` override (`expense`, `income`, `transfer`, …), or null to keep statement kind. */
+	kind: string | null;
 	/** Committed rows it would match on its own, whatever rule before it takes them first;
 	 * null when its pattern is none. */
 	matches: number | null;
@@ -1415,6 +1417,10 @@ export interface SettingsRules {
 	rules: Rule[];
 	/** The categories a rule can give. */
 	leaves: Headed[];
+	/** Known booked accounts and configured account labels for rule scoping. */
+	accounts: string[];
+	/** Valid `Kind` enum values for optional rule kind overrides. */
+	kinds: string[];
 	/** Whether this app can change them: not on a copy, nor without a place for rules. */
 	editable: boolean;
 	errors: string[];
@@ -1600,6 +1606,44 @@ export interface SettingsInstruments {
 	costs: ManualCostEntry[];
 	tabs: InstrumentTab[];
 	editable: boolean;
+	errors: string[];
+}
+
+export interface SystemCheck {
+	name: string;
+	said: string;
+	problems: string[];
+	advice: string;
+	ok: boolean;
+}
+
+export interface SystemBackup {
+	filename: string;
+	/** UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). */
+	created_at: string;
+	size_bytes: number;
+}
+
+export interface SystemBackupRetention {
+	daily: number;
+	weekly: number;
+	monthly: number;
+}
+
+export interface SettingsSystem {
+	checks: SystemCheck[];
+	backups: SystemBackup[];
+	retention: SystemBackupRetention;
+	read_only: boolean;
+	can_backup: boolean;
+	can_download: boolean;
+	errors: string[];
+}
+
+export interface SystemBackupResult {
+	backup: SystemBackup;
+	pruned: number;
+	damage: string[];
 	errors: string[];
 }
 

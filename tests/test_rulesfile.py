@@ -7,6 +7,7 @@ import pytest
 from scrooge import categories, rulesfile
 from scrooge.classification import load_rules
 from scrooge.errors import ConfigError
+from scrooge.models import Kind
 
 TEXT = """# Rules of the tests.
 rules:
@@ -322,24 +323,33 @@ def test_inserted_into_file_whose_first_rule_has_lone_dash(tmp_path: Path, first
 @pytest.mark.parametrize(
     ("spec", "expected"),
     [
-        (("KONSUM", "Groceries", "", ""), "  - {match: KONSUM, category: Groceries}\n"),
+        (("KONSUM", "Groceries", "", "", ""), "  - {match: KONSUM, category: Groceries}\n"),
         (
-            ("ACME, INC", "Salary", "in", "Migros"),
-            "  - {match: 'ACME, INC', category: Salary, account: Migros, direction: in}\n",
+            ("ACME, INC", "Salary", "income", "in", "Migros"),
+            (
+                "  - {match: 'ACME, INC', category: Salary, kind: income, account: Migros, "
+                "direction: in}\n"
+            ),
         ),
         (
-            ("A\tB", "Eating out", "out", ""),
-            '  - {match: "A\\tB", category: Eating out, direction: out}\n',
+            ("A\tB", "Eating out", "transfer", "out", ""),
+            '  - {match: "A\\tB", category: Eating out, kind: transfer, direction: out}\n',
+        ),
+        (
+            ("WIRE", "Own transfer", "expense", "", "Bank, CHF"),
+            "  - {match: WIRE, category: Own transfer, kind: expense, account: 'Bank, CHF'}\n",
         ),
     ],
 )
 def test_formatted_rule_quotes_values_and_round_trips_with_inserted(
     tmp_path: Path,
-    spec: tuple[str, str, str, str],
+    spec: tuple[str, str, str, str, str],
     expected: str,
 ) -> None:
-    match, category, direction, account = spec
-    block = rulesfile.formatted_rule(match, category, direction=direction, account=account)
+    match, category, kind, direction, account = spec
+    block = rulesfile.formatted_rule(
+        match, category, kind=kind, direction=direction, account=account
+    )
     assert block == expected
     for before, first in (("", False), ("rules: []\n", True), (TEXT, True), (TEXT, False)):
         written = rulesfile.inserted(before, PATH, block, first=first)
@@ -348,5 +358,47 @@ def test_formatted_rule_quotes_values_and_round_trips_with_inserted(
         loaded = load_rules([path])
         picked = loaded[0] if first else loaded[-1]
         assert picked.pattern.pattern == match
+        assert picked.kind == (Kind(kind) if kind else None)
         assert picked.direction == direction
         assert picked.account == account
+
+
+def test_rewritten_sets_updates_and_clears_account_and_kind_preserving_comments(
+    tmp_path: Path,
+) -> None:
+    source = (
+        "# Header\n"
+        "rules:\n"
+        "  - {match: 'KONSUM', category: Groceries}  # food\n"
+        "  - {match: 'WIRE', category: Own transfer, kind: 'expense', "
+        'account: "Bank #1"}  # wire\n'
+        "  - {match: 'BLANK', category: Gifts, account: ''}\n"
+    )
+    entries = _entries(source)
+    # Add kind + YAML-special account on rule 1 in canonical order, keeping trailing comment.
+    added = rulesfile.rewritten(
+        source, entries[0], {"account": "Bank, CHF", "kind": "transfer", "direction": "out"}
+    )
+    assert (
+        "  - {match: 'KONSUM', category: Groceries, kind: transfer, account: 'Bank, CHF', "
+        "direction: out}  # food\n"
+    ) in added
+    # Update rule 2 preserving quote styles, then clear both kind and account.
+    updated = rulesfile.rewritten(added, _entries(added)[1], {"kind": "income", "account": "yes"})
+    assert (
+        "  - {match: 'WIRE', category: Own transfer, kind: 'income', account: \"yes\"}  # wire\n"
+    ) in updated
+    cleared = rulesfile.rewritten(updated, _entries(updated)[1], {"kind": "", "account": ""})
+    assert "  - {match: 'WIRE', category: Own transfer}  # wire\n" in cleared
+    # Clearing an explicitly empty account scalar removes the key altogether.
+    cleaned = rulesfile.rewritten(cleared, _entries(cleared)[2], {"account": ""})
+    assert "  - {match: 'BLANK', category: Gifts}\n" in cleaned
+
+    path = tmp_path / "rules.yaml"
+    path.write_text(cleaned, encoding="utf-8")
+    loaded = load_rules([path])
+    assert [(r.kind, r.account, r.direction) for r in loaded] == [
+        (Kind.TRANSFER, "Bank, CHF", "out"),
+        (None, "", ""),
+        (None, "", ""),
+    ]

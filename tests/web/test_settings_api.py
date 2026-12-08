@@ -2,7 +2,7 @@
 
 import dataclasses
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -11,13 +11,23 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
-from scrooge import benchmark, categories, classification, costbasis, networth, settings, staging
-from scrooge.models import TypedHolding
+from scrooge import (
+    backups,
+    benchmark,
+    categories,
+    classification,
+    costbasis,
+    networth,
+    settings,
+    staging,
+)
+from scrooge.models import CashBalance, TypedHolding
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from scrooge.web import auth
-from tests.storage.helpers import OWNER, PARTNER, PEOPLE, txn
-from tests.web.builders import AUGUST_DAYS, BUILT, Site, close
+from tests.storage.helpers import OWNER, PARTNER, PEOPLE, batch, statement, trade, txn
+from tests.web.builders import AUGUST_DAYS, BUILT, CLICKED, SITE, Site, close
+from tests.web.test_login import STORED, sign_in
 
 OWN = "rules:\n  - {match: 'ANNA MEIER', category: Gifts}  # birthdays\n"
 
@@ -68,6 +78,7 @@ def test_the_rules_are_listed_in_the_order_they_are_tried(site: Site) -> None:
         "category": categories.label(categories.GIFTS),
         "direction": "",
         "account": "",
+        "kind": None,
         "matches": 1,
         "version": sent["rules"][0]["version"],
         "fixed": None,
@@ -78,6 +89,8 @@ def test_the_rules_are_listed_in_the_order_they_are_tried(site: Site) -> None:
         ("ACME SWITZERLAND", 0),
         ("KONSUM|FRISCHMARKT", 2),
     ]
+    assert sent["accounts"] == ["Migros"]
+    assert sent["kinds"] == [kind.value for kind in settings.RULE_KINDS]
     assert sent["editable"] is True
     assert "Income" in [group["heading"] for group in sent["leaves"]]
     assert sent["errors"] == []
@@ -161,6 +174,232 @@ def test_a_pattern_test_filters_by_account_owner_and_direction(site: Site) -> No
         site, _app(site, read_only=True), match="konsum", owner=OWNER, account="Revolut CHF"
     ).json()
     assert ro_hits["count"] == 1
+
+    # Control characters in account filter are rejected with 400.
+    bad_acct = _try(site, match="konsum", account="Revolut\nCHF")
+    assert bad_acct.status_code == 400
+
+
+def test_rules_api_supports_account_scope_kind_override_and_account_choices(site: Site) -> None:
+    # Configure a pre-import account label alongside booked accounts.
+    imports_with_labels = dataclasses.replace(
+        site.setup, labels={"CH99": "Neon CHF", "CH01": "Migros"}
+    )
+    rules_cfg = webapp.Rules(site.folder / "rules.yaml", PEOPLE)
+    client = site.app(imports=imports_with_labels, rules=rules_cfg)
+
+    conn = db.connect(site.database)
+    rev_rows = [
+        txn(
+            "-19",
+            date=date(2026, 9, 4),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r1",
+            description="KONSUM",
+        ),
+    ]
+    close(conn, OWNER, (date(2026, 9, 1), date(2026, 9, 30)), ("revolut", rev_rows))
+    conn.close()
+
+    listed = client.get("/api/settings/rules").json()
+    assert listed["accounts"] == ["Migros", "Neon CHF", "Revolut CHF"]
+    assert listed["kinds"] == [kind.value for kind in settings.RULE_KINDS]
+
+    # Add a rule scoped to Revolut CHF with kind override "transfer": only Revolut KONSUM updates.
+    added = _post(
+        site,
+        "rules/add",
+        {
+            "file": "rules.yaml",
+            "match": "KONSUM",
+            "category": "Eating out",
+            "direction": "out",
+            "account": " Revolut CHF ",
+            "kind": "transfer",
+            "first": True,
+        },
+        client,
+    )
+    assert added.status_code == 200
+    assert added.json() == {"rows": 1, "errors": []}
+
+    after_add = client.get("/api/settings/rules").json()["rules"]
+    shared_first = next(r for r in after_add if r["file"] == "rules.yaml" and r["position"] == 1)
+    assert (shared_first["account"], shared_first["kind"], shared_first["matches"]) == (
+        "Revolut CHF",
+        "transfer",
+        1,
+    )
+    rev_txn = next(
+        r
+        for r in client.get("/api/transactions", params={"account": "Revolut CHF"}).json()["rows"]
+        if r["description"] == "KONSUM"
+    )
+    assert (rev_txn["category"], rev_txn["kind"]) == ("Eating out", "transfer")
+
+    # Legacy edit payload omitting account/kind preserves existing YAML account and kind.
+    legacy_edit = _post(
+        site,
+        "rules/edit",
+        {
+            "file": shared_first["file"],
+            "position": shared_first["position"],
+            "version": shared_first["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+        },
+        client,
+    )
+    assert legacy_edit.status_code == 200
+    after_legacy = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    assert (after_legacy["account"], after_legacy["kind"]) == ("Revolut CHF", "transfer")
+
+    # Explicit edit clearing account="" and kind=None updates Revolut (resets kind) + 2 Migros rows.
+    cleared = _post(
+        site,
+        "rules/edit",
+        {
+            "file": after_legacy["file"],
+            "position": after_legacy["position"],
+            "version": after_legacy["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+            "account": "",
+            "kind": None,
+        },
+        client,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {"rows": 3, "errors": []}
+    after_clear = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    assert (after_clear["account"], after_clear["kind"]) == ("", None)
+    # Whitespace-only kind also clears/keeps unset cleanly.
+    blank_kind = _post(
+        site,
+        "rules/edit",
+        {
+            "file": after_clear["file"],
+            "position": after_clear["position"],
+            "version": after_clear["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+            "account": "",
+            "kind": "   ",
+        },
+        client,
+    )
+    assert blank_kind.status_code == 200
+    after_clear = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    rev_txn_after = next(
+        r
+        for r in client.get("/api/transactions", params={"account": "Revolut CHF"}).json()["rows"]
+        if r["description"] == "KONSUM"
+    )
+    assert (rev_txn_after["category"], rev_txn_after["kind"]) == ("Eating out", "expense")
+
+    # Validation errors on add and edit return 400 (unknown/non-flow kind/types) or 409 (account).
+    for bad in (
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "invalid_kind"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "commission"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "internal"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "fx"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": 123},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "account": 123},
+    ):
+        resp = _post(site, "rules/add", bad, client)
+        assert resp.status_code == 400
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "A", "category": "Groceries", "account": "Bad\nAcct"},
+            client,
+        ).status_code
+        == 409
+    )
+
+    edit_base = {
+        "file": after_clear["file"],
+        "position": after_clear["position"],
+        "version": after_clear["version"],
+        "match": "^KONSUM$",
+        "category": "Eating out",
+        "direction": "out",
+    }
+    for bad_edit in (
+        {**edit_base, "kind": "nonsense"},
+        {**edit_base, "kind": "commission"},
+        {**edit_base, "kind": "internal"},
+        {**edit_base, "kind": True},
+        {**edit_base, "account": 42},
+    ):
+        assert _post(site, "rules/edit", bad_edit, client).status_code == 400
+    assert _post(site, "rules/edit", {**edit_base, "account": "Bad\x00"}, client).status_code == 409
+
+    # A hand-edited non-flow kind in YAML stays listed, is preserved when kind is omitted,
+    # and can be cleared back to None cleanly.
+    (site.folder / "rules.yaml").write_text(
+        "rules:\n  - {match: 'KONSUM', category: Fees, kind: commission}\n", encoding="utf-8"
+    )
+    hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert hand["kind"] == "commission"
+    keep_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": hand["file"],
+            "position": hand["position"],
+            "version": hand["version"],
+            "match": "^KONSUM$",
+            "category": "Fees",
+            "direction": "",
+            "account": "",
+        },
+        client,
+    )
+    assert keep_resp.status_code == 200
+    kept = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert kept["kind"] == "commission"
+    clear_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": kept["file"],
+            "position": kept["position"],
+            "version": kept["version"],
+            "match": "^KONSUM$",
+            "category": "Groceries",
+            "direction": "",
+            "account": "",
+            "kind": None,
+        },
+        client,
+    )
+    assert clear_resp.status_code == 200
+    cleared_hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert cleared_hand["kind"] is None
 
 
 def test_a_pattern_is_tried_only_for_these_pages(site: Site) -> None:
@@ -865,6 +1104,128 @@ def test_categories_group_rename_merge_and_system_groups_endpoints(site: Site) -
     assert (
         _post(
             site, "categories/groups/merge", {"name": "Home", "into": "Shopping"}, site.app()
+        ).status_code
+        == 404
+    )
+
+
+def test_categories_and_groups_reorder_endpoints_sync_views_and_enforce_guards(
+    site: Site,
+) -> None:
+    # Prime ReadCache on /api/transactions and /api/cashflow before reordering.
+    before_txns = site.client.get("/api/transactions").json()
+    before_headings = [g["heading"] for g in before_txns["choices"]["leaves"]]
+    assert before_headings[:2] == ["Home", "Food"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Move Food up above Home via /api/settings/categories/groups/reorder.
+    moved_group = _post(site, "categories/groups/reorder", {"name": "Food", "by": -1})
+    assert moved_group.status_code == 200
+    assert moved_group.json() == {"categories": 1, "errors": []}
+
+    after_settings = site.client.get("/api/settings/categories").json()
+    assert after_settings["groups"][:2] == ["Food", "Home"]
+
+    # ReadCache invalidates immediately via DB stamp: Transactions, Cash Flow, and Overview reflect
+    # the new order right away.
+    after_txns = site.client.get("/api/transactions").json()
+    after_headings = [g["heading"] for g in after_txns["choices"]["leaves"]]
+    assert after_headings[:2] == ["Food", "Home"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Reorder categories within expenses (Home), income, and transfer.
+    moved_exp = _post(
+        site, "categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}
+    )
+    assert moved_exp.status_code == 200
+    assert moved_exp.json() == {"rows": 0, "errors": []}
+
+    moved_inc = _post(site, "categories/reorder", {"name": "Refunds", "side": "income", "by": -1})
+    assert moved_inc.status_code == 200
+    assert moved_inc.json() == {"rows": 0, "errors": []}
+
+    moved_xfer = _post(
+        site, "categories/reorder", {"name": "IBKR top-up", "side": "transfer", "by": -1}
+    )
+    assert moved_xfer.status_code == 200
+    assert moved_xfer.json() == {"rows": 0, "errors": []}
+
+    leaves_by_heading = {
+        g["heading"]: g["names"]
+        for g in site.client.get("/api/transactions").json()["choices"]["leaves"]
+    }
+    assert leaves_by_heading["Home"][:2] == ["Utilities", "Rent"]
+    assert leaves_by_heading["Income"].index("Refunds") < leaves_by_heading["Income"].index(
+        "Cashback"
+    )
+    assert leaves_by_heading["Transfer"][:2] == ["IBKR top-up", "Revolut top-up"]
+
+    # Validation errors return 400.
+    for path, bad in (
+        ("categories/groups/reorder", {"name": 123, "by": -1}),
+        ("categories/groups/reorder", {"name": "Home", "by": 0}),
+        ("categories/groups/reorder", {"name": "Home", "by": 2}),
+        ("categories/groups/reorder", {"name": "Home", "by": True}),
+        ("categories/groups/reorder", {"name": "Home", "by": "-1"}),
+        ("categories/reorder", {"name": 123, "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": 123, "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "other", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": False}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": 0}),
+    ):
+        assert _post(site, path, bad).status_code == 400, (path, bad)
+
+    # Boundary, built-in, and unknown refusals return 409.
+    for path, refused in (
+        ("categories/groups/reorder", {"name": "Food", "by": -1}),
+        ("categories/groups/reorder", {"name": "Banking", "by": -1}),
+        ("categories/groups/reorder", {"name": "Missing", "by": 1}),
+        ("categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Fees", "side": "expenses", "by": 1}),
+        ("categories/reorder", {"name": "Salary", "side": "income", "by": 1}),
+        ("categories/reorder", {"name": "Groceries", "side": "income", "by": 1}),
+    ):
+        assert _post(site, path, refused).status_code == 409, (path, refused)
+
+    # CSRF, read_only -> 403; unconfigured rules -> 404.
+    assert (
+        site.client.post(
+            "/api/settings/categories/groups/reorder", json={"name": "Home", "by": -1}
+        ).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/settings/categories/reorder",
+            json={"name": "Rent", "side": "expenses", "by": -1},
+        ).status_code
+        == 403
+    )
+    ro = _app(site, read_only=True)
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, ro).status_code == 403
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, ro
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, site.app()).status_code
+        == 404
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, site.app()
         ).status_code
         == 404
     )
@@ -2156,3 +2517,243 @@ def _check_settings_api_post_fallbacks(
         ).status_code
         == 400
     )
+
+
+def test_system_reports_doctor_checks_and_newest_first_verified_backups(folder: Path) -> None:
+    site = Site(folder)
+    client = _app(site)
+    backups_dir = site.database.parent / "backups"
+    assert not backups_dir.exists()
+
+    initial = client.get("/api/settings/system")
+    assert initial.status_code == 200
+    body = initial.json()
+    assert not backups_dir.exists()
+    assert [item["name"] for item in body["checks"]] == [
+        "schema",
+        "integrity",
+        "rules",
+        "originals",
+        "prices",
+    ]
+    assert all(item["ok"] is True for item in body["checks"])
+    assert body["backups"] == []
+    assert body["retention"] == {
+        "daily": backups.DAILY,
+        "weekly": backups.WEEKLY,
+        "monthly": backups.MONTHLY,
+    }
+    assert (body["read_only"], body["can_backup"], body["can_download"], body["errors"]) == (
+        False,
+        True,
+        True,
+        [],
+    )
+
+    older_moment = datetime(2026, 10, 10, 8, 15, 0, tzinfo=UTC)
+    newer_moment = datetime(2026, 10, 12, 9, 30, 0, tzinfo=UTC)
+    older = backups.take(site.database, older_moment)
+    newer = backups.take(site.database, newer_moment)
+    # Non-backup artifacts in backups/ must be ignored.
+    (backups_dir / f".{newer.path.name}.part").write_bytes(b"partial")
+    (backups_dir / "scrooge-20261011T000000.db").write_bytes(b"pre-commit")
+    (backups_dir / "other-backup-20261011T000000Z.db").write_bytes(b"other-db")
+
+    listed = client.get("/api/settings/system").json()["backups"]
+    assert listed == [
+        {
+            "filename": newer.path.name,
+            "created_at": "2026-10-12T09:30:00Z",
+            "size_bytes": newer.path.stat().st_size,
+        },
+        {
+            "filename": older.path.name,
+            "created_at": "2026-10-10T08:15:00Z",
+            "size_bytes": older.path.stat().st_size,
+        },
+    ]
+
+    # Bare create_app without rules/imports reports rules as not configured without crashing.
+    bare = site.app()
+    bare_checks = {item["name"]: item for item in bare.get("/api/settings/system").json()["checks"]}
+    assert bare_checks["rules"]["said"] == "not configured"
+    assert bare_checks["rules"]["ok"] is True
+
+    # App with rules only (no imports) synthesizes setup and checks rules.
+    rules_only = site.app(rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE))
+    ro_checks = {
+        item["name"]: item for item in rules_only.get("/api/settings/system").json()["checks"]
+    }
+    assert ro_checks["rules"]["ok"] is True
+    assert "rule" in ro_checks["rules"]["said"]
+
+    # Broken config_path is surfaced in errors without crashing doctor checks.
+    bad_cfg = folder / "broken.yaml"
+    bad_cfg.write_text("owners: [\n", encoding="utf-8")
+    cfg_body = _app(site, config_path=bad_cfg).get("/api/settings/system").json()
+    assert len(cfg_body["errors"]) == 1
+    assert "broken.yaml" in cfg_body["errors"][0]
+
+
+def test_system_surfaces_degraded_doctor_checks(folder: Path) -> None:
+    site = Site(folder)
+    conn = db.connect(site.database)
+    try:
+        bought = trade("0", "ACME", "10", date=date(2026, 9, 15), asset_tab="Stocks")
+        balance = CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))
+        staging.stage(conn, batch(statement("ibkr", [bought], [balance])), CLICKED)
+        staging.commit(conn, owner=OWNER, now=CLICKED)
+    finally:
+        conn.close()
+    (folder / "rules.yaml").write_text("rules: [\n", encoding="utf-8")
+
+    client = _app(site)
+    checks = {item["name"]: item for item in client.get("/api/settings/system").json()["checks"]}
+    assert checks["rules"]["ok"] is False
+    assert checks["rules"]["problems"]
+    assert checks["originals"]["ok"] is False
+    assert checks["originals"]["problems"]
+    assert "scrooge keep" in checks["originals"]["advice"]
+    assert checks["prices"]["ok"] is False
+    assert any("ACME" in problem for problem in checks["prices"]["problems"])
+    assert "scrooge prices" in checks["prices"]["advice"]
+
+    # Older schema causes originals & prices to be skipped (ok=False, empty problems).
+    conn = db.connect(site.database)
+    try:
+        latest = db.latest()
+        conn.execute(f"DELETE FROM schema_version WHERE version = {latest}")  # noqa: S608  # int version
+    finally:
+        conn.close()
+    older = {item["name"]: item for item in client.get("/api/settings/system").json()["checks"]}
+    assert older["schema"]["ok"] is False
+    assert older["originals"]["ok"] is False
+    assert older["originals"]["problems"] == []
+    assert older["originals"]["said"].startswith("not looked at:")
+    assert older["prices"]["ok"] is False
+    assert older["prices"]["problems"] == []
+
+    # Unreadable DB returns the database check alongside rules.
+    site.database.write_text("not a sqlite file" * 20, encoding="utf-8")
+    broken_list = client.get("/api/settings/system").json()["checks"]
+    assert [item["name"] for item in broken_list] == ["database", "rules"]
+    assert broken_list[0]["ok"] is False
+    assert broken_list[0]["problems"]
+
+
+def test_system_backup_creates_verifies_prunes_and_handles_errors(folder: Path) -> None:
+    site = Site(folder)
+    now = [CLICKED]
+    app = webapp.create_app(
+        site.database,
+        clock=lambda: now[0],
+        imports=site.setup,
+        rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE),
+    )
+    client = TestClient(app, base_url=SITE)
+    token = str(client.get("/api/session").json()["token"])
+
+    # CSRF & origin protection.
+    assert client.post("/api/settings/system/backup", json={}).status_code == 403
+    assert (
+        client.post(
+            "/api/settings/system/backup",
+            json={},
+            headers={"x-token": token, "origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+    # First verified backup succeeds.
+    first = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["backup"] == {
+        "filename": "scrooge-backup-20261012T093000Z.db",
+        "created_at": "2026-10-12T09:30:00Z",
+        "size_bytes": (site.database.parent / "backups" / "scrooge-backup-20261012T093000Z.db")
+        .stat()
+        .st_size,
+    }
+    assert (body["pruned"], body["damage"], body["errors"]) == (0, [], [])
+
+    # Repeating in the same second returns 409 BackupError cleanly.
+    dup = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert dup.status_code == 409
+    assert dup.json()["errors"]
+    assert "second already" in dup.json()["errors"][0]
+
+    # Retention pruning when > 7 backups exist on the same day.
+    for step in range(1, 9):
+        now[0] = CLICKED + timedelta(seconds=step)
+        res = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+        assert res.status_code == 200
+    assert res.json()["pruned"] >= 1
+
+    # Damaged database: snapshot kept, damage reported, nothing pruned.
+    backups_dir = site.database.parent / "backups"
+    extra_old = backups_dir / backups.name(site.database, CLICKED - timedelta(days=400))
+    extra_old.write_bytes(b"old")
+    conn = db.connect(site.database)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            "INSERT INTO accounts (owner_id, name, kind, currency) "
+            "VALUES (99, 'Orphan', 'broker_securities', NULL)"
+        )
+    finally:
+        conn.close()
+    now[0] = CLICKED + timedelta(seconds=30)
+    damaged = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert damaged.status_code == 200
+    damaged_body = damaged.json()
+    assert damaged_body["pruned"] == 0
+    assert damaged_body["damage"] == ["a row of accounts refers to a missing row of owners"]
+    assert extra_old.exists()
+
+    # Unreadable database surfaces 409 BackupError cleanly.
+    site.database.write_text("corrupt header" * 20, encoding="utf-8")
+    now[0] = CLICKED + timedelta(seconds=60)
+    failed = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert failed.status_code == 409
+    assert failed.json()["errors"]
+
+
+def test_system_backup_download_serves_only_verified_backups_and_requires_auth(
+    folder: Path,
+) -> None:
+    site = Site(folder)
+    client = _app(site)
+    made = backups.take(site.database, CLICKED)
+    backups_dir = site.database.parent / "backups"
+    (backups_dir / f".{made.path.name}.part").write_bytes(b"partial")
+    (backups_dir / "scrooge-20261012T093000.db").write_bytes(b"pre-commit")
+    (backups_dir / "other-backup-20261012T093000Z.db").write_bytes(b"other-db")
+
+    ok = client.get(f"/system/backups/{made.path.name}")
+    assert ok.status_code == 200
+    assert ok.content == made.path.read_bytes()
+    assert ok.headers["content-type"] == "application/vnd.sqlite3"
+    assert ok.headers["content-disposition"] == f'attachment; filename="{made.path.name}"'
+
+    # Reject unknown, traversal, .part, pre-commit, and other-DB names.
+    for bad in (
+        "missing.db",
+        "../scrooge.db",
+        "%2e%2e%2fscrooge.db",
+        f".{made.path.name}.part",
+        "scrooge-20261012T093000.db",
+        "other-backup-20261012T093000Z.db",
+    ):
+        assert client.get(f"/system/backups/{bad}").status_code == 404, bad
+
+    # Password-protected app redirects unauthenticated requests to /login.
+    guarded = webapp.create_app(site.database, password=STORED, names=["scrooge.home"])
+    guarded_client = TestClient(guarded, base_url=SITE, follow_redirects=False)
+    unauth = guarded_client.get(f"/system/backups/{made.path.name}")
+    assert unauth.status_code == 303
+    assert unauth.headers["location"].startswith("/login?next=")
+    assert sign_in(guarded_client).status_code == 303
+    authed = guarded_client.get(f"/system/backups/{made.path.name}")
+    assert authed.status_code == 200
+    assert authed.content == made.path.read_bytes()

@@ -25,11 +25,14 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from scrooge import (
+    backups,
     benchmark,
     categories,
     classification,
     configfile,
     costbasis,
+    doctor,
+    importing,
     networth,
     query,
     settings,
@@ -37,9 +40,10 @@ from scrooge import (
     yamlfiles,
 )
 from scrooge.errors import ConfigError
+from scrooge.models import Kind
 from scrooge.storage import db, store
 from scrooge.web import wire
-from scrooge.web.api import _origin_and_token, _refused, _sent, language_of, logos
+from scrooge.web.api import _origin_and_token, _refused, _sent, _writable, language_of, logos
 
 # What a change refused answers: what was asked cannot be done as it is.
 _REFUSED = (settings.SettingsError, staging.StagingError, ConfigError)
@@ -81,12 +85,18 @@ def _rules(request: Request) -> Response:
     with db.reading(request.app.state.database) as conn:
         listed, problems = settings.rules(conn, files, owner)
         found = query.choices(conn, language=language_of(request))
+    labels, _ = _configured_account_labels(request)
+    accounts = sorted(
+        {*found.accounts, *(name.strip() for name in labels.values() if name.strip())}
+    )
     return JSONResponse(
         {
             "people": people,
             "files": [{"key": file.key, "owner": file.owner} for file in files],
             "rules": [wire.listed_rule(rule, found.label) for rule in listed],
             "leaves": wire.choices(found)["leaves"],
+            "accounts": accounts,
+            "kinds": [kind.value for kind in settings.RULE_KINDS],
             "editable": _editable(request),
             "errors": [wire.sentence(ConfigError(problem)) for problem in problems],
         }
@@ -213,9 +223,30 @@ def _allow_target(request: Request, target: settings.RulesFile) -> None:
         raise settings.SettingsError(msg)
 
 
+def _parse_kind(sent: dict[str, object]) -> Kind | None:
+    raw = sent.get("kind")
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        msg = "Send 'kind' as text or null."
+        raise _UnreadableError(msg)
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        parsed: Kind | None = Kind(cleaned)
+    except ValueError:
+        parsed = None
+    if parsed not in settings.RULE_KINDS:
+        allowed = ", ".join(kind.value for kind in settings.RULE_KINDS)
+        msg = f"Unknown kind {raw!r}; expected one of {allowed}."
+        raise _UnreadableError(msg)
+    return parsed
+
+
 async def _add_rule(request: Request) -> Response:
     """Add a rule to a configured rules file: `{"file", "match", "category", "direction",
-    "first", "apply"}`."""
+    "account", "kind", "first", "apply"}`."""
 
     def act(sent: dict[str, object]) -> object:
         target = _file(request, _text(sent, "file"))
@@ -225,6 +256,8 @@ async def _add_rule(request: Request) -> Response:
             category=_text(sent, "category"),
             direction=_text(sent, "direction"),
             first=_bool(sent, "first", default=False),
+            account=_text(sent, "account"),
+            kind=_parse_kind(sent),
         )
         apply_existing = _bool(sent, "apply", default=True)
         categories_file = _categories_file(request)
@@ -244,14 +277,21 @@ async def _add_rule(request: Request) -> Response:
 
 
 async def _edit_rule(request: Request) -> Response:
-    """Give a rule another pattern, category or direction: `{"file", "position", "version",
-    "match", "category", "direction", "apply"}`."""
+    """Give a rule another pattern, category, direction, account scope or kind override:
+    `{"file", "position", "version", "match", "category", "direction", "account"?, "kind"?,
+    "apply"}`."""
 
     def act(sent: dict[str, object]) -> object:
         seen = _seen(request, sent)
         match = _text(sent, "match")
         category = _text(sent, "category")
         direction = _text(sent, "direction")
+        account: str | settings.KeepType = (
+            _text(sent, "account") if "account" in sent else settings.KEEP
+        )
+        kind: Kind | settings.KeepType | None = (
+            _parse_kind(sent) if "kind" in sent else settings.KEEP
+        )
         apply_existing = _bool(sent, "apply", default=True)
         categories_file = _categories_file(request)
         if not apply_existing:
@@ -260,6 +300,8 @@ async def _edit_rule(request: Request) -> Response:
                 match=match,
                 category=category,
                 direction=direction,
+                account=account,
+                kind=kind,
                 categories_file=categories_file,
             )
             return {"rows": 0}
@@ -271,6 +313,8 @@ async def _edit_rule(request: Request) -> Response:
                     match=match,
                     category=category,
                     direction=direction,
+                    account=account,
+                    kind=kind,
                     categories_file=categories_file,
                     reapply=_rule_context(request, conn),
                 )
@@ -508,6 +552,65 @@ async def _merge_group(request: Request) -> Response:
     return await _change(
         request, _rows_after(request, settings.merge_group, fields, count_key="categories")
     )
+
+
+def _step(sent: dict[str, object]) -> int:
+    by = sent.get("by")
+    if isinstance(by, bool) or not isinstance(by, int) or by not in {-1, 1}:
+        msg = "Send 'by' as -1 (up) or 1 (down)."
+        raise _UnreadableError(msg)
+    return by
+
+
+async def _reorder_category(request: Request) -> Response:
+    """Move an editable category one place up (`"by": -1`) or down (`1`) within its group or
+    side: `{"name", "side", "by"}`."""
+
+    def act(sent: dict[str, object]) -> object:
+        name = _text(sent, "name")
+        side = _text(sent, "side")
+        if side not in categories.CATEGORY_SIDES:
+            msg = "Send 'side' as 'expenses', 'income' or 'transfer'."
+            raise _UnreadableError(msg)
+        by = _step(sent)
+        return _writing(
+            request,
+            lambda conn: {
+                "rows": settings.reorder_category(
+                    conn,
+                    _places(request),
+                    name=name,
+                    side=side,
+                    by=by,
+                    now=request.app.state.clock(),
+                )
+            },
+        )
+
+    return await _change(request, act)
+
+
+async def _reorder_group(request: Request) -> Response:
+    """Move an editable expense group one place up (`"by": -1`) or down (`1`) among editable
+    expense groups: `{"name", "by"}`."""
+
+    def act(sent: dict[str, object]) -> object:
+        name = _text(sent, "name")
+        by = _step(sent)
+        return _writing(
+            request,
+            lambda conn: {
+                "categories": settings.reorder_group(
+                    conn,
+                    _places(request),
+                    name=name,
+                    by=by,
+                    now=request.app.state.clock(),
+                )
+            },
+        )
+
+    return await _change(request, act)
 
 
 async def _remove_category(request: Request) -> Response:
@@ -1273,6 +1376,92 @@ async def _remove_instrument(request: Request) -> Response:
     return await _change_instruments(request, act)
 
 
+def _doctor_setup(request: Request) -> importing.Setup | None:
+    """What `doctor.examine` inspects alongside the database."""
+    state = request.app.state
+    live: importing.Setup | None = state.imports
+    if live is not None:
+        return live
+    configured: importing.Setup | None = state.doctor_setup
+    if configured is not None:
+        return configured
+    if state.rules is not None:
+        instruments: Path = (
+            state.instruments_path
+            if state.instruments_path is not None
+            else state.rules.shared.with_name("instruments.yaml")
+        )
+        return importing.Setup(
+            [state.rules.shared],
+            instruments,
+            state.rules.people,
+            state.account_labels,
+            state.unmatched,
+        )
+    return None
+
+
+def _backup_entries(database: Path) -> list[wire.JSON]:
+    """Verified backups of `database`, newest first, without creating `backups/`."""
+    found = backups.found(database)
+    return [
+        wire.backup_entry(moment, path, path.stat().st_size)
+        for moment, path in sorted(found.items(), reverse=True)
+    ]
+
+
+def _system(request: Request) -> Response:
+    """Read-only setup health checks (`doctor.examine`) and verified backups (`backups.found`)."""
+    state = request.app.state
+    errors: list[str] = []
+    if state.config_path is not None:
+        try:
+            configfile.read_owners(state.config_path)
+        except ConfigError as exc:
+            errors.append(wire.sentence(exc))
+    checks = doctor.examine(
+        state.database,
+        _doctor_setup(request),
+        state.clock().date(),
+        currencies=networth.CURRENCIES,
+    )
+    read_only = bool(state.read_only)
+    return JSONResponse(
+        {
+            "checks": [wire.doctor_check(item) for item in checks],
+            "backups": _backup_entries(state.database),
+            "retention": {
+                "daily": backups.DAILY,
+                "weekly": backups.WEEKLY,
+                "monthly": backups.MONTHLY,
+            },
+            "read_only": read_only,
+            "can_backup": not read_only,
+            "can_download": not read_only,
+            "errors": errors,
+        }
+    )
+
+
+async def _take_backup(request: Request) -> Response:
+    """Create a verified SQLite backup and prune older backups according to retention."""
+    _writable(request, request.headers.get("x-token", ""))
+    state = request.app.state
+    now = state.clock()
+    try:
+        made = await run_in_threadpool(backups.take, state.database, now)
+    except backups.BackupError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse(
+        {
+            "backup": wire.backup_entry(now, made.path, made.path.stat().st_size),
+            "pruned": len(made.removed),
+            "damage": list(made.damage),
+            "errors": [],
+        }
+    )
+
+
 routes = [
     Route("/rules", _rules, name="api_settings_rules"),
     Route("/rules/test", _test, name="api_settings_rules_test"),
@@ -1299,6 +1488,12 @@ routes = [
     Route("/categories/rename", _rename_category, methods=["POST"], name="api_settings_rename"),
     Route("/categories/merge", _merge_category, methods=["POST"], name="api_settings_merge"),
     Route("/categories/move", _move_category, methods=["POST"], name="api_settings_move"),
+    Route(
+        "/categories/reorder",
+        _reorder_category,
+        methods=["POST"],
+        name="api_settings_category_reorder",
+    ),
     Route("/categories/remove", _remove_category, methods=["POST"], name="api_settings_remove"),
     Route(
         "/categories/groups/rename",
@@ -1311,6 +1506,12 @@ routes = [
         _merge_group,
         methods=["POST"],
         name="api_settings_group_merge",
+    ),
+    Route(
+        "/categories/groups/reorder",
+        _reorder_group,
+        methods=["POST"],
+        name="api_settings_group_reorder",
     ),
     Route("/people", _listed_people, name="api_settings_people"),
     Route("/people/test", _test_person_pattern, name="api_settings_people_test"),
@@ -1371,4 +1572,6 @@ routes = [
         methods=["POST"],
         name="api_settings_preferences_update",
     ),
+    Route("/system", _system, methods=["GET"], name="api_settings_system"),
+    Route("/system/backup", _take_backup, methods=["POST"], name="api_settings_system_backup"),
 ]

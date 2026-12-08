@@ -8,7 +8,7 @@ import {
 } from './sections.js';
 
 describe('settings sections', () => {
-	it('lists all nine subpages in order', () => {
+	it('lists all ten subpages in order', () => {
 		expect(SETTINGS_SECTIONS.map((section) => section.key)).toEqual([
 			'categories',
 			'rules',
@@ -18,7 +18,8 @@ describe('settings sections', () => {
 			'benchmarks',
 			'instruments',
 			'logos',
-			'appearance'
+			'appearance',
+			'system'
 		]);
 		expect(SETTINGS_SECTIONS.map((section) => section.path)).toEqual([
 			'/settings/categories',
@@ -29,7 +30,8 @@ describe('settings sections', () => {
 			'/settings/benchmarks',
 			'/settings/instruments',
 			'/settings/logos',
-			'/settings/appearance'
+			'/settings/appearance',
+			'/settings/system'
 		]);
 	});
 
@@ -44,6 +46,8 @@ describe('settings sections', () => {
 		expect(activeSection('/app/settings/logos')).toBe('logos');
 		expect(activeSection('/app/settings/appearance', '/app')).toBe('appearance');
 		expect(activeSection('/settings/appearance')).toBe('appearance');
+		expect(activeSection('/app/settings/system', '/app')).toBe('system');
+		expect(activeSection('/settings/system/')).toBe('system');
 		expect(DEFAULT_SECTION).toBe('appearance');
 		expect(activeSection('/app/settings', '/app')).toBe('appearance');
 		expect(activeSection('/app/settings/unknown', '/app')).toBe(DEFAULT_SECTION);
@@ -55,6 +59,8 @@ describe('settings sections', () => {
 		expect(sectionByKey('benchmarks')?.path).toBe('/settings/benchmarks');
 		expect(sectionByKey('instruments')?.path).toBe('/settings/instruments');
 		expect(sectionByKey('appearance')?.path).toBe('/settings/appearance');
+		expect(sectionByKey('system')?.path).toBe('/settings/system');
+		expect(sectionByKey('system')?.group).toBe('general');
 		expect(sectionByKey('missing')).toBeUndefined();
 	});
 

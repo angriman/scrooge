@@ -2,6 +2,7 @@
 // and what a change of one sends.
 
 import { t } from '#lib/i18n/index.svelte.js';
+import { kindName } from '#lib/transactions/filter.js';
 import { fold } from '#lib/transactions/merchants.js';
 import type { Headed, Rule, RulesFile } from '#lib/types.js';
 
@@ -34,6 +35,8 @@ export interface Draft {
 	match: string;
 	category: string;
 	direction: Rule['direction'];
+	account: string;
+	kind: string;
 }
 
 /** What creating a new rule in Settings needs. */
@@ -92,6 +95,7 @@ export function matchesRuleFilter(rule: Rule, filters: RuleFilters): boolean {
 	const wanted = fold(filters.query);
 	if (!wanted) return true;
 	const fields = [fold(rule.match), fold(rule.category), fold(rule.account)];
+	if (rule.kind) fields.push(fold(rule.kind), fold(kindName(rule.kind)));
 	return wanted.split(' ').every((token) => fields.some((field) => field.includes(token)));
 }
 
@@ -210,11 +214,55 @@ export function matchesName(matches: number | null, counted = true): string {
 	return matches === 1 ? t('settings.matchesOne') : t('settings.matchesMany', { count: matches });
 }
 
+/** Distinct selectable account names from known accounts plus any existing rule scopes,
+ * deduplicated case-insensitively while preserving booked/configured casing, sorted alphabetically. */
+export function ruleAccountOptions(
+	accounts: readonly string[],
+	rules: readonly Pick<Rule, 'account'>[]
+): string[] {
+	const seen = new Map<string, string>();
+	for (const raw of accounts) {
+		const cleaned = raw.trim();
+		if (!cleaned) continue;
+		const key = cleaned.toLowerCase();
+		if (!seen.has(key)) seen.set(key, cleaned);
+	}
+	for (const rule of rules) {
+		const cleaned = rule.account.trim();
+		if (!cleaned) continue;
+		const key = cleaned.toLowerCase();
+		if (!seen.has(key)) seen.set(key, cleaned);
+	}
+	return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** Filter account options accent- and case-insensitively by all whitespace tokens in `query`. */
+export function filterAccountOptions(accounts: readonly string[], query: string): string[] {
+	const wanted = fold(query);
+	if (!wanted) return [...accounts];
+	const tokens = wanted.split(' ');
+	return accounts.filter((account) => {
+		const folded = fold(account);
+		return tokens.every((token) => folded.includes(token));
+	});
+}
+
+/** Return the trimmed custom account name when `query` is non-empty and not already in `accounts`
+ * (case-insensitively), or null otherwise. */
+export function customAccountOption(accounts: readonly string[], query: string): string | null {
+	const cleaned = query.trim();
+	if (!cleaned) return null;
+	const lower = cleaned.toLowerCase();
+	return accounts.some((account) => account.toLowerCase() === lower) ? null : cleaned;
+}
+
 /** A draft of `rule` as it is. */
 export const draftOf = (rule: Rule): Draft => ({
 	match: rule.match,
 	category: rule.category,
-	direction: rule.direction
+	direction: rule.direction,
+	account: rule.account,
+	kind: rule.kind ?? ''
 });
 
 /** Whether `draft` changes `rule`. */
@@ -222,7 +270,9 @@ export function changes(rule: Rule, draft: Draft): boolean {
 	return (
 		draft.match !== rule.match ||
 		draft.category !== rule.category ||
-		draft.direction !== rule.direction
+		draft.direction !== rule.direction ||
+		draft.account.trim() !== rule.account ||
+		draft.kind !== (rule.kind ?? '')
 	);
 }
 
@@ -270,16 +320,45 @@ export const addedRulePayload = (draft: NewRuleDraft, apply = true) => ({
 	match: draft.match,
 	category: draft.category,
 	direction: draft.direction,
+	account: draft.account.trim(),
+	kind: draft.kind || null,
 	first: draft.first,
 	apply
 });
 
-/** What `/api/settings/rules/edit` takes. */
-export const edited = (rule: Rule, draft: Draft, apply = true) => ({
-	...seen(rule),
-	...draft,
-	apply
-});
+/** What `/api/settings/rules/edit` takes. Preserves an unchanged hand-edited non-editable `kind`
+ * by omitting it from the payload so editing pattern/category/account never fails validation. */
+export function edited(
+	rule: Rule,
+	draft: Draft,
+	apply = true,
+	allowedKinds: readonly string[] = ['expense', 'income', 'transfer']
+) {
+	const preserveUnsupportedKind =
+		draft.kind !== '' && draft.kind === rule.kind && !allowedKinds.includes(draft.kind);
+	const payload: {
+		file: string;
+		position: number;
+		version: string;
+		match: string;
+		category: string;
+		direction: Rule['direction'];
+		account: string;
+		kind?: string | null;
+		apply: boolean;
+	} = {
+		...seen(rule),
+		match: draft.match,
+		category: draft.category,
+		direction: draft.direction,
+		account: draft.account.trim(),
+		apply
+	};
+	if (!preserveUnsupportedKind) {
+		payload.kind = draft.kind || null;
+	}
+	return payload;
+}
 
 /** Status sentence after a rule change updates existing transactions, or null when none changed. */
 export function appliedStatus(rows: number | undefined): string | null {

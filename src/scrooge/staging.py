@@ -34,7 +34,7 @@ from scrooge.categories import Extra
 from scrooge.classification import Patterns, names
 from scrooge.models import CashBalance, Kind, Transaction, TypedHolding
 from scrooge.pipeline import Certificate, Month, Statement
-from scrooge.storage import bills, db, holdings, pairs, store
+from scrooge.storage import bills, db, holdings, pairs, store, taxonomy
 from scrooge.storage.ids import transaction_ids
 from scrooge.storage.money import from_nano, to_nano
 from scrooge.validation import (
@@ -1178,7 +1178,9 @@ def add_category(  # noqa: PLR0913  # db, file, category fields, and new-group f
         extra = Extra(name, side, group_name)
         before[file] = yamlfiles.snapshot(file)
         categories.add(file, extra)
-        store.seed_categories(conn, categories.load(file))
+        loaded = categories.load(file)
+        store.seed_categories(conn, loaded)
+        taxonomy.sync_order(conn, loaded)
         return extra
 
 

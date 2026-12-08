@@ -34,7 +34,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from itertools import takewhile
 from pathlib import Path
-from typing import TypeGuard
+from typing import TypeGuard, TypeVar
 
 import yaml
 
@@ -728,6 +728,77 @@ def merge_group(path: Path, source: str, target: str) -> None:
                     dest.append(leaf)
                     seen.add(leaf_key)
         _write(path, merged, income, transfer)
+
+
+_T = TypeVar("_T")
+
+
+def _swap_editable(items: list[_T], editable: list[int], pos: int, by: int) -> bool:
+    """Swap `items[editable[pos]]` with `items[editable[pos + by]]` in place."""
+    if isinstance(by, bool) or by not in {-1, 1}:
+        return False
+    other = pos + by
+    if not 0 <= other < len(editable):
+        return False
+    a, b = editable[pos], editable[other]
+    items[a], items[b] = items[b], items[a]
+    return True
+
+
+def _reorder_leaves(leaves: list[str], target_key: str, by: int) -> bool:
+    """Move `target_key` one editable position up/down within `leaves`, skipping `SYSTEM` keys."""
+    editable = [idx for idx, leaf in enumerate(leaves) if key(leaf) not in SYSTEM]
+    pos = next((i for i, idx in enumerate(editable) if key(leaves[idx]) == target_key), None)
+    return pos is not None and _swap_editable(leaves, editable, pos, by)
+
+
+def reorder_group(path: Path, name: str, by: int) -> None:
+    """Move editable expense group `name` one place up (`by=-1`) or down (`by=1`) among
+    editable expense groups in `path`, preserving system groups and leading comments."""
+    with yamlfiles.LOCK:
+        expenses, income, transfer = _read(path)
+        target_key = key(name)
+        if target_key in SYSTEM_GROUPS:
+            return
+        entries = list(expenses.items())
+        editable = [
+            idx
+            for idx, (group, leaves) in enumerate(entries)
+            if key(group) not in SYSTEM_GROUPS and any(key(leaf) not in SYSTEM for leaf in leaves)
+        ]
+        pos = next(
+            (i for i, idx in enumerate(editable) if key(entries[idx][0]) == target_key), None
+        )
+        if pos is None or not _swap_editable(entries, editable, pos, by):
+            return
+        _write(path, dict(entries), income, transfer)
+
+
+def reorder_category(path: Path, name: str, side: str, by: int) -> None:
+    """Move editable category `name` on `side` one place up (`by=-1`) or down (`by=1`) within
+    its expense group, income list, or transfer list in `path`."""
+    with yamlfiles.LOCK:
+        expenses, income, transfer = _read(path)
+        target_key = key(name)
+        if target_key in SYSTEM or side not in CATEGORY_SIDES:
+            return
+        if side == "expenses":
+            leaves = next(
+                (
+                    items
+                    for items in expenses.values()
+                    if any(key(leaf) == target_key for leaf in items)
+                ),
+                None,
+            )
+            if leaves is None or not _reorder_leaves(leaves, target_key, by):
+                return
+        elif side == "income":
+            if not _reorder_leaves(income, target_key, by):
+                return
+        elif not _reorder_leaves(transfer, target_key, by):
+            return
+        _write(path, expenses, income, transfer)
 
 
 def _without(expenses: dict[str, list[str]], name: str) -> dict[str, list[str]]:

@@ -39,10 +39,13 @@ describe('Settings UX architecture invariants', () => {
 		expect(layout).toContain('settings.readOnlyBanner');
 	});
 
-	it('eliminates window.confirm(), <details>, and duplicated local style constants across all 9 Settings routes and shared controls', () => {
+	it('eliminates window.confirm(), <details>, and duplicated local style constants across all 10 Settings routes and shared controls', () => {
 		const auditedFiles = [
 			...ALL_SETTINGS_PAGES,
+			'routes/settings/system/+page.svelte',
+			'lib/settings/SystemSettings.svelte',
 			'lib/settings/CategoryRow.svelte',
+			'lib/settings/RuleAccountSelect.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
 			'lib/holdings/LogoControl.svelte'
@@ -158,6 +161,16 @@ describe('Settings UX architecture invariants', () => {
 
 		const categories = read('routes/settings/categories/+page.svelte');
 		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
+		expect(categories).not.toMatch(/disabled=\{[^}]*reordering/);
+		expect(categories).toContain('aria-busy={reordering || undefined}');
+		expect(categories).toContain('/api/settings/categories/reorder');
+		expect(categories).toContain('/api/settings/categories/groups/reorder');
+		expect(categories).toContain('data-group-key={section.key}');
+		expect(categories).toContain('data-move="up"');
+		expect(categories).toContain('data-move="down"');
+		expect(categories).toContain('restoreMoveFocus');
+		expect(categories).toContain('enabled:md:group-hover/section:opacity-100');
+		expect(categories).toContain('enabled:md:group-focus-within/section:opacity-100');
 		expect(categories).toContain("{#if modal?.kind === 'add'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit-group'}");
@@ -208,6 +221,10 @@ describe('Settings UX architecture invariants', () => {
 
 		const categoryRow = read('lib/settings/CategoryRow.svelte');
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).not.toMatch(/disabled=\{[^}]*moving/);
+		expect(categoryRow).toContain('aria-busy={moving || undefined}');
+		expect(categoryRow).toContain('data-category-key={key}');
+		expect(categoryRow).toContain('enabled:md:group-hover:opacity-100');
 		expect(categoryRow).toContain('align="center"');
 		expect(categoryRow).toContain('sm:min-h-8');
 		expect(categoryRow).toContain('stackActions={false}');
@@ -227,10 +244,16 @@ describe('Settings UX architecture invariants', () => {
 		expect(patternTest).toContain('account');
 
 		const rulesPage = read('routes/settings/rules/+page.svelte');
+		expect(rulesPage).not.toContain('<datalist');
 		expect(rulesPage).toContain('sm:max-w-xl');
 		expect(rulesPage).toContain('owner={fileOwner(rules.files, addDraft.file)}');
 		expect(rulesPage).toContain("owner={modal.rule.owner ?? ''}");
-		expect(rulesPage).toContain('account={modal.rule.account}');
+		expect(rulesPage).toContain('account={addDraft.account.trim()}');
+		expect(rulesPage).toContain('account={editDraft.account.trim()}');
+		expect(rulesPage).toContain('bind:account={testAccount}');
+		expect(rulesPage).toContain('RuleAccountSelect');
+		expect(rulesPage).toContain('settings.ruleKindLabel');
+		expect(rulesPage).toContain('settings.kindKeepStatement');
 		expect(rulesPage).toContain('showOwner={!singlePerson}');
 		expect(rulesPage).toContain('settings.editRuleButton');
 		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');
@@ -288,5 +311,26 @@ describe('Settings UX architecture invariants', () => {
 		expect(confirmDialog).toContain("escapeKeydownBehavior={busy ? 'ignore' : 'close'}");
 		expect(confirmDialog).toContain("interactOutsideBehavior={busy ? 'ignore' : 'close'}");
 		expect(confirmDialog).toContain("tone === 'danger' && cancelRef");
+	});
+
+	it('uses shared primitives, focus-preserving busy guards, and cache clearing on Settings -> System', () => {
+		const routePage = read('routes/settings/system/+page.svelte');
+		expect(routePage).toContain('SystemSettings');
+		expect(routePage).toContain('clearGetCache()');
+		expect(routePage).toContain("invalidate('api:settings:system')");
+		expect(routePage).toContain('/api/settings/system/backup');
+
+		const systemView = read('lib/settings/SystemSettings.svelte');
+		expect(systemView).toContain('SettingsList');
+		expect(systemView).toContain('SettingsRow');
+		expect(systemView).toContain('Button');
+		expect(systemView).toContain('Notice');
+		expect(systemView).toContain('EmptyState');
+		expect(systemView).toContain('aria-busy={rechecking || undefined}');
+		expect(systemView).toContain('aria-busy={backingUp || undefined}');
+		expect(systemView).not.toMatch(/disabled=\{[^}]*rechecking/);
+		expect(systemView).not.toMatch(/disabled=\{[^}]*backingUp/);
+		expect(systemView).toContain('aria-expanded={expanded}');
+		expect(systemView).toContain('focus-visible:ring-2 focus-visible:ring-focus');
 	});
 });

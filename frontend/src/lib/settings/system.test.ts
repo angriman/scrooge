@@ -1,0 +1,340 @@
+import { render } from 'svelte/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import type { SettingsSystem, SystemCheck } from '#lib/types.js';
+import SystemSettings from './SystemSettings.svelte';
+import {
+	backupDownloadUrl,
+	backupSuccessSummary,
+	backupsSummary,
+	checkBadgeLabel,
+	checkStatus,
+	checkTitle,
+	formatBackupTimestamp,
+	formatBytes,
+	systemHealthSummary
+} from './system.js';
+
+const HEALTHY_CHECKS: SystemCheck[] = [
+	{
+		name: 'schema',
+		said: 'version 16, the one this code expects',
+		problems: [],
+		advice: '',
+		ok: true
+	},
+	{ name: 'integrity', said: 'no damage found', problems: [], advice: '', ok: true },
+	{ name: 'rules', said: '24 rules in 2 files', problems: [], advice: '', ok: true },
+	{
+		name: 'originals',
+		said: 'the file of each of 12 statements is kept',
+		problems: [],
+		advice: '',
+		ok: true
+	},
+	{
+		name: 'prices',
+		said: 'a close or a rate of the last week for all that is held',
+		problems: [],
+		advice: '',
+		ok: true
+	}
+];
+
+function makeSystem(overrides: Partial<SettingsSystem> = {}): SettingsSystem {
+	return {
+		checks: HEALTHY_CHECKS,
+		backups: [
+			{
+				filename: 'scrooge-backup-20261012T093000Z.db',
+				created_at: '2026-10-12T09:30:00Z',
+				size_bytes: 1_572_864
+			},
+			{
+				filename: 'scrooge-backup-20261011T080000Z.db',
+				created_at: '2026-10-11T08:00:00Z',
+				size_bytes: 512_000
+			}
+		],
+		retention: { daily: 7, weekly: 8, monthly: 12 },
+		read_only: false,
+		can_backup: true,
+		can_download: true,
+		errors: [],
+		...overrides
+	};
+}
+
+afterEach(() => {
+	setLanguage('en');
+});
+
+describe('system settings helpers', () => {
+	it('classifies ok, warning, error, and skipped doctor checks accurately', () => {
+		expect(checkStatus(HEALTHY_CHECKS[0])).toBe('ok');
+		expect(
+			checkStatus({
+				name: 'rules',
+				said: 'an import would be refused',
+				problems: ['broken yaml'],
+				advice: '',
+				ok: false
+			})
+		).toBe('error');
+		expect(
+			checkStatus({
+				name: 'database',
+				said: 'cannot be read',
+				problems: ['file is not a database'],
+				advice: '',
+				ok: false
+			})
+		).toBe('error');
+		expect(
+			checkStatus({
+				name: 'originals',
+				said: '1 of 5 statements without their file',
+				problems: ['migros.csv'],
+				advice: 'Run scrooge keep.',
+				ok: false
+			})
+		).toBe('warning');
+		expect(
+			checkStatus({
+				name: 'prices',
+				said: 'not looked at: they read schema version 16',
+				problems: [],
+				advice: '',
+				ok: false
+			})
+		).toBe('warning');
+		// Even if ok were accidentally true, a skipped check never becomes green ok.
+		expect(
+			checkStatus({
+				name: 'originals',
+				said: 'not looked at: they read schema version 16',
+				problems: [],
+				advice: '',
+				ok: true
+			})
+		).toBe('warning');
+	});
+
+	it('maps check titles, badges, and health summaries in EN and IT', () => {
+		setLanguage('en');
+		expect(checkTitle('rules')).toBe('Rules & config');
+		expect(checkTitle('database')).toBe('Database');
+		expect(checkTitle('custom')).toBe('Custom');
+		expect(checkBadgeLabel(HEALTHY_CHECKS[0])).toBe('OK');
+		expect(
+			checkBadgeLabel({
+				name: 'prices',
+				said: 'not looked at: they read schema version 16',
+				problems: [],
+				advice: '',
+				ok: false
+			})
+		).toBe('Skipped');
+		expect(
+			checkBadgeLabel({
+				name: 'originals',
+				said: '2 missing',
+				problems: ['a.csv', 'b.csv'],
+				advice: '',
+				ok: false
+			})
+		).toBe('2 issues');
+		expect(systemHealthSummary(HEALTHY_CHECKS)).toBe('All 5 checks passed.');
+		expect(
+			systemHealthSummary([
+				{ ...HEALTHY_CHECKS[0], problems: ['older'], ok: false },
+				{ name: 'originals', said: 'not looked at: ...', problems: [], advice: '', ok: false }
+			])
+		).toBe('1 issue found across 2 checks.');
+		expect(
+			systemHealthSummary([
+				HEALTHY_CHECKS[0],
+				{ name: 'originals', said: 'not looked at: ...', problems: [], advice: '', ok: false }
+			])
+		).toBe('1 check needs attention.');
+
+		setLanguage('it');
+		expect(checkTitle('rules')).toBe('Regole e configurazione');
+		expect(checkTitle('integrity')).toBe('Integrità');
+		expect(systemHealthSummary(HEALTHY_CHECKS)).toBe('Tutti i 5 controlli superati.');
+	});
+
+	it('formats byte sizes, UTC backup timestamps, URLs, and feedback summaries deterministically', () => {
+		expect(formatBytes(0)).toBe('0 B');
+		expect(formatBytes(-5)).toBe('0 B');
+		expect(formatBytes(512)).toBe('512 B');
+		expect(formatBytes(1024)).toBe('1 KB');
+		expect(formatBytes(1536)).toBe('1.5 KB');
+		expect(formatBytes(128 * 1024)).toBe('128 KB');
+		expect(formatBytes(1_572_864)).toBe('1.5 MB');
+		expect(formatBytes(2 * 1024 ** 3)).toBe('2 GB');
+
+		expect(formatBackupTimestamp('2026-10-12T09:30:00Z', 'en')).toBe('12 Oct 2026, 09:30 UTC');
+		expect(formatBackupTimestamp('2026-10-12T09:30:00Z', 'it')).toBe('12 Ott 2026, 09:30 UTC');
+		expect(formatBackupTimestamp('unexpected')).toBe('unexpected');
+
+		expect(backupDownloadUrl('scrooge-backup-20261012T093000Z.db')).toBe(
+			'/system/backups/scrooge-backup-20261012T093000Z.db'
+		);
+
+		const sampleBackup = {
+			filename: 'scrooge-backup-20261012T093000Z.db',
+			created_at: '2026-10-12T09:30:00Z',
+			size_bytes: 1024
+		};
+		expect(backupsSummary([])).toBeNull();
+		expect(backupsSummary([sampleBackup], 'en')).toBe(
+			'1 verified backup · Latest 12 Oct 2026, 09:30 UTC'
+		);
+		expect(
+			backupSuccessSummary({ backup: sampleBackup, pruned: 0, damage: [], errors: [] })
+		).toEqual({
+			tone: 'gain',
+			message: 'Backup saved (scrooge-backup-20261012T093000Z.db).'
+		});
+		expect(
+			backupSuccessSummary({ backup: sampleBackup, pruned: 1, damage: [], errors: [] }).message
+		).toContain('1 older copy pruned');
+		expect(
+			backupSuccessSummary({ backup: sampleBackup, pruned: 3, damage: [], errors: [] }).message
+		).toContain('3 older copies pruned');
+		expect(
+			backupSuccessSummary({
+				backup: sampleBackup,
+				pruned: 0,
+				damage: ['orphan row'],
+				errors: []
+			})
+		).toEqual({
+			tone: 'loss',
+			message:
+				'Backup saved (scrooge-backup-20261012T093000Z.db), but integrity damage was detected. No older backups were pruned.',
+			details: ['orphan row']
+		});
+	});
+});
+
+describe('SystemSettings.svelte SSR rendering', () => {
+	it('renders healthy setup checks and downloadable backups with retention summary', () => {
+		const { body } = render(SystemSettings, {
+			props: { system: makeSystem() }
+		});
+		expect(body).toContain('Setup health');
+		expect(body).toContain('All 5 checks passed.');
+		expect(body).toContain('Re-check');
+		expect(body).toContain('Rules &amp; config');
+		expect(body).toContain('Backups');
+		expect(body).toContain('7 daily, 8 weekly, and 12 monthly');
+		expect(body).toContain('Back up now');
+		expect(body).toContain('2 verified backups · Latest 12 Oct 2026, 09:30 UTC');
+		expect(body).toContain('Latest');
+		expect(body).toContain('1.5 MB');
+		expect(body).toContain('href="/system/backups/scrooge-backup-20261012T093000Z.db"');
+		expect(body).toContain('data-sveltekit-reload');
+		expect(body).not.toContain('<details');
+	});
+
+	it('renders errors, warnings, skipped checks, problems, advice, and feedback notices', () => {
+		const degraded = makeSystem({
+			checks: [
+				{
+					name: 'schema',
+					said: 'older than this code',
+					problems: ['version 15: this code brings it to 16'],
+					advice: 'Run scrooge migrate --dry-run first.',
+					ok: false
+				},
+				{
+					name: 'originals',
+					said: 'not looked at: they read schema version 16',
+					problems: [],
+					advice: '',
+					ok: false
+				},
+				{
+					name: 'prices',
+					said: 'out of date',
+					problems: ['ACME (USD)'],
+					advice: 'Fetch missing market prices.',
+					ok: false
+				}
+			],
+			errors: ['Scrooge.yaml: invalid mapping.']
+		});
+		const { body } = render(SystemSettings, {
+			props: {
+				system: degraded,
+				backupFeedback: {
+					tone: 'loss',
+					message: 'Integrity damage detected.',
+					details: ['a row of accounts refers to a missing row of owners']
+				}
+			}
+		});
+		expect(body).toContain('2 issues found across 3 checks.');
+		expect(body).toContain('Scrooge.yaml: invalid mapping.');
+		expect(body).toContain('bg-loss-soft text-loss');
+		expect(body).toContain('bg-caution-soft text-caution');
+		expect(body).toContain('Skipped');
+		expect(body).toContain('aria-expanded="true"');
+		expect(body).toContain('version 15: this code brings it to 16');
+		expect(body).toContain('Run scrooge migrate --dry-run first.');
+		expect(body).toContain('ACME (USD)');
+		expect(body).toContain('role="alert"');
+		expect(body).toContain('a row of accounts refers to a missing row of owners');
+	});
+
+	it('renders inline EmptyState when no backups exist and hides mutating/download controls in read-only mode', () => {
+		const emptyWritable = render(SystemSettings, {
+			props: { system: makeSystem({ backups: [] }) }
+		}).body;
+		expect(emptyWritable).toContain('<h3');
+		expect(emptyWritable).toContain('No backups yet');
+		expect(emptyWritable).toContain('Back up now');
+		expect(emptyWritable).not.toContain('rounded-lead');
+
+		const readOnlyWithBackups = render(SystemSettings, {
+			props: {
+				system: makeSystem({ read_only: true, can_backup: false, can_download: false })
+			}
+		}).body;
+		expect(readOnlyWithBackups).not.toContain('Back up now');
+		expect(readOnlyWithBackups).not.toContain('/system/backups/');
+		expect(readOnlyWithBackups).toContain(
+			'Backups can’t be created or downloaded in read-only mode.'
+		);
+		expect(readOnlyWithBackups).toContain('Re-check');
+
+		const readOnlyEmpty = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					backups: [],
+					read_only: true,
+					can_backup: false,
+					can_download: false
+				})
+			}
+		}).body;
+		expect(readOnlyEmpty).toContain('read-only database copy');
+		expect(readOnlyEmpty).not.toContain('Back up now');
+	});
+
+	it('renders localized Italian copy cleanly', () => {
+		setLanguage('it');
+		const { body } = render(SystemSettings, {
+			props: { system: makeSystem() }
+		});
+		expect(body).toContain('Salute del sistema');
+		expect(body).toContain('Tutti i 5 controlli superati.');
+		expect(body).toContain('Ricontrolla');
+		expect(body).toContain('Crea backup');
+		expect(body).toContain('12 Ott 2026, 09:30 UTC');
+		expect(body).toContain('Più recente');
+		expect(body).toContain('Scarica');
+	});
+});

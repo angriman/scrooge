@@ -204,12 +204,26 @@ describe('EmptyState.svelte rendering', () => {
 		}).body;
 		expect(defaultHtml).toContain('<h2');
 		expect(defaultHtml).not.toContain('<h1');
+		expect(defaultHtml).toContain('rounded-lead border border-line bg-panel');
 
 		const h1Html = render(EmptyState, {
 			props: { heading: 'Nothing here', body: 'Import a statement.', level: 'h1' }
 		}).body;
 		expect(h1Html).toContain('<h1');
 		expect(h1Html).not.toContain('<h2');
+
+		const inlineHtml = render(EmptyState, {
+			props: {
+				heading: 'No backups yet',
+				body: 'Create a verified SQLite copy.',
+				level: 'h3',
+				variant: 'inline'
+			}
+		}).body;
+		expect(inlineHtml).toContain('<h3');
+		expect(inlineHtml).not.toContain('<section');
+		expect(inlineHtml).not.toContain('rounded-lead');
+		expect(inlineHtml).not.toContain('border-line');
 	});
 });
 

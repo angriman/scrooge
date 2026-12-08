@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import TypeVar
 
 from scrooge import (
@@ -29,6 +30,7 @@ from scrooge import (
     costbasis,
     costs,
     debt,
+    doctor,
     holding_returns,
     holds,
     importing,
@@ -95,6 +97,27 @@ def build(info: build_.Info) -> JSON:
         "version": info.version,
         "sha": info.sha,
         "date": info.date,
+    }
+
+
+def doctor_check(item: doctor.Check) -> JSON:
+    """One setup health check from `doctor.examine`."""
+    skipped = item.said.startswith("not looked at:")
+    return {
+        "name": item.name,
+        "said": item.said,
+        "problems": list(item.problems),
+        "advice": item.advice,
+        "ok": not item.problems and not skipped,
+    }
+
+
+def backup_entry(moment: datetime, path: Path, size_bytes: int) -> JSON:
+    """One verified SQLite backup from `backups.found` or `backups.take`."""
+    return {
+        "filename": path.name,
+        "created_at": moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "size_bytes": size_bytes,
     }
 
 
@@ -1363,6 +1386,7 @@ def listed_rule(rule: settings.ListedRule, label: categories.Labels) -> JSON:
         "category": label(rule.category),
         "direction": rule.direction,
         "account": rule.account,
+        "kind": None if rule.kind is None else rule.kind.value,
         "matches": rule.matches,
         "version": rule.version,
         "fixed": rule.fixed or None,

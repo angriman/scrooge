@@ -352,9 +352,15 @@
 		}
 	}
 
-	async function addCategory(name: string, side: string, group: string) {
-		const done = await send('/api/import/category', { name, side, group }, token);
-		if (!done.ok) return (done.sent.errors ?? []).join(' ');
+	async function addCategory(name: string, side: string, group: string, newGroup?: string) {
+		const payload = {
+			name,
+			side,
+			group,
+			...(newGroup !== undefined ? { new_group: newGroup } : {})
+		};
+		const done = await send('/api/import/category', payload, token);
+		if (!done.ok) return errorMessage(done);
 		await invalidate('api:import');
 		return null;
 	}
