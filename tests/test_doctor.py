@@ -186,3 +186,15 @@ def test_doctor_skips_unpriced_instruments_and_handles_bad_instruments_yaml(
     broken = by_name(doctor.examine(database, setup, TODAY))
     assert broken["rules"].problems
     assert any("ACME.RTS" in problem for problem in broken["prices"].problems)
+
+
+def test_examine_without_setup_reports_rules_not_configured(database: Path) -> None:
+    checks = doctor.examine(database, None, TODAY, ["EUR"])
+    assert checks == (
+        Check("schema", f"version {db.latest()}, the one this code expects"),
+        Check("integrity", "no damage found"),
+        Check("rules", "not configured"),
+        Check("originals", "the file of each of 0 statements is kept"),
+        Check("prices", "a close or a rate of the last week for all that is held"),
+    )
+    assert doctor.problems(checks) == 0

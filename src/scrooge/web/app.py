@@ -46,8 +46,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from scrooge import build as build_
 from scrooge import (
+    backups,
     categories,
     classification,
     configfile,
@@ -57,6 +57,7 @@ from scrooge import (
     query,
     staging,
 )
+from scrooge import build as build_
 from scrooge.prices import LogoSource, MaturitySource, PriceSource
 from scrooge.storage import db, originals, store
 from scrooge.web import api, auth, cache, forms, settings_api, wire
@@ -254,6 +255,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
         routes=[
             Route("/", _root, name="root"),
             Route("/statements/{number:id}/original", _original, name="original"),
+            Route("/system/backups/{filename}", _backup_download, name="system_backup"),
             Route("/logos/{symbol}", _logo, name="logo"),
             Route("/transactions.csv", _transactions_csv, name="transactions_csv"),
             Route("/login", _login_page, name="login"),
@@ -281,6 +283,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     app.state.clock = clock
     app.state.rules = rules
     app.state.imports = None if read_only else imports
+    app.state.doctor_setup = imports
     # The category of the rows no rule matched, which wait there to be given one; "": none.
     app.state.unmatched = "" if imports is None else imports.unmatched
     app.state.maturities = maturities
@@ -375,6 +378,19 @@ def _original(request: Request) -> Response:
         raise HTTPException(404)
     name = Path(statement.filename).name
     return FileResponse(original, filename=name, media_type="application/octet-stream")
+
+
+def _backup_download(request: Request) -> Response:
+    """A verified backup file from `backups/`, matched strictly against `backups.found`."""
+    state = request.app.state
+    if state.read_only:
+        raise HTTPException(403)
+    asked = request.path_params["filename"]
+    available = {path.name: path for path in backups.found(state.database).values()}
+    found = available.get(asked)
+    if found is None:
+        raise HTTPException(404)
+    return FileResponse(found, filename=found.name, media_type="application/vnd.sqlite3")
 
 
 def _logo(request: Request) -> Response:

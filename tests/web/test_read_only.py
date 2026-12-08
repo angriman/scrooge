@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
+from scrooge import backups, importing
 from scrooge.storage import db
 from scrooge.web import app as webapp
 from tests.web.builders import BUILT, SITE, household
@@ -23,6 +24,7 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/cashflow/compare?currency=CHF",
     "/api/statements",
     "/api/transactions",
+    "/api/settings/system",
     "/transactions.csv",
     "/static/login.css",
 ]
@@ -354,3 +356,41 @@ def test_a_copy_allows_category_preview_without_writing_disk(locked: Path) -> No
     assert body["can_remember"] is False
     assert body["direction"] in {"in", "out"}
     assert [file.name for file in locked.parent.iterdir()] == ["scrooge.db"]
+
+
+def test_a_copy_allows_system_health_and_blocks_backup_creation_and_download(
+    database: Path, tmp_path: Path
+) -> None:
+    made = backups.take(database, BUILT)
+    rules_path = tmp_path / "rules.yaml"
+    rules_path.write_text("rules: []\n", encoding="utf-8")
+    setup = importing.Setup([rules_path], tmp_path / "instruments.yaml", {}, {})
+
+    app = webapp.create_app(database, imports=setup, read_only=True)
+    assert app.state.imports is None
+    assert app.state.doctor_setup == setup
+    client = TestClient(app, base_url=SITE, follow_redirects=False)
+    token = str(client.get("/api/session").json()["token"])
+
+    system = client.get("/api/settings/system")
+    assert system.status_code == 200
+    body = system.json()
+    assert (body["read_only"], body["can_backup"], body["can_download"]) == (True, False, False)
+    assert [entry["filename"] for entry in body["backups"]] == [made.path.name]
+    checks = {item["name"]: item for item in body["checks"]}
+    assert checks["rules"]["said"] == "0 rules in 1 file"
+
+    assert (
+        client.post("/api/settings/system/backup", json={}, headers={"x-token": token}).status_code
+        == 403
+    )
+    assert client.get(f"/system/backups/{made.path.name}").status_code == 403
+
+    # Behind a password, unauthenticated backup download redirects to /login before 403.
+    guarded = webapp.create_app(database, password=STORED, names=["scrooge.home"], read_only=True)
+    guarded_client = TestClient(guarded, base_url=SITE, follow_redirects=False)
+    unauth = guarded_client.get(f"/system/backups/{made.path.name}")
+    assert unauth.status_code == 303
+    assert unauth.headers["location"].startswith("/login?next=")
+    assert sign_in(guarded_client).status_code == 303
+    assert guarded_client.get(f"/system/backups/{made.path.name}").status_code == 403
