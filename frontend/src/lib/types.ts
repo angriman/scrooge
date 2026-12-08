@@ -1580,6 +1580,44 @@ export interface SettingsInstruments {
 	errors: string[];
 }
 
+export interface SystemCheck {
+	name: string;
+	said: string;
+	problems: string[];
+	advice: string;
+	ok: boolean;
+}
+
+export interface SystemBackup {
+	filename: string;
+	/** UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). */
+	created_at: string;
+	size_bytes: number;
+}
+
+export interface SystemBackupRetention {
+	daily: number;
+	weekly: number;
+	monthly: number;
+}
+
+export interface SettingsSystem {
+	checks: SystemCheck[];
+	backups: SystemBackup[];
+	retention: SystemBackupRetention;
+	read_only: boolean;
+	can_backup: boolean;
+	can_download: boolean;
+	errors: string[];
+}
+
+export interface SystemBackupResult {
+	backup: SystemBackup;
+	pruned: number;
+	damage: string[];
+	errors: string[];
+}
+
 /** What investing cost, above zero: a refund lowers it (src/scrooge/costs.py `Cost`). */
 export interface Cost {
 	commissions: Amount;

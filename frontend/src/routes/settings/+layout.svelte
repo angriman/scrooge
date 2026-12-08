@@ -5,6 +5,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import ListFilter from '@lucide/svelte/icons/list-filter';
 	import Lock from '@lucide/svelte/icons/lock';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import SunMoon from '@lucide/svelte/icons/sun-moon';
 	import Tag from '@lucide/svelte/icons/tag';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
@@ -36,7 +37,8 @@
 		benchmarks: TrendingUp,
 		instruments: Layers,
 		logos: Image,
-		appearance: SunMoon
+		appearance: SunMoon,
+		system: ShieldCheck
 	};
 
 	const along = $derived.by(() => {

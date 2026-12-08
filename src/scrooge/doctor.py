@@ -34,14 +34,15 @@ class Check:
 
 def examine(
     database: Path,
-    setup: importing.Setup,
+    setup: importing.Setup | None,
     today: date,
     currencies: Collection[str] = (),
 ) -> tuple[Check, ...]:
     """Every check, in the order they are shown. `setup` is what `import` reads besides the
-    statements; `currencies` those `prices` fetches rates of."""
-    rules = _rules(setup)
-    unpriced = _unpriced(setup.instruments)
+    statements (`None` when rules are not configured); `currencies` those `prices` fetches
+    rates of."""
+    rules = _rules(setup) if setup is not None and setup.rules else Check("rules", "not configured")
+    unpriced: frozenset[str] = frozenset() if setup is None else _unpriced(setup.instruments)
     try:
         with db.reading(database) as conn:
             schema = _schema(conn)

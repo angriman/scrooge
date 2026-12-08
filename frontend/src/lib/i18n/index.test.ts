@@ -897,6 +897,47 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Settings -> System health checks and backup copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('settings.sectionSystem')).toBe('System');
+		expect(t('settings.systemHealthTitle')).toBe('Setup health');
+		expect(t('settings.systemRecheck')).toBe('Re-check');
+		expect(t('settings.systemRechecking')).toBe('Checking…');
+		expect(t('settings.systemBackupsTitle')).toBe('Backups');
+		expect(t('settings.systemBackupNow')).toBe('Back up now');
+		expect(t('settings.systemBackingUp')).toBe('Backing up…');
+		expect(t('settings.systemDetailsShowAria', { name: 'Originals' })).toContain(
+			t('settings.systemDetailsShow')
+		);
+		expect(t('settings.systemDetailsHideAria', { name: 'Originals' })).toContain(
+			t('settings.systemDetailsHide')
+		);
+		expect(
+			t('settings.systemDownloadAria', { filename: 'scrooge-backup-20261012T093000Z.db' })
+		).toContain(t('settings.systemDownload'));
+		expect(t('settings.systemBackupsReadOnlyHint')).toContain('can’t');
+
+		setLanguage('it');
+		expect(t('settings.sectionSystem')).toBe('Sistema');
+		expect(t('settings.systemHealthTitle')).toBe('Salute del sistema');
+		expect(t('settings.systemRecheck')).toBe('Ricontrolla');
+		expect(t('settings.systemRechecking')).toBe('Controllo…');
+		expect(t('settings.systemBackupsTitle')).toBe('Backup');
+		expect(t('settings.systemBackupNow')).toBe('Crea backup');
+		expect(t('settings.systemBackingUp')).toBe('Backup in corso…');
+		expect(t('settings.systemDetailsShowAria', { name: 'Originali' })).toContain(
+			t('settings.systemDetailsShow')
+		);
+		expect(t('settings.systemDetailsHideAria', { name: 'Originali' })).toContain(
+			t('settings.systemDetailsHide')
+		);
+		expect(
+			t('settings.systemDownloadAria', { filename: 'scrooge-backup-20261012T093000Z.db' })
+		).toContain(t('settings.systemDownload'));
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

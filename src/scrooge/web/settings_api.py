@@ -25,10 +25,13 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from scrooge import (
+    backups,
     benchmark,
     categories,
     classification,
     configfile,
+    doctor,
+    importing,
     networth,
     query,
     settings,
@@ -38,7 +41,7 @@ from scrooge import (
 from scrooge.errors import ConfigError
 from scrooge.storage import db, store
 from scrooge.web import wire
-from scrooge.web.api import _origin_and_token, _refused, _sent, language_of, logos
+from scrooge.web.api import _origin_and_token, _refused, _sent, _writable, language_of, logos
 
 # What a change refused answers: what was asked cannot be done as it is.
 _REFUSED = (settings.SettingsError, staging.StagingError, ConfigError)
@@ -1266,6 +1269,92 @@ async def _remove_instrument(request: Request) -> Response:
     return await _change_instruments(request, act)
 
 
+def _doctor_setup(request: Request) -> importing.Setup | None:
+    """What `doctor.examine` inspects alongside the database."""
+    state = request.app.state
+    live: importing.Setup | None = state.imports
+    if live is not None:
+        return live
+    configured: importing.Setup | None = state.doctor_setup
+    if configured is not None:
+        return configured
+    if state.rules is not None:
+        instruments: Path = (
+            state.instruments_path
+            if state.instruments_path is not None
+            else state.rules.shared.with_name("instruments.yaml")
+        )
+        return importing.Setup(
+            [state.rules.shared],
+            instruments,
+            state.rules.people,
+            state.account_labels,
+            state.unmatched,
+        )
+    return None
+
+
+def _backup_entries(database: Path) -> list[wire.JSON]:
+    """Verified backups of `database`, newest first, without creating `backups/`."""
+    found = backups.found(database)
+    return [
+        wire.backup_entry(moment, path, path.stat().st_size)
+        for moment, path in sorted(found.items(), reverse=True)
+    ]
+
+
+def _system(request: Request) -> Response:
+    """Read-only setup health checks (`doctor.examine`) and verified backups (`backups.found`)."""
+    state = request.app.state
+    errors: list[str] = []
+    if state.config_path is not None:
+        try:
+            configfile.read_owners(state.config_path)
+        except ConfigError as exc:
+            errors.append(wire.sentence(exc))
+    checks = doctor.examine(
+        state.database,
+        _doctor_setup(request),
+        state.clock().date(),
+        currencies=networth.CURRENCIES,
+    )
+    read_only = bool(state.read_only)
+    return JSONResponse(
+        {
+            "checks": [wire.doctor_check(item) for item in checks],
+            "backups": _backup_entries(state.database),
+            "retention": {
+                "daily": backups.DAILY,
+                "weekly": backups.WEEKLY,
+                "monthly": backups.MONTHLY,
+            },
+            "read_only": read_only,
+            "can_backup": not read_only,
+            "can_download": not read_only,
+            "errors": errors,
+        }
+    )
+
+
+async def _take_backup(request: Request) -> Response:
+    """Create a verified SQLite backup and prune older backups according to retention."""
+    _writable(request, request.headers.get("x-token", ""))
+    state = request.app.state
+    now = state.clock()
+    try:
+        made = await run_in_threadpool(backups.take, state.database, now)
+    except backups.BackupError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    return JSONResponse(
+        {
+            "backup": wire.backup_entry(now, made.path, made.path.stat().st_size),
+            "pruned": len(made.removed),
+            "damage": list(made.damage),
+            "errors": [],
+        }
+    )
+
+
 routes = [
     Route("/rules", _rules, name="api_settings_rules"),
     Route("/rules/test", _test, name="api_settings_rules_test"),
@@ -1364,4 +1453,6 @@ routes = [
         methods=["POST"],
         name="api_settings_preferences_update",
     ),
+    Route("/system", _system, methods=["GET"], name="api_settings_system"),
+    Route("/system/backup", _take_backup, methods=["POST"], name="api_settings_system_backup"),
 ]

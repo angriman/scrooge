@@ -2,7 +2,7 @@
 
 import dataclasses
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -11,13 +11,14 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
-from scrooge import benchmark, categories, classification, networth, settings, staging
-from scrooge.models import TypedHolding
+from scrooge import backups, benchmark, categories, classification, networth, settings, staging
+from scrooge.models import CashBalance, TypedHolding
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from scrooge.web import auth
-from tests.storage.helpers import OWNER, PARTNER, PEOPLE, txn
-from tests.web.builders import AUGUST_DAYS, Site, close
+from tests.storage.helpers import OWNER, PARTNER, PEOPLE, batch, statement, trade, txn
+from tests.web.builders import AUGUST_DAYS, CLICKED, SITE, Site, close
+from tests.web.test_login import STORED, sign_in
 
 OWN = "rules:\n  - {match: 'ANNA MEIER', category: Gifts}  # birthdays\n"
 
@@ -2115,3 +2116,243 @@ def _check_settings_api_post_fallbacks(
         ).status_code
         == 400
     )
+
+
+def test_system_reports_doctor_checks_and_newest_first_verified_backups(folder: Path) -> None:
+    site = Site(folder)
+    client = _app(site)
+    backups_dir = site.database.parent / "backups"
+    assert not backups_dir.exists()
+
+    initial = client.get("/api/settings/system")
+    assert initial.status_code == 200
+    body = initial.json()
+    assert not backups_dir.exists()
+    assert [item["name"] for item in body["checks"]] == [
+        "schema",
+        "integrity",
+        "rules",
+        "originals",
+        "prices",
+    ]
+    assert all(item["ok"] is True for item in body["checks"])
+    assert body["backups"] == []
+    assert body["retention"] == {
+        "daily": backups.DAILY,
+        "weekly": backups.WEEKLY,
+        "monthly": backups.MONTHLY,
+    }
+    assert (body["read_only"], body["can_backup"], body["can_download"], body["errors"]) == (
+        False,
+        True,
+        True,
+        [],
+    )
+
+    older_moment = datetime(2026, 10, 10, 8, 15, 0, tzinfo=UTC)
+    newer_moment = datetime(2026, 10, 12, 9, 30, 0, tzinfo=UTC)
+    older = backups.take(site.database, older_moment)
+    newer = backups.take(site.database, newer_moment)
+    # Non-backup artifacts in backups/ must be ignored.
+    (backups_dir / f".{newer.path.name}.part").write_bytes(b"partial")
+    (backups_dir / "scrooge-20261011T000000.db").write_bytes(b"pre-commit")
+    (backups_dir / "other-backup-20261011T000000Z.db").write_bytes(b"other-db")
+
+    listed = client.get("/api/settings/system").json()["backups"]
+    assert listed == [
+        {
+            "filename": newer.path.name,
+            "created_at": "2026-10-12T09:30:00Z",
+            "size_bytes": newer.path.stat().st_size,
+        },
+        {
+            "filename": older.path.name,
+            "created_at": "2026-10-10T08:15:00Z",
+            "size_bytes": older.path.stat().st_size,
+        },
+    ]
+
+    # Bare create_app without rules/imports reports rules as not configured without crashing.
+    bare = site.app()
+    bare_checks = {item["name"]: item for item in bare.get("/api/settings/system").json()["checks"]}
+    assert bare_checks["rules"]["said"] == "not configured"
+    assert bare_checks["rules"]["ok"] is True
+
+    # App with rules only (no imports) synthesizes setup and checks rules.
+    rules_only = site.app(rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE))
+    ro_checks = {
+        item["name"]: item for item in rules_only.get("/api/settings/system").json()["checks"]
+    }
+    assert ro_checks["rules"]["ok"] is True
+    assert "rule" in ro_checks["rules"]["said"]
+
+    # Broken config_path is surfaced in errors without crashing doctor checks.
+    bad_cfg = folder / "broken.yaml"
+    bad_cfg.write_text("owners: [\n", encoding="utf-8")
+    cfg_body = _app(site, config_path=bad_cfg).get("/api/settings/system").json()
+    assert len(cfg_body["errors"]) == 1
+    assert "broken.yaml" in cfg_body["errors"][0]
+
+
+def test_system_surfaces_degraded_doctor_checks(folder: Path) -> None:
+    site = Site(folder)
+    conn = db.connect(site.database)
+    try:
+        bought = trade("0", "ACME", "10", date=date(2026, 9, 15), asset_tab="Stocks")
+        balance = CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))
+        staging.stage(conn, batch(statement("ibkr", [bought], [balance])), CLICKED)
+        staging.commit(conn, owner=OWNER, now=CLICKED)
+    finally:
+        conn.close()
+    (folder / "rules.yaml").write_text("rules: [\n", encoding="utf-8")
+
+    client = _app(site)
+    checks = {item["name"]: item for item in client.get("/api/settings/system").json()["checks"]}
+    assert checks["rules"]["ok"] is False
+    assert checks["rules"]["problems"]
+    assert checks["originals"]["ok"] is False
+    assert checks["originals"]["problems"]
+    assert "scrooge keep" in checks["originals"]["advice"]
+    assert checks["prices"]["ok"] is False
+    assert any("ACME" in problem for problem in checks["prices"]["problems"])
+    assert "scrooge prices" in checks["prices"]["advice"]
+
+    # Older schema causes originals & prices to be skipped (ok=False, empty problems).
+    conn = db.connect(site.database)
+    try:
+        latest = db.latest()
+        conn.execute(f"DELETE FROM schema_version WHERE version = {latest}")  # noqa: S608  # int version
+    finally:
+        conn.close()
+    older = {item["name"]: item for item in client.get("/api/settings/system").json()["checks"]}
+    assert older["schema"]["ok"] is False
+    assert older["originals"]["ok"] is False
+    assert older["originals"]["problems"] == []
+    assert older["originals"]["said"].startswith("not looked at:")
+    assert older["prices"]["ok"] is False
+    assert older["prices"]["problems"] == []
+
+    # Unreadable DB returns the database check alongside rules.
+    site.database.write_text("not a sqlite file" * 20, encoding="utf-8")
+    broken_list = client.get("/api/settings/system").json()["checks"]
+    assert [item["name"] for item in broken_list] == ["database", "rules"]
+    assert broken_list[0]["ok"] is False
+    assert broken_list[0]["problems"]
+
+
+def test_system_backup_creates_verifies_prunes_and_handles_errors(folder: Path) -> None:
+    site = Site(folder)
+    now = [CLICKED]
+    app = webapp.create_app(
+        site.database,
+        clock=lambda: now[0],
+        imports=site.setup,
+        rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE),
+    )
+    client = TestClient(app, base_url=SITE)
+    token = str(client.get("/api/session").json()["token"])
+
+    # CSRF & origin protection.
+    assert client.post("/api/settings/system/backup", json={}).status_code == 403
+    assert (
+        client.post(
+            "/api/settings/system/backup",
+            json={},
+            headers={"x-token": token, "origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+    # First verified backup succeeds.
+    first = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["backup"] == {
+        "filename": "scrooge-backup-20261012T093000Z.db",
+        "created_at": "2026-10-12T09:30:00Z",
+        "size_bytes": (site.database.parent / "backups" / "scrooge-backup-20261012T093000Z.db")
+        .stat()
+        .st_size,
+    }
+    assert (body["pruned"], body["damage"], body["errors"]) == (0, [], [])
+
+    # Repeating in the same second returns 409 BackupError cleanly.
+    dup = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert dup.status_code == 409
+    assert dup.json()["errors"]
+    assert "second already" in dup.json()["errors"][0]
+
+    # Retention pruning when > 7 backups exist on the same day.
+    for step in range(1, 9):
+        now[0] = CLICKED + timedelta(seconds=step)
+        res = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+        assert res.status_code == 200
+    assert res.json()["pruned"] >= 1
+
+    # Damaged database: snapshot kept, damage reported, nothing pruned.
+    backups_dir = site.database.parent / "backups"
+    extra_old = backups_dir / backups.name(site.database, CLICKED - timedelta(days=400))
+    extra_old.write_bytes(b"old")
+    conn = db.connect(site.database)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            "INSERT INTO accounts (owner_id, name, kind, currency) "
+            "VALUES (99, 'Orphan', 'broker_securities', NULL)"
+        )
+    finally:
+        conn.close()
+    now[0] = CLICKED + timedelta(seconds=30)
+    damaged = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert damaged.status_code == 200
+    damaged_body = damaged.json()
+    assert damaged_body["pruned"] == 0
+    assert damaged_body["damage"] == ["a row of accounts refers to a missing row of owners"]
+    assert extra_old.exists()
+
+    # Unreadable database surfaces 409 BackupError cleanly.
+    site.database.write_text("corrupt header" * 20, encoding="utf-8")
+    now[0] = CLICKED + timedelta(seconds=60)
+    failed = client.post("/api/settings/system/backup", json={}, headers={"x-token": token})
+    assert failed.status_code == 409
+    assert failed.json()["errors"]
+
+
+def test_system_backup_download_serves_only_verified_backups_and_requires_auth(
+    folder: Path,
+) -> None:
+    site = Site(folder)
+    client = _app(site)
+    made = backups.take(site.database, CLICKED)
+    backups_dir = site.database.parent / "backups"
+    (backups_dir / f".{made.path.name}.part").write_bytes(b"partial")
+    (backups_dir / "scrooge-20261012T093000.db").write_bytes(b"pre-commit")
+    (backups_dir / "other-backup-20261012T093000Z.db").write_bytes(b"other-db")
+
+    ok = client.get(f"/system/backups/{made.path.name}")
+    assert ok.status_code == 200
+    assert ok.content == made.path.read_bytes()
+    assert ok.headers["content-type"] == "application/vnd.sqlite3"
+    assert ok.headers["content-disposition"] == f'attachment; filename="{made.path.name}"'
+
+    # Reject unknown, traversal, .part, pre-commit, and other-DB names.
+    for bad in (
+        "missing.db",
+        "../scrooge.db",
+        "%2e%2e%2fscrooge.db",
+        f".{made.path.name}.part",
+        "scrooge-20261012T093000.db",
+        "other-backup-20261012T093000Z.db",
+    ):
+        assert client.get(f"/system/backups/{bad}").status_code == 404, bad
+
+    # Password-protected app redirects unauthenticated requests to /login.
+    guarded = webapp.create_app(site.database, password=STORED, names=["scrooge.home"])
+    guarded_client = TestClient(guarded, base_url=SITE, follow_redirects=False)
+    unauth = guarded_client.get(f"/system/backups/{made.path.name}")
+    assert unauth.status_code == 303
+    assert unauth.headers["location"].startswith("/login?next=")
+    assert sign_in(guarded_client).status_code == 303
+    authed = guarded_client.get(f"/system/backups/{made.path.name}")
+    assert authed.status_code == 200
+    assert authed.content == made.path.read_bytes()
