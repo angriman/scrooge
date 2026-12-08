@@ -298,14 +298,65 @@ def _refused(errors: tuple[str, ...]) -> Response:
     return JSONResponse({"errors": list(errors)}, 400)
 
 
+def _instruments_file(request: Request) -> Path | None:
+    """Where `instruments.yaml` lives for this app, if configured."""
+    state = request.app.state
+    if state.instruments_path is not None:
+        return Path(state.instruments_path)
+    if state.doctor_setup is not None:
+        return Path(state.doctor_setup.instruments)
+    if state.rules is not None:
+        return Path(state.rules.shared).with_name("instruments.yaml")
+    return None
+
+
+def _unpriced_symbols(request: Request) -> frozenset[str]:
+    """Symbols opted out of market prices in `instruments.yaml`; empty if absent or invalid."""
+    path = _instruments_file(request)
+    if path is None:
+        return frozenset()
+    try:
+        return classification.unpriced_symbols(classification.read_instruments(path))
+    except ConfigError:
+        return frozenset()
+
+
+def can_fetch_prices(request: Request) -> bool:
+    """Whether missing closes, splits, dividends, and FX rates can be fetched from this app."""
+    state = request.app.state
+    return state.price_source is not None and not state.read_only
+
+
+def price_freshness(
+    request: Request,
+    conn: sqlite3.Connection,
+    *,
+    stamp: tuple[object, ...] | None = None,
+) -> marketdata.Freshness:
+    """Cached market-data freshness matching `doctor._prices` for the current clock day."""
+    state = request.app.state
+    today = state.clock().date()
+    unpriced = _unpriced_symbols(request)
+    db_fingerprint = cache.db_stamp(state.database) if stamp is None else stamp
+    return _cached(
+        request,
+        ("price_freshness", today, unpriced),
+        lambda: marketdata.freshness(conn, today, networth.CURRENCIES, unpriced=unpriced),
+        db_fingerprint,
+    )
+
+
 def _session(request: Request) -> Response:
     """What every screen needs: who there is and up to which day each one's statements are
     all in, what the figures can be shown in, and what this app lets a browser do. `token` goes
     with every change sent, once there are any."""
     state = request.app.state
+    stamp = cache.db_stamp(state.database)
     with db.reading(state.database) as conn:
         people = query.people(conn)
         lines = together.lines(conn)
+        fresh = price_freshness(request, conn, stamp=stamp)
+    prices_enabled = can_fetch_prices(request)
     return JSONResponse(
         {
             "people": [
@@ -323,7 +374,8 @@ def _session(request: Request) -> Response:
             # Whether a category chosen can be remembered as a rule for the next import.
             "rules": state.rules is not None,
             # Whether missing closes, splits and exchange rates can be fetched from here.
-            "prices": state.price_source is not None and not state.read_only,
+            "prices": prices_enabled,
+            "price_freshness": wire.price_freshness(fresh, can_fetch=prices_enabled),
             # Whose figures can be typed (`/api/accounts/typed`): the people the config names,
             # none over a copy or without the import page.
             "typing": [] if state.imports is None else list(state.imports.people),

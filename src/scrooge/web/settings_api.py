@@ -32,6 +32,7 @@ from scrooge import (
     configfile,
     doctor,
     importing,
+    marketdata,
     networth,
     query,
     settings,
@@ -41,7 +42,16 @@ from scrooge import (
 from scrooge.errors import ConfigError
 from scrooge.storage import db, store
 from scrooge.web import wire
-from scrooge.web.api import _origin_and_token, _refused, _sent, _writable, language_of, logos
+from scrooge.web.api import (
+    _origin_and_token,
+    _refused,
+    _sent,
+    _writable,
+    can_fetch_prices,
+    language_of,
+    logos,
+    price_freshness,
+)
 
 # What a change refused answers: what was asked cannot be done as it is.
 _REFUSED = (settings.SettingsError, staging.StagingError, ConfigError)
@@ -1303,6 +1313,19 @@ def _backup_entries(database: Path) -> list[wire.JSON]:
     ]
 
 
+def _system_prices(request: Request, checks: tuple[doctor.Check, ...]) -> wire.JSON:
+    """Structured market-data freshness for Settings -> System; skipped when DB/schema failed."""
+    prices_check = next((item for item in checks if item.name == "prices"), None)
+    if prices_check is None or prices_check.said.startswith("not looked at:"):
+        return wire.price_freshness(
+            marketdata.Freshness(latest_day=None, problems=()),
+            can_fetch=False,
+        )
+    with db.reading(request.app.state.database) as conn:
+        fresh = price_freshness(request, conn)
+    return wire.price_freshness(fresh, can_fetch=can_fetch_prices(request))
+
+
 def _system(request: Request) -> Response:
     """Read-only setup health checks (`doctor.examine`) and verified backups (`backups.found`)."""
     state = request.app.state
@@ -1322,6 +1345,7 @@ def _system(request: Request) -> Response:
     return JSONResponse(
         {
             "checks": [wire.doctor_check(item) for item in checks],
+            "prices": _system_prices(request, checks),
             "backups": _backup_entries(state.database),
             "retention": {
                 "daily": backups.DAILY,

@@ -4,19 +4,21 @@ import base64
 import hashlib
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import build, categories, configfile, networth, overview, settings, staging
+from scrooge import build, categories, configfile, importing, networth, overview, settings, staging
 from scrooge.models import CashBalance, Holding, Kind, OptionContract
+from scrooge.prices import rate_symbol
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
 from scrooge.web import wire
+from tests.fakes import FakeSource
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, statement, txn
 from tests.test_income import SALARY, salaries
 from tests.test_networth import (
@@ -2580,3 +2582,127 @@ def test_category_preview_and_extended_update_validation_errors(tmp_path: Path) 
     ):
         resp = no_rules.post("/api/transactions/category", json=payload, headers=nr_token)
         assert resp.status_code == 409
+
+
+def test_session_price_freshness_tracks_empty_stale_refresh_unpriced_and_read_only(
+    tmp_path: Path,
+) -> None:
+    empty_path = tmp_path / "empty.db"
+    conn = db.connect(empty_path)
+    db.migrate(conn, NOW)
+    conn.close()
+
+    oct_first = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    empty_client = TestClient(
+        webapp.create_app(empty_path, clock=lambda: oct_first, price_source=FakeSource()),
+        base_url=SITE,
+    )
+    empty_session = empty_client.get("/api/session").json()
+    assert empty_session["prices"] is True
+    assert empty_session["price_freshness"] == {
+        "latest_price_date": None,
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": True,
+    }
+
+    # Populate a holding with no stored prices or FX rates yet.
+    path = tmp_path / "held.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(
+        conn,
+        ibkr(bought("WIDG", "10", "-500", day(15)), bought("UNPR", "5", "-10", day(15))),
+    )
+    conn.close()
+
+    instruments = tmp_path / "instruments.yaml"
+    instruments.write_text("instruments:\n  UNPR: {unpriced: true}\n", encoding="utf-8")
+    fx = {
+        rate_symbol(cur, "CHF"): [(day(15), "0.90"), (day(30), "0.91")]
+        for cur in networth.CURRENCIES
+        if cur != "CHF"
+    }
+    source = FakeSource({"WIDG": [(day(15), "50"), (day(30), "55")], **fx})
+    web = TestClient(
+        webapp.create_app(
+            path,
+            clock=lambda: oct_first,
+            instruments_path=instruments,
+            price_source=source,
+            benchmarks=(),
+        ),
+        base_url=SITE,
+    )
+
+    before = web.get("/api/session").json()
+    assert before["prices"] is True
+    assert before["price_freshness"]["latest_price_date"] is None
+    assert before["price_freshness"]["stale"] is True
+    assert before["price_freshness"]["can_fetch"] is True
+    assert any(item.startswith("WIDG:") for item in before["price_freshness"]["problems"])
+    assert not any(item.startswith("UNPR:") for item in before["price_freshness"]["problems"])
+
+    # Refreshing prices via POST /api/prices invalidates ReadCache and flips stale -> False.
+    refreshed = web.post("/api/prices", headers={"X-Token": before["token"]})
+    assert refreshed.status_code == 200
+    assert refreshed.json()["errors"] == []
+
+    after = web.get("/api/session").json()
+    assert after["price_freshness"] == {
+        "latest_price_date": "2026-09-30",
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": True,
+    }
+
+    # Read-only mode and missing price_source both set can_fetch=False.
+    ro = TestClient(
+        webapp.create_app(
+            path,
+            clock=lambda: oct_first,
+            instruments_path=instruments,
+            price_source=source,
+            read_only=True,
+        ),
+        base_url=SITE,
+    )
+    assert ro.get("/api/session").json()["price_freshness"]["can_fetch"] is False
+    assert ro.get("/api/session").json()["prices"] is False
+
+    no_source = TestClient(
+        webapp.create_app(path, clock=lambda: oct_first, instruments_path=instruments),
+        base_url=SITE,
+    )
+    assert no_source.get("/api/session").json()["price_freshness"]["can_fetch"] is False
+    assert no_source.get("/api/session").json()["prices"] is False
+
+    # Rules-derived instruments.yaml and malformed instruments.yaml degrade gracefully.
+    rules_dir = tmp_path / "rules_fallback"
+    rules_dir.mkdir()
+    shared_rules = rules_dir / "rules.yaml"
+    shared_rules.write_text("rules: []\n", encoding="utf-8")
+    (rules_dir / "instruments.yaml").write_text("instruments: [\n", encoding="utf-8")
+    broken_yaml = TestClient(
+        webapp.create_app(
+            path,
+            clock=lambda: oct_first,
+            rules=webapp.Rules(shared_rules, {OWNER: []}),
+        ),
+        base_url=SITE,
+    )
+    # Malformed YAML falls back to empty unpriced set so UNPR shows up as missing without crashing.
+    broken_fresh = broken_yaml.get("/api/session").json()["price_freshness"]
+    assert broken_fresh["stale"] is True
+    assert broken_fresh["problems"] == ["UNPR: no close stored"]
+
+    # doctor_setup fallback when instruments_path is cleared on app state.
+    setup = importing.Setup([], instruments, {OWNER: []}, {}, "")
+    via_setup = TestClient(
+        webapp.create_app(path, clock=lambda: oct_first, imports=setup, read_only=True),
+        base_url=SITE,
+    )
+    via_setup.app.state.instruments_path = None  # type: ignore[attr-defined]  # Starlette TestClient exposes app.state
+    assert via_setup.get("/api/session").json()["price_freshness"]["stale"] is False
