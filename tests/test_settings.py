@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from scrooge import categories, patterns, query, rulesfile, settings, staging, yamlfiles
+from scrooge import cashflow, categories, patterns, query, rulesfile, settings, staging, yamlfiles
 from scrooge.models import CashBalance, Kind, TypedHolding
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
@@ -1287,6 +1287,131 @@ def test_merge_group_moves_leaves_including_into_system_groups_and_refuses_inval
     ):
         with pytest.raises(settings.SettingsError, match=problem):
             settings.merge_group(conn, places, name=bad_name, into=bad_into, now=NOW)
+
+
+def test_reorder_group_and_category_sync_yaml_ranks_and_views(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    # Add an extra income leaf and two custom leaves under Banking to cover mixed sections.
+    staging.add_category(
+        conn, places.categories_file, name="Wire fee", side="expenses", group="Banking"
+    )
+    staging.add_category(
+        conn, places.categories_file, name="FX fee", side="expenses", group="Banking"
+    )
+    staging.add_category(conn, places.categories_file, name="Prestiti", side="income", group="")
+
+    # Reorder Food above Home -> updates YAML, SQLite ranks, query.choices, listed_categories,
+    # and cashflow ordering immediately.
+    assert settings.reorder_group(conn, places, name="Food", by=-1, now=NOW) == 1
+    assert len(list((places.database.parent / "backups").iterdir())) == 1
+    assert query.choices(conn).groups[:2] == (categories.GROUP_FOOD, categories.GROUP_HOME)
+    listed = settings.listed_categories(conn, places.categories_file)
+    seen_parents = list(dict.fromkeys(item.parent for item in listed if item.parent is not None))
+    assert seen_parents[:2] == ["Food", "Home"]
+    flow = cashflow.run(conn)
+    exp_order = [line.category for line in flow.lines if line.side == cashflow.EXPENSES]
+    assert exp_order.index(categories.GROUP_FOOD) < exp_order.index(categories.GROUP_TRANSPORT)
+
+    # Reorder expense leaf inside Home, custom leaf inside Banking, income leaf (dual-side
+    # Prestiti), and transfer leaf.
+    assert (
+        settings.reorder_category(conn, places, name="Utilities", side="expenses", by=-1, now=NOW)
+        == 0
+    )
+    assert (
+        settings.reorder_category(conn, places, name="FX fee", side="expenses", by=-1, now=NOW) == 0
+    )
+    assert (
+        settings.reorder_category(conn, places, name="Prestiti", side="income", by=-1, now=NOW) == 1
+    )
+    assert (
+        settings.reorder_category(conn, places, name="IBKR top-up", side="transfer", by=-1, now=NOW)
+        == 0
+    )
+
+    by_heading = dict(query.choices(conn).leaves)
+    assert by_heading[categories.GROUP_HOME][:2] == (categories.UTILITIES, categories.RENT)
+    assert by_heading[categories.GROUP_BANKING] == (categories.FEES, "fx_fee", "wire_fee")
+    assert by_heading["Transfer"][:2] == (categories.IBKR_TOP_UP, categories.REVOLUT_TOP_UP)
+    income_leaves = by_heading["Income"]
+    assert income_leaves.index("prestiti") < income_leaves.index(categories.UNSORTED)
+
+    # Subsequent add_category, move_category, and merge_group preserve prior reordered sort_order.
+    staging.add_category(
+        conn,
+        places.categories_file,
+        name="Dog food",
+        side="expenses",
+        group="Pets",
+        allow_new_group=True,
+    )
+    assert settings.move_category(conn, places, name="Shipping", under="Home", now=NOW) == 1
+    assert settings.merge_group(conn, places, name="Education", into="Shopping", now=NOW) == 2
+    choices_after = query.choices(conn)
+    assert choices_after.groups[:2] == (categories.GROUP_FOOD, categories.GROUP_HOME)
+    assert dict(choices_after.leaves)[categories.GROUP_HOME][:2] == (
+        categories.UTILITIES,
+        categories.RENT,
+    )
+    assert dict(choices_after.leaves)[categories.GROUP_HOME][-1] == "shipping"
+
+
+def test_reorder_refusals_and_missing_yaml_rollback(
+    conn: sqlite3.Connection, places: settings.Places, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Refusals for group reordering: invalid/bool by, built-in, unknown, boundary.
+    for name, by, problem in (
+        ("Home", 0, "one place up or down"),
+        ("Home", True, "one place up or down"),
+        ("Banking", -1, "is built in"),
+        ("Investments", 1, "is built in"),
+        ("Unknown", 1, "no expense group"),
+        ("Home", -1, "already the first group"),
+        ("Prestiti", 1, "already the last group"),
+    ):
+        with pytest.raises(settings.SettingsError, match=problem):
+            settings.reorder_group(conn, places, name=name, by=by, now=NOW)
+
+    # Refusals for category reordering: invalid/bool by, invalid side, built-in, wrong side,
+    # missing, boundary (first/last & single-leaf group).
+    for name, side, by, problem in (
+        ("Rent", "expenses", 2, "one place up or down"),
+        ("Rent", "expenses", False, "one place up or down"),
+        ("Rent", "other", 1, "expenses, income or transfers"),
+        ("Fees", "expenses", 1, "is built in"),
+        ("Salary", "income", 1, "is built in"),
+        ("Groceries", "income", 1, "no category 'Groceries'"),
+        ("Cashback", "expenses", 1, "no category 'Cashback'"),
+        ("Missing", "transfer", 1, "no category 'Missing'"),
+        ("Rent", "expenses", -1, "already first"),
+        ("Paperwork", "expenses", 1, "already last"),
+        ("Groceries", "expenses", -1, "already first"),
+        ("Groceries", "expenses", 1, "already last"),
+        ("Cashback", "income", -1, "already first"),
+        ("Uncategorized", "income", 1, "already last"),
+        ("Revolut top-up", "transfer", -1, "already first"),
+        ("Own transfer", "transfer", 1, "already last"),
+    ):
+        with pytest.raises(settings.SettingsError, match=problem):
+            settings.reorder_category(conn, places, name=name, side=side, by=by, now=NOW)
+
+    # Missing categories.yaml initializes cleanly and rolls back atomically on failure.
+    places.categories_file.unlink()
+
+    def boom(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(categories, "reorder_group", boom)
+    with pytest.raises(OSError, match="disk full"):
+        settings.reorder_group(conn, places, name="Food", by=-1, now=NOW)
+    assert not places.categories_file.exists()
+    assert list((places.database.parent / "backups").iterdir()) == []
+    monkeypatch.undo()
+
+    assert settings.reorder_group(conn, places, name="Food", by=-1, now=NOW) == 1
+    assert places.categories_file.exists()
+    assert query.choices(conn).groups[:2] == (categories.GROUP_FOOD, categories.GROUP_HOME)
 
 
 def test_a_move_past_a_rule_changed_since_is_refused(places: settings.Places) -> None:

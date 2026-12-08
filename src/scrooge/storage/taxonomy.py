@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 
 from scrooge import categories
 
@@ -144,6 +145,41 @@ def merge_group(conn: sqlite3.Connection, source: str, target: str) -> int:
     ).rowcount
     _drop_if_empty(conn, src_id)
     return moved
+
+
+_RETIRED_SORT_OFFSET = 1_000_000
+
+
+def sync_order(conn: sqlite3.Connection, extras: Sequence[categories.Extra]) -> None:
+    """Update `categories.sort_order` in SQLite to match the resolved taxonomy order of `extras`."""
+    tax = categories.taxonomy(extras)
+    # Keep any unlisted/retired DB rows after active categories without growing on repeat calls.
+    conn.execute(
+        "UPDATE categories SET sort_order = sort_order + ?1 WHERE sort_order < ?1",
+        (_RETIRED_SORT_OFFSET,),
+    )
+    order = 0
+    for parent, leaves in tax.expenses.items():
+        conn.execute(
+            "UPDATE categories SET sort_order = ? "
+            "WHERE side = 'expenses' AND parent_id IS NULL AND key = ?",
+            (order, parent),
+        )
+        for leaf in leaves:
+            order += 1
+            conn.execute(
+                "UPDATE categories SET sort_order = ? "
+                "WHERE side = 'expenses' AND parent_id IS NOT NULL AND key = ?",
+                (order, leaf),
+            )
+        order += 1
+    for side, keys in (("income", tax.income), ("transfer", tax.transfer)):
+        for key in keys:
+            order += 1
+            conn.execute(
+                "UPDATE categories SET sort_order = ? WHERE side = ? AND key = ?",
+                (order, side, key),
+            )
 
 
 def _drop_if_empty(conn: sqlite3.Connection, group: int) -> None:

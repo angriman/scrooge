@@ -23,25 +23,35 @@ function makeCategory(overrides: Partial<ListedCategory> = {}): ListedCategory {
 
 function renderRow(
 	category: ListedCategory,
-	options: { unmatched?: string | null; editable?: boolean } = {}
+	options: {
+		unmatched?: string | null;
+		editable?: boolean;
+		first?: boolean;
+		last?: boolean;
+		moving?: boolean;
+	} = {}
 ): string {
 	return render(CategoryRow, {
 		props: {
 			category,
 			unmatched: options.unmatched ?? null,
 			editable: options.editable ?? true,
+			first: options.first ?? false,
+			last: options.last ?? false,
+			moving: options.moving ?? false,
+			onmove: noop,
 			onedit: noop
 		}
 	}).body;
 }
 
-describe('CategoryRow alignment, single Edit action, and Built in badge slot', () => {
+describe('CategoryRow alignment, reorder and Edit actions, and Built in badge slot', () => {
 	it('aligns editable built-in rows in the right-hand actions column with matching desktop height', () => {
 		const body = renderRow(makeCategory({ name: 'Salary', built_in: true, rows: 3 }));
 
 		expect(body).toContain('items-center');
 		expect(body).toContain('sm:min-h-8');
-		expect(body).toContain('sm:w-20');
+		expect(body).toContain('sm:w-28');
 		expect(body).toContain('sm:justify-end');
 		expect(body).toContain('inline-flex');
 		expect(body).toContain('leading-none');
@@ -74,7 +84,7 @@ describe('CategoryRow alignment, single Edit action, and Built in badge slot', (
 		expect(badgeIdx).toBeGreaterThan(rowsIdx);
 	});
 
-	it('renders a single 44px mobile / 32px desktop Edit button for editable custom categories', () => {
+	it('renders Move up, Move down, and Edit buttons with 44px mobile targets and desktop hover reveal', () => {
 		const body = renderRow(
 			makeCategory({
 				name: 'Groceries',
@@ -82,28 +92,60 @@ describe('CategoryRow alignment, single Edit action, and Built in badge slot', (
 				parent: 'Food',
 				built_in: false,
 				rows: 0
-			})
+			}),
+			{ first: true, last: false }
 		);
 
-		expect(body.match(/<button\b/g)?.length).toBe(1);
+		expect(body.match(/<button\b/g)?.length).toBe(3);
+		expect(body).toContain('data-category-key="expenses|Groceries"');
+		expect(body).toContain('data-move="up"');
+		expect(body).toContain('data-move="down"');
+		expect(body).toContain('aria-label="Move Groceries up"');
+		expect(body).toContain('aria-label="Move Groceries down"');
 		expect(body).toContain('aria-label="Edit Groceries"');
+		expect(body).toContain('title="Move up"');
+		expect(body).toContain('title="Move down"');
 		expect(body).toContain('size-11 shrink-0 sm:size-8');
-		expect(body).toContain('sm:w-20');
+		expect(body).toContain('sm:w-28');
 		expect(body).toContain('sm:min-h-8');
+		expect(body).toContain('flex-col');
+		expect(body).toContain('sm:flex-row');
+		expect(body).toContain('break-words');
+		expect(body).toContain('enabled:md:opacity-65');
+		expect(body).toContain('enabled:md:group-hover:opacity-100');
+		expect(body).toContain('disabled:md:opacity-25');
 		expect(body).not.toContain('grid-cols-[repeat(4');
 		expect(body).not.toContain('Built in');
+
+		// First button is disabled while Move down stays enabled; `moving` uses aria-busy only.
+		const hasDisabledAttr = (tag: string | undefined) => /\sdisabled(?:=""|\s|>)/.test(tag ?? '');
+		const buttons = body.match(/<button\b[^>]*>/g) ?? [];
+		expect(hasDisabledAttr(buttons[0])).toBe(true);
+		expect(hasDisabledAttr(buttons[1])).toBe(false);
+		expect(hasDisabledAttr(buttons[2])).toBe(false);
+
+		const busyBody = renderRow(
+			makeCategory({ name: 'Utilities', side: 'expenses', parent: 'Home', built_in: false }),
+			{ first: false, last: true, moving: true }
+		);
+		const busyButtons = busyBody.match(/<button\b[^>]*>/g) ?? [];
+		expect(busyButtons[0]).toContain('aria-busy="true"');
+		expect(hasDisabledAttr(busyButtons[0])).toBe(false);
+		expect(hasDisabledAttr(busyButtons[1])).toBe(true);
+		expect(busyButtons[2]).toContain('aria-busy="true"');
+		expect(hasDisabledAttr(busyButtons[2])).toBe(false);
 	});
 
-	it('still renders the single Edit button for editable custom unmatched categories', () => {
+	it('still renders reorder and Edit buttons for editable custom unmatched categories', () => {
 		const body = renderRow(
 			makeCategory({ name: 'Other income', side: 'income', built_in: false, rows: 2 }),
-			{ unmatched: 'Other income' }
+			{ unmatched: 'Other income', first: true, last: true }
 		);
 
-		expect(body.match(/<button\b/g)?.length).toBe(1);
+		expect(body.match(/<button\b/g)?.length).toBe(3);
 		expect(body).toContain('aria-label="Edit Other income"');
 		expect(body).toContain('for rows no rule matches');
-		expect(body).toContain('sm:w-20');
+		expect(body).toContain('sm:w-28');
 		expect(body).not.toContain('Built in');
 	});
 
@@ -114,7 +156,7 @@ describe('CategoryRow alignment, single Edit action, and Built in badge slot', (
 		expect(builtInBody).toContain('sm:min-h-8');
 		expect(builtInBody).toContain('Built in');
 		expect(builtInBody.indexOf('Built in')).toBeGreaterThan(builtInBody.indexOf('7 rows'));
-		expect(builtInBody).not.toContain('sm:w-20');
+		expect(builtInBody).not.toContain('sm:w-28');
 		expect(builtInBody).not.toContain('<button');
 
 		const customBody = renderRow(
@@ -124,12 +166,13 @@ describe('CategoryRow alignment, single Edit action, and Built in badge slot', (
 		expect(customBody).toContain('sm:min-h-8');
 		expect(customBody).toContain('1 row');
 		expect(customBody).not.toContain('Built in');
-		expect(customBody).not.toContain('sm:w-20');
+		expect(customBody).not.toContain('sm:w-28');
+		expect(customBody).not.toContain('ml-auto');
 		expect(customBody).not.toContain('mr-1');
 		expect(customBody).not.toContain('<button');
 	});
 
-	it('localizes the Built in badge, Edit button, and row counts in Italian', () => {
+	it('localizes the Built in badge, move and Edit buttons, and row counts in Italian', () => {
 		setLanguage('it');
 		const builtIn = renderRow(
 			makeCategory({ name: 'Investments', side: 'income', built_in: true, rows: 14 }),
@@ -150,6 +193,10 @@ describe('CategoryRow alignment, single Edit action, and Built in badge slot', (
 				rows: 4
 			})
 		);
+		expect(custom).toContain('aria-label="Sposta Spesa in su"');
+		expect(custom).toContain('aria-label="Sposta Spesa in giù"');
+		expect(custom).toContain('title="Sposta in su"');
+		expect(custom).toContain('title="Sposta in giù"');
 		expect(custom).toContain('aria-label="Modifica Spesa"');
 		expect(custom).toContain('title="Modifica"');
 	});

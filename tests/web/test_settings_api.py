@@ -1100,6 +1100,128 @@ def test_categories_group_rename_merge_and_system_groups_endpoints(site: Site) -
     )
 
 
+def test_categories_and_groups_reorder_endpoints_sync_views_and_enforce_guards(
+    site: Site,
+) -> None:
+    # Prime ReadCache on /api/transactions and /api/cashflow before reordering.
+    before_txns = site.client.get("/api/transactions").json()
+    before_headings = [g["heading"] for g in before_txns["choices"]["leaves"]]
+    assert before_headings[:2] == ["Home", "Food"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Move Food up above Home via /api/settings/categories/groups/reorder.
+    moved_group = _post(site, "categories/groups/reorder", {"name": "Food", "by": -1})
+    assert moved_group.status_code == 200
+    assert moved_group.json() == {"categories": 1, "errors": []}
+
+    after_settings = site.client.get("/api/settings/categories").json()
+    assert after_settings["groups"][:2] == ["Food", "Home"]
+
+    # ReadCache invalidates immediately via DB stamp: Transactions, Cash Flow, and Overview reflect
+    # the new order right away.
+    after_txns = site.client.get("/api/transactions").json()
+    after_headings = [g["heading"] for g in after_txns["choices"]["leaves"]]
+    assert after_headings[:2] == ["Food", "Home"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Reorder categories within expenses (Home), income, and transfer.
+    moved_exp = _post(
+        site, "categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}
+    )
+    assert moved_exp.status_code == 200
+    assert moved_exp.json() == {"rows": 0, "errors": []}
+
+    moved_inc = _post(site, "categories/reorder", {"name": "Refunds", "side": "income", "by": -1})
+    assert moved_inc.status_code == 200
+    assert moved_inc.json() == {"rows": 0, "errors": []}
+
+    moved_xfer = _post(
+        site, "categories/reorder", {"name": "IBKR top-up", "side": "transfer", "by": -1}
+    )
+    assert moved_xfer.status_code == 200
+    assert moved_xfer.json() == {"rows": 0, "errors": []}
+
+    leaves_by_heading = {
+        g["heading"]: g["names"]
+        for g in site.client.get("/api/transactions").json()["choices"]["leaves"]
+    }
+    assert leaves_by_heading["Home"][:2] == ["Utilities", "Rent"]
+    assert leaves_by_heading["Income"].index("Refunds") < leaves_by_heading["Income"].index(
+        "Cashback"
+    )
+    assert leaves_by_heading["Transfer"][:2] == ["IBKR top-up", "Revolut top-up"]
+
+    # Validation errors return 400.
+    for path, bad in (
+        ("categories/groups/reorder", {"name": 123, "by": -1}),
+        ("categories/groups/reorder", {"name": "Home", "by": 0}),
+        ("categories/groups/reorder", {"name": "Home", "by": 2}),
+        ("categories/groups/reorder", {"name": "Home", "by": True}),
+        ("categories/groups/reorder", {"name": "Home", "by": "-1"}),
+        ("categories/reorder", {"name": 123, "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": 123, "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "other", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": False}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": 0}),
+    ):
+        assert _post(site, path, bad).status_code == 400, (path, bad)
+
+    # Boundary, built-in, and unknown refusals return 409.
+    for path, refused in (
+        ("categories/groups/reorder", {"name": "Food", "by": -1}),
+        ("categories/groups/reorder", {"name": "Banking", "by": -1}),
+        ("categories/groups/reorder", {"name": "Missing", "by": 1}),
+        ("categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Fees", "side": "expenses", "by": 1}),
+        ("categories/reorder", {"name": "Salary", "side": "income", "by": 1}),
+        ("categories/reorder", {"name": "Groceries", "side": "income", "by": 1}),
+    ):
+        assert _post(site, path, refused).status_code == 409, (path, refused)
+
+    # CSRF, read_only -> 403; unconfigured rules -> 404.
+    assert (
+        site.client.post(
+            "/api/settings/categories/groups/reorder", json={"name": "Home", "by": -1}
+        ).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/settings/categories/reorder",
+            json={"name": "Rent", "side": "expenses", "by": -1},
+        ).status_code
+        == 403
+    )
+    ro = _app(site, read_only=True)
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, ro).status_code == 403
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, ro
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, site.app()).status_code
+        == 404
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, site.app()
+        ).status_code
+        == 404
+    )
+
+
 def test_settings_api_uses_the_chosen_language(site: Site) -> None:
     setup = dataclasses.replace(site.setup, unmatched=categories.UNSORTED)
     rules = webapp.Rules(site.folder / "rules.yaml", PEOPLE)

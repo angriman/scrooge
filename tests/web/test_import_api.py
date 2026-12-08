@@ -232,6 +232,94 @@ def test_a_category_is_added_where_rules_are_kept(site: Site) -> None:
     assert client.get("/api/import").json()["rules"] is True
 
 
+def test_import_category_allows_new_named_expense_groups_and_refuses_conflicts(site: Site) -> None:
+    rules = webapp.Rules(site.folder / "rules.local.yaml", PEOPLE)
+    client: TestClient = site.app(imports=site.setup, rules=rules)
+
+    # Create a category under a brand-new named expense group via `new_group`.
+    created = client.post(
+        "/api/import/category",
+        json={"name": "Vet", "side": "expenses", "group": "", "new_group": " Pets  care "},
+        headers=_headers(site),
+    )
+    assert created.status_code == 200
+    assert created.json() == {"name": "Vet", "errors": []}
+
+    draft = client.get("/api/import").json()
+    assert "Pets care" in draft["under"]
+    leaves_by_heading = {g["heading"]: g["names"] for g in draft["choices"]["leaves"]}
+    assert leaves_by_heading["Pets care"] == ["Vet"]
+
+    # Direct `group` creation (`allow_new_group=True`) and adding under `Banking` both work.
+    direct = client.post(
+        "/api/import/category",
+        json={"name": "Piano", "side": "expenses", "group": "Hobbies"},
+        headers=_headers(site),
+    )
+    assert direct.status_code == 200
+    assert direct.json() == {"name": "Piano", "errors": []}
+    under_bank = client.post(
+        "/api/import/category",
+        json={"name": "Wire fee", "side": "expenses", "group": "Banking"},
+        headers=_headers(site),
+    )
+    assert under_bank.status_code == 200
+    assert under_bank.json() == {"name": "Wire fee", "errors": []}
+    after = client.get("/api/import").json()
+    assert "Hobbies" in after["under"]
+    after_leaves = {g["heading"]: g["names"] for g in after["choices"]["leaves"]}
+    assert "Wire fee" in after_leaves["Banking"]
+
+    # Malformed payloads and invalid combinations return 400.
+    bad_400: list[Any] = [
+        ["not", "a", "dict"],
+        {"name": 123, "side": "expenses", "group": ""},
+        {"name": "Toy", "side": 123, "group": ""},
+        {"name": "Toy", "side": "expenses", "group": 123},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": 123},
+        {"name": "Toy", "side": "expenses", "group": "Home", "new_group": "Pets"},
+        {"name": "Bonus", "side": "income", "group": "", "new_group": "Extra"},
+        {"name": "Wise", "side": "transfer", "group": "", "new_group": "Extra"},
+    ]
+    for bad in bad_400:
+        resp = client.post("/api/import/category", json=bad, headers=_headers(site))
+        assert resp.status_code == 400, bad
+
+    # Blank/punctuation new_group, system-group collisions via new_group, leaf collisions, and
+    # duplicates return 409.
+    bad_409 = [
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "   "},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "---"},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "Banking"},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "Investments"},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "Banca e broker"},
+        {"name": "Toy", "side": "expenses", "group": "", "new_group": "Groceries"},
+        {"name": "Vet", "side": "expenses", "group": "", "new_group": "Other"},
+    ]
+    for conflict in bad_409:
+        resp = client.post("/api/import/category", json=conflict, headers=_headers(site))
+        assert resp.status_code == 409, conflict
+        assert resp.json()["errors"][0].startswith("No category was added:")
+
+    # Read-only and missing X-Token return 403.
+    assert (
+        client.post(
+            "/api/import/category",
+            json={"name": "Cat food", "side": "expenses", "group": "", "new_group": "Cats"},
+        ).status_code
+        == 403
+    )
+    copy = site.app(imports=site.setup, rules=rules, read_only=True)
+    assert (
+        copy.post(
+            "/api/import/category",
+            json={"name": "Cat food", "side": "expenses", "group": "", "new_group": "Cats"},
+            headers=_headers(site),
+        ).status_code
+        == 403
+    )
+
+
 def test_a_bill_that_cannot_be_looked_up_says_why_and_keeps_the_files(site: Site) -> None:
     for source, status, words in (
         (FakeMaturities(down=True), 502, "TreasuryDirect could not tell"),

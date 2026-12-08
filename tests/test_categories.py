@@ -443,3 +443,110 @@ def test_rename_group_and_merge_group_preserve_order_comments_and_leaves(tmp_pat
     categories.merge_group(path, categories.GROUP_FOOD, categories.GROUP_FOOD)
     categories.merge_group(path, "Missing", categories.GROUP_FOOD)
     assert path.read_text(encoding="utf-8") == cleaned
+
+
+def test_reorder_group_and_category_preserve_comments_system_items_and_sides(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "categories.yaml"
+    path.write_text(
+        HEADER
+        + "categories:\n"
+        + "  expenses:\n"
+        + "    Home: [Rent, Utilities, Household]\n"
+        + "    Empty: []\n"
+        + "    Banking: [Fees, Wire fee, FX fee]\n"
+        + "    Food: [Groceries]\n"
+        + "    Prestiti: [Prestiti]\n"
+        + "  income: [Cashback, Salary, Refunds, Prestiti]\n"
+        + "  transfer: [Revolut top-up, IBKR top-up, Own transfer]\n",
+        encoding="utf-8",
+    )
+
+    # Reorder editable expense groups: skips empty and system groups, preserves leading comments.
+    categories.reorder_group(path, "Casa", 1)  # Home <-> Food (skipping Empty and Banking)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(HEADER + "categories:\n  expenses:\n")
+    loaded = categories.load(path)
+    assert categories.groups(loaded)[:3] == (
+        categories.GROUP_FOOD,
+        categories.GROUP_HOME,
+        "prestiti",
+    )
+    # Banking stays untouched in YAML with its leaves intact.
+    assert Extra("Wire fee", "expenses", "Banking") in loaded
+    assert Extra("FX fee", "expenses", "Banking") in loaded
+
+    # Move Food back down (Food <-> Home), then move Prestiti up (Prestiti <-> Food).
+    categories.reorder_group(path, "Alimentari", 1)
+    categories.reorder_group(path, "Prestiti", -1)
+    assert categories.groups(categories.load(path))[:3] == (
+        categories.GROUP_HOME,
+        "prestiti",
+        categories.GROUP_FOOD,
+    )
+
+    # Group boundary, system, unknown, and invalid step are no-ops.
+    snapshot = path.read_text(encoding="utf-8")
+    for name, by in (
+        ("Home", -1),
+        ("Food", 1),
+        ("Banking", -1),
+        ("Investments", 1),
+        ("Empty", 1),
+        ("Missing", 1),
+        ("Home", 2),
+        ("Home", True),
+    ):
+        categories.reorder_group(path, name, by)
+    assert path.read_text(encoding="utf-8") == snapshot
+
+    # Reorder expense leaves inside a regular group and inside a system group (skipping Fees).
+    categories.reorder_category(path, "Utilities", "expenses", -1)
+    categories.reorder_category(path, "FX fee", "expenses", -1)
+    tax = categories.taxonomy(categories.load(path))
+    assert tax.expenses[categories.GROUP_HOME] == (
+        categories.UTILITIES,
+        categories.RENT,
+        categories.HOUSEHOLD,
+    )
+    assert tax.expenses[categories.GROUP_BANKING] == (categories.FEES, "fx_fee", "wire_fee")
+
+    # Reorder income leaves skipping hand-edited system Salary, and disambiguate dual-side Prestiti.
+    categories.reorder_category(path, "Refunds", "income", -1)
+    categories.reorder_category(path, "Prestiti", "income", -1)
+    tax_income = categories.taxonomy(categories.load(path))
+    user_income = [k for k in tax_income.income if k not in categories.SYSTEM]
+    assert user_income == [categories.REFUNDS, "prestiti", categories.CASHBACK]
+    assert tax_income.expenses["prestiti"] == ("prestiti",)
+
+    # Reorder transfer leaves.
+    categories.reorder_category(path, "Own transfer", "transfer", -1)
+    assert categories.transfers(categories.load(path)) == (
+        categories.REVOLUT_TOP_UP,
+        categories.OWN_TRANSFER,
+        categories.IBKR_TOP_UP,
+    )
+
+    # Category boundary, system, invalid side/step, and missing targets are no-ops.
+    cat_snapshot = path.read_text(encoding="utf-8")
+    for name, side, by in (
+        ("Utilities", "expenses", -1),
+        ("Household", "expenses", 1),
+        ("Groceries", "expenses", -1),
+        ("Prestiti", "expenses", -1),
+        ("FX fee", "expenses", -1),
+        ("Fees", "expenses", 1),
+        ("Salary", "income", 1),
+        ("Refunds", "income", -1),
+        ("Cashback", "income", 1),
+        ("Revolut top-up", "transfer", -1),
+        ("IBKR top-up", "transfer", 1),
+        ("Missing", "expenses", 1),
+        ("Missing", "income", 1),
+        ("Missing", "transfer", 1),
+        ("Rent", "other", 1),
+        ("Rent", "expenses", 0),
+    ):
+        categories.reorder_category(path, name, side, by)
+    assert path.read_text(encoding="utf-8") == cat_snapshot
