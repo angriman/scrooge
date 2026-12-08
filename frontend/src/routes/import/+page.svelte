@@ -12,6 +12,7 @@
 	import RuleOffers from '#lib/import/RuleOffers.svelte';
 	import StagedFiles from '#lib/import/StagedFiles.svelte';
 	import StagedRows from '#lib/import/StagedRows.svelte';
+	import SupportedSources from '#lib/import/SupportedSources.svelte';
 	import UploadResult from '#lib/import/UploadResult.svelte';
 	import Waiting from '#lib/import/Waiting.svelte';
 	import { fresh, toSend, type GroupChoice } from '#lib/import/choices.js';
@@ -369,6 +370,11 @@
 		resolve('/transactions') +
 			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
 	);
+	const accountsHref = $derived(
+		resolve('/accounts') +
+			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
+	);
+	const sourcesDefaultOpen = $derived(staged.committed === 0 && staged.files.length === 0);
 </script>
 
 <svelte:window onbeforeunload={handleBeforeUnload} />
@@ -578,6 +584,14 @@
 		</div>
 	{/if}
 {/if}
+
+<SupportedSources
+	sources={staged.sources}
+	ocrAvailable={staged.ocr_available}
+	defaultOpen={sourcesDefaultOpen}
+	{accountsHref}
+	class="mt-6"
+/>
 
 <ConfirmDialog
 	open={confirmModal !== null}

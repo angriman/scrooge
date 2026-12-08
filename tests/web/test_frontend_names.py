@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from scrooge import classification, configfile, income, networth, router, settings
+from scrooge.extractors.source import GROUPS
 
 DATA = Path(__file__).parents[2] / "frontend" / "src" / "lib" / "design" / "data.ts"
 PALETTES = DATA.with_name("palettes.ts")
@@ -96,3 +97,18 @@ def test_every_extractor_source_label_is_mapped_in_frontend_i18n() -> None:
         )
     )
     assert en_sources == router.LABELS
+
+
+def test_every_extractor_group_and_note_key_is_mapped_in_frontend_i18n() -> None:
+    sources_ts = I18N / "sources.ts"
+    en_text = (I18N / "en.ts").read_text()
+    en_keys = set(re.findall(r"^\s*'([^']+)':", en_text, re.MULTILINE))
+
+    group_keys = _entries_in(sources_ts, "SOURCE_GROUP_KEYS")
+    assert set(group_keys) == set(GROUPS)
+    assert set(group_keys.values()) <= en_keys
+
+    note_keys = _entries_in(sources_ts, "SOURCE_NOTE_KEYS")
+    expected_notes = {entry.note_key for entry in router.catalog() if entry.note_key is not None}
+    assert set(note_keys) == expected_notes
+    assert set(note_keys.values()) <= en_keys

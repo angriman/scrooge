@@ -258,6 +258,9 @@ SOURCE = Source(
     name="tastytrade",
     label="Tastytrade transactions",
     reads="text",
+    group="broker",
+    formats=("CSV",),
     recognises=starts_with("Date,Type,Sub Type,"),
     extract=extract,
+    note_key="tastytrade",
 )

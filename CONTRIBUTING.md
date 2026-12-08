@@ -39,6 +39,8 @@ A source is a kind of file one institution exports. It has one module in
        name="<name>",
        label="<Bank> account statement",  # what the import page calls its files
        reads="text",
+       group="bank",  # "bank", "broker", or "pension"
+       formats=("CSV",),  # concise accepted formats shown on /import
        recognises=starts_with("<its header row>"),
        extract=extract,
    )

@@ -26,6 +26,7 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/cashflow/compare?currency=CHF",
     "/api/statements",
     "/api/transactions",
+    "/api/sources",
     "/api/settings/system",
     "/transactions.csv",
     "/static/login.css",

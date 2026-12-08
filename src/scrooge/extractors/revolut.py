@@ -168,6 +168,8 @@ SOURCE = Source(
     name="revolut",
     label="Revolut account statement",
     reads="text",
+    group="bank",
+    formats=("CSV", "TSV"),
     recognises=starts_with(
         "Type\tProduct\t",
         "Type,Product,",

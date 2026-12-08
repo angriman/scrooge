@@ -25,7 +25,7 @@ from scrooge.extractors import (
     tastytrade,
     wise,
 )
-from scrooge.extractors.source import CertificateSource, Source
+from scrooge.extractors.source import GROUPS, CertificateSource, Source
 from scrooge.models import Extraction, PensionCertificate
 
 # Every source of statements, in the order they are asked whether a file is theirs.
@@ -48,6 +48,14 @@ CERTIFICATES: tuple[CertificateSource, ...] = (axa.SOURCE, servisa.SOURCE)
 # What each source's files are called on the import page and in `scrooge import`.
 _ALL: tuple[Source | CertificateSource, ...] = (*SOURCES, *CERTIFICATES)
 LABELS = {source.name: source.label for source in _ALL}
+
+
+def catalog() -> tuple[Source | CertificateSource, ...]:
+    """Every registered statement or certificate source, ordered by display group (`bank`,
+    `broker`, `pension`) while preserving registration order within each group."""
+    return tuple(source for group in GROUPS for source in _ALL if source.group == group)
+
+
 # A UTF-8 byte-order mark that was read as Latin-1 and saved again (seen on re-saved exports).
 _GARBLED_MARK = "\u00ef\u00bb\u00bf"
 # Text exports: always statements (CSV/TSV; camt.053 as `.xml`; MT940 as `.sta`, `.mt940`,

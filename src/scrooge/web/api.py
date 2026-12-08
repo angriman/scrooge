@@ -60,6 +60,7 @@ from scrooge import (
     recap,
     recurring,
     report,
+    router,
     settings,
     spending,
     staging,
@@ -69,6 +70,7 @@ from scrooge import (
 )
 from scrooge.classification import UnknownInstrumentError
 from scrooge.errors import ConfigError
+from scrooge.extractors import ocr
 from scrooge.models import Kind, TypedHolding
 from scrooge.storage import db, originals, store
 from scrooge.storage import logos as store_logos
@@ -1507,6 +1509,16 @@ def _importable(request: Request) -> list[str]:
     return list(imports.people)
 
 
+def _sources(_request: Request) -> Response:
+    """Supported statement and pension certificate sources, plus local OCR availability."""
+    return JSONResponse(
+        {
+            **wire.supported_sources(router.catalog(), ocr_available=ocr.is_available()),
+            "errors": [],
+        }
+    )
+
+
 def _staged(request: Request) -> Response:
     """What is staged for one person (the first one importable without `owner`), what a row
     can be given, and what this app can do about it."""
@@ -1521,6 +1533,7 @@ def _staged(request: Request) -> Response:
         found = query.choices(conn, owner, language=language_of(request))
         kept = _originals(request, conn, (file.id for file in staged.files))
         fallback_key = store.category_key(conn, state.unmatched or categories.UNSORTED)
+        committed = sum(person.committed for person in query.people(conn))
     return JSONResponse(
         {
             "owners": owners,
@@ -1532,6 +1545,8 @@ def _staged(request: Request) -> Response:
             "unmatched": found.label(fallback_key),
             "rules": state.rules is not None,
             "lookup": state.maturities is not None,
+            "committed": committed,
+            **wire.supported_sources(router.catalog(), ocr_available=ocr.is_available()),
             "errors": [],
         }
     )
@@ -2944,6 +2959,7 @@ routes = [
     Route("/recurring", _recurring, name="api_recurring"),
     Route("/recurring/dismiss", _dismiss_recurring, methods=["POST"], name="api_recurring_dismiss"),
     Route("/recurring/restore", _restore_recurring, methods=["POST"], name="api_recurring_restore"),
+    Route("/sources", _sources, name="api_sources"),
     Route("/import", _staged, name="api_staged"),
     Route("/import", _upload, methods=["POST"], name="api_upload"),
     Route("/import/maturities", _look_up, methods=["POST"], name="api_look_up"),

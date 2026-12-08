@@ -1385,6 +1385,28 @@ export const en = {
 	'import.leaveTitle': 'Unsaved category changes',
 	'import.leaveMessage': 'You have unsaved category choices. Leave this page without saving them?',
 	'import.leaveConfirm': 'Leave page',
+	'import.sourcesTitle': 'Supported institutions & formats',
+	'import.sourcesCount': '{count} sources',
+	'import.sourcesGroupBank': 'Banks & cards',
+	'import.sourcesGroupBroker': 'Brokers & stock plans',
+	'import.sourcesGroupPension': 'Pensions',
+	'import.sourceNote.camt053':
+		'ISO 20022 XML statements from UBS, PostFinance, cantonal banks, and other Swiss or EU banks.',
+	'import.sourceNote.mt940':
+		'Standard bank exports (.sta, .mt940, .940, or .txt) from many Swiss and EU banks.',
+	'import.sourceNote.swisscard':
+		'Card invoice payments are matched automatically against bank card debits.',
+	'import.sourceNote.tastytrade':
+		'Unknown instrument asset classes and T-bill maturities are prompted on import.',
+	'import.sourceNote.schwab':
+		'Keep the original export filename for the period end date; record an initial balance or position on Accounts if history starts after your first vest.',
+	'import.sourceNote.ocr': 'Scanned PDF read locally offline with Tesseract OCR.',
+	'import.sourcesOcrUnavailableBadge': 'OCR unavailable',
+	'import.sourcesOcrUnavailableHint':
+		'Local Tesseract OCR isn’t installed on this server. Install Tesseract locally or use the Docker image to import scanned pension certificates.',
+	'import.sourcesManualFooter':
+		'Using another institution? You can still track balances and positions manually.',
+	'import.sourcesAccountsLink': 'Go to Accounts',
 
 	'settings.pageTitle': 'Settings · scrooge',
 	'settings.subpageTitle': '{section} · Settings · scrooge',

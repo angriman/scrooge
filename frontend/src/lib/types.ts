@@ -702,6 +702,26 @@ export interface StagedFile {
 	uncategorized: number;
 }
 
+/** Display group for the supported institutions catalog (`src/scrooge/extractors/source.py`). */
+export type SourceGroup = 'bank' | 'broker' | 'pension';
+
+/** One supported statement or pension certificate source (`/api/sources`, `/api/import`). */
+export interface SupportedSource {
+	name: string;
+	label: string;
+	group: SourceGroup;
+	formats: string[];
+	ocr: boolean;
+	note_key: string | null;
+}
+
+/** Ordered supported institutions catalog plus local OCR availability (`/api/sources`). */
+export interface SupportedSourcesCatalog {
+	sources: SupportedSource[];
+	ocr_available: boolean;
+	errors: string[];
+}
+
 /** What is staged for one person. */
 export interface Staged {
 	/** Who statements can be imported for, and whose these are. */
@@ -730,6 +750,12 @@ export interface Staged {
 	rules: boolean;
 	/** Whether bills without a maturity can be looked up. */
 	lookup: boolean;
+	/** Total committed statements across the database (used to auto-collapse the guide). */
+	committed: number;
+	/** Supported statement and certificate sources in display order. */
+	sources: SupportedSource[];
+	/** Whether local Tesseract OCR is installed on this server. */
+	ocr_available: boolean;
 	errors: string[];
 }
 

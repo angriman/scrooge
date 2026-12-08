@@ -57,6 +57,7 @@ from scrooge import (
 from scrooge import build as build_
 from scrooge import holding_detail as holding_detail_
 from scrooge.context import Context, PeriodSummary
+from scrooge.extractors.source import CertificateSource, Source
 from scrooge.merchants import Merchants
 from scrooge.models import Kind, OptionContract
 
@@ -1741,6 +1742,28 @@ def costs_report(shown: costs.Costs) -> JSON:
             }
             for each in shown.accounts
         ],
+    }
+
+
+def source_entry(source: Source | CertificateSource) -> JSON:
+    """One supported statement or certificate source for `/api/sources` and `/api/import`."""
+    return {
+        "name": source.name,
+        "label": source.label,
+        "group": source.group,
+        "formats": list(source.formats),
+        "ocr": isinstance(source, CertificateSource),
+        "note_key": source.note_key,
+    }
+
+
+def supported_sources(
+    sources: Sequence[Source | CertificateSource], *, ocr_available: bool
+) -> JSON:
+    """Ordered catalog of supported statement sources alongside local OCR availability."""
+    return {
+        "sources": [source_entry(source) for source in sources],
+        "ocr_available": ocr_available,
     }
 
 

@@ -1000,6 +1000,33 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Supported institutions & formats guide copy in EN and IT', () => {
+		const sourceGuideKeys = Object.keys(en).filter(
+			(key) => key.startsWith('import.sources') || key.startsWith('import.sourceNote.')
+		) as (keyof typeof en)[];
+		expect(sourceGuideKeys.length).toBeGreaterThanOrEqual(14);
+		for (const key of sourceGuideKeys) {
+			expect(en[key], key).not.toContain('scrooge ');
+			expect(it[key], key).not.toContain('scrooge ');
+		}
+
+		setLanguage('en');
+		expect(t('import.sourcesTitle')).toBe('Supported institutions & formats');
+		expect(t('import.sourcesCount', { count: 14 })).toBe('14 sources');
+		expect(t('import.sourcesOcrUnavailableBadge')).toBe('OCR unavailable');
+		expect(t('import.sourcesOcrUnavailableHint')).toContain('isn’t');
+		expect(t('import.sourcesAccountsLink')).toBe('Go to Accounts');
+
+		setLanguage('it');
+		expect(t('import.sourcesTitle')).toBe('Istituti e formati supportati');
+		expect(t('import.sourcesCount', { count: 14 })).toBe('14 fonti');
+		expect(t('import.sourcesOcrUnavailableBadge')).toBe('OCR non disponibile');
+		expect(t('import.sourcesOcrUnavailableHint')).toContain('Tesseract OCR');
+		expect(t('import.sourcesAccountsLink')).toBe('Vai a Conti');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
