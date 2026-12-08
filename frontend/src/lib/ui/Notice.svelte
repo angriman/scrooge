@@ -4,6 +4,12 @@ One thing that waits for the reader, on a line of its own: what it is, and the a
 deals with it. `waiting` is work to do (statements to commit); `caution` is something off
 (an account behind, figures that differ).
 -->
+<script module lang="ts">
+	export type NoticeAction =
+		| { label: string; href: string; reload?: boolean }
+		| { label: string; onclick: () => void; busy?: boolean };
+</script>
+
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import { cn } from './cn.js';
@@ -13,8 +19,8 @@ deals with it. `waiting` is work to do (statements to commit); `caution` is some
 		icon: Component<{ class?: string; 'aria-hidden'?: boolean | 'true' }>;
 		/** Optional live region role (e.g. `status` or `alert`). */
 		role?: 'status' | 'alert';
-		/** What to do about it, and where that is done. */
-		action?: { label: string; href: string; reload?: boolean };
+		/** What to do about it: a navigation link or an inline action button. */
+		action?: NoticeAction;
 		children: Snippet;
 		class?: string;
 	}
@@ -45,12 +51,29 @@ deals with it. `waiting` is work to do (statements to commit); `caution` is some
 	/>
 	<span class="min-w-0 flex-1">{@render children()}</span>
 	{#if action}
-		<a
-			href={action.href}
-			data-sveltekit-reload={action.reload ? '' : undefined}
-			class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium whitespace-nowrap text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
-		>
-			{action.label}
-		</a>
+		{#if 'href' in action}
+			<a
+				href={action.href}
+				data-sveltekit-reload={action.reload ? '' : undefined}
+				class="-my-2.5 inline-flex min-h-11 items-center rounded-control text-small font-medium whitespace-nowrap text-brand hover:text-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
+			>
+				{action.label}
+			</a>
+		{:else}
+			<button
+				type="button"
+				aria-busy={action.busy || undefined}
+				onclick={() => {
+					if (action.busy) return;
+					action.onclick();
+				}}
+				class={cn(
+					'-my-2.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-control text-small font-medium whitespace-nowrap text-brand transition-colors hover:text-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:min-h-0 sm:min-w-0',
+					action.busy && 'cursor-wait opacity-70'
+				)}
+			>
+				{action.label}
+			</button>
+		{/if}
 	{/if}
 </div>

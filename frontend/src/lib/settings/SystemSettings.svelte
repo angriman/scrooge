@@ -13,6 +13,7 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import type { PriceFeedback } from '#lib/prices.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
@@ -23,6 +24,7 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 		checkTitle,
 		formatBackupTimestamp,
 		formatBytes,
+		marketDataSummary,
 		systemHealthSummary,
 		type SystemFeedback
 	} from '#lib/settings/system.js';
@@ -36,26 +38,33 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 	interface Props {
 		system: SettingsSystem;
 		rechecking?: boolean;
+		fetchingPrices?: boolean;
 		backingUp?: boolean;
 		recheckError?: string | null;
+		priceFeedback?: PriceFeedback | null;
 		backupFeedback?: SystemFeedback | null;
 		onrecheck?: () => void;
+		onfetchprices?: () => void;
 		onbackup?: () => void;
 	}
 
 	let {
 		system,
 		rechecking = false,
+		fetchingPrices = false,
 		backingUp = false,
 		recheckError = null,
+		priceFeedback = null,
 		backupFeedback = null,
 		onrecheck,
+		onfetchprices,
 		onbackup
 	}: Props = $props();
 
 	let toggledChecks = $state<Record<string, boolean>>({});
 
 	const healthSummary = $derived(systemHealthSummary(system.checks));
+	const market = $derived(marketDataSummary(system));
 	const backupListSummary = $derived(backupsSummary(system.backups));
 
 	function isExpanded(check: SystemCheck): boolean {
@@ -69,6 +78,11 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 	function handleRecheck() {
 		if (rechecking) return;
 		onrecheck?.();
+	}
+
+	function handleFetchPrices() {
+		if (fetchingPrices || !system.prices.can_fetch) return;
+		onfetchprices?.();
 	}
 
 	function handleBackup() {
@@ -197,6 +211,87 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 				</SettingsRow>
 			{/each}
 		</SettingsList>
+	</Panel>
+
+	<Panel title={t('settings.systemPricesTitle')} note={t('settings.systemPricesNote')}>
+		{#snippet actions()}
+			{#if system.prices.can_fetch}
+				<Button
+					variant={system.prices.stale ? 'primary' : 'secondary'}
+					aria-busy={fetchingPrices || undefined}
+					onclick={handleFetchPrices}
+				>
+					<RefreshCw
+						class={cn('size-3.5', fetchingPrices && 'animate-spin motion-reduce:animate-none')}
+						aria-hidden="true"
+					/>
+					{fetchingPrices ? t('prices.fetching') : t('prices.fetchLatest')}
+				</Button>
+			{/if}
+		{/snippet}
+
+		{#if priceFeedback}
+			<Notice
+				tone={priceFeedback.tone}
+				icon={priceFeedback.tone === 'gain'
+					? CircleCheck
+					: priceFeedback.tone === 'caution'
+						? TriangleAlert
+						: CircleAlert}
+				role={priceFeedback.tone === 'gain' ? 'status' : 'alert'}
+				class="mb-4 items-start"
+			>
+				<span class="block [overflow-wrap:anywhere]">{priceFeedback.message}</span>
+				{#if priceFeedback.details?.length}
+					<ul class="mt-1.5 space-y-1 text-caption text-ink-secondary">
+						{#each priceFeedback.details as detail, idx (`${idx}:${detail}`)}
+							<li class="[overflow-wrap:anywhere]">{detail}</li>
+						{/each}
+					</ul>
+				{/if}
+			</Notice>
+		{/if}
+
+		<SettingsList>
+			<SettingsRow align="center">
+				{#snippet leading()}
+					<div
+						class={cn(
+							'flex size-7 items-center justify-center rounded-full',
+							market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
+						)}
+					>
+						{#if market.status === 'ok'}
+							<CircleCheck class="size-4" aria-hidden="true" />
+						{:else}
+							<TriangleAlert class="size-4" aria-hidden="true" />
+						{/if}
+					</div>
+				{/snippet}
+
+				<p class="font-medium text-ink tabular-nums">{market.primary}</p>
+				<p class="text-small text-ink-secondary [overflow-wrap:anywhere]">{market.secondary}</p>
+
+				{#snippet actions()}
+					<span
+						class={cn(
+							'inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+							market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
+						)}
+					>
+						{market.badge}
+					</span>
+				{/snippet}
+			</SettingsRow>
+		</SettingsList>
+
+		{#if !system.prices.can_fetch && !market.skipped}
+			<p class="mt-4 text-caption text-ink-muted">
+				{system.read_only
+					? t('settings.systemPricesReadOnlyHint')
+					: t('settings.systemPricesUnavailableHint')}
+			</p>
+		{/if}
 	</Panel>
 
 	<Panel

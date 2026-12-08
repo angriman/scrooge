@@ -14,7 +14,6 @@ with a segmented toggle between:
 	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { Popover } from 'bits-ui';
-	import { errorMessage, send } from '#lib/api.js';
 	import type { Day as ChartDay } from '#lib/charts/NetWorthChart.svelte';
 	import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
@@ -30,7 +29,8 @@ with a segmented toggle between:
 		sum
 	} from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
-	import type { PortfolioPerformanceReport, PricesFetched } from '#lib/types.js';
+	import { fetchLatestPrices } from '#lib/prices.js';
+	import type { PortfolioPerformanceReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
@@ -266,15 +266,11 @@ with a segmented toggle between:
 		fetching = true;
 		fetchErrors = [];
 		try {
-			const payload = report.missing_baselines.length ? { compare: report.missing_baselines } : {};
-			const answer = await send<PricesFetched>('/api/prices', payload, token);
-			const problem = errorMessage(answer);
-			if (problem !== null) {
-				fetchErrors = [problem];
-				return;
+			const result = await fetchLatestPrices(token, { compare: report.missing_baselines });
+			fetchErrors = result.errors;
+			if (result.ok) {
+				await onfetched?.();
 			}
-			fetchErrors = [...new Set(answer.sent.errors ?? [])];
-			await onfetched?.();
 		} finally {
 			fetching = false;
 		}
@@ -482,6 +478,34 @@ with a segmented toggle between:
 	);
 </script>
 
+{#snippet missingBaselinePrompt()}
+	{#if missingNote}
+		<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+			<span>{missingNote}</span>
+			{#if token}
+				<button
+					type="button"
+					aria-busy={fetching || undefined}
+					class={cn(
+						'-my-2 inline-flex min-h-11 items-center rounded-control font-medium text-brand transition-colors hover:text-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:min-h-0',
+						fetching && 'cursor-wait opacity-50'
+					)}
+					onclick={fetchPrices}
+				>
+					{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
+				</button>
+			{/if}
+		</p>
+	{/if}
+	{#if fetchErrors.length > 0}
+		<div class="grid gap-0.5 text-caption text-loss" role="alert">
+			{#each fetchErrors as problem (problem)}
+				<p class="[overflow-wrap:anywhere]">{problem}</p>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
+
 <section
 	class="rounded-lead border border-line bg-panel"
 	aria-labelledby="portfolio-performance"
@@ -641,28 +665,7 @@ with a segmented toggle between:
 							{/each}
 						</ul>
 					{/if}
-					{#if missingNote}
-						<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-							<span>{missingNote}</span>
-							{#if token}
-								<button
-									type="button"
-									class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover disabled:opacity-50 sm:my-0 sm:min-h-0"
-									disabled={fetching}
-									onclick={fetchPrices}
-								>
-									{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
-								</button>
-							{/if}
-						</p>
-					{/if}
-					{#if fetchErrors.length > 0}
-						<div class="grid gap-0.5 text-caption text-loss" role="alert">
-							{#each fetchErrors as problem (problem)}
-								<p>{problem}</p>
-							{/each}
-						</div>
-					{/if}
+					{@render missingBaselinePrompt()}
 				{:else if mode === 'absolute'}
 					{#if compareSelected.length > 0}
 						<div
@@ -803,28 +806,7 @@ with a segmented toggle between:
 							{/if}
 						</div>
 					</div>
-					{#if missingNote}
-						<p class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-							<span>{missingNote}</span>
-							{#if token}
-								<button
-									type="button"
-									class="-my-2 inline-flex min-h-11 items-center font-medium text-brand hover:text-brand-hover disabled:opacity-50 sm:my-0 sm:min-h-0"
-									disabled={fetching}
-									onclick={fetchPrices}
-								>
-									{t(fetching ? 'investments.fetchingPrices' : 'investments.fetchPricesNow')}
-								</button>
-							{/if}
-						</p>
-					{/if}
-					{#if fetchErrors.length > 0}
-						<div class="grid gap-0.5 text-caption text-loss" role="alert">
-							{#each fetchErrors as problem (problem)}
-								<p>{problem}</p>
-							{/each}
-						</div>
-					{/if}
+					{@render missingBaselinePrompt()}
 				{/if}
 			</div>
 		{/if}

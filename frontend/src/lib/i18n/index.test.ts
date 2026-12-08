@@ -938,6 +938,33 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes Market data panel and on-demand price refresh copy in EN and IT without CLI flags', () => {
+		const priceKeys = Object.keys(en).filter(
+			(key) => key.startsWith('prices.') || key.startsWith('settings.systemPrices')
+		) as (keyof typeof en)[];
+		expect(priceKeys.length).toBeGreaterThan(10);
+		for (const key of priceKeys) {
+			expect(en[key], key).not.toContain('scrooge prices');
+			expect(it[key], key).not.toContain('scrooge prices');
+		}
+
+		setLanguage('en');
+		expect(t('settings.systemPricesTitle')).toBe('Market data');
+		expect(t('prices.fetchLatest')).toBe('Fetch latest prices');
+		expect(t('prices.fetching')).toBe('Fetching prices…');
+		expect(t('prices.alreadyUpToDate')).toBe('Already up to date.');
+		expect(t('settings.systemPricesReadOnlyHint')).toContain('can’t');
+
+		setLanguage('it');
+		expect(t('settings.systemPricesTitle')).toBe('Dati di mercato');
+		expect(t('prices.fetchLatest')).toBe('Aggiorna prezzi');
+		expect(t('prices.fetching')).toBe('Aggiornamento…');
+		expect(t('prices.alreadyUpToDate')).toBe('Già aggiornati.');
+		expect(t('settings.systemPricesReadOnlyHint')).toContain('sola lettura');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

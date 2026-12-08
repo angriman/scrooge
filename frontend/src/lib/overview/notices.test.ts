@@ -1,7 +1,9 @@
+import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { Attention, RecurringChange } from '#lib/types.js';
+import type { Attention, PriceFreshness, RecurringChange } from '#lib/types.js';
+import Notices from './Notices.svelte';
 import { changeText, folded, noticeLines, type NoticeLinks } from './notices.js';
 
 afterEach(() => {
@@ -398,5 +400,135 @@ describe('what needs a look', () => {
 			'Gli estratti di Finpension 3a terminano il 30 Giu 2025, molto prima degli altri.',
 			'Gli estratti di Legacy terminano il nessuna data, oltre un mese prima degli altri.'
 		]);
+	});
+
+	it('surfaces a stale-prices notice with button action only when stale, writable, and enabled', () => {
+		const stale: PriceFreshness = {
+			latest_price_date: '2026-09-18',
+			stale: true,
+			missing_count: 2,
+			problems: [
+				'ACME: the newest close is of 2026-09-18',
+				'USD: the newest rate is of 2026-09-18'
+			],
+			can_fetch: true
+		};
+		const fresh: PriceFreshness = {
+			latest_price_date: '2026-09-30',
+			stale: false,
+			missing_count: 0,
+			problems: [],
+			can_fetch: true
+		};
+		const onfetchprices = () => {};
+
+		// Fresh: completely omitted.
+		expect(
+			noticeLines(
+				nothing,
+				{ ...onePerson, priceFreshness: fresh, canFetchPrices: true, onfetchprices },
+				links
+			)
+		).toEqual([]);
+
+		// Read-only or price fetching disabled: omitted.
+		expect(
+			noticeLines(
+				nothing,
+				{
+					onePerson: true,
+					readOnly: true,
+					priceFreshness: stale,
+					canFetchPrices: true,
+					onfetchprices
+				},
+				links
+			)
+		).toEqual([]);
+		expect(
+			noticeLines(
+				nothing,
+				{ ...onePerson, priceFreshness: stale, canFetchPrices: false, onfetchprices },
+				links
+			)
+		).toEqual([]);
+
+		// Stale & writable: renders one caution notice with button action.
+		const lines = noticeLines(
+			nothing,
+			{ ...onePerson, priceFreshness: stale, canFetchPrices: true, onfetchprices },
+			links
+		);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({
+			key: 'stale_prices',
+			kind: 'stale_prices',
+			tone: 'caution',
+			text: 'Market prices only go up to 18 Sep 2026.',
+			action: { label: 'Fetch latest prices', onclick: onfetchprices, busy: false }
+		});
+
+		const busy = noticeLines(
+			nothing,
+			{
+				...onePerson,
+				priceFreshness: stale,
+				canFetchPrices: true,
+				fetchingPrices: true,
+				onfetchprices
+			},
+			links
+		);
+		expect(busy[0].action).toMatchObject({ label: 'Fetching prices…', busy: true });
+
+		// SSR rendering of Notices.svelte: shows button when stale + writable, empty when fresh/read-only.
+		const url = new URL('http://127.0.0.1/app');
+		const renderedStale = render(Notices, {
+			props: {
+				attention: nothing,
+				onePerson: true,
+				readOnly: false,
+				priceFreshness: stale,
+				canFetchPrices: true,
+				onfetchprices,
+				url
+			}
+		}).body;
+		expect(renderedStale).toContain('Market prices only go up to 18 Sep 2026.');
+		expect(renderedStale).toContain('<button');
+		expect(renderedStale).toContain('Fetch latest prices');
+
+		const renderedFresh = render(Notices, {
+			props: {
+				attention: nothing,
+				onePerson: true,
+				readOnly: false,
+				priceFreshness: fresh,
+				canFetchPrices: true,
+				onfetchprices,
+				url
+			}
+		}).body;
+		expect(renderedFresh).not.toContain('Fetch latest prices');
+
+		const renderedAccounts = render(Notices, {
+			props: { attention: nothing, onePerson: true, readOnly: false, url }
+		}).body;
+		expect(renderedAccounts).not.toContain('Fetch latest prices');
+
+		setLanguage('it');
+		const renderedIt = render(Notices, {
+			props: {
+				attention: nothing,
+				onePerson: true,
+				readOnly: false,
+				priceFreshness: stale,
+				canFetchPrices: true,
+				onfetchprices,
+				url
+			}
+		}).body;
+		expect(renderedIt).toContain('I prezzi di mercato arrivano solo al 18 Set 2026.');
+		expect(renderedIt).toContain('Aggiorna prezzi');
 	});
 });

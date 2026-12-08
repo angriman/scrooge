@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +9,7 @@ import Button from './Button.svelte';
 import Choice from './Choice.svelte';
 import ColumnHint from './ColumnHint.svelte';
 import EmptyState from './EmptyState.svelte';
+import Notice from './Notice.svelte';
 import Panel from './Panel.svelte';
 
 const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
@@ -245,5 +247,40 @@ describe('SeriesLegend.svelte rendering', () => {
 		expect(body).toMatch(
 			/class="flex min-h-11 items-center rounded-control px-2 py-1 text-small text-brand hover:text-brand-hover sm:min-h-0"[^>]*>\s*Show all\s*<\/button>/
 		);
+	});
+});
+
+describe('Notice.svelte rendering', () => {
+	const text = createRawSnippet(() => ({
+		render: () => 'Market prices only go up to 18 Sep 2026.'
+	}));
+
+	it('renders both link actions and focus-preserving 44px button actions with aria-busy', () => {
+		const linkHtml = render(Notice, {
+			props: {
+				tone: 'caution',
+				icon: RefreshCw,
+				action: { label: 'Review them', href: '/app/accounts#checks' },
+				children: text
+			}
+		}).body;
+		expect(linkHtml).toContain('href="/app/accounts#checks"');
+		expect(linkHtml).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+
+		const buttonHtml = render(Notice, {
+			props: {
+				tone: 'caution',
+				icon: RefreshCw,
+				role: 'status',
+				action: { label: 'Fetching prices…', onclick: () => {}, busy: true },
+				children: text
+			}
+		}).body;
+		expect(buttonHtml).toContain('<button');
+		expect(buttonHtml).toContain('aria-busy="true"');
+		expect(buttonHtml).not.toContain('disabled');
+		expect(buttonHtml).toContain('min-h-11 min-w-11');
+		expect(buttonHtml).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+		expect(buttonHtml).toContain('motion-reduce:transition-none');
 	});
 });

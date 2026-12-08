@@ -37,6 +37,14 @@ export interface UIPreferences {
 	editable: boolean;
 }
 
+export interface PriceFreshness {
+	latest_price_date: Day | null;
+	stale: boolean;
+	missing_count: number;
+	problems: string[];
+	can_fetch: boolean;
+}
+
 export interface Session {
 	people: Person[];
 	currencies: string[];
@@ -51,6 +59,8 @@ export interface Session {
 	rules: boolean;
 	/** Whether missing closes, splits and exchange rates can be fetched from here. */
 	prices: boolean;
+	/** How up to date stored market closes and exchange rates are. */
+	price_freshness?: PriceFreshness;
 	/** Whose figures can be typed (`/api/accounts/typed`); empty over a copy. */
 	typing: string[];
 	token: string;
@@ -1603,6 +1613,7 @@ export interface SystemBackupRetention {
 
 export interface SettingsSystem {
 	checks: SystemCheck[];
+	prices: PriceFreshness;
 	backups: SystemBackup[];
 	retention: SystemBackupRetention;
 	read_only: boolean;

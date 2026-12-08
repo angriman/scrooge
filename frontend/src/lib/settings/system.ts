@@ -2,7 +2,7 @@
 
 import { day } from '#lib/format/date.js';
 import { getLanguage, t, type Language, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { SystemBackup, SystemBackupResult, SystemCheck } from '#lib/types.js';
+import type { SettingsSystem, SystemBackup, SystemBackupResult, SystemCheck } from '#lib/types.js';
 
 export type SystemCheckStatus = 'ok' | 'warning' | 'error';
 
@@ -10,6 +10,14 @@ export interface SystemFeedback {
 	tone: 'gain' | 'loss';
 	message: string;
 	details?: string[];
+}
+
+export interface MarketDataSummary {
+	status: 'ok' | 'warning';
+	skipped: boolean;
+	badge: string;
+	primary: string;
+	secondary: string;
 }
 
 const ERROR_CHECKS: ReadonlySet<string> = new Set(['database', 'schema', 'integrity', 'rules']);
@@ -131,5 +139,47 @@ export function backupSuccessSummary(result: SystemBackupResult): SystemFeedback
 	return {
 		tone: 'gain',
 		message: t('settings.systemBackupSaved', { filename })
+	};
+}
+
+/** Display summary for the Market data card on Settings -> System. */
+export function marketDataSummary(
+	system: SettingsSystem,
+	language: Language = getLanguage()
+): MarketDataSummary {
+	const pricesCheck = system.checks.find((item) => item.name === 'prices');
+	if (!pricesCheck || pricesCheck.said.startsWith('not looked at:')) {
+		return {
+			status: 'warning',
+			skipped: true,
+			badge: t('settings.systemStatusSkipped'),
+			primary: t('settings.systemPricesSkippedTitle'),
+			secondary: pricesCheck?.said ?? t('settings.systemPricesSkippedDetail')
+		};
+	}
+	const { latest_price_date: latest, stale, missing_count: missing } = system.prices;
+	const primary = latest
+		? t('settings.systemPricesLatestDate', { date: day(latest, language) })
+		: t('settings.systemPricesNoneStored');
+	if (stale) {
+		const count = Math.max(1, missing);
+		return {
+			status: 'warning',
+			skipped: false,
+			badge:
+				count === 1 ? t('settings.systemProblemsOne') : t('settings.systemProblemsMany', { count }),
+			primary,
+			secondary:
+				count === 1
+					? t('settings.systemPricesStaleOne')
+					: t('settings.systemPricesStaleMany', { count })
+		};
+	}
+	return {
+		status: 'ok',
+		skipped: false,
+		badge: t('settings.systemStatusOk'),
+		primary,
+		secondary: latest ? t('settings.systemPricesUpToDate') : t('settings.systemPricesNoneNeeded')
 	};
 }

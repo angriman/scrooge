@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import { Popover } from 'bits-ui';
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
@@ -51,6 +52,7 @@
 		isCustomRangeActive,
 		splitOfferedRanges
 	} from '#lib/period.js';
+	import { fetchLatestPrices, stalePricesNoticeText } from '#lib/prices.js';
 	import type {
 		HeldInstrument,
 		InvestmentPerformance,
@@ -494,6 +496,38 @@
 			document.getElementById(`holding-${lastKey}`)?.querySelector<HTMLElement>('button') ?? null
 		);
 	}
+
+	let fetchingPrices = $state(false);
+	let priceFetchErrors = $state<string[]>([]);
+	const stalePrices = $derived(
+		!data.session.read_only && data.session.prices && data.session.price_freshness?.stale
+			? data.session.price_freshness
+			: null
+	);
+
+	async function reloadAfterPriceFetch() {
+		data.portfolioPerfLoader?.clear();
+		const current = here();
+		if (current !== page.url) {
+			await show(current, {}, { replace: true });
+		}
+		await invalidateAll();
+	}
+
+	async function handleFetchPrices() {
+		if (fetchingPrices || !data.session.prices || data.session.read_only) return;
+		fetchingPrices = true;
+		priceFetchErrors = [];
+		try {
+			const result = await fetchLatestPrices(data.session.token);
+			priceFetchErrors = result.errors;
+			if (result.ok) {
+				await reloadAfterPriceFetch();
+			}
+		} finally {
+			fetchingPrices = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -542,6 +576,28 @@
 		/>
 	{/if}
 </div>
+
+{#if stalePrices}
+	<Notice
+		tone="caution"
+		icon={RefreshCw}
+		role="status"
+		action={{
+			label: t(fetchingPrices ? 'prices.fetching' : 'prices.fetchLatest'),
+			onclick: handleFetchPrices,
+			busy: fetchingPrices
+		}}
+		class="mb-4"
+	>
+		{stalePricesNoticeText(stalePrices)}
+	</Notice>
+{/if}
+
+{#each priceFetchErrors as error, idx (`${idx}:${error}`)}
+	<Notice tone="loss" icon={CircleAlert} role="alert" class="mb-4">
+		<span class="[overflow-wrap:anywhere]">{error}</span>
+	</Notice>
+{/each}
 
 {#each errors as error (error)}
 	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>
@@ -622,14 +678,7 @@
 			token={data.session.prices ? data.session.token : null}
 			onrange={(value) => show(here(), { range: value })}
 			oncompare={handleCompare}
-			onfetched={async () => {
-				data.portfolioPerfLoader?.clear();
-				const current = here();
-				if (current !== page.url) {
-					await show(current, {}, { replace: true });
-				}
-				await invalidateAll();
-			}}
+			onfetched={reloadAfterPriceFetch}
 			loading={portfolioPerfLoading}
 		/>
 	{:else if heroPlaceholder}
