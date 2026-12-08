@@ -206,6 +206,8 @@ SOURCE = Source(
     name="migros",
     label="Migros Bank account statement",
     reads="text",
+    group="bank",
+    formats=("CSV",),
     recognises=starts_with(
         '"Estratto conto da:"',
         "Estratto conto da:;",

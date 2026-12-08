@@ -247,6 +247,8 @@ SOURCE = Source(
     name="wise",
     label="Wise account statement",
     reads="text",
+    group="bank",
+    formats=("CSV",),
     recognises=starts_with('"TransferWise ID",', "TransferWise ID,"),
     extract=extract,
 )

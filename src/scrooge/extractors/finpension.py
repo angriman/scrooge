@@ -153,6 +153,8 @@ SOURCE = Source(
     name="finpension",
     label="finpension pillar 3a transactions",
     reads="text",
+    group="pension",
+    formats=("CSV", "TSV"),
     recognises=starts_with(
         "Date\tCategory\tAsset Name\t",
         "Date;Category;Asset Name;",

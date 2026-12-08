@@ -341,6 +341,8 @@ SOURCE = Source(
     name="morganstanley",
     label="Morgan Stanley stock plan statement",
     reads="pdf",
+    group="broker",
+    formats=("PDF",),
     recognises=recognises,
     extract=extract,
 )

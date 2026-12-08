@@ -9,7 +9,7 @@ import pytest
 
 from scrooge import extractors, router
 from scrooge.errors import ExtractionError
-from scrooge.extractors.source import CertificateSource, Source, starts_with
+from scrooge.extractors.source import GROUPS, CertificateSource, Source, starts_with
 from scrooge.models import Extraction
 from tests.extractors.golden import FIXTURES
 
@@ -56,12 +56,27 @@ def test_each_extractor_declares_its_source_under_its_own_name(name: str) -> Non
     assert isinstance(source, Source | CertificateSource), f"{name}.py declares no SOURCE"
     assert source.name == name
     assert source.label
+    assert source.group in GROUPS, f"{name}.SOURCE declares unknown group {source.group!r}"
+    assert source.formats, f"{name}.SOURCE declares no accepted formats"
+    assert all(fmt.strip() for fmt in source.formats)
+    assert source.note_key is None or bool(source.note_key.strip())
     assert REGISTERED.count(source) == 1, f"{name}.SOURCE is not in router.SOURCES once"
 
 
 def test_the_router_knows_no_source_without_a_module() -> None:
     assert sorted(source.name for source in REGISTERED) == MODULES
     assert len(set(router.LABELS.values())) == len(router.LABELS)
+
+
+def test_router_catalog_orders_all_registered_sources_by_group() -> None:
+    entries = router.catalog()
+    assert len(entries) == len(REGISTERED)
+    assert {entry.name for entry in entries} == {source.name for source in REGISTERED}
+    group_positions = [GROUPS.index(entry.group) for entry in entries]
+    assert group_positions == sorted(group_positions)
+    for group in GROUPS:
+        expected = [source.name for source in REGISTERED if source.group == group]
+        assert [entry.name for entry in entries if entry.group == group] == expected
 
 
 @pytest.mark.parametrize("source", REGISTERED, ids=lambda source: source.name)
@@ -91,6 +106,8 @@ def test_a_statement_with_nothing_to_reconcile_against_is_refused(
         name="bare",
         label="Bare export",
         reads="text",
+        group="bank",
+        formats=("CSV",),
         recognises=starts_with("Bare,"),
         extract=extract,
     )

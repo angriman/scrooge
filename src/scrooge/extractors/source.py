@@ -26,6 +26,10 @@ from scrooge.models import Extraction, PensionCertificate
 # institution exports either. A scan has no text layer: see `CertificateSource`.
 Reads = Literal["text", "pdf", "both"]
 
+# Display group for the supported institutions catalog, in presentation order.
+SourceGroup = Literal["bank", "broker", "pension"]
+GROUPS: tuple[SourceGroup, ...] = ("bank", "broker", "pension")
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
@@ -34,11 +38,15 @@ class Source:
     name: str  # the module's name; stored with every statement file (never change it)
     label: str  # what its files are called on the import page and in `scrooge import`
     reads: Reads
+    group: SourceGroup
+    formats: tuple[str, ...]  # concise accepted export formats shown in the import guide
     recognises: Callable[[str], bool]  # whether the text is one of its statements
     extract: Callable[[str, str], Extraction]  # (text, source file name) -> what it states
     # What its text exports may be encoded in when they are not UTF-8 (MT940: Windows-1252).
     # The router reads a file so only when it is no UTF-8 and this source recognises the text.
     fallback_encoding: str | None = None
+    # Optional i18n caveat key for institution-specific export or reconciliation requirements.
+    note_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -47,10 +55,13 @@ class CertificateSource:
 
     name: str  # the module's name; stored with every certificate (never change it)
     label: str
+    group: SourceGroup
+    formats: tuple[str, ...]
     account: str  # the pension account it states the balance of
     adds_up: bool  # its own figures are checked against each other; else the reader compares
     recognises: Callable[[str], bool]
     extract: Callable[[str], PensionCertificate]
+    note_key: str | None = None
 
 
 def starts_with(*headers: str) -> Callable[[str], bool]:

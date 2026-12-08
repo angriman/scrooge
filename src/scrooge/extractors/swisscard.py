@@ -377,6 +377,9 @@ SOURCE = Source(
     name="swisscard",
     label="Swisscard statement",
     reads="both",
+    group="bank",
+    formats=("PDF", "CSV"),
     recognises=recognises,
     extract=extract_account,  # the database keeps the card as an account of its own
+    note_key="swisscard",
 )

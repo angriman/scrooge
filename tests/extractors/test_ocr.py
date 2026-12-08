@@ -54,8 +54,15 @@ def test_every_page_is_read_in_order(servisa_text: str) -> None:
 
 def test_without_tesseract_it_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda _program: None)
+    assert ocr.is_available() is False
     with pytest.raises(OcrUnavailableError, match=r"certificate\.pdf is a scan .* not installed"):
         ocr.read_text(AXA)
+
+
+def test_ocr_is_available_when_tesseract_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda _program: "/usr/local/bin/tesseract")
+    assert ocr.program_path() == "/usr/local/bin/tesseract"
+    assert ocr.is_available() is True
 
 
 def test_a_failing_tesseract_is_an_error_not_an_empty_text(monkeypatch: pytest.MonkeyPatch) -> None:

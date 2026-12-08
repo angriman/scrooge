@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from './index.svelte.js';
-import { SOURCE_KEYS, sourceLabel } from './sources.js';
+import {
+	SOURCE_GROUP_KEYS,
+	SOURCE_KEYS,
+	SOURCE_NOTE_KEYS,
+	sourceGroupLabel,
+	sourceLabel,
+	sourceNote
+} from './sources.js';
 
 afterEach(() => {
 	setLanguage('en');
@@ -61,5 +68,41 @@ describe('sourceLabel', () => {
 		expect(sourceLabel(null, '')).toBe('');
 		expect(sourceLabel(undefined, 'not a statement')).toBe('not a statement');
 		expect(sourceLabel(undefined, 'Unknown export')).toBe('Unknown export');
+	});
+});
+
+describe('sourceGroupLabel and sourceNote', () => {
+	it('localizes all source groups in English and Italian', () => {
+		expect(Object.keys(SOURCE_GROUP_KEYS).sort()).toEqual(['bank', 'broker', 'pension']);
+
+		setLanguage('en');
+		expect(sourceGroupLabel('bank')).toBe('Banks & cards');
+		expect(sourceGroupLabel('broker')).toBe('Brokers & stock plans');
+		expect(sourceGroupLabel('pension')).toBe('Pensions');
+
+		setLanguage('it');
+		expect(sourceGroupLabel('bank')).toBe('Banche e carte');
+		expect(sourceGroupLabel('broker')).toBe('Broker e piani azionari');
+		expect(sourceGroupLabel('pension')).toBe('Previdenza');
+	});
+
+	it('resolves all known source caveat notes in EN and IT and ignores unknown or prototype keys', () => {
+		const keys = Object.keys(SOURCE_NOTE_KEYS);
+		expect(keys.sort()).toEqual(['camt053', 'mt940', 'ocr', 'schwab', 'swisscard', 'tastytrade']);
+
+		for (const lang of ['en', 'it'] as const) {
+			setLanguage(lang);
+			for (const key of keys) {
+				const note = sourceNote(key);
+				expect(note, `${lang}:${key}`).toBeTruthy();
+			}
+			expect(sourceNote(null)).toBeNull();
+			expect(sourceNote(undefined)).toBeNull();
+			expect(sourceNote('')).toBeNull();
+			expect(sourceNote('future_note')).toBeNull();
+			expect(sourceNote('toString')).toBeNull();
+			expect(sourceNote('constructor')).toBeNull();
+			expect(sourceNote('__proto__')).toBeNull();
+		}
 	});
 });

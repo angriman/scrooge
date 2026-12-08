@@ -167,8 +167,11 @@ SOURCE = Source(
     name="schwab",
     label="Schwab Equity Awards transactions",
     reads="text",
+    group="broker",
+    formats=("CSV",),
     recognises=starts_with(
         '"Date","Action","Symbol","Description","Quantity","FeesAndCommissions",',
     ),
     extract=extract,
+    note_key="schwab",
 )

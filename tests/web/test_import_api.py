@@ -15,7 +15,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories, classification, staging
+from scrooge import categories, classification, router, staging
+from scrooge.extractors import ocr
 from scrooge.models import CashBalance, Kind
 from scrooge.storage import db
 from scrooge.web import app as webapp
@@ -1306,3 +1307,72 @@ def test_commit_allow_uncategorized_refuses_reconciliation_gap_and_unknown_unmat
     )
     assert refused.status_code == 409
     assert refused.json()["errors"][0].startswith("Not committed:")
+
+
+def test_sources_catalog_and_committed_count_are_exposed_on_sources_and_import(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected_names = [source.name for source in router.catalog()]
+
+    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    catalog_res = site.client.get("/api/sources")
+    assert catalog_res.status_code == 200
+    catalog_body = catalog_res.json()
+    assert catalog_body["errors"] == []
+    assert catalog_body["ocr_available"] is True
+    assert [item["name"] for item in catalog_body["sources"]] == expected_names
+    by_name = {item["name"]: item for item in catalog_body["sources"]}
+    assert by_name["axa"] == {
+        "name": "axa",
+        "label": "AXA pension certificate",
+        "group": "pension",
+        "formats": ["PDF (OCR)"],
+        "ocr": True,
+        "note_key": "ocr",
+    }
+    assert by_name["schwab"] == {
+        "name": "schwab",
+        "label": "Schwab Equity Awards transactions",
+        "group": "broker",
+        "formats": ["CSV"],
+        "ocr": False,
+        "note_key": "schwab",
+    }
+    assert by_name["migros"]["ocr"] is False
+    assert by_name["migros"]["note_key"] is None
+
+    # Reflects ocr_available=False and tracks committed count across /api/import.
+    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    draft_before = _draft(site)
+    assert draft_before["committed"] == 0
+    assert draft_before["ocr_available"] is False
+    assert draft_before["sources"] == catalog_body["sources"]
+
+    # Read-only mode exposes /api/sources (200) while keeping /api/import disabled (404).
+    copy = site.app(imports=site.setup, read_only=True)
+    ro_sources = copy.get("/api/sources")
+    assert ro_sources.status_code == 200
+    assert ro_sources.json()["ocr_available"] is False
+    assert [item["name"] for item in ro_sources.json()["sources"]] == expected_names
+    assert copy.get("/api/import").status_code == 404
+
+    # Committing a statement increments `committed` on /api/import immediately.
+    _upload(site, "Migros.csv")
+    draft_staged = _draft(site)
+    choices = [
+        {
+            "ids": group["ids"],
+            "category": _leaf(draft_staged, bool(group["incoming"])),
+            "rule": False,
+        }
+        for group in draft_staged["groups"]
+    ]
+    commit_res = site.client.post(
+        "/api/import/categories",
+        json={"owner": "Lukas", "choices": choices, "commit": True},
+        headers=_headers(site),
+    )
+    assert commit_res.status_code == 200
+    draft_after = _draft(site)
+    assert draft_after["committed"] == 1
+    assert draft_after["files"] == []

@@ -79,8 +79,11 @@ def _assets(row: re.Match[str]) -> tuple[date, Decimal, Decimal]:
 SOURCE = CertificateSource(
     name=_NAME,
     label="AXA pension certificate",
+    group="pension",
+    formats=("PDF (OCR)",),
     account=ACCOUNT,
     adds_up=ADDS_UP,
     recognises=recognises,
     extract=extract,
+    note_key="ocr",
 )

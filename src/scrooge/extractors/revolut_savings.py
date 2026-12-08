@@ -135,6 +135,8 @@ SOURCE = Source(
     name="revolut_savings",
     label="Revolut Savings statement",
     reads="text",
+    group="bank",
+    formats=("TSV",),
     recognises=starts_with("Date\tDescription\tValue, "),
     extract=extract,
 )

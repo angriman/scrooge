@@ -1412,6 +1412,28 @@ export const it: Messages = {
 	'import.leaveMessage':
 		'Hai scelto alcune categorie senza salvarle. Vuoi uscire comunque dalla pagina?',
 	'import.leaveConfirm': 'Esci dalla pagina',
+	'import.sourcesTitle': 'Istituti e formati supportati',
+	'import.sourcesCount': '{count} fonti',
+	'import.sourcesGroupBank': 'Banche e carte',
+	'import.sourcesGroupBroker': 'Broker e piani azionari',
+	'import.sourcesGroupPension': 'Previdenza',
+	'import.sourceNote.camt053':
+		'Estratti XML ISO 20022 di UBS, PostFinance, banche cantonali e altre banche svizzere o UE.',
+	'import.sourceNote.mt940':
+		'Esportazioni bancarie standard (.sta, .mt940, .940 o .txt) di molte banche svizzere e UE.',
+	'import.sourceNote.swisscard':
+		'I pagamenti delle fatture carta vengono abbinati automaticamente agli addebiti bancari.',
+	'import.sourceNote.tastytrade':
+		'Classi di attività degli strumenti sconosciuti e scadenze dei T-bill vengono richieste all’importazione.',
+	'import.sourceNote.schwab':
+		'Mantieni il nome file originale per rilevare la data di esportazione; registra un saldo o una posizione iniziale in Conti se lo storico inizia dopo il primo vest.',
+	'import.sourceNote.ocr': 'PDF scansionato letto localmente offline con Tesseract OCR.',
+	'import.sourcesOcrUnavailableBadge': 'OCR non disponibile',
+	'import.sourcesOcrUnavailableHint':
+		'Tesseract OCR non è installato su questo server. Installa Tesseract localmente oppure usa l’immagine Docker per importare i certificati previdenziali scansionati.',
+	'import.sourcesManualFooter':
+		'Usi un altro istituto? Puoi comunque registrare saldi e posizioni manualmente.',
+	'import.sourcesAccountsLink': 'Vai a Conti',
 
 	'settings.pageTitle': 'Impostazioni · scrooge',
 	'settings.subpageTitle': '{section} · Impostazioni · scrooge',

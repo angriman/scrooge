@@ -411,6 +411,9 @@ SOURCE = Source(
     name="camt053",
     label="camt.053 bank statement (XML)",
     reads="text",
+    group="bank",
+    formats=("XML",),
     recognises=recognises,
     extract=extract,
+    note_key="camt053",
 )

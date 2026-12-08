@@ -455,7 +455,10 @@ SOURCE = Source(
     name="mt940",
     label="MT940 bank statement",
     reads="text",
+    group="bank",
+    formats=("MT940",),
     recognises=recognises,
     extract=extract,
     fallback_encoding="cp1252",
+    note_key="mt940",
 )

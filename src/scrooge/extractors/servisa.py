@@ -64,8 +64,11 @@ def extract(content: str) -> PensionCertificate:
 SOURCE = CertificateSource(
     name=_NAME,
     label="Servisa pension certificate",
+    group="pension",
+    formats=("PDF (OCR)",),
     account=ACCOUNT,
     adds_up=ADDS_UP,
     recognises=recognises,
     extract=extract,
+    note_key="ocr",
 )

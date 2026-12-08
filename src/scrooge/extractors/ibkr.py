@@ -1332,6 +1332,8 @@ SOURCE = Source(
     name="ibkr",
     label="IBKR activity statement",
     reads="text",
+    group="broker",
+    formats=("CSV",),
     recognises=starts_with("Statement,Header,"),
     extract=extract,
 )
