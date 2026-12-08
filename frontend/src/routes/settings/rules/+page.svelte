@@ -8,6 +8,7 @@
 	import { t } from '#lib/i18n/index.svelte.js';
 	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import PatternTest from '#lib/settings/PatternTest.svelte';
+	import RuleAccountSelect from '#lib/settings/RuleAccountSelect.svelte';
 	import RuleRow from '#lib/settings/RuleRow.svelte';
 	import RulesFilterBar from '#lib/settings/RulesFilterBar.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
@@ -29,6 +30,7 @@
 		moveTargets,
 		moved,
 		movedTo,
+		ruleAccountOptions,
 		ruleCategoryOptions,
 		ruleKey,
 		ruleScope,
@@ -40,6 +42,7 @@
 		type NewRuleDraft,
 		type RuleFilters
 	} from '#lib/settings/rules.js';
+	import { kindName } from '#lib/transactions/filter.js';
 	import type { Rule } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
@@ -66,6 +69,7 @@
 	const visibleRules = $derived(groups.flatMap((group) => group.rules));
 	const totalCount = $derived(totalRulesCount(groups));
 	const categoryOptions = $derived(ruleCategoryOptions(visibleRules, rules.leaves));
+	const accountOptions = $derived(ruleAccountOptions(rules.accounts, rules.rules));
 	const effectiveFileFilter = $derived(
 		groups.length > 1 && groups.some((group) => group.file.key === filters.file) ? filters.file : ''
 	);
@@ -111,7 +115,7 @@
 		| { kind: 'add' }
 		| { kind: 'edit'; rule: Rule }
 		| { kind: 'move-file'; rule: Rule }
-		| { kind: 'test'; autoRun: boolean; owner: string; account: string; rule: Rule | null }
+		| { kind: 'test'; autoRun: boolean; owner: string; rule: Rule | null }
 		| { kind: 'confirm-remove'; rule: Rule };
 
 	let modal = $state<RuleModal | null>(null);
@@ -127,14 +131,17 @@
 		match: '',
 		category: '',
 		direction: '',
+		account: '',
+		kind: '',
 		first: true
 	});
 	let addApply = $state(true);
-	let editDraft = $state<Draft>({ match: '', category: '', direction: '' });
+	let editDraft = $state<Draft>({ match: '', category: '', direction: '', account: '', kind: '' });
 	let editApply = $state(true);
 	let moveDestination = $state('');
 	let testMatch = $state('');
 	let testDirection = $state<Rule['direction']>('');
+	let testAccount = $state('');
 
 	const returnFocus = () => {
 		if (triggerRef?.isConnected) return triggerRef;
@@ -145,6 +152,11 @@
 	const moveFileChoices = $derived(
 		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files, singlePerson) : []
 	);
+	const editKindOptions = $derived(
+		modal?.kind === 'edit' && modal.rule.kind && !rules.kinds.includes(modal.rule.kind)
+			? [...rules.kinds, modal.rule.kind]
+			: rules.kinds
+	);
 
 	function openAdd() {
 		triggerRef = addButtonRef;
@@ -153,6 +165,8 @@
 			match: '',
 			category: '',
 			direction: '',
+			account: '',
+			kind: '',
 			first: true
 		};
 		addApply = true;
@@ -164,12 +178,12 @@
 		triggerRef = trigger ?? testButtonRef;
 		testMatch = rule?.match ?? '';
 		testDirection = rule?.direction ?? '';
+		testAccount = rule?.account ?? '';
 		problem = null;
 		modal = {
 			kind: 'test',
 			autoRun: Boolean(rule?.match.trim()),
 			owner: rule?.owner ?? '',
-			account: rule?.account ?? '',
 			rule
 		};
 	}
@@ -242,7 +256,7 @@
 			modal = null;
 			return;
 		}
-		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply));
+		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply, rules.kinds));
 	}
 
 	async function submitMoveFile(event: SubmitEvent) {
@@ -512,6 +526,31 @@
 				</Field>
 			</div>
 
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field label={t('settings.ruleAccountLabel')}>
+					<RuleAccountSelect
+						bind:value={addDraft.account}
+						accounts={accountOptions}
+						label={t('settings.ruleAccountLabel')}
+						disabled={busy}
+						class="w-full"
+					/>
+				</Field>
+
+				<Field label={t('settings.ruleKindLabel')}>
+					<select
+						bind:value={addDraft.kind}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('settings.kindKeepStatement')}</option>
+						{#each rules.kinds as kind (kind)}
+							<option value={kind}>{kindName(kind)}</option>
+						{/each}
+					</select>
+				</Field>
+			</div>
+
 			<Field label={t('settings.rulePlacementLabel')}>
 				<select
 					value={addDraft.first ? 'first' : 'last'}
@@ -529,6 +568,7 @@
 				embedded
 				{token}
 				owner={fileOwner(rules.files, addDraft.file)}
+				account={addDraft.account.trim()}
 				showOwner={!singlePerson}
 				bind:match={addDraft.match}
 				bind:direction={addDraft.direction}
@@ -570,7 +610,7 @@
 	open={modal?.kind === 'edit'}
 	title={t('settings.editRuleDialogTitle')}
 	description={modal?.kind === 'edit'
-		? (ruleScope(modal.rule.owner, modal.rule.account) ?? undefined)
+		? (ruleScope(modal.rule.owner, editDraft.account.trim()) ?? undefined)
 		: undefined}
 	dismissible={!busy}
 	onclose={closeModal}
@@ -614,13 +654,38 @@
 				</Field>
 			</div>
 
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field label={t('settings.ruleAccountLabel')}>
+					<RuleAccountSelect
+						bind:value={editDraft.account}
+						accounts={accountOptions}
+						label={t('settings.ruleAccountLabel')}
+						disabled={busy}
+						class="w-full"
+					/>
+				</Field>
+
+				<Field label={t('settings.ruleKindLabel')}>
+					<select
+						bind:value={editDraft.kind}
+						disabled={busy}
+						class={controlClass({ className: 'w-full' })}
+					>
+						<option value="">{t('settings.kindKeepStatement')}</option>
+						{#each editKindOptions as kind (kind)}
+							<option value={kind}>{kindName(kind)}</option>
+						{/each}
+					</select>
+				</Field>
+			</div>
+
 			<PatternTest
 				mode="rule"
 				embedded
 				autoRun
 				{token}
 				owner={modal.rule.owner ?? ''}
-				account={modal.rule.account}
+				account={editDraft.account.trim()}
 				showOwner={!singlePerson}
 				bind:match={editDraft.match}
 				bind:direction={editDraft.direction}
@@ -699,7 +764,7 @@
 	open={modal?.kind === 'test'}
 	title={t('settings.testPatternDialogTitle')}
 	description={modal?.kind === 'test'
-		? (ruleScope(modal.owner || null, modal.account) ?? undefined)
+		? (ruleScope(modal.owner || null, testAccount.trim()) ?? undefined)
 		: undefined}
 	onclose={closeModal}
 	{returnFocus}
@@ -719,10 +784,11 @@
 			mode="rule"
 			{token}
 			owner={modal.owner}
-			account={modal.account}
+			accounts={accountOptions}
 			showOwner={!singlePerson}
 			bind:match={testMatch}
 			bind:direction={testDirection}
+			bind:account={testAccount}
 			autoRun={modal.autoRun}
 		/>
 	{/if}

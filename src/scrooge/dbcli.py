@@ -1201,28 +1201,21 @@ def _typed(session: _Session, args: argparse.Namespace, config: dict[str, object
         if args.cost is None and (args.cost_date is not None or args.cost_note):
             msg = "`--cost-date` and `--cost-note` require `--cost`"
             raise StagingError(msg)
-        if args.cost is not None:
-            costbasis.validate_inputs(
-                amount=args.cost,
-                day=args.cost_date,
-                note=args.cost_note,
-                now=session.now,
-                qty=args.quantity,
-            )
         holding = TypedHolding(args.symbol, args.quantity, args.currency, args.tab)
-        kept = typed.position(conn, where, holding, today, _instruments(args, config))
-        if args.cost is not None:
-            entry = costbasis.set_cost(
-                conn,
-                owner=owner,
-                account=args.account,
-                symbol=kept.symbol,
-                amount=args.cost,
-                currency=kept.currency,
-                day=args.cost_date,
-                note=args.cost_note,
-                now=session.now,
-            )
+        inline = (
+            None
+            if args.cost is None
+            else costbasis.InlineCost(amount=args.cost, day=args.cost_date, note=args.cost_note)
+        )
+        kept, entry = costbasis.set_typed_position(
+            conn,
+            where=where,
+            holding=holding,
+            instruments_file=_instruments(args, config),
+            now=session.now,
+            cost=inline,
+        )
+        if entry is not None:
             out.write(
                 f"{args.account} of {owner}: {args.quantity} {kept.symbol} on {args.day} "
                 f"(cost basis {entry.cost:,.2f} {entry.currency}).\n"

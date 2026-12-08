@@ -14,6 +14,7 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import { controlClass } from '#lib/ui/field.js';
+	import RuleAccountSelect from './RuleAccountSelect.svelte';
 	import { peopleTestQuery } from './people.js';
 	import { createLatestRunner, distinctDescription, patternRowMeta, testQuery } from './rules.js';
 
@@ -24,6 +25,8 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 		owner?: string;
 		/** Exact account name in `rule` mode: all accounts when empty. */
 		account?: string;
+		/** Known account options for standalone `rule` mode filtering. */
+		accounts?: readonly string[];
 		/** Whether to display `· {row.owner}` in result rows (false for single-person setups). */
 		showOwner?: boolean;
 		/** The token of these pages, which a pattern tried needs. */
@@ -41,7 +44,8 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	let {
 		mode = 'rule',
 		owner = '',
-		account = '',
+		account = $bindable(''),
+		accounts = [],
 		showOwner = true,
 		token,
 		match = $bindable(''),
@@ -89,7 +93,7 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 					};
 		}
 		const answer = await getWithToken<PatternTest>(
-			`/api/settings/rules/test?${testQuery(pattern, targetDirection, targetOwner, targetAccount)}`,
+			`/api/settings/rules/test?${testQuery(pattern, targetDirection, targetOwner, targetAccount.trim())}`,
 			token
 		);
 		return answer.ok
@@ -195,34 +199,39 @@ usage inside an Add/Edit form without nested `<form>` elements. Nothing is saved
 	</div>
 {:else}
 	<form onsubmit={submit} class="flex flex-col gap-3">
-		<div class="flex flex-wrap items-end gap-3">
-			<Field
-				label={mode === 'person'
-					? t('settings.peoplePatternLabel')
-					: t('settings.patternToTryLabel')}
-				class="min-w-0 flex-1 basis-52"
-			>
-				<input
-					bind:value={match}
-					required
-					maxlength="200"
-					placeholder={mode === 'person'
-						? t('settings.peoplePatternPlaceholder')
-						: t('settings.rulePatternPlaceholder')}
-					spellcheck="false"
-					class={controlClass({ mono: true, className: 'w-full' })}
-				/>
-			</Field>
-			{#if mode === 'rule'}
+		<Field
+			label={mode === 'person' ? t('settings.peoplePatternLabel') : t('settings.patternToTryLabel')}
+		>
+			<input
+				bind:value={match}
+				required
+				maxlength="200"
+				placeholder={mode === 'person'
+					? t('settings.peoplePatternPlaceholder')
+					: t('settings.rulePatternPlaceholder')}
+				spellcheck="false"
+				class={controlClass({ mono: true, className: 'w-full' })}
+			/>
+		</Field>
+		{#if mode === 'rule'}
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<Field label={t('settings.moneyLabel')}>
-					<select bind:value={direction} class={controlClass()}>
+					<select bind:value={direction} class={controlClass({ className: 'w-full' })}>
 						<option value="">{t('settings.moneyBoth')}</option>
 						<option value="in">{t('cashflow.inShort')}</option>
 						<option value="out">{t('cashflow.outShort')}</option>
 					</select>
 				</Field>
-			{/if}
-		</div>
+				<Field label={t('settings.ruleAccountLabel')}>
+					<RuleAccountSelect
+						bind:value={account}
+						{accounts}
+						label={t('settings.ruleAccountLabel')}
+						class="w-full"
+					/>
+				</Field>
+			</div>
+		{/if}
 		{#if mode === 'person'}
 			<Field label={t('settings.peopleSampleLabel')}>
 				<input

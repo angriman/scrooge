@@ -199,9 +199,13 @@ def rewritten(text: str, entry: Entry, changes: Mapping[str, str]) -> str:
     was = {name: (value, style) for name, value, style in entry.scalars}
     parts: list[str] = []
     for name, kept in entry.pairs:
-        if name not in changes or (name in was and changes[name] == was[name][0]):
+        if name not in changes:
             parts.append(kept)
-        elif changes[name]:
+        elif not changes[name]:
+            continue
+        elif name in was and changes[name] == was[name][0]:
+            parts.append(kept)
+        else:
             parts.append(f"{name}: {_written(changes[name], was.get(name, ('', ''))[1])}")
     had = {name for name, _ in entry.pairs}
     added = sorted(set(changes) - had, key=lambda name: (*_ORDER, name).index(name))
@@ -249,6 +253,7 @@ def formatted_rule(
     match: str,
     category: str,
     *,
+    kind: str = "",
     direction: str = "",
     account: str = "",
 ) -> str:
@@ -256,6 +261,7 @@ def formatted_rule(
     pairs = (
         ("match", match),
         ("category", category),
+        ("kind", kind),
         ("account", account),
         ("direction", direction),
     )

@@ -20,6 +20,8 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/overview?currency=CHF",
     "/api/networth?currency=CHF",
     "/api/holdings?currency=CHF",
+    "/api/holdings/costs",
+    "/api/settings/instruments",
     "/api/cashflow?currency=CHF",
     "/api/cashflow/compare?currency=CHF",
     "/api/statements",
@@ -154,8 +156,13 @@ def test_a_copy_refuses_settings_config_updates_and_allows_pattern_test(
         ("/api/settings/people/remove", {"name": "Lukas"}),
         ("/api/settings/categories/unmatched", {"unmatched": "Uncategorized"}),
         ("/api/settings/categories/edit", {"name": "Groceries", "to": "Supermarket"}),
+        (
+            "/api/settings/categories/reorder",
+            {"name": "Groceries", "side": "expenses", "by": 1},
+        ),
         ("/api/settings/categories/groups/rename", {"name": "Home", "to": "Housing"}),
         ("/api/settings/categories/groups/merge", {"name": "Clothing", "into": "Shopping"}),
+        ("/api/settings/categories/groups/reorder", {"name": "Home", "by": 1}),
     ]
 
     # Without config_path, read_only still enforces 403 before 404.
@@ -301,6 +308,23 @@ def test_a_copy_refuses_manual_cost_basis_updates_and_leaves_db_unchanged(
         client.post(
             "/api/holdings/cost/clear",
             json={"owner": "Lukas", "account": "IBKR USD", "symbol": "WIDG"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/accounts/typed",
+            json={
+                "owner": "Lukas",
+                "account": "Typed",
+                "day": "2026-08-31",
+                "what": "position",
+                "symbol": "WIDG",
+                "quantity": "10",
+                "currency": "USD",
+                "cost_amount": "500",
+            },
             headers=headers,
         ).status_code
         == 403

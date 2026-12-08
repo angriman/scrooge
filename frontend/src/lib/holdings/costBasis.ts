@@ -2,31 +2,60 @@
 
 import { money } from '#lib/format/number.js';
 import type { MessageKey } from '#lib/i18n/index.svelte.js';
-import type { HeldInstrument, Position } from '#lib/types.js';
+import type {
+	Amount,
+	CostSource,
+	Day,
+	HeldInstrument,
+	OptionMetadata,
+	Position
+} from '#lib/types.js';
 
 export type CostBasisMode = 'total' | 'per_share';
 
+export interface CostBasisHolding {
+	symbol: string;
+	name: string;
+	asset: string;
+	type: string;
+	currency: string;
+	maturity?: Day | null;
+	option?: OptionMetadata | null;
+}
+
+export interface CostBasisPosition {
+	owner: string;
+	account: string;
+	quantity: Amount | null;
+	value_native: Amount | null;
+	cost_native: Amount | null;
+	cost_source: CostSource;
+	cost_date: Day | null;
+	cost_note: string;
+}
+
 export interface CostBasisTarget {
-	holding: HeldInstrument;
-	position: Position;
+	holding: CostBasisHolding;
+	position: CostBasisPosition;
 }
 
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/;
 const MAX_DECIMALS = 9;
 
 /** Whether average-cost-per-share entry is offered: disabled on options (multiplier ambiguity)
- * and on short / zero positions. */
+ * and on short, zero, or unknown-quantity positions. */
 export function canUsePerShare(
-	holding: Pick<HeldInstrument, 'type'>,
-	position: Pick<Position, 'quantity'>
+	holding: Pick<CostBasisHolding, 'type'>,
+	position: { quantity: Amount | null }
 ): boolean {
-	if (holding.type === 'option') return false;
+	if (holding.type === 'option' || position.quantity === null) return false;
 	const qty = Number(position.quantity);
 	return Number.isFinite(qty) && qty > 0;
 }
 
 /** Whether the position is short (`quantity < 0`). */
-export function isShortPosition(position: Pick<Position, 'quantity'>): boolean {
+export function isShortPosition(position: { quantity: Amount | null }): boolean {
+	if (position.quantity === null) return false;
 	const qty = Number(position.quantity);
 	return Number.isFinite(qty) && qty < 0;
 }
@@ -43,8 +72,8 @@ export function parseCostInput(raw: string): number | null {
 export function validateCostInput(
 	raw: string,
 	mode: CostBasisMode,
-	holding: Pick<HeldInstrument, 'type'>,
-	position: Pick<Position, 'quantity'>
+	holding: Pick<CostBasisHolding, 'type'>,
+	position: { quantity: Amount | null }
 ): MessageKey | null {
 	const cleaned = raw.trim();
 	if (!cleaned) return 'holdings.costBasisErrorRequired';
@@ -68,10 +97,10 @@ export function validateCostInput(
 export function impliedCostPreview(
 	raw: string,
 	mode: CostBasisMode,
-	holding: Pick<HeldInstrument, 'type'>,
-	position: Pick<Position, 'quantity'>
+	holding: Pick<CostBasisHolding, 'type'>,
+	position: { quantity: Amount | null }
 ): { kind: 'total' | 'per_share'; amount: string } | null {
-	if (!canUsePerShare(holding, position)) return null;
+	if (!canUsePerShare(holding, position) || position.quantity === null) return null;
 	const parsed = parseCostInput(raw);
 	if (parsed === null || parsed < 0) return null;
 	const qty = Number(position.quantity);
@@ -83,8 +112,10 @@ export function impliedCostPreview(
 }
 
 /** Every open position lacking a cost basis, in holding display order. */
-export function missingCostPositions(holdings: readonly HeldInstrument[]): CostBasisTarget[] {
-	const missing: CostBasisTarget[] = [];
+export function missingCostPositions(
+	holdings: readonly HeldInstrument[]
+): { holding: HeldInstrument; position: Position }[] {
+	const missing: { holding: HeldInstrument; position: Position }[] = [];
 	for (const holding of holdings) {
 		for (const position of holding.positions) {
 			if (position.cost_source === 'unknown' || position.cost_native === null) {
@@ -96,7 +127,10 @@ export function missingCostPositions(holdings: readonly HeldInstrument[]): CostB
 }
 
 /** Best default position to edit when invoking the dialog from a holding row. */
-export function defaultCostTarget(holding: HeldInstrument): CostBasisTarget {
+export function defaultCostTarget(holding: HeldInstrument): {
+	holding: HeldInstrument;
+	position: Position;
+} {
 	const position =
 		holding.positions.find((p) => p.cost_source === 'unknown' || p.cost_native === null) ??
 		holding.positions.find((p) => p.cost_source === 'manual') ??

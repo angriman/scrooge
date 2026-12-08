@@ -989,6 +989,7 @@ def set_typed_holding(
     An instrument already known (from a statement, or typed before) is kept as it is: typing
     never changes its type.
     """
+    ensure_currency(conn, holding.currency)
     known = conn.execute(
         "SELECT id FROM instruments WHERE symbol = ? AND currency = ?",
         (holding.symbol, holding.currency),
@@ -1879,15 +1880,20 @@ def position_costs(
 
 @dataclass(frozen=True, slots=True)
 class NamedManualCost:
-    """Manual cost basis override joined with owner, account, and instrument symbol."""
+    """Manual cost basis override joined with owner, account, and instrument details."""
 
     owner: str
     account: str
+    account_id: int
+    instrument_id: int
     symbol: str
+    name: str
+    kind: str
     currency: str
     cost: Decimal
     day: date | None
     note: str
+    account_closed: bool
 
 
 def list_position_costs(
@@ -1896,7 +1902,8 @@ def list_position_costs(
     """All manual cost basis overrides of `owner_id` (or everyone),
     sorted by owner/account/symbol."""
     rows = conn.execute(
-        "SELECT o.name, a.name, i.symbol, pc.currency, pc.cost_nano, pc.date, pc.note "
+        "SELECT o.name, a.name, pc.account_id, pc.instrument_id, i.symbol, i.name, i.type, "
+        "pc.currency, pc.cost_nano, pc.date, pc.note, a.closed_on IS NOT NULL "
         "FROM position_costs pc "
         "JOIN accounts a ON a.id = pc.account_id "
         "JOIN owners o ON o.id = a.owner_id "
@@ -1909,11 +1916,16 @@ def list_position_costs(
         NamedManualCost(
             owner=str(r[0]),
             account=str(r[1]),
-            symbol=str(r[2]),
-            currency=str(r[3]),
-            cost=from_nano(int(r[4])),
-            day=None if r[5] is None else date.fromisoformat(str(r[5])),
-            note=str(r[6]),
+            account_id=int(r[2]),
+            instrument_id=int(r[3]),
+            symbol=str(r[4]),
+            name=str(r[5]),
+            kind=str(r[6]),
+            currency=str(r[7]),
+            cost=from_nano(int(r[8])),
+            day=None if r[9] is None else date.fromisoformat(str(r[9])),
+            note=str(r[10]),
+            account_closed=bool(r[11]),
         )
         for r in rows
     )

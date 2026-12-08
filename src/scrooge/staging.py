@@ -34,7 +34,7 @@ from scrooge.categories import Extra
 from scrooge.classification import Patterns, names
 from scrooge.models import CashBalance, Kind, Transaction, TypedHolding
 from scrooge.pipeline import Certificate, Month, Statement
-from scrooge.storage import bills, db, holdings, pairs, store
+from scrooge.storage import bills, db, holdings, pairs, store, taxonomy
 from scrooge.storage.ids import transaction_ids
 from scrooge.storage.money import from_nano, to_nano
 from scrooge.validation import (
@@ -1178,7 +1178,9 @@ def add_category(  # noqa: PLR0913  # db, file, category fields, and new-group f
         extra = Extra(name, side, group_name)
         before[file] = yamlfiles.snapshot(file)
         categories.add(file, extra)
-        store.seed_categories(conn, categories.load(file))
+        loaded = categories.load(file)
+        store.seed_categories(conn, loaded)
+        taxonomy.sync_order(conn, loaded)
         return extra
 
 
@@ -1306,6 +1308,41 @@ def remove_typed(
             store.drop_if_empty(conn, found.id)
 
 
+def apply_typed_holding(
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    account: str,
+    day: date,
+    holding: TypedHolding,
+) -> None:
+    """Record a typed holding within the caller's active transaction."""
+    if not holding.quantity.is_finite() or holding.quantity < 0:
+        msg = f"{holding.quantity} is no number of shares held"
+        raise StagingError(msg)
+    owner_id = store.ensure_owner(conn, owner)
+    found = store.account_of(conn, owner_id, account)
+    if found is not None and found.kind == _CARRIED_FLAT and found.source is not None:
+        msg = f"{account} is a pension fund's account: it holds no shares"
+        raise store.AccountMismatchError(msg)
+    if found is not None and found.source in _TYPED_INTO:
+        if holding.currency != found.currency:
+            msg = f"account {account!r} is in {found.currency}, not {holding.currency}"
+            raise store.AccountMismatchError(msg)
+        store.set_typed_holding(conn, found.id, day, holding)
+        _refuse_unfollowed_holdings(conn, account, owner_id, found.id)
+        refuse_after_closing(conn, owner_id)
+        return
+    if found is not None and found.source is None and found.kind == "manual":
+        account_id = found.id
+    else:
+        account_id = store.ensure_account(
+            conn, owner_id, name=account, kind="manual", currency=holding.currency, source=None
+        )
+    store.set_typed_holding(conn, account_id, day, holding)
+    refuse_after_closing(conn, owner_id)
+
+
 def type_holding(
     conn: sqlite3.Connection,
     *,
@@ -1328,31 +1365,8 @@ def type_holding(
     it, backward too, and a quantity typed later must follow from it: one that does not is
     refused. Its cash is typed with `type_balance`, under the same rule.
     """
-    if not holding.quantity.is_finite() or holding.quantity < 0:
-        msg = f"{holding.quantity} is no number of shares held"
-        raise StagingError(msg)
     with db.transaction(conn):
-        owner_id = store.ensure_owner(conn, owner)
-        found = store.account_of(conn, owner_id, account)
-        if found is not None and found.kind == _CARRIED_FLAT and found.source is not None:
-            msg = f"{account} is a pension fund's account: it holds no shares"
-            raise store.AccountMismatchError(msg)
-        if found is not None and found.source in _TYPED_INTO:
-            if holding.currency != found.currency:
-                msg = f"account {account!r} is in {found.currency}, not {holding.currency}"
-                raise store.AccountMismatchError(msg)
-            store.set_typed_holding(conn, found.id, day, holding)
-            _refuse_unfollowed_holdings(conn, account, owner_id, found.id)
-            refuse_after_closing(conn, owner_id)
-            return
-        if found is not None and found.source is None and found.kind == "manual":
-            account_id = found.id
-        else:
-            account_id = store.ensure_account(
-                conn, owner_id, name=account, kind="manual", currency=holding.currency, source=None
-            )
-        store.set_typed_holding(conn, account_id, day, holding)
-        refuse_after_closing(conn, owner_id)
+        apply_typed_holding(conn, owner=owner, account=account, day=day, holding=holding)
 
 
 def refuse_after_closing(

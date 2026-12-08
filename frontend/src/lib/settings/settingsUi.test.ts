@@ -45,6 +45,7 @@ describe('Settings UX architecture invariants', () => {
 			'routes/settings/system/+page.svelte',
 			'lib/settings/SystemSettings.svelte',
 			'lib/settings/CategoryRow.svelte',
+			'lib/settings/RuleAccountSelect.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
 			'lib/holdings/LogoControl.svelte'
@@ -160,6 +161,16 @@ describe('Settings UX architecture invariants', () => {
 
 		const categories = read('routes/settings/categories/+page.svelte');
 		expect(categories).not.toMatch(/disabled=\{[^}]*savingUnmatched/);
+		expect(categories).not.toMatch(/disabled=\{[^}]*reordering/);
+		expect(categories).toContain('aria-busy={reordering || undefined}');
+		expect(categories).toContain('/api/settings/categories/reorder');
+		expect(categories).toContain('/api/settings/categories/groups/reorder');
+		expect(categories).toContain('data-group-key={section.key}');
+		expect(categories).toContain('data-move="up"');
+		expect(categories).toContain('data-move="down"');
+		expect(categories).toContain('restoreMoveFocus');
+		expect(categories).toContain('enabled:md:group-hover/section:opacity-100');
+		expect(categories).toContain('enabled:md:group-focus-within/section:opacity-100');
 		expect(categories).toContain("{#if modal?.kind === 'add'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit'}");
 		expect(categories).toContain("{#if modal?.kind === 'edit-group'}");
@@ -198,12 +209,22 @@ describe('Settings UX architecture invariants', () => {
 		const instruments = read('routes/settings/instruments/+page.svelte');
 		expect(instruments).toContain('instrumentKindName(item.kind)');
 		expect(instruments).toContain('instrumentsCountLabel(settings.entries.length)');
+		expect(instruments).toContain('manualCostsCountLabel(settings.costs.length)');
+		expect(instruments).toContain('CostBasisDialog');
+		expect(instruments).toContain('EmptyState');
+		expect(instruments).toContain("kind: 'confirm-clear-cost'");
+		expect(instruments).toContain('canEditCosts');
+		expect(instruments).not.toContain('cursor-help');
 		expect(instruments).toContain('settings.instrumentsConfigureAria');
 		expect(instruments).toContain('class="sm:col-span-2"');
 		expect(instruments).toContain('[content-visibility:auto]');
 
 		const categoryRow = read('lib/settings/CategoryRow.svelte');
 		expect(categoryRow).not.toContain('title="scrooge.yaml: unmatched"');
+		expect(categoryRow).not.toMatch(/disabled=\{[^}]*moving/);
+		expect(categoryRow).toContain('aria-busy={moving || undefined}');
+		expect(categoryRow).toContain('data-category-key={key}');
+		expect(categoryRow).toContain('enabled:md:group-hover:opacity-100');
 		expect(categoryRow).toContain('align="center"');
 		expect(categoryRow).toContain('sm:min-h-8');
 		expect(categoryRow).toContain('stackActions={false}');
@@ -223,10 +244,16 @@ describe('Settings UX architecture invariants', () => {
 		expect(patternTest).toContain('account');
 
 		const rulesPage = read('routes/settings/rules/+page.svelte');
+		expect(rulesPage).not.toContain('<datalist');
 		expect(rulesPage).toContain('sm:max-w-xl');
 		expect(rulesPage).toContain('owner={fileOwner(rules.files, addDraft.file)}');
 		expect(rulesPage).toContain("owner={modal.rule.owner ?? ''}");
-		expect(rulesPage).toContain('account={modal.rule.account}');
+		expect(rulesPage).toContain('account={addDraft.account.trim()}');
+		expect(rulesPage).toContain('account={editDraft.account.trim()}');
+		expect(rulesPage).toContain('bind:account={testAccount}');
+		expect(rulesPage).toContain('RuleAccountSelect');
+		expect(rulesPage).toContain('settings.ruleKindLabel');
+		expect(rulesPage).toContain('settings.kindKeepStatement');
 		expect(rulesPage).toContain('showOwner={!singlePerson}');
 		expect(rulesPage).toContain('settings.editRuleButton');
 		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');

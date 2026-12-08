@@ -3,7 +3,7 @@ the language."""
 
 import sqlite3
 
-from scrooge import categories
+from scrooge import categories, query
 from scrooge.categories import Extra
 from scrooge.storage import store, taxonomy
 
@@ -207,3 +207,38 @@ def test_seed_categories_preserves_existing_leaf_parents_and_skips_empty_groups(
         "GROUP BY key HAVING count(*) > 1"
     ).fetchall()
     assert dupes == []
+
+
+def test_sync_order_updates_ranks_and_choices_immediately(conn: sqlite3.Connection) -> None:
+    store.seed_categories(conn)
+    reordered = (
+        Extra("Groceries", "expenses", "Food"),
+        Extra("Utilities", "expenses", "Home"),
+        Extra("Rent", "expenses", "Home"),
+        Extra("Refunds", "income"),
+        Extra("Cashback", "income"),
+        Extra("Own transfer", "transfer"),
+        Extra("Revolut top-up", "transfer"),
+    )
+    taxonomy.sync_order(conn, reordered)
+
+    ranks = store.category_ranks(conn)
+    assert ranks.top(categories.GROUP_FOOD, "expenses") < ranks.top(
+        categories.GROUP_HOME, "expenses"
+    )
+    assert ranks.leaf(categories.UTILITIES, "expenses") < ranks.leaf(categories.RENT, "expenses")
+    assert ranks.leaf(categories.REFUNDS, "income") < ranks.leaf(categories.CASHBACK, "income")
+    assert ranks.leaf(categories.OWN_TRANSFER, "transfer") < ranks.leaf(
+        categories.REVOLUT_TOP_UP, "transfer"
+    )
+
+    found = query.choices(conn)
+    assert found.groups[:2] == (categories.GROUP_FOOD, categories.GROUP_HOME)
+    by_heading = dict(found.leaves)
+    assert by_heading[categories.GROUP_HOME][:2] == (categories.UTILITIES, categories.RENT)
+    income_leaves = by_heading["Income"]
+    assert income_leaves.index(categories.REFUNDS) < income_leaves.index(categories.CASHBACK)
+    transfer_leaves = by_heading["Transfer"]
+    assert transfer_leaves.index(categories.OWN_TRANSFER) < transfer_leaves.index(
+        categories.REVOLUT_TOP_UP
+    )

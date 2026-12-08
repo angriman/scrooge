@@ -10,6 +10,7 @@ import {
 	byFile,
 	changes,
 	createLatestRunner,
+	customAccountOption,
 	defaultRuleFile,
 	directionName,
 	distinctDescription,
@@ -18,6 +19,7 @@ import {
 	fileNote,
 	fileOwner,
 	fileTitle,
+	filterAccountOptions,
 	filterCategoryOptions,
 	filterRuleGroups,
 	isFlatSingleRules,
@@ -28,6 +30,7 @@ import {
 	moved,
 	movedTo,
 	patternRowMeta,
+	ruleAccountOptions,
 	ruleCategoryOptions,
 	ruleKey,
 	ruleScope,
@@ -50,6 +53,7 @@ const rule = (file: RulesFile, position: number, match = 'KONSUM'): Rule => ({
 	category: 'Groceries',
 	direction: '',
 	account: '',
+	kind: null,
 	matches: 2,
 	version: `v${position}`,
 	fixed: null,
@@ -150,28 +154,82 @@ describe('names', () => {
 });
 
 describe('a change', () => {
-	it('is only one when something differs', () => {
-		const shown = rule(shared, 1);
+	it('is only one when something differs, including account scope or kind override', () => {
+		const shown = { ...rule(shared, 1), account: 'Revolut CHF', kind: 'transfer' };
 		expect(changes(shown, draftOf(shown))).toBe(false);
+		expect(changes(shown, { ...draftOf(shown), account: ' Revolut CHF ' })).toBe(false);
 		expect(changes(shown, { ...draftOf(shown), direction: 'out' })).toBe(true);
+		expect(changes(shown, { ...draftOf(shown), account: '' })).toBe(true);
+		expect(changes(shown, { ...draftOf(shown), account: 'Migros' })).toBe(true);
+		expect(changes(shown, { ...draftOf(shown), kind: '' })).toBe(true);
+		expect(changes(shown, { ...draftOf(shown), kind: 'expense' })).toBe(true);
 	});
 
-	it('sends the rule as it was shown, and what it becomes', () => {
-		const draft = { match: 'KONSUM|COOP', category: 'Groceries', direction: 'out' as const };
+	it('sends the rule as it was shown, and what it becomes (trimming account and normalizing kind)', () => {
+		const draft = {
+			match: 'KONSUM|COOP',
+			category: 'Groceries',
+			direction: 'out' as const,
+			account: ' Revolut CHF ',
+			kind: 'transfer'
+		};
 		expect(edited(rule(shared, 2), draft)).toEqual({
 			file: 'rules.yaml',
 			position: 2,
 			version: 'v2',
-			...draft,
+			match: 'KONSUM|COOP',
+			category: 'Groceries',
+			direction: 'out',
+			account: 'Revolut CHF',
+			kind: 'transfer',
 			apply: true
 		});
-		expect(edited(rule(shared, 2), draft, false)).toEqual({
+		expect(edited(rule(shared, 2), { ...draft, account: '', kind: '' }, false)).toEqual({
 			file: 'rules.yaml',
 			position: 2,
 			version: 'v2',
-			...draft,
+			match: 'KONSUM|COOP',
+			category: 'Groceries',
+			direction: 'out',
+			account: '',
+			kind: null,
 			apply: false
 		});
+	});
+
+	it('omits an unchanged hand-edited non-editable kind while still sending explicit clears or editable changes', () => {
+		const handEdited = { ...rule(shared, 1), kind: 'commission' };
+		const unchangedKind = edited(
+			handEdited,
+			{ ...draftOf(handEdited), match: 'UPDATED', account: 'Migros' },
+			true,
+			['expense', 'income', 'transfer']
+		);
+		expect('kind' in unchangedKind).toBe(false);
+		expect(unchangedKind).toEqual({
+			file: 'rules.yaml',
+			position: 1,
+			version: 'v1',
+			match: 'UPDATED',
+			category: 'Groceries',
+			direction: '',
+			account: 'Migros',
+			apply: true
+		});
+		expect(
+			edited(handEdited, { ...draftOf(handEdited), kind: '' }, true, [
+				'expense',
+				'income',
+				'transfer'
+			]).kind
+		).toBeNull();
+		expect(
+			edited(handEdited, { ...draftOf(handEdited), kind: 'transfer' }, true, [
+				'expense',
+				'income',
+				'transfer'
+			]).kind
+		).toBe('transfer');
 	});
 });
 
@@ -479,22 +537,54 @@ describe('add rule helpers', () => {
 		expect(defaultRuleFile([], '')).toBe('');
 	});
 
-	it('builds the /api/settings/rules/add payload', () => {
+	it('builds the /api/settings/rules/add payload with account and kind normalization', () => {
 		const draft = {
 			file: 'rules.yaml',
 			match: 'KONSUM',
 			category: 'Groceries',
 			direction: 'out' as const,
+			account: ' Migros ',
+			kind: 'expense',
 			first: true
 		};
 		expect(addedRulePayload(draft)).toEqual({
-			...draft,
+			file: 'rules.yaml',
+			match: 'KONSUM',
+			category: 'Groceries',
+			direction: 'out',
+			account: 'Migros',
+			kind: 'expense',
+			first: true,
 			apply: true
 		});
-		expect(addedRulePayload(draft, false)).toEqual({
-			...draft,
+		expect(addedRulePayload({ ...draft, account: '', kind: '' }, false)).toEqual({
+			file: 'rules.yaml',
+			match: 'KONSUM',
+			category: 'Groceries',
+			direction: 'out',
+			account: '',
+			kind: null,
+			first: true,
 			apply: false
 		});
+	});
+
+	it('merges, deduplicates, filters, and builds custom account options', () => {
+		const options = ruleAccountOptions(
+			['Revolut CHF', 'Migros', '  ', 'revolut chf'],
+			[{ account: 'Neon CHF' }, { account: 'migros' }, { account: '' }]
+		);
+		expect(options).toEqual(['Migros', 'Neon CHF', 'Revolut CHF']);
+
+		expect(filterAccountOptions(options, '')).toEqual(options);
+		expect(filterAccountOptions(options, 'chf rev')).toEqual(['Revolut CHF']);
+		expect(filterAccountOptions(['Café Bank'], 'cafe')).toEqual(['Café Bank']);
+
+		expect(customAccountOption(options, '')).toBeNull();
+		expect(customAccountOption(options, '   ')).toBeNull();
+		expect(customAccountOption(options, 'migros')).toBeNull();
+		expect(customAccountOption(options, ' PostFinance CHF ')).toBe('PostFinance CHF');
+		expect(customAccountOption(['Migros Bank'], 'Migros')).toBe('Migros');
 	});
 });
 
@@ -554,6 +644,23 @@ describe('rule search and facet filtering helpers', () => {
 		expect(matchesRuleFilter(boundary, { ...DEFAULT_RULE_FILTERS, query: 'foo bar baz' })).toBe(
 			true
 		);
+
+		// Matches kind raw token and localized kind label in EN and IT.
+		const kindRule = customRule(shared, 3, {
+			match: 'WIRE',
+			category: 'Gifts',
+			kind: 'transfer'
+		});
+		expect(matchesRuleFilter(kindRule, { ...DEFAULT_RULE_FILTERS, query: 'transfer' })).toBe(true);
+		expect(matchesRuleFilter(kindRule, { ...DEFAULT_RULE_FILTERS, query: 'transfers' })).toBe(true);
+		setLanguage('it');
+		try {
+			expect(matchesRuleFilter(kindRule, { ...DEFAULT_RULE_FILTERS, query: 'trasferimenti' })).toBe(
+				true
+			);
+		} finally {
+			setLanguage('en');
+		}
 	});
 
 	it('distinguishes All, Money out, Money in, and Both directions and combines facets', () => {

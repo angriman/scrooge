@@ -11,7 +11,16 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 
-from scrooge import backups, benchmark, categories, classification, networth, settings, staging
+from scrooge import (
+    backups,
+    benchmark,
+    categories,
+    classification,
+    costbasis,
+    networth,
+    settings,
+    staging,
+)
 from scrooge.models import CashBalance, TypedHolding
 from scrooge.prices import rate_symbol
 from scrooge.storage import db, store
@@ -19,7 +28,7 @@ from scrooge.web import app as webapp
 from scrooge.web import auth
 from tests.fakes import FakeSource
 from tests.storage.helpers import OWNER, PARTNER, PEOPLE, batch, statement, trade, txn
-from tests.web.builders import AUGUST_DAYS, CLICKED, SITE, Site, close
+from tests.web.builders import AUGUST_DAYS, BUILT, CLICKED, SITE, Site, close
 from tests.web.test_login import STORED, sign_in
 
 OWN = "rules:\n  - {match: 'ANNA MEIER', category: Gifts}  # birthdays\n"
@@ -71,6 +80,7 @@ def test_the_rules_are_listed_in_the_order_they_are_tried(site: Site) -> None:
         "category": categories.label(categories.GIFTS),
         "direction": "",
         "account": "",
+        "kind": None,
         "matches": 1,
         "version": sent["rules"][0]["version"],
         "fixed": None,
@@ -81,6 +91,8 @@ def test_the_rules_are_listed_in_the_order_they_are_tried(site: Site) -> None:
         ("ACME SWITZERLAND", 0),
         ("KONSUM|FRISCHMARKT", 2),
     ]
+    assert sent["accounts"] == ["Migros"]
+    assert sent["kinds"] == [kind.value for kind in settings.RULE_KINDS]
     assert sent["editable"] is True
     assert "Income" in [group["heading"] for group in sent["leaves"]]
     assert sent["errors"] == []
@@ -164,6 +176,232 @@ def test_a_pattern_test_filters_by_account_owner_and_direction(site: Site) -> No
         site, _app(site, read_only=True), match="konsum", owner=OWNER, account="Revolut CHF"
     ).json()
     assert ro_hits["count"] == 1
+
+    # Control characters in account filter are rejected with 400.
+    bad_acct = _try(site, match="konsum", account="Revolut\nCHF")
+    assert bad_acct.status_code == 400
+
+
+def test_rules_api_supports_account_scope_kind_override_and_account_choices(site: Site) -> None:
+    # Configure a pre-import account label alongside booked accounts.
+    imports_with_labels = dataclasses.replace(
+        site.setup, labels={"CH99": "Neon CHF", "CH01": "Migros"}
+    )
+    rules_cfg = webapp.Rules(site.folder / "rules.yaml", PEOPLE)
+    client = site.app(imports=imports_with_labels, rules=rules_cfg)
+
+    conn = db.connect(site.database)
+    rev_rows = [
+        txn(
+            "-19",
+            date=date(2026, 9, 4),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r1",
+            description="KONSUM",
+        ),
+    ]
+    close(conn, OWNER, (date(2026, 9, 1), date(2026, 9, 30)), ("revolut", rev_rows))
+    conn.close()
+
+    listed = client.get("/api/settings/rules").json()
+    assert listed["accounts"] == ["Migros", "Neon CHF", "Revolut CHF"]
+    assert listed["kinds"] == [kind.value for kind in settings.RULE_KINDS]
+
+    # Add a rule scoped to Revolut CHF with kind override "transfer": only Revolut KONSUM updates.
+    added = _post(
+        site,
+        "rules/add",
+        {
+            "file": "rules.yaml",
+            "match": "KONSUM",
+            "category": "Eating out",
+            "direction": "out",
+            "account": " Revolut CHF ",
+            "kind": "transfer",
+            "first": True,
+        },
+        client,
+    )
+    assert added.status_code == 200
+    assert added.json() == {"rows": 1, "errors": []}
+
+    after_add = client.get("/api/settings/rules").json()["rules"]
+    shared_first = next(r for r in after_add if r["file"] == "rules.yaml" and r["position"] == 1)
+    assert (shared_first["account"], shared_first["kind"], shared_first["matches"]) == (
+        "Revolut CHF",
+        "transfer",
+        1,
+    )
+    rev_txn = next(
+        r
+        for r in client.get("/api/transactions", params={"account": "Revolut CHF"}).json()["rows"]
+        if r["description"] == "KONSUM"
+    )
+    assert (rev_txn["category"], rev_txn["kind"]) == ("Eating out", "transfer")
+
+    # Legacy edit payload omitting account/kind preserves existing YAML account and kind.
+    legacy_edit = _post(
+        site,
+        "rules/edit",
+        {
+            "file": shared_first["file"],
+            "position": shared_first["position"],
+            "version": shared_first["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+        },
+        client,
+    )
+    assert legacy_edit.status_code == 200
+    after_legacy = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    assert (after_legacy["account"], after_legacy["kind"]) == ("Revolut CHF", "transfer")
+
+    # Explicit edit clearing account="" and kind=None updates Revolut (resets kind) + 2 Migros rows.
+    cleared = _post(
+        site,
+        "rules/edit",
+        {
+            "file": after_legacy["file"],
+            "position": after_legacy["position"],
+            "version": after_legacy["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+            "account": "",
+            "kind": None,
+        },
+        client,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == {"rows": 3, "errors": []}
+    after_clear = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    assert (after_clear["account"], after_clear["kind"]) == ("", None)
+    # Whitespace-only kind also clears/keeps unset cleanly.
+    blank_kind = _post(
+        site,
+        "rules/edit",
+        {
+            "file": after_clear["file"],
+            "position": after_clear["position"],
+            "version": after_clear["version"],
+            "match": "^KONSUM$",
+            "category": "Eating out",
+            "direction": "out",
+            "account": "",
+            "kind": "   ",
+        },
+        client,
+    )
+    assert blank_kind.status_code == 200
+    after_clear = next(
+        r
+        for r in client.get("/api/settings/rules").json()["rules"]
+        if r["file"] == "rules.yaml" and r["position"] == 1
+    )
+    rev_txn_after = next(
+        r
+        for r in client.get("/api/transactions", params={"account": "Revolut CHF"}).json()["rows"]
+        if r["description"] == "KONSUM"
+    )
+    assert (rev_txn_after["category"], rev_txn_after["kind"]) == ("Eating out", "expense")
+
+    # Validation errors on add and edit return 400 (unknown/non-flow kind/types) or 409 (account).
+    for bad in (
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "invalid_kind"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "commission"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "internal"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "fx"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": 123},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "account": 123},
+    ):
+        resp = _post(site, "rules/add", bad, client)
+        assert resp.status_code == 400
+    assert (
+        _post(
+            site,
+            "rules/add",
+            {"file": "rules.yaml", "match": "A", "category": "Groceries", "account": "Bad\nAcct"},
+            client,
+        ).status_code
+        == 409
+    )
+
+    edit_base = {
+        "file": after_clear["file"],
+        "position": after_clear["position"],
+        "version": after_clear["version"],
+        "match": "^KONSUM$",
+        "category": "Eating out",
+        "direction": "out",
+    }
+    for bad_edit in (
+        {**edit_base, "kind": "nonsense"},
+        {**edit_base, "kind": "commission"},
+        {**edit_base, "kind": "internal"},
+        {**edit_base, "kind": True},
+        {**edit_base, "account": 42},
+    ):
+        assert _post(site, "rules/edit", bad_edit, client).status_code == 400
+    assert _post(site, "rules/edit", {**edit_base, "account": "Bad\x00"}, client).status_code == 409
+
+    # A hand-edited non-flow kind in YAML stays listed, is preserved when kind is omitted,
+    # and can be cleared back to None cleanly.
+    (site.folder / "rules.yaml").write_text(
+        "rules:\n  - {match: 'KONSUM', category: Fees, kind: commission}\n", encoding="utf-8"
+    )
+    hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert hand["kind"] == "commission"
+    keep_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": hand["file"],
+            "position": hand["position"],
+            "version": hand["version"],
+            "match": "^KONSUM$",
+            "category": "Fees",
+            "direction": "",
+            "account": "",
+        },
+        client,
+    )
+    assert keep_resp.status_code == 200
+    kept = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert kept["kind"] == "commission"
+    clear_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": kept["file"],
+            "position": kept["position"],
+            "version": kept["version"],
+            "match": "^KONSUM$",
+            "category": "Groceries",
+            "direction": "",
+            "account": "",
+            "kind": None,
+        },
+        client,
+    )
+    assert clear_resp.status_code == 200
+    cleared_hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert cleared_hand["kind"] is None
 
 
 def test_a_pattern_is_tried_only_for_these_pages(site: Site) -> None:
@@ -868,6 +1106,128 @@ def test_categories_group_rename_merge_and_system_groups_endpoints(site: Site) -
     assert (
         _post(
             site, "categories/groups/merge", {"name": "Home", "into": "Shopping"}, site.app()
+        ).status_code
+        == 404
+    )
+
+
+def test_categories_and_groups_reorder_endpoints_sync_views_and_enforce_guards(
+    site: Site,
+) -> None:
+    # Prime ReadCache on /api/transactions and /api/cashflow before reordering.
+    before_txns = site.client.get("/api/transactions").json()
+    before_headings = [g["heading"] for g in before_txns["choices"]["leaves"]]
+    assert before_headings[:2] == ["Home", "Food"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Move Food up above Home via /api/settings/categories/groups/reorder.
+    moved_group = _post(site, "categories/groups/reorder", {"name": "Food", "by": -1})
+    assert moved_group.status_code == 200
+    assert moved_group.json() == {"categories": 1, "errors": []}
+
+    after_settings = site.client.get("/api/settings/categories").json()
+    assert after_settings["groups"][:2] == ["Food", "Home"]
+
+    # ReadCache invalidates immediately via DB stamp: Transactions, Cash Flow, and Overview reflect
+    # the new order right away.
+    after_txns = site.client.get("/api/transactions").json()
+    after_headings = [g["heading"] for g in after_txns["choices"]["leaves"]]
+    assert after_headings[:2] == ["Food", "Home"]
+    assert (
+        site.client.get("/api/cashflow", params={"range": "all", "currency": "CHF"}).status_code
+        == 200
+    )
+    assert site.client.get("/api/overview", params={"currency": "CHF"}).status_code == 200
+
+    # Reorder categories within expenses (Home), income, and transfer.
+    moved_exp = _post(
+        site, "categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}
+    )
+    assert moved_exp.status_code == 200
+    assert moved_exp.json() == {"rows": 0, "errors": []}
+
+    moved_inc = _post(site, "categories/reorder", {"name": "Refunds", "side": "income", "by": -1})
+    assert moved_inc.status_code == 200
+    assert moved_inc.json() == {"rows": 0, "errors": []}
+
+    moved_xfer = _post(
+        site, "categories/reorder", {"name": "IBKR top-up", "side": "transfer", "by": -1}
+    )
+    assert moved_xfer.status_code == 200
+    assert moved_xfer.json() == {"rows": 0, "errors": []}
+
+    leaves_by_heading = {
+        g["heading"]: g["names"]
+        for g in site.client.get("/api/transactions").json()["choices"]["leaves"]
+    }
+    assert leaves_by_heading["Home"][:2] == ["Utilities", "Rent"]
+    assert leaves_by_heading["Income"].index("Refunds") < leaves_by_heading["Income"].index(
+        "Cashback"
+    )
+    assert leaves_by_heading["Transfer"][:2] == ["IBKR top-up", "Revolut top-up"]
+
+    # Validation errors return 400.
+    for path, bad in (
+        ("categories/groups/reorder", {"name": 123, "by": -1}),
+        ("categories/groups/reorder", {"name": "Home", "by": 0}),
+        ("categories/groups/reorder", {"name": "Home", "by": 2}),
+        ("categories/groups/reorder", {"name": "Home", "by": True}),
+        ("categories/groups/reorder", {"name": "Home", "by": "-1"}),
+        ("categories/reorder", {"name": 123, "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": 123, "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "other", "by": -1}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": False}),
+        ("categories/reorder", {"name": "Rent", "side": "expenses", "by": 0}),
+    ):
+        assert _post(site, path, bad).status_code == 400, (path, bad)
+
+    # Boundary, built-in, and unknown refusals return 409.
+    for path, refused in (
+        ("categories/groups/reorder", {"name": "Food", "by": -1}),
+        ("categories/groups/reorder", {"name": "Banking", "by": -1}),
+        ("categories/groups/reorder", {"name": "Missing", "by": 1}),
+        ("categories/reorder", {"name": "Utilities", "side": "expenses", "by": -1}),
+        ("categories/reorder", {"name": "Fees", "side": "expenses", "by": 1}),
+        ("categories/reorder", {"name": "Salary", "side": "income", "by": 1}),
+        ("categories/reorder", {"name": "Groceries", "side": "income", "by": 1}),
+    ):
+        assert _post(site, path, refused).status_code == 409, (path, refused)
+
+    # CSRF, read_only -> 403; unconfigured rules -> 404.
+    assert (
+        site.client.post(
+            "/api/settings/categories/groups/reorder", json={"name": "Home", "by": -1}
+        ).status_code
+        == 403
+    )
+    assert (
+        site.client.post(
+            "/api/settings/categories/reorder",
+            json={"name": "Rent", "side": "expenses", "by": -1},
+        ).status_code
+        == 403
+    )
+    ro = _app(site, read_only=True)
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, ro).status_code == 403
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, ro
+        ).status_code
+        == 403
+    )
+    assert (
+        _post(site, "categories/groups/reorder", {"name": "Home", "by": -1}, site.app()).status_code
+        == 404
+    )
+    assert (
+        _post(
+            site, "categories/reorder", {"name": "Rent", "side": "expenses", "by": -1}, site.app()
         ).status_code
         == 404
     )
@@ -1783,6 +2143,7 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
 
     initial = client.get("/api/settings/instruments").json()
     assert initial["entries"] == []
+    assert initial["costs"] == []
     assert initial["tabs"] == ["ETFs", "Stocks", "Bonds"]
     assert initial["editable"] is True
     assert str(instruments_file) not in str(initial)
@@ -1927,8 +2288,48 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
         == 400
     )
 
-    # Without instruments_path, POST returns 404.
+    # Without instruments_path, POST returns 404 while GET still lists DB manual cost bases.
+    conn = db.connect(site.database)
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=date(2026, 8, 31),
+        holding=TypedHolding("WIDG2", Decimal(5), "USD", "Stocks"),
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        symbol="WIDG2",
+        currency="USD",
+        amount="320",
+        day=date(2025, 1, 10),
+        note="opening",
+        now=BUILT,
+    )
+    conn.close()
+
+    with_costs = client.get("/api/settings/instruments").json()["costs"]
+    assert with_costs == [
+        {
+            "owner": OWNER,
+            "account": "Typed Broker",
+            "symbol": "WIDG2",
+            "name": "",
+            "ticker": None,
+            "kind": "stock",
+            "currency": "USD",
+            "cost": "320",
+            "date": "2025-01-10",
+            "note": "opening",
+            "status": "held",
+            "quantity": "5",
+        }
+    ]
+
     no_inst = site.app()
+    assert no_inst.get("/api/settings/instruments").json()["costs"] == with_costs
     no_inst_token = no_inst.get("/api/session").json()["token"]
     assert (
         no_inst.post(

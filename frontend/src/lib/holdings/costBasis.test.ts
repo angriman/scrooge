@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, Position } from '#lib/types.js';
+import CostBasisDialog from './CostBasisDialog.svelte';
 import HoldingDetails from './HoldingDetails.svelte';
 import HoldingsList from './HoldingsList.svelte';
 import {
@@ -64,13 +65,15 @@ function makeHolding(symbol: string, fields: Partial<HeldInstrument> = {}): Held
 }
 
 describe('costBasis helpers', () => {
-	it('disables per-share mode on options and short or zero positions', () => {
+	it('disables per-share mode on options and short, zero, or unknown-quantity positions', () => {
 		expect(canUsePerShare({ type: 'etf' }, { quantity: '10' })).toBe(true);
 		expect(canUsePerShare({ type: 'option' }, { quantity: '2' })).toBe(false);
 		expect(canUsePerShare({ type: 'stock' }, { quantity: '-5' })).toBe(false);
 		expect(canUsePerShare({ type: 'stock' }, { quantity: '0' })).toBe(false);
+		expect(canUsePerShare({ type: 'stock' }, { quantity: null })).toBe(false);
 		expect(isShortPosition({ quantity: '-1' })).toBe(true);
 		expect(isShortPosition({ quantity: '1' })).toBe(false);
+		expect(isShortPosition({ quantity: null })).toBe(false);
 	});
 
 	it('parses and validates total vs per-share cost inputs', () => {
@@ -361,5 +364,68 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		expect(sidePanelSource).toContain('<Logo');
 		expect(sidePanelSource).toContain('holdingMetaTokens(holding)');
 		expect(sidePanelSource).toContain('<span aria-hidden="true">·</span>');
+	});
+
+	it('renders CostBasisDialog safely for Settings rows with null value_native and zero or null quantity', () => {
+		setLanguage('en');
+		const closedBody = render(CostBasisDialog, {
+			props: {
+				target: {
+					holding: {
+						symbol: 'SOLD',
+						name: 'Sold Equity',
+						asset: 'Stocks',
+						type: 'stock',
+						currency: 'USD'
+					},
+					position: {
+						owner: 'Lukas',
+						account: 'Broker USD',
+						quantity: '0',
+						value_native: null,
+						cost_native: '500',
+						cost_source: 'manual',
+						cost_date: '2025-06-01',
+						cost_note: 'closed lot'
+					}
+				},
+				token: 'tok',
+				people: true,
+				onclose: () => {},
+				onsaved: () => {}
+			}
+		}).body;
+		expect(closedBody).not.toContain('Current value');
+		expect(closedBody).not.toContain('Avg cost per share');
+
+		const unknownQtyBody = render(CostBasisDialog, {
+			props: {
+				target: {
+					holding: {
+						symbol: 'GONE',
+						name: '',
+						asset: 'Stocks',
+						type: 'stock',
+						currency: 'CHF'
+					},
+					position: {
+						owner: 'Lukas',
+						account: 'Typed Broker',
+						quantity: null,
+						value_native: null,
+						cost_native: '250',
+						cost_source: 'manual',
+						cost_date: null,
+						cost_note: ''
+					}
+				},
+				token: 'tok',
+				people: false,
+				onclose: () => {},
+				onsaved: () => {}
+			}
+		}).body;
+		expect(unknownQtyBody).not.toContain('Current value');
+		expect(unknownQtyBody).not.toContain('Quantity:');
 	});
 });

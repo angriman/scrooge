@@ -627,6 +627,12 @@ describe('i18n', () => {
 		setLanguage('en');
 		expect(t('settings.editGroupTitle')).toBe('Edit group');
 		expect(t('settings.editGroupAria', { name: 'Home' })).toBe('Edit group Home');
+		expect(t('settings.moveCategoryUpAria', { name: 'Rent' })).toBe('Move Rent up');
+		expect(t('settings.moveCategoryDownAria', { name: 'Rent' })).toBe('Move Rent down');
+		expect(t('settings.moveGroupUpAria', { name: 'Home' })).toBe('Move group Home up');
+		expect(t('settings.moveGroupDownAria', { name: 'Home' })).toBe('Move group Home down');
+		expect(t('settings.moveUpTitle')).toBe('Move up');
+		expect(t('settings.moveDownTitle')).toBe('Move down');
 		expect(t('settings.quickAddCategoryAria', { section: 'Home' })).toBe('Add category to Home');
 		expect(t('settings.groupNameLabel')).toBe('Group name');
 		expect(t('settings.mergeGroupSectionTitle')).toBe('Merge group into…');
@@ -635,6 +641,12 @@ describe('i18n', () => {
 		setLanguage('it');
 		expect(t('settings.editGroupTitle')).toBe('Modifica gruppo');
 		expect(t('settings.editGroupAria', { name: 'Casa' })).toBe('Modifica gruppo Casa');
+		expect(t('settings.moveCategoryUpAria', { name: 'Affitto' })).toBe('Sposta Affitto in su');
+		expect(t('settings.moveCategoryDownAria', { name: 'Affitto' })).toBe('Sposta Affitto in giù');
+		expect(t('settings.moveGroupUpAria', { name: 'Casa' })).toBe('Sposta gruppo Casa in su');
+		expect(t('settings.moveGroupDownAria', { name: 'Casa' })).toBe('Sposta gruppo Casa in giù');
+		expect(t('settings.moveUpTitle')).toBe('Sposta in su');
+		expect(t('settings.moveDownTitle')).toBe('Sposta in giù');
 		expect(t('settings.quickAddCategoryAria', { section: 'Casa' })).toBe(
 			'Aggiungi categoria in Casa'
 		);
@@ -893,6 +905,29 @@ describe('i18n', () => {
 		expect(t('monthSection.nextYear')).toBe('Anno successivo');
 		expect(t('monthSection.selectYear')).toBe('Seleziona anno');
 		expect(t('monthSection.monthsGridAria', { year: 2026 })).toBe('Mesi del 2026');
+
+		setLanguage('en');
+	});
+
+	test('localizes inline typed cost basis and Settings Manual cost bases copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('typed.costBasisToggle')).toBe('Cost basis');
+		expect(t('typed.optional')).toBe('Optional');
+		expect(t('typed.costBasisAdded')).toBe('Added');
+		expect(t('settings.manualCostsTitle')).toBe('Manual cost bases');
+		expect(t('settings.manualCostsStatusClosed')).toBe('Closed');
+		expect(t('settings.manualCostsStatusHidden')).toBe('Hidden (options)');
+		expect(t('settings.manualCostsClearButton')).toBe('Clear');
+
+		setLanguage('it');
+		expect(t('typed.costBasisToggle')).toBe('Costo di carico');
+		expect(t('typed.optional')).toBe('Facoltativo');
+		expect(t('typed.costBasisAdded')).toBe('Inserito');
+		expect(t('typed.costBasisPerShareLabel')).toBe('Prezzo medio per quota');
+		expect(t('settings.manualCostsTitle')).toBe('Costi di carico manuali');
+		expect(t('settings.manualCostsStatusClosed')).toBe('Chiusa');
+		expect(t('settings.manualCostsStatusHidden')).toBe('Nascosta (opzioni)');
+		expect(t('settings.manualCostsClearButton')).toBe('Rimuovi');
 
 		setLanguage('en');
 	});

@@ -1,16 +1,19 @@
 <!--
 @component
-One more category, for a row that fits none: an expense under one of the groups there are or
-in a group of its own, income, or a move between accounts. Every import from now on has it.
+One more category, for a row that fits none: an expense under an existing group, a brand-new named
+group, or a group of its own; income; or a move between accounts. Every import from now on has it.
 -->
 <script lang="ts">
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { NEW_GROUP_OPTION, OWN_GROUP_OPTION } from '#lib/settings/categories.js';
 	import type { ListedCategory } from '#lib/types.js';
+	import Button from '#lib/ui/Button.svelte';
+	import { controlClass } from '#lib/ui/field.js';
 
 	interface Props {
 		/** The top-level expense categories it can go under. */
 		under: string[];
-		onadd: (name: string, side: string, group: string) => Promise<string | null>;
+		onadd: (name: string, side: string, group: string, newGroup?: string) => Promise<string | null>;
 		/** What opens the form. */
 		summary?: string;
 	}
@@ -19,20 +22,32 @@ in a group of its own, income, or a move between accounts. Every import from now
 
 	let name = $state('');
 	let side = $state<ListedCategory['side']>('expenses');
-	let group = $state('');
+	let group = $state(OWN_GROUP_OPTION);
+	let newGroup = $state('');
 	let adding = $state(false);
 	let problem = $state<string | null>(null);
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
+		if (adding) return;
+		const isNewGroup = side === 'expenses' && group === NEW_GROUP_OPTION;
+		const chosenGroup =
+			side !== 'expenses' || group === OWN_GROUP_OPTION || isNewGroup ? '' : group;
 		adding = true;
-		problem = await onadd(name, side, side === 'expenses' ? group : '');
-		adding = false;
-		if (!problem) name = '';
+		problem = null;
+		try {
+			problem = await onadd(name, side, chosenGroup, isNewGroup ? newGroup.trim() : undefined);
+			if (!problem) {
+				name = '';
+				if (isNewGroup) {
+					group = OWN_GROUP_OPTION;
+					newGroup = '';
+				}
+			}
+		} finally {
+			adding = false;
+		}
 	}
-
-	const field =
-		'h-11 rounded-control border border-line bg-raised px-2 text-small text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8';
 </script>
 
 <details class="group rounded-panel border border-line bg-panel p-4 sm:p-5">
@@ -42,36 +57,50 @@ in a group of its own, income, or a move between accounts. Every import from now
 		{summary}
 	</summary>
 	<form onsubmit={submit} class="mt-3 flex flex-wrap items-end gap-3">
-		<label class="flex flex-col gap-1 text-caption text-ink-secondary">
+		<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
 			{t('import.categoryNameLabel')}
-			<input bind:value={name} required maxlength="60" class="{field} w-56" />
+			<input
+				bind:value={name}
+				required
+				maxlength="60"
+				class={controlClass({ className: 'w-full sm:w-56' })}
+			/>
 		</label>
-		<label class="flex flex-col gap-1 text-caption text-ink-secondary">
+		<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
 			{t('import.categoryTypeLabel')}
-			<select bind:value={side} class={field}>
+			<select bind:value={side} class={controlClass({ className: 'w-full sm:w-auto' })}>
 				<option value="expenses">{t('settings.sideExpenses')}</option>
 				<option value="income">{t('settings.sideIncome')}</option>
 				<option value="transfer">{t('settings.sideTransfer')}</option>
 			</select>
 		</label>
 		{#if side === 'expenses'}
-			<label class="flex flex-col gap-1 text-caption text-ink-secondary">
+			<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
 				{t('import.categoryGroupLabel')}
-				<select bind:value={group} class={field}>
-					<option value="">{t('import.ownGroupOption')}</option>
+				<select bind:value={group} class={controlClass({ className: 'w-full sm:w-auto' })}>
+					<option value={OWN_GROUP_OPTION}>{t('import.ownGroupOption')}</option>
 					{#each under as each (each)}
 						<option value={each}>{each}</option>
 					{/each}
+					<option value={NEW_GROUP_OPTION}>{t('settings.newGroupOption')}</option>
 				</select>
 			</label>
+			{#if group === NEW_GROUP_OPTION}
+				<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
+					{t('settings.newGroupNameLabel')}
+					<input
+						bind:value={newGroup}
+						required
+						maxlength="60"
+						placeholder={t('settings.newGroupPlaceholder')}
+						class={controlClass({ className: 'w-full sm:w-48' })}
+					/>
+				</label>
+			{/if}
 		{/if}
-		<button
-			type="submit"
-			disabled={adding}
-			class="h-11 rounded-control border border-line px-3 text-small text-ink hover:border-line-strong disabled:opacity-60 sm:h-8"
-		>
+		<Button type="submit" variant="secondary" aria-busy={adding || undefined}>
 			{t(adding ? 'import.adding' : 'import.addCategoryButton')}
-		</button>
+		</Button>
 		{#if problem}<p class="w-full text-small text-loss" role="alert">{problem}</p>{/if}
 	</form>
 </details>

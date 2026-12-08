@@ -6,10 +6,18 @@ it held. Used both scoped to one account inside the side panel and unscoped in a
 brand-new or unlisted accounts.
 -->
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { tick } from 'svelte';
 	import { errorMessage, send } from '#lib/api.js';
+	import {
+		canUsePerShare,
+		impliedCostPreview,
+		type CostBasisMode
+	} from '#lib/holdings/costBasis.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
 	import {
 		NEW_ACCOUNT_OPTION,
@@ -20,6 +28,7 @@ brand-new or unlisted accounts.
 		resolveCurrencySelection,
 		resolveCurrencyValue,
 		resolveCustomCurrencyValue,
+		resolveInlineCostPayload,
 		uniqueCurrencies,
 		uniqueValues
 	} from './typed.js';
@@ -42,6 +51,8 @@ brand-new or unlisted accounts.
 		fixedAccounts?: string[];
 		/** Whether positions may be typed (false for pension certificates). */
 		allowPosition?: boolean;
+		/** Initial entry type when `allowPosition` is true (defaults to `'balance'`). */
+		initialWhat?: 'balance' | 'position';
 		/** Currency code pre-filled before the user edits it. */
 		defaultCurrency?: string;
 		/** Whether to offer the Remove typed button (false when a list already has remove buttons). */
@@ -61,12 +72,15 @@ brand-new or unlisted accounts.
 		fixedOwner,
 		fixedAccounts,
 		allowPosition = true,
+		initialWhat = 'balance',
 		defaultCurrency = '',
 		showRemove = true,
 		onbusy
 	}: Props = $props();
 
-	let chosenWhat = $state<'balance' | 'position'>('balance');
+	const uid = $props.id();
+
+	let chosenWhat = $state<'balance' | 'position' | null>(null);
 	let whose = $state('');
 	let chosenAccount = $state('');
 	let newAccount = $state('');
@@ -76,6 +90,11 @@ brand-new or unlisted accounts.
 	let customCurrency = $state<string | null>(null);
 	let symbol = $state('');
 	let tab = $state('');
+	let costOpen = $state(false);
+	let costMode = $state<CostBasisMode>('total');
+	let costAmount = $state('');
+	let costDate = $state('');
+	let costNote = $state('');
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let done = $state<string | null>(null);
@@ -87,7 +106,7 @@ brand-new or unlisted accounts.
 	const fixedAccountChoices = $derived(fixedAccounts ? uniqueValues(fixedAccounts) : []);
 	const currencyChoices = $derived(uniqueCurrencies(currencies));
 
-	const what = $derived(allowPosition ? chosenWhat : 'balance');
+	const what = $derived(allowPosition ? (chosenWhat ?? initialWhat) : 'balance');
 	const person = $derived(
 		fixedOwner || whose || (owner && owners.includes(owner) ? owner : owners[0]) || ''
 	);
@@ -123,6 +142,53 @@ brand-new or unlisted accounts.
 		!normalizeCurrency(defaultCurrency) || currencySelection === ''
 	);
 
+	const positionHolding = $derived({ type: tab === 'ETFs' ? 'etf' : 'stock' });
+	const positionLike = $derived({ quantity: figure.trim() || '0' });
+	const allowPerShare = $derived(canUsePerShare(positionHolding, positionLike));
+	const hasNonPositiveQuantity = $derived.by(() => {
+		const trimmed = figure.trim();
+		if (!trimmed) return false;
+		const parsed = Number(trimmed);
+		return Number.isFinite(parsed) && parsed <= 0;
+	});
+	const showPerShareToggle = $derived(!hasNonPositiveQuantity);
+	const effectiveCostMode = $derived<CostBasisMode>(allowPerShare ? costMode : 'total');
+	const costPreview = $derived(
+		currency
+			? impliedCostPreview(costAmount, effectiveCostMode, positionHolding, positionLike)
+			: null
+	);
+	const costModeOptions = $derived([
+		{ value: 'total' as const, label: t('holdings.costBasisModeTotal') },
+		{ value: 'per_share' as const, label: t('holdings.costBasisModePerShare') }
+	]);
+	const costAmountLabel = $derived.by(() => {
+		const perShare = showPerShareToggle && costMode === 'per_share';
+		if (currency) {
+			return t(perShare ? 'holdings.costBasisPerShareLabel' : 'holdings.costBasisAmountLabel', {
+				currency
+			});
+		}
+		return t(perShare ? 'typed.costBasisPerShareLabel' : 'typed.costBasisTotalLabel');
+	});
+
+	function resetCostFields() {
+		costOpen = false;
+		costMode = 'total';
+		costAmount = '';
+		costDate = '';
+		costNote = '';
+	}
+
+	function handleWhatChange(event: Event) {
+		const value = (event.currentTarget as HTMLSelectElement).value;
+		chosenWhat = value === 'position' ? 'position' : 'balance';
+		problem = null;
+		if (chosenWhat === 'balance') {
+			resetCostFields();
+		}
+	}
+
 	function handleAccountChange(event: Event) {
 		const value = (event.currentTarget as HTMLSelectElement).value;
 		chosenAccount = value;
@@ -150,6 +216,17 @@ brand-new or unlisted accounts.
 		if (!remove && (!figure.trim() || !submittedCurrency)) return;
 		if (remove && (!submittedDay || (what === 'position' && !symbol.trim()))) return;
 
+		const { payload: costPayload, errorKey: costError } = resolveInlineCostPayload(
+			what,
+			remove,
+			{ amount: costAmount, mode: costMode, date: costDate, note: costNote },
+			{ quantity: figure, currency: submittedCurrency, tab }
+		);
+		if (costError) {
+			problem = t(costError);
+			return;
+		}
+
 		busy = true;
 		onbusy?.(true);
 		problem = null;
@@ -163,7 +240,8 @@ brand-new or unlisted accounts.
 			symbol,
 			currency: submittedCurrency,
 			...(what === 'balance' ? { amount: figure } : { quantity: figure }),
-			...(tab ? { tab } : {})
+			...(tab ? { tab } : {}),
+			...(costPayload ?? {})
 		};
 		const answer = await send<{ symbol: string | null }>('/api/accounts/typed', body, token);
 		busy = false;
@@ -176,6 +254,7 @@ brand-new or unlisted accounts.
 			? t('typed.removed', { account: submittedAccount, day: submittedDay })
 			: t('typed.kept', { account: submittedAccount, day: submittedDay });
 		figure = '';
+		resetCostFields();
 		await ondone();
 		await tick();
 		if (!fixedAccountChoices.length) {
@@ -207,6 +286,10 @@ brand-new or unlisted accounts.
 	const numericField = controlClass({
 		className: 'w-full border-line-strong/50 bg-panel tabular-nums motion-reduce:transition-none'
 	});
+	const costAmountField = controlClass({
+		className:
+			'w-full border-line-strong/50 bg-panel pr-14 tabular-nums motion-reduce:transition-none'
+	});
 	const uppercaseField = controlClass({
 		className: 'w-full border-line-strong/50 bg-panel uppercase motion-reduce:transition-none'
 	});
@@ -217,7 +300,7 @@ brand-new or unlisted accounts.
 	{#if allowPosition}
 		<label class={label}>
 			{t('typed.whatLabel')}
-			<select bind:value={chosenWhat} class={field}>
+			<select value={what} onchange={handleWhatChange} class={field}>
 				<option value="balance">{t('typed.balance')}</option>
 				<option value="position">{t('typed.position')}</option>
 			</select>
@@ -359,6 +442,118 @@ brand-new or unlisted accounts.
 				<option value="ETFs">{t('asset.ETFs')}</option>
 			</select>
 		</label>
+		<div class="col-span-full border-t border-line/70 pt-2">
+			<button
+				type="button"
+				aria-expanded={costOpen}
+				aria-controls="typed-cost-{uid}"
+				onclick={() => {
+					costOpen = !costOpen;
+					problem = null;
+				}}
+				class="inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-small font-medium text-ink-secondary transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:min-h-8"
+			>
+				<span class="flex items-center gap-1.5">
+					<ChevronDown
+						class={cn(
+							'size-3.5 shrink-0 text-ink-muted transition-transform motion-reduce:transition-none',
+							costOpen && 'rotate-180'
+						)}
+						aria-hidden="true"
+					/>
+					<span>{t('typed.costBasisToggle')}</span>
+				</span>
+				<span class="text-caption font-normal text-ink-muted">
+					{t(costAmount.trim() ? 'typed.costBasisAdded' : 'typed.optional')}
+				</span>
+			</button>
+			{#if costOpen}
+				<div id="typed-cost-{uid}" class="mt-2 flex flex-col gap-2.5">
+					{#if showPerShareToggle}
+						<div>
+							<Segmented
+								label={t('holdings.costBasisModeAria')}
+								value={costMode}
+								options={costModeOptions}
+								onchange={(chosen) => {
+									costMode = chosen;
+									problem = null;
+								}}
+							/>
+						</div>
+					{/if}
+
+					<label class={label}>
+						<span>{costAmountLabel}</span>
+						<div class="relative flex items-center">
+							<input
+								type="text"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={costAmount}
+								disabled={busy}
+								placeholder="0.00"
+								oninput={() => (problem = null)}
+								class={currency ? costAmountField : numericField}
+							/>
+							{#if currency}
+								<span
+									class="pointer-events-none absolute right-3 text-small text-ink-muted"
+									aria-hidden="true"
+								>
+									{currency}
+								</span>
+							{/if}
+						</div>
+						{#if costPreview}
+							<p class="text-caption text-ink-muted tabular-nums">
+								{t(
+									costPreview.kind === 'total'
+										? 'holdings.costBasisImpliedTotal'
+										: 'holdings.costBasisImpliedPerShare',
+									{ amount: costPreview.amount, currency }
+								)}
+							</p>
+						{/if}
+					</label>
+
+					<div class="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-2">
+						<label class="{label} order-1">
+							<span>{t('holdings.costBasisDateLabel')}</span>
+							<input
+								type="date"
+								bind:value={costDate}
+								max={today}
+								disabled={busy}
+								aria-describedby="typed-cost-date-hint-{uid}"
+								oninput={() => (problem = null)}
+								class={numericField}
+							/>
+						</label>
+
+						<p
+							id="typed-cost-date-hint-{uid}"
+							class="order-2 text-caption text-ink-muted sm:order-3 sm:col-span-2"
+						>
+							{t('holdings.costBasisDateHint')}
+						</p>
+
+						<label class="{label} order-3 sm:order-2">
+							<span>{t('holdings.costBasisNoteLabel')}</span>
+							<input
+								type="text"
+								maxlength={500}
+								bind:value={costNote}
+								disabled={busy}
+								placeholder={t('holdings.costBasisNotePlaceholder')}
+								oninput={() => (problem = null)}
+								class={field}
+							/>
+						</label>
+					</div>
+				</div>
+			{/if}
+		</div>
 	{/if}
 	<div class="col-span-full flex flex-wrap gap-2 pt-0.5">
 		<Button

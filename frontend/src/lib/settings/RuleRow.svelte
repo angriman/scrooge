@@ -12,6 +12,7 @@ page-level dialogs.
 	import Search from '@lucide/svelte/icons/search';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { kindName } from '#lib/transactions/filter.js';
 	import type { Rule } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -81,33 +82,50 @@ page-level dialogs.
 		<span class="text-ink-muted" aria-hidden="true">→</span>
 		<span class="text-ink">{rule.category}</span>
 	</p>
-	<p class="flex flex-wrap items-baseline gap-x-1 text-caption text-ink-muted">
-		<span>
-			{directionName(rule.direction)}{rule.account
-				? ` ${t('settings.accountOnly', { account: rule.account })}`
-				: ''} ·
+	<div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-ink-muted">
+		<span class="inline-flex flex-wrap items-baseline gap-x-1">
+			<span>{directionName(rule.direction)} ·</span>
+			{#if canPreviewMatches}
+				<button
+					bind:this={matchBtn}
+					type="button"
+					aria-haspopup="dialog"
+					aria-label={t('settings.showMatchesAria', {
+						match: rule.match,
+						matches: matchesLabel
+					})}
+					title={t('settings.showMatchesTitle')}
+					class="-my-2 inline-flex min-h-11 cursor-pointer items-center rounded-mark text-left text-ink-secondary underline decoration-line-strong underline-offset-2 transition-colors motion-reduce:transition-none hover:text-brand hover:decoration-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
+					onclick={() => ontry(matchBtn)}
+				>
+					{matchesLabel}
+				</button>
+			{:else}
+				<span class={rule.matches === null ? 'text-caution' : ''}>
+					{matchesLabel}
+				</span>
+			{/if}
 		</span>
-		{#if canPreviewMatches}
-			<button
-				bind:this={matchBtn}
-				type="button"
-				aria-haspopup="dialog"
-				aria-label={t('settings.showMatchesAria', {
-					match: rule.match,
-					matches: matchesLabel
-				})}
-				title={t('settings.showMatchesTitle')}
-				class="-my-2 inline-flex min-h-11 cursor-pointer items-center rounded-mark text-left text-ink-secondary underline decoration-line-strong underline-offset-2 transition-colors motion-reduce:transition-none hover:text-brand hover:decoration-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0"
-				onclick={() => ontry(matchBtn)}
+		{#if rule.account}
+			<span
+				class="inline-flex max-w-44 items-center rounded-control border border-line bg-sunken px-1.5 py-0.5 text-caption text-ink-secondary"
+				title={rule.account}
 			>
-				{matchesLabel}
-			</button>
-		{:else}
-			<span class={rule.matches === null ? 'text-caution' : ''}>
-				{matchesLabel}
+				<span class="sr-only">{t('settings.ruleAccountChipSr')} </span>
+				<span class="truncate">{rule.account}</span>
 			</span>
 		{/if}
-	</p>
+		{#if rule.kind}
+			{@const kindLabel = kindName(rule.kind)}
+			<span
+				class="inline-flex max-w-44 items-center rounded-control border border-line bg-sunken px-1.5 py-0.5 text-caption text-ink-secondary"
+				title={kindLabel}
+			>
+				<span class="sr-only">{t('settings.ruleKindChipSr')} </span>
+				<span class="truncate">{kindLabel}</span>
+			</span>
+		{/if}
+	</div>
 	{#if editable && rule.fixed}
 		<p class="text-caption text-caution">
 			{t('settings.changeInFile', { file: rule.fixed })}

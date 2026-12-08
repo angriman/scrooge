@@ -57,10 +57,20 @@ LONGEST = classification.LONGEST  # characters of a pattern tried or saved here
 BUDGET = 2.0  # seconds a pattern is tried for, newest rows first
 COUNTING = 5.0  # seconds the rules of the page are counted for, in their order
 DIRECTIONS = ("", "in", "out")
+# Kinds a rule edited through settings may assign: the same flow and transfer kinds that
+# `store.rule_rows` and `store.CHANGEABLE` can re-apply and revert cleanly.
+RULE_KINDS: tuple[Kind, ...] = (Kind.EXPENSE, Kind.INCOME, Kind.TRANSFER)
 
 
 class SettingsError(Exception):
     """What was asked cannot be done; the message says why, as a sentence for the page."""
+
+
+class KeepType:
+    """Sentinel meaning keep an existing rule field unchanged when editing."""
+
+
+KEEP = KeepType()
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +96,7 @@ class ListedRule:
     version: str  # what a change of it sends back (`rulesfile.Entry.version`)
     fixed: str  # why it cannot be changed here at all; "" when it can
     counted: bool = True
+    kind: Kind | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +240,42 @@ def _direction(direction: str) -> str:
     return direction
 
 
+def _account(raw: str) -> str:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        msg = "account name must be single-line text"
+        raise SettingsError(msg)
+    return raw.strip()
+
+
+def _kind(raw: Kind | str | None) -> Kind | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, Kind):
+        parsed: Kind | None = raw
+    else:
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        try:
+            parsed = Kind(cleaned)
+        except ValueError:
+            parsed = None
+    if parsed not in RULE_KINDS:
+        allowed = ", ".join(kind.value for kind in RULE_KINDS)
+        msg = f"kind must be one of {allowed}, not {raw!r}"
+        raise SettingsError(msg)
+    return parsed
+
+
+def _listed_kind(raw: str) -> Kind | None:
+    if not raw:
+        return None
+    try:
+        return Kind(raw)
+    except ValueError:
+        return None
+
+
 def rules(
     conn: sqlite3.Connection,
     files: Sequence[RulesFile],
@@ -275,6 +322,7 @@ def rules(
             entry.version,
             entry.refusal(editing=False),
             n in counts,
+            kind=_listed_kind(entry.kind),
         )
         for n, (file, position, entry) in enumerate(found)
     ]
@@ -306,12 +354,13 @@ def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
     rows it decided are those counted (`Tried.tried`)."""
     _compiled(match)
     _direction(direction)
+    cleaned_account = _account(account)
     rows = query.run(conn, query.Filter(owner=owner)).rows[::-1]
     order: dict[patterns.Text, int] = {}  # each text once, in the order of its newest row
     for row in rows:
         order.setdefault(_text(row), len(order))
     batches, _ = patterns.bounded(
-        patterns.matching, (match, direction, list(order), account), budget
+        patterns.matching, (match, direction, list(order), cleaned_account), budget
     )
     decided = max((upto for upto, _ in batches), default=0)
     matched = {n for _, found in batches for n in found}
@@ -414,11 +463,12 @@ class _ReapplyEnv:
 
 @dataclass(frozen=True, slots=True)
 class _OwnerState:
-    """Compiled post-change rules and candidate rows for one owner."""
+    """Compiled pre- and post-change rules and candidate rows for one owner."""
 
     owner: str
     paths: tuple[Path, ...]
     others: classification.Patterns
+    before_rules: tuple[_TaggedRule, ...]
     after_rules: tuple[_TaggedRule, ...]
     rows: list[store.RuleRow]
 
@@ -526,17 +576,55 @@ def _counterparty_owner_name(
     )
 
 
+def _reset_kind(rule: classification.Rule | None, row: store.RuleRow) -> bool:
+    return rule is not None and rule.kind is not None and row.kind == rule.kind.value
+
+
+def _winner_resets_kind(rules: Sequence[_TaggedRule], row: store.RuleRow, txn: Transaction) -> bool:
+    winner = _winner(rules, txn)
+    return winner is not None and _reset_kind(winner.rule, row)
+
+
+def _before_reset_kind(state: _OwnerState, row: store.RuleRow, txn: Transaction) -> bool:
+    return _winner_resets_kind(state.before_rules, row, txn)
+
+
+def _snapshot_entries(paths: Iterable[Path]) -> dict[Path, tuple[rulesfile.Entry, ...]]:
+    return {path.resolve(): _safe_file_entries(path) for path in paths}
+
+
+def _tagged_before_rules(
+    paths: Sequence[Path],
+    before_entries: Mapping[Path, tuple[rulesfile.Entry, ...]],
+    others: classification.Patterns,
+    transfers: Collection[str],
+) -> tuple[_TaggedRule, ...]:
+    tagged: list[_TaggedRule] = []
+    for path in paths:
+        resolved = path.resolve()
+        entries = (
+            before_entries[resolved] if resolved in before_entries else _safe_file_entries(path)
+        )
+        for pos, entry in enumerate(entries, start=1):
+            rule = _entry_rule(entry, others, transfers)
+            if rule is not None:
+                tagged.append(_TaggedRule(resolved, pos, rule))
+    return tuple(tagged)
+
+
 def _target_kind(
     row: store.RuleRow,
     category_key: str,
     explicit_kind: Kind | None,
     transfers: Collection[str],
+    *,
+    reset_kind: bool = False,
 ) -> str:
-    if explicit_kind is not None:
+    if explicit_kind is not None and explicit_kind in RULE_KINDS:
         return explicit_kind.value
     if category_key in transfers:
         return Kind.TRANSFER.value
-    if row.kind == Kind.TRANSFER.value:
+    if row.kind == Kind.TRANSFER.value or reset_kind:
         return Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value
     return row.kind
 
@@ -559,20 +647,23 @@ def _update_row(  # noqa: PLR0913  # row context plus target category and kind
     category_key: str | None,
     explicit_kind: Kind | None = None,
     from_transfer: bool = False,
+    reset_kind: bool = False,
 ) -> int:
     """Apply a target category (or clear to None) to `row`; returns 1 if stored fields changed."""
     if category_key is None:
         new_category_id: int | None = None
         new_kind = (
             (Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value)
-            if (from_transfer and row.kind == Kind.TRANSFER.value)
+            if ((from_transfer and row.kind == Kind.TRANSFER.value) or reset_kind)
             else row.kind
         )
     else:
         new_category_id = store.category_id_for(
             env.leaves, category_key, from_nano(row.amount_nano)
         )
-        new_kind = _target_kind(row, category_key, explicit_kind, env.transfers)
+        new_kind = _target_kind(
+            row, category_key, explicit_kind, env.transfers, reset_kind=reset_kind
+        )
 
     if new_kind not in _FLOW_KINDS:
         new_cp: int | None = None
@@ -615,11 +706,12 @@ def _make_reapply_env(reapply: RuleContext, extras: Sequence[categories.Extra]) 
     )
 
 
-def _reapply_for_owners(
+def _reapply_for_owners(  # noqa: PLR0913  # context, extras, paths, pre-change entries, owner filter, evaluator
     reapply: RuleContext,
     extras: Sequence[categories.Extra],
     touched_paths: Sequence[Path],
     *,
+    before_entries: Mapping[Path, tuple[rulesfile.Entry, ...]],
     owner_filter: str | None,
     evaluate: Callable[[_OwnerState, _ReapplyEnv], int],
 ) -> int:
@@ -637,8 +729,11 @@ def _reapply_for_owners(
         if not any(path.resolve() in relevant for path in paths):
             continue
         others = _others_for(owner, reapply.people)
+        before_rules = _tagged_before_rules(paths, before_entries, others, env.transfers)
         after_rules = _tagged_rules(paths, others, env.known, env.transfers)
-        updated += evaluate(_OwnerState(owner, paths, others, after_rules, owner_rows), env)
+        updated += evaluate(
+            _OwnerState(owner, paths, others, before_rules, after_rules, owner_rows), env
+        )
     return updated
 
 
@@ -658,7 +753,12 @@ def _apply_added(
         winner = _winner(state.after_rules, txn)
         if winner is not None and (winner.file, winner.position) == (target_resolved, added_pos):
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_before_reset_kind(state, row, txn),
             )
     return updated
 
@@ -670,12 +770,18 @@ def _apply_edit_fallback(
     winner: _TaggedRule | None,
     old_rule: classification.Rule,
 ) -> int:
+    reset_kind = _reset_kind(old_rule, row)
     if winner is not None:
         return _update_row(
-            env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            env,
+            row,
+            txn,
+            category_key=winner.rule.category,
+            explicit_kind=winner.rule.kind,
+            reset_kind=reset_kind,
         )
     if env.unmatched:
-        return _update_row(env, row, txn, category_key=env.unmatched)
+        return _update_row(env, row, txn, category_key=env.unmatched, reset_kind=reset_kind)
     if not row.committed:
         return _update_row(
             env,
@@ -683,6 +789,7 @@ def _apply_edit_fallback(
             txn,
             category_key=None,
             from_transfer=old_rule.category in env.transfers,
+            reset_kind=reset_kind,
         )
     return 0
 
@@ -709,8 +816,16 @@ def _apply_edited(  # noqa: PLR0913  # owner state, env, edited rule position, o
             continue
         winner = _winner(state.after_rules, txn)
         if winner is not None and (winner.file, winner.position) == (seen_resolved, position):
+            reset_kind = (matched_old and _reset_kind(old_rule, row)) or _before_reset_kind(
+                state, row, txn
+            )
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=reset_kind,
             )
         elif matched_old and old_rule is not None:
             updated += _apply_edit_fallback(env, row, txn, winner, old_rule)
@@ -731,7 +846,12 @@ def _apply_removed(state: _OwnerState, env: _ReapplyEnv, removed_entry: rulesfil
         winner = _winner(state.after_rules, txn)
         if winner is not None:
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_reset_kind(removed_rule, row),
             )
     return updated
 
@@ -759,7 +879,12 @@ def _apply_reevaluated(
         winner = _winner(state.after_rules, txn)
         if winner is not None:
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_before_reset_kind(state, row, txn),
             )
     return updated
 
@@ -790,7 +915,7 @@ def _commit_rule_change(
     categories_file: Path | None,
     extras: Sequence[categories.Extra],
     reapply: RuleContext | None,
-    apply_rows: Callable[[RuleContext], int],
+    apply_rows: Callable[[RuleContext, Mapping[Path, tuple[rulesfile.Entry, ...]]], int],
 ) -> int | None:
     known = categories.names(extras)
     paths = [path for path, _ in writes]
@@ -800,8 +925,9 @@ def _commit_rule_change(
         return None
 
     def act() -> int:
+        before_entries = _snapshot_entries(paths)
         _write_and_validate(writes, known)
-        return apply_rows(reapply)
+        return apply_rows(reapply, before_entries)
 
     return _with_copy_files(
         reapply.conn,
@@ -844,6 +970,8 @@ class NewRule:
     category: str
     direction: str = ""
     first: bool = False
+    account: str = ""
+    kind: Kind | str | None = None
 
 
 @overload
@@ -870,6 +998,8 @@ def add_rule(
     With `reapply`, updates matching non-manual transactions atomically and returns the count."""
     _compiled(rule.match)
     _direction(rule.direction)
+    account = _account(rule.account)
+    kind = _kind(rule.kind)
     with yamlfiles.LOCK:
         extras = _extras(categories_file)
         known = categories.names(extras)
@@ -878,7 +1008,13 @@ def add_rule(
             msg = f"there is no category {rule.category!r}"
             raise SettingsError(msg)
         written = categories.Labels.of(extras).written(cat_key)
-        block = rulesfile.formatted_rule(rule.match, written, direction=rule.direction)
+        block = rulesfile.formatted_rule(
+            rule.match,
+            written,
+            kind="" if kind is None else kind.value,
+            account=account,
+            direction=rule.direction,
+        )
         try:
             text, before_entries = rulesfile.read(target)
             updated = rulesfile.inserted(text, target, block, first=rule.first)
@@ -891,10 +1027,11 @@ def add_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [target],
+                before_entries=before,
                 owner_filter=_file_owner(target, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_added(state, env, target_resolved, added_pos),
             ),
@@ -909,6 +1046,8 @@ def edit_rule(
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: None = None,
 ) -> None: ...
 
@@ -921,6 +1060,8 @@ def edit_rule(
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: RuleContext,
 ) -> int: ...
 
@@ -932,12 +1073,18 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: RuleContext | None = None,
 ) -> int | None:
-    """Give the rule `seen` another pattern, category or direction ("" for both).
-    With `reapply`, updates affected non-manual transactions atomically and returns the count."""
+    """Give the rule `seen` another pattern, category, direction ("" for both), account scope, or
+    kind override. Omitting `account` or `kind` keeps the existing YAML value; passing `""` or
+    `None` clears it. With `reapply`, updates affected non-manual transactions atomically and
+    returns the count."""
     _compiled(match)
     _direction(direction)
+    cleaned_account = None if isinstance(account, KeepType) else _account(account)
+    cleaned_kind: Kind | KeepType | None = KEEP if isinstance(kind, KeepType) else _kind(kind)
     with yamlfiles.LOCK:
         extras = _extras(categories_file)
         cat_key = categories.key(category)
@@ -946,6 +1093,10 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
             raise SettingsError(msg)
         written = categories.Labels.of(extras).written(cat_key)
         changes = {"match": match, "category": written, "direction": direction}
+        if cleaned_account is not None:
+            changes["account"] = cleaned_account
+        if not isinstance(cleaned_kind, KeepType):
+            changes["kind"] = "" if cleaned_kind is None else cleaned_kind.value
         text, _, entry = _find_editable(seen, editing=True)
         updated = rulesfile.rewritten(text, entry, changes)
         seen_resolved = seen.file.resolve()
@@ -954,10 +1105,11 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_edited(
                     state, env, seen_resolved, seen.position, entry
@@ -988,10 +1140,11 @@ def remove_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_removed(state, env, entry),
             ),
@@ -1050,10 +1203,11 @@ def move_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_reevaluated(
                     state, env, seen_resolved, {seen.position, other_pos}
@@ -1124,10 +1278,11 @@ def move_rule_to(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file, target],
+                before_entries=before,
                 owner_filter=None,
                 evaluate=lambda state, env: _apply_moved_file(state, env, moved),
             ),
@@ -1497,13 +1652,19 @@ def _apply_target_row(  # noqa: PLR0913  # context, env, target row, category, a
     category_key: str,
     covers: bool,
     explicit_kind: Kind | None = None,
+    reset_kind: bool = False,
 ) -> int:
     if not covers:
         _set_manual_override(ctx.conn, env, target, category_key, ctx.now)
         return 1
     removed_override = store.delete_override(ctx.conn, target.id)
     updated = _update_row(
-        env, target, target_txn, category_key=category_key, explicit_kind=explicit_kind
+        env,
+        target,
+        target_txn,
+        category_key=category_key,
+        explicit_kind=explicit_kind,
+        reset_kind=reset_kind,
     )
     return 1 if (updated or removed_override) else 0
 
@@ -1562,6 +1723,10 @@ def _apply_update_mode(
         seen_resolved = seen.file.resolve()
 
         def act() -> int:
+            before_entries = _snapshot_entries([seen.file])
+            before_rules = _tagged_before_rules(
+                _owner_rule_paths(ctx.shared, change.owner), before_entries, others, transfers
+            )
             _write_and_validate([(seen.file, updated_text)], known)
             env = _make_reapply_env(ctx, extras)
             changed = _apply_target_row(
@@ -1572,12 +1737,14 @@ def _apply_update_mode(
                 category_key=cat_key,
                 covers=covers,
                 explicit_kind=edited_rule.kind if edited_rule is not None else None,
+                reset_kind=_winner_resets_kind(before_rules, target, target_txn),
             )
             if change.apply_matching:
                 changed += _reapply_for_owners(
                     ctx,
                     extras,
                     [seen.file],
+                    before_entries=before_entries,
                     owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                     evaluate=lambda state, env_: _apply_edited(
                         state, env_, seen_resolved, seen.position, entry, skip_ids={target.id}
@@ -1635,16 +1802,27 @@ def _apply_add_mode(ctx: RuleContext, change: CategoryChange, categories_file: P
         target_resolved = target_path.resolve()
 
         def act() -> int:
+            before_entries = _snapshot_entries([target_path])
+            before_rules = _tagged_before_rules(
+                _owner_rule_paths(ctx.shared, change.owner), before_entries, others, transfers
+            )
             _write_and_validate([(target_path, updated_text)], known)
             env = _make_reapply_env(ctx, extras)
             changed = _apply_target_row(
-                ctx, env, target, target_txn, category_key=cat_key, covers=covers
+                ctx,
+                env,
+                target,
+                target_txn,
+                category_key=cat_key,
+                covers=covers,
+                reset_kind=_winner_resets_kind(before_rules, target, target_txn),
             )
             if change.apply_matching:
                 changed += _reapply_for_owners(
                     ctx,
                     extras,
                     [target_path],
+                    before_entries=before_entries,
                     owner_filter=_file_owner(target_path, ctx.shared, ctx.people),
                     evaluate=lambda state, env_: _apply_added(
                         state, env_, target_resolved, 1, skip_ids={target.id}
@@ -2002,6 +2180,7 @@ def edit_category(  # noqa: PLR0913  # db, places, target name, optional rename/
             if target_group is not None:
                 rows = taxonomy.move(conn, current, target_group)
                 categories.move(places.categories_file, current, target_group)
+                taxonomy.sync_order(conn, categories.load(places.categories_file))
             return rows
 
         return _with_copy(conn, places, now, act)
@@ -2022,6 +2201,7 @@ def move_category(
         def act() -> int:
             rows = taxonomy.move(conn, extra.key, group)
             categories.move(places.categories_file, extra.key, group)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
             return rows
 
         return _with_copy(conn, places, now, act)
@@ -2060,7 +2240,7 @@ def _editable_group(
     label = categories.Labels.of(extras)
     group_key = categories.key(name)
     if group_key in categories.SYSTEM_GROUPS:
-        msg = f"{label(group_key)} is built in: it cannot be renamed or merged"
+        msg = f"{label(group_key)} is built in: it cannot be renamed, merged or moved"
         raise SettingsError(msg)
     if group_key not in tax.expenses:
         msg = f"there is no expense group {name!r}"
@@ -2119,7 +2299,93 @@ def merge_group(
         def act() -> int:
             moved = taxonomy.merge_group(conn, source_key, target_key)
             categories.merge_group(places.categories_file, source_key, target_key)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
             return moved
+
+        return _with_copy(conn, places, now, act)
+
+
+def reorder_group(
+    conn: sqlite3.Connection, places: Places, *, name: str, by: int, now: datetime
+) -> int:
+    """Move editable expense group `name` one place up (`by=-1`) or down (`by=1`) among editable
+    expense groups in `categories.yaml` and sync SQLite `sort_order`. Returns its category count."""
+    if isinstance(by, bool) or by not in {-1, 1}:
+        msg = "a group moves one place up or down"
+        raise SettingsError(msg)
+    with yamlfiles.LOCK:
+        group_key, _, tax, label = _editable_group(places, name)
+        editable = [g for g in tax.expenses if g not in categories.SYSTEM_GROUPS]
+        pos = editable.index(group_key)
+        if not 0 <= pos + by < len(editable):
+            where = "first" if by < 0 else "last"
+            msg = f"{label(group_key)} is already the {where} group"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            categories.reorder_group(places.categories_file, group_key, by)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
+            return len(tax.expenses[group_key])
+
+        return _with_copy(conn, places, now, act)
+
+
+def _editable_siblings(tax: categories.Taxonomy, side: str, cat_key: str, name: str) -> list[str]:
+    """Editable sibling category keys sharing `cat_key`'s group or side in display order."""
+    if side == "expenses":
+        found = next((leaves for leaves in tax.expenses.values() if cat_key in leaves), None)
+        if found is None:
+            msg = f"there is no category {name!r}"
+            raise SettingsError(msg)
+        return [leaf for leaf in found if leaf not in categories.SYSTEM]
+    if side == "income":
+        if cat_key not in tax.income:
+            msg = f"there is no category {name!r}"
+            raise SettingsError(msg)
+        return [leaf for leaf in tax.income if leaf not in categories.SYSTEM]
+    if cat_key not in tax.transfer:
+        msg = f"there is no category {name!r}"
+        raise SettingsError(msg)
+    return list(tax.transfer)
+
+
+def reorder_category(  # noqa: PLR0913  # db, places, target identity, step, and clock
+    conn: sqlite3.Connection,
+    places: Places,
+    *,
+    name: str,
+    side: str,
+    by: int,
+    now: datetime,
+) -> int:
+    """Move editable category `name` on `side` one place up (`by=-1`) or down (`by=1`) within its
+    group or side in `categories.yaml` and sync SQLite `sort_order`. Returns how many rows carry
+    it."""
+    if isinstance(by, bool) or by not in {-1, 1}:
+        msg = "a category moves one place up or down"
+        raise SettingsError(msg)
+    if side not in categories.CATEGORY_SIDES:
+        msg = "a category belongs to expenses, income or transfers"
+        raise SettingsError(msg)
+    with yamlfiles.LOCK:
+        extras = categories.load(places.categories_file)
+        tax = categories.taxonomy(extras)
+        label = categories.Labels.of(extras)
+        cat_key = categories.key(name)
+        if cat_key in categories.SYSTEM:
+            msg = f"{label(cat_key)} is built in: it cannot be renamed, moved, merged or removed"
+            raise SettingsError(msg)
+        editable = _editable_siblings(tax, side, cat_key, name)
+        pos = editable.index(cat_key)
+        if not 0 <= pos + by < len(editable):
+            where = "first" if by < 0 else "last"
+            msg = f"{label(cat_key)} is already {where}"
+            raise SettingsError(msg)
+
+        def act() -> int:
+            categories.reorder_category(places.categories_file, cat_key, side, by)
+            taxonomy.sync_order(conn, categories.load(places.categories_file))
+            return taxonomy.carried(conn, cat_key)
 
         return _with_copy(conn, places, now, act)
 

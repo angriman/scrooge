@@ -170,14 +170,38 @@ describe('Import page and component a11y, sizing, and layout polish', () => {
 		expect(resultBody).toContain('sm:min-h-9');
 	});
 
-	it('normalizes AddCategory padding/summary height and prevents date wrapping in StagedRows & Waiting', () => {
+	it('normalizes AddCategory padding/summary height, offers New group creation, and prevents date wrapping in StagedRows & Waiting', () => {
 		const addBody = render(AddCategory, {
 			props: { under: ['Living'], onadd: async () => null }
 		}).body;
 		expect(addBody).toContain('p-4 sm:p-5');
 		expect(addBody).toContain('min-h-11');
+		expect(addBody).toContain('New group…');
+		expect(addBody).toContain('Living');
+		expect(addBody).toContain('A group of its own');
+
+		const addSource = readFileSync(new URL('./AddCategory.svelte', import.meta.url), 'utf8');
+		expect(addSource).toContain('NEW_GROUP_OPTION');
+		expect(addSource).toContain('OWN_GROUP_OPTION');
+		expect(addSource).toContain("t('settings.newGroupNameLabel')");
+		expect(addSource).toContain("t('settings.newGroupPlaceholder')");
+		expect(addSource).toContain('maxlength="60"');
+		expect(addSource).toContain('sm:w-48');
+		expect(addSource).toContain('aria-busy={adding || undefined}');
+		expect(addSource).not.toMatch(/disabled=\{[^}]*adding/);
+
+		const importPageSource = readFileSync(
+			new URL('../../routes/import/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(importPageSource).toContain('new_group: newGroup');
 
 		setLanguage('it');
+		const addBodyIt = render(AddCategory, {
+			props: { under: ['Casa'], onadd: async () => null }
+		}).body;
+		expect(addBodyIt).toContain('Nuovo gruppo…');
+		expect(addBodyIt).toContain('Gruppo principale a sé');
 		const row: StagedRow = {
 			id: 'r1',
 			date: '2026-05-28',

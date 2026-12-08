@@ -9,15 +9,19 @@ Overrides are keyed on `(account_id, instrument_id)` so re-importing statements 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from pathlib import Path
 from typing import Literal
 
-from scrooge import staging, typed
+from scrooge import classification, staging, typed
+from scrooge.models import TypedHolding
 from scrooge.storage import db, holdings, money, store
 
 Basis = Literal["total", "per_share"]
+Status = Literal["held", "closed", "hidden"]
 BASES: tuple[Basis, ...] = ("total", "per_share")
 MAX_NOTE = 500
 _NANO = Decimal("1e-9")
@@ -38,6 +42,35 @@ class Entry:
     cost: Decimal
     day: date | None
     note: str
+
+
+@dataclass(frozen=True, slots=True)
+class InlineCost:
+    """Optional manual cost basis supplied alongside a typed position."""
+
+    amount: str | Decimal
+    basis: Basis = "total"
+    currency: str | None = None
+    day: date | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class DetailedEntry:
+    """One manual cost basis override enriched with instrument metadata and holding status."""
+
+    owner: str
+    account: str
+    symbol: str
+    name: str
+    ticker: str | None
+    kind: str
+    currency: str
+    cost: Decimal
+    day: date | None
+    note: str
+    status: Status
+    quantity: Decimal | None
 
 
 def validate_inputs(  # noqa: PLR0913  # domain fields of a manual cost basis entry
@@ -62,9 +95,52 @@ def validate_inputs(  # noqa: PLR0913  # domain fields of a manual cost basis en
         msg = f"note is too long (at most {MAX_NOTE} characters)"
         raise CostBasisError(msg)
     parsed = _parse_decimal(amount)
-    if basis == "total" and qty is not None:
-        _check_total_bounds(parsed, qty=qty)
+    if qty is not None:
+        if basis == "per_share":
+            _resolve_per_share(parsed, qty=qty)
+        else:
+            _check_total_bounds(parsed, qty=qty)
     return parsed, cleaned_note
+
+
+def _apply_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    account: str,
+    symbol: str,
+    amount: str | Decimal,
+    currency: str | None = None,
+    basis: Basis = "total",
+    day: date | None = None,
+    note: str = "",
+    now: datetime,
+) -> Entry:
+    """Validate and upsert a manual cost basis within the caller's active transaction."""
+    parsed, cleaned_note = validate_inputs(amount=amount, basis=basis, day=day, note=note, now=now)
+    owner_id, owner_name, account_name, acct = _account(conn, owner, account)
+    inst = _instrument(conn, symbol, currency)
+    qty = _held_quantity(conn, owner_id, acct.id, inst.id)
+    total = _resolve_total(parsed, basis=basis, inst=inst, qty=qty)
+    store.set_position_cost(
+        conn,
+        acct.id,
+        inst.id,
+        cost=total,
+        currency=inst.currency,
+        day=day,
+        note=cleaned_note,
+        updated_at=db.timestamp(now),
+    )
+    return Entry(
+        owner=owner_name,
+        account=account_name,
+        symbol=inst.symbol,
+        currency=inst.currency,
+        cost=total.normalize() + Decimal(0),
+        day=day,
+        note=cleaned_note,
+    )
 
 
 def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
@@ -81,31 +157,75 @@ def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     now: datetime,
 ) -> Entry:
     """Store or update the manual cost basis for `(owner, account, symbol[, currency])`."""
-    parsed, cleaned_note = validate_inputs(amount=amount, basis=basis, day=day, note=note, now=now)
-    owner_id, owner_name, account_name, acct = _account(conn, owner, account)
-    inst = _instrument(conn, symbol, currency)
-    qty = _held_quantity(conn, owner_id, acct.id, inst.id)
-    total = _resolve_total(parsed, basis=basis, inst=inst, qty=qty)
     with db.transaction(conn):
-        store.set_position_cost(
+        return _apply_cost(
             conn,
-            acct.id,
-            inst.id,
-            cost=total,
-            currency=inst.currency,
+            owner=owner,
+            account=account,
+            symbol=symbol,
+            amount=amount,
+            currency=currency,
+            basis=basis,
             day=day,
-            note=cleaned_note,
-            updated_at=db.timestamp(now),
+            note=note,
+            now=now,
         )
-    return Entry(
-        owner=owner_name,
-        account=account_name,
-        symbol=inst.symbol,
-        currency=inst.currency,
-        cost=total.normalize() + Decimal(0),
-        day=day,
-        note=cleaned_note,
-    )
+
+
+def _check_inline_cost_currency(currency: str | None, holding: TypedHolding) -> None:
+    if currency is None or not currency.strip():
+        return
+    try:
+        code = typed.currency_code(currency.strip())
+    except staging.StagingError as exc:
+        raise CostBasisError(str(exc)) from None
+    if code != holding.currency:
+        msg = f"{holding.symbol} is in {holding.currency}, not {code}"
+        raise CostBasisError(msg)
+
+
+def set_typed_position(  # noqa: PLR0913  # typed target, holding, instruments file, clock, cost
+    conn: sqlite3.Connection,
+    *,
+    where: typed.Where,
+    holding: TypedHolding,
+    instruments_file: Path,
+    now: datetime,
+    cost: InlineCost | None = None,
+) -> tuple[TypedHolding, Entry | None]:
+    """Record a typed position and optional manual cost basis in a single transaction."""
+    kept = typed.prepare_position(where, holding, now.date(), instruments_file)
+    if cost is not None:
+        _check_inline_cost_currency(cost.currency, kept)
+        validate_inputs(
+            amount=cost.amount,
+            basis=cost.basis,
+            day=cost.day,
+            note=cost.note,
+            now=now,
+            qty=kept.quantity,
+        )
+    with db.transaction(conn):
+        staging.apply_typed_holding(
+            conn, owner=where.owner, account=where.account, day=where.day, holding=kept
+        )
+        entry = (
+            None
+            if cost is None
+            else _apply_cost(
+                conn,
+                owner=where.owner,
+                account=where.account,
+                symbol=kept.symbol,
+                amount=cost.amount,
+                currency=kept.currency,
+                basis=cost.basis,
+                day=cost.day,
+                note=cost.note,
+                now=now,
+            )
+        )
+    return kept, entry
 
 
 def clear_cost(
@@ -156,14 +276,19 @@ def get_cost(
     )
 
 
+def _resolve_owner_id(conn: sqlite3.Connection, owner: str | None) -> int | None:
+    if owner is None:
+        return None
+    owner_id = store.owner_id(conn, owner)
+    if owner_id is None:
+        msg = f"no owner named {owner!r}"
+        raise CostBasisError(msg)
+    return owner_id
+
+
 def list_costs(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[Entry, ...]:
     """Every manual cost basis override of `owner` (or everyone), sorted by owner/account/symbol."""
-    owner_id: int | None = None
-    if owner is not None:
-        owner_id = store.owner_id(conn, owner)
-        if owner_id is None:
-            msg = f"no owner named {owner!r}"
-            raise CostBasisError(msg)
+    owner_id = _resolve_owner_id(conn, owner)
     rows = store.list_position_costs(conn, owner_id)
     return tuple(
         Entry(
@@ -177,6 +302,61 @@ def list_costs(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[E
         )
         for r in rows
     )
+
+
+def _position_status(
+    *, account_closed: bool, kind: str, qty: Decimal | None, show_options: bool
+) -> Status:
+    if account_closed or qty is None or qty == 0:
+        return "closed"
+    if kind == "option" and not show_options:
+        return "hidden"
+    return "held"
+
+
+def list_detailed_costs(
+    conn: sqlite3.Connection,
+    *,
+    owner: str | None = None,
+    entries: Mapping[str, classification.Instrument] | None = None,
+    show_options: bool = True,
+) -> tuple[DetailedEntry, ...]:
+    """Every manual cost basis override enriched with ticker, instrument info, and status."""
+    owner_id = _resolve_owner_id(conn, owner)
+    rows = store.list_position_costs(conn, owner_id)
+    if not rows:
+        return ()
+    quantities = {
+        (h.account_id, h.instrument_id): (h.steps[-1].quantity if h.steps else h.opening)
+        for h in holdings.held(conn, owner_id=owner_id, committed=True)
+    }
+    detailed: list[DetailedEntry] = []
+    for r in rows:
+        qty = quantities.get((r.account_id, r.instrument_id))
+        item = entries.get(r.symbol) if entries else None
+        ticker = item.ticker or None if item is not None else None
+        detailed.append(
+            DetailedEntry(
+                owner=r.owner,
+                account=r.account,
+                symbol=r.symbol,
+                name=r.name,
+                ticker=ticker,
+                kind=r.kind,
+                currency=r.currency,
+                cost=r.cost,
+                day=r.day,
+                note=r.note,
+                status=_position_status(
+                    account_closed=r.account_closed,
+                    kind=r.kind,
+                    qty=qty,
+                    show_options=show_options,
+                ),
+                quantity=qty,
+            )
+        )
+    return tuple(detailed)
 
 
 def _account(
@@ -259,6 +439,20 @@ def _check_total_bounds(amount: Decimal, *, qty: Decimal | None) -> None:
         raise CostBasisError(msg)
 
 
+def _resolve_per_share(amount: Decimal, *, qty: Decimal | None) -> Decimal:
+    if qty is None or qty <= 0:
+        msg = "average cost per share requires a positive held quantity"
+        raise CostBasisError(msg)
+    if amount < 0:
+        msg = "average cost per share cannot be negative"
+        raise CostBasisError(msg)
+    total = (amount * qty).quantize(_NANO, rounding=ROUND_HALF_EVEN)
+    if not money.fits(total):
+        msg = "total cost is too large to store"
+        raise CostBasisError(msg)
+    return total
+
+
 def _resolve_total(
     amount: Decimal, *, basis: Basis, inst: store.Instrument, qty: Decimal | None
 ) -> Decimal:
@@ -266,16 +460,6 @@ def _resolve_total(
         if inst.type == "option":
             msg = "enter total cost for option contracts"
             raise CostBasisError(msg)
-        if qty is None or qty <= 0:
-            msg = "average cost per share requires a positive held quantity"
-            raise CostBasisError(msg)
-        if amount < 0:
-            msg = "average cost per share cannot be negative"
-            raise CostBasisError(msg)
-        total = (amount * qty).quantize(_NANO, rounding=ROUND_HALF_EVEN)
-        if not money.fits(total):
-            msg = "total cost is too large to store"
-            raise CostBasisError(msg)
-        return total
+        return _resolve_per_share(amount, qty=qty)
     _check_total_bounds(amount, qty=qty)
     return amount

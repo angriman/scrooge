@@ -11,8 +11,18 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import build, categories, configfile, importing, networth, overview, settings, staging
-from scrooge.models import CashBalance, Holding, Kind, OptionContract
+from scrooge import (
+    build,
+    categories,
+    configfile,
+    costbasis,
+    importing,
+    networth,
+    overview,
+    settings,
+    staging,
+)
+from scrooge.models import CashBalance, Holding, Kind, OptionContract, TypedHolding
 from scrooge.prices import rate_symbol
 from scrooge.storage import db, store
 from scrooge.storage import logos as store_logos
@@ -2222,6 +2232,7 @@ def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_pat
 def test_manual_cost_basis_api_requires_login_when_password_protected(database: Path) -> None:
     app = webapp.create_app(database, password=STORED, names=["scrooge.home"])
     client = TestClient(app, base_url=SITE, follow_redirects=False)
+    assert client.get("/api/holdings/costs").status_code == 401
     for endpoint in ("/api/holdings/cost", "/api/holdings/cost/clear"):
         resp = client.post(
             endpoint,
@@ -2229,6 +2240,171 @@ def test_manual_cost_basis_api_requires_login_when_password_protected(database: 
             headers={"x-token": app.state.token},
         )
         assert resp.status_code == 401
+
+
+def test_holding_costs_list_handles_held_closed_hidden_and_editing_closed_positions(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "costs_list.db"
+    instruments_file = tmp_path / "instruments.yaml"
+    instruments_file.write_text(
+        "instruments:\n  IE00B4L5Y983: {tab: ETFs, ticker: IWDA}\n",
+        encoding="utf-8",
+    )
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    store.ensure_currency(conn, "EUR")
+    store.instrument_id(conn, "IE00B4L5Y983", "ETFs", "EUR", name="Core World ETF")
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Broker EUR",
+        day=day(1),
+        holding=TypedHolding("IE00B4L5Y983", Decimal(10), "EUR", "ETFs"),
+    )
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Broker EUR",
+        day=day(1),
+        holding=TypedHolding("SOLD", Decimal(5), "EUR", "Stocks"),
+    )
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Broker EUR",
+        day=day(2),
+        holding=TypedHolding("SOLD", Decimal(0), "EUR", "Stocks"),
+    )
+    contract = OptionContract("NQ", date(2026, 10, 16), Decimal(21500), "put", Decimal(20))
+    base = ibkr(
+        bought(
+            "NQ 16OCT26 21500 P",
+            "-1",
+            "910",
+            day(10),
+            price=Decimal("45.5"),
+            asset_tab="Options",
+            option=contract,
+            position_effect="open",
+        )
+    )
+    printed = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            Decimal(-1),
+            Decimal("40.25"),
+            Decimal(-805),
+            "Options",
+            option=contract,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Broker EUR",
+        symbol="IE00B4L5Y983",
+        currency="EUR",
+        amount="900",
+        day=date(2025, 4, 1),
+        note="initial",
+        now=NOW,
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Broker EUR",
+        symbol="SOLD",
+        currency="EUR",
+        amount="200",
+        now=NOW,
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="NQ 16OCT26 21500 P",
+        currency="USD",
+        amount="-910",
+        now=NOW,
+    )
+    conn.close()
+
+    app = webapp.create_app(
+        path,
+        instruments_path=instruments_file,
+        ui=configfile.UIPreferences(securities_show_options=False),
+        clock=lambda: NOW,
+    )
+    client = TestClient(app, base_url=SITE)
+    token = str(client.get("/api/session").json()["token"])
+    headers = {"x-token": token, "origin": SITE}
+
+    listed = client.get("/api/holdings/costs")
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["errors"] == []
+    by_sym = {item["symbol"]: item for item in body["costs"]}
+    assert by_sym["IE00B4L5Y983"] == {
+        "owner": OWNER,
+        "account": "Broker EUR",
+        "symbol": "IE00B4L5Y983",
+        "name": "Core World ETF",
+        "ticker": "IWDA",
+        "kind": "etf",
+        "currency": "EUR",
+        "cost": "900",
+        "date": "2025-04-01",
+        "note": "initial",
+        "status": "held",
+        "quantity": "10",
+    }
+    assert by_sym["SOLD"]["status"] == "closed"
+    assert by_sym["SOLD"]["quantity"] == "0"
+    assert by_sym["NQ 16OCT26 21500 P"]["status"] == "hidden"
+    assert by_sym["NQ 16OCT26 21500 P"]["quantity"] == "-1"
+
+    # Owner filtering and 400 on unknown owner
+    assert len(client.get("/api/holdings/costs", params={"owner": OWNER}).json()["costs"]) == 3
+    bad_owner = client.get("/api/holdings/costs", params={"owner": "Nobody"})
+    assert bad_owner.status_code == 400
+    assert bad_owner.json()["errors"]
+
+    # Editing (total mode) and clearing a closed (quantity == 0) position both succeed
+    edited = client.post(
+        "/api/holdings/cost",
+        json={
+            "owner": OWNER,
+            "account": "Broker EUR",
+            "symbol": "SOLD",
+            "currency": "EUR",
+            "cost": "225",
+            "basis": "total",
+            "note": "corrected",
+        },
+        headers=headers,
+    )
+    assert edited.status_code == 200
+    assert edited.json()["entry"]["cost"] == "225"
+
+    cleared = client.post(
+        "/api/holdings/cost/clear",
+        json={"owner": OWNER, "account": "Broker EUR", "symbol": "SOLD", "currency": "EUR"},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    remaining = [item["symbol"] for item in client.get("/api/holdings/costs").json()["costs"]]
+    assert "SOLD" not in remaining
+
+    # Broken instruments.yaml surfaces errors while still listing DB cost overrides
+    instruments_file.write_text("instruments: [\n", encoding="utf-8")
+    broken = client.get("/api/holdings/costs")
+    assert broken.status_code == 200
+    assert broken.json()["errors"]
+    assert len(broken.json()["costs"]) == 2
 
 
 def test_debt_api_returns_metrics_errors_and_refuses_invalid_params(tmp_path: Path) -> None:

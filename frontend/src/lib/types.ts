@@ -1408,6 +1408,8 @@ export interface Rule {
 	/** `in`, `out`, or empty for both. */
 	direction: '' | 'in' | 'out';
 	account: string;
+	/** Optional `Kind` override (`expense`, `income`, `transfer`, …), or null to keep statement kind. */
+	kind: string | null;
 	/** Committed rows it would match on its own, whatever rule before it takes them first;
 	 * null when its pattern is none. */
 	matches: number | null;
@@ -1425,6 +1427,10 @@ export interface SettingsRules {
 	rules: Rule[];
 	/** The categories a rule can give. */
 	leaves: Headed[];
+	/** Known booked accounts and configured account labels for rule scoping. */
+	accounts: string[];
+	/** Valid `Kind` enum values for optional rule kind overrides. */
+	kinds: string[];
 	/** Whether this app can change them: not on a copy, nor without a place for rules. */
 	editable: boolean;
 	errors: string[];
@@ -1582,9 +1588,32 @@ export interface KnownInstrumentInfo {
 	maturity: Day | null;
 }
 
+export type ManualCostStatus = 'held' | 'closed' | 'hidden';
+
+export interface ManualCostEntry {
+	owner: string;
+	account: string;
+	symbol: string;
+	name: string;
+	ticker: string | null;
+	kind: string;
+	currency: string;
+	cost: Amount;
+	date: Day | null;
+	note: string;
+	status: ManualCostStatus;
+	quantity: Amount | null;
+}
+
+export interface ManualCostList {
+	costs: ManualCostEntry[];
+	errors: string[];
+}
+
 export interface SettingsInstruments {
 	entries: InstrumentConfigEntry[];
 	known: KnownInstrumentInfo[];
+	costs: ManualCostEntry[];
 	tabs: InstrumentTab[];
 	editable: boolean;
 	errors: string[];

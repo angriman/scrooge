@@ -158,6 +158,19 @@ export function isEditableGroup(
 	return section.isGroup && !systemGroups.includes(section.heading);
 }
 
+/** User-editable expense group sections in display order (excluding system groups and flat sides). */
+export function editableSections(
+	grouped: readonly Section[],
+	systemGroups: readonly string[] = []
+): Section[] {
+	return grouped.filter((section) => isEditableGroup(section, systemGroups));
+}
+
+/** User-editable categories within a section in display order (excluding built-in system rows). */
+export function reorderableCategories(section: Pick<Section, 'categories'>): ListedCategory[] {
+	return section.categories.filter((category) => !category.built_in);
+}
+
 /** Concise metadata subtitle for the Edit group dialog (`1 category` / `3 categories`). */
 export function groupDialogMeta(count: number): string {
 	return count === 1

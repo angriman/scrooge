@@ -1,4 +1,7 @@
-// Pure state resolution for TypedFigure account and currency controls.
+// Pure state resolution for TypedFigure account, currency, and inline cost basis controls.
+
+import { canUsePerShare, validateCostInput, type CostBasisMode } from '#lib/holdings/costBasis.js';
+import type { MessageKey } from '#lib/i18n/index.svelte.js';
 
 /** Sentinel `<select>` option value that reveals a text input for a brand-new account name. */
 export const NEW_ACCOUNT_OPTION = '\0new-account';
@@ -125,4 +128,58 @@ export function resolveCurrencyValue(input: CurrencyResolutionInput): string {
 		return normalizeCurrency(resolveCustomCurrencyValue(input));
 	}
 	return selection;
+}
+
+export interface InlineCostDraft {
+	amount: string;
+	mode: CostBasisMode;
+	date: string;
+	note: string;
+}
+
+export interface TypedCostPayload {
+	cost_amount: string;
+	cost_mode: CostBasisMode;
+	cost_currency: string;
+	cost_date: string | null;
+	cost_note: string;
+}
+
+/** Validate optional inline cost basis fields for a typed position and build the API payload
+ * fields, or return null payload when omitted / balance / remove. */
+export function resolveInlineCostPayload(
+	what: 'balance' | 'position',
+	remove: boolean,
+	draft: InlineCostDraft,
+	position: { quantity: string; currency: string; tab: string }
+): { payload: TypedCostPayload | null; errorKey: MessageKey | null } {
+	if (what !== 'position' || remove) {
+		return { payload: null, errorKey: null };
+	}
+	const amount = draft.amount.trim();
+	const costDate = draft.date.trim();
+	const costNote = draft.note.trim();
+	if (!amount) {
+		if (costDate || costNote) {
+			return { payload: null, errorKey: 'typed.costBasisRequiresAmount' };
+		}
+		return { payload: null, errorKey: null };
+	}
+	const holding = { type: position.tab === 'ETFs' ? 'etf' : 'stock' };
+	const pos = { quantity: position.quantity.trim() || '0' };
+	const mode: CostBasisMode = canUsePerShare(holding, pos) ? draft.mode : 'total';
+	const errorKey = validateCostInput(amount, mode, holding, pos);
+	if (errorKey) {
+		return { payload: null, errorKey };
+	}
+	return {
+		payload: {
+			cost_amount: amount,
+			cost_mode: mode,
+			cost_currency: position.currency,
+			cost_date: costDate || null,
+			cost_note: costNote
+		},
+		errorKey: null
+	};
 }

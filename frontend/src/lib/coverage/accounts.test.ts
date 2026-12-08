@@ -15,6 +15,7 @@ import {
 	resolveCurrencySelection,
 	resolveCurrencyValue,
 	resolveCustomCurrencyValue,
+	resolveInlineCostPayload,
 	uniqueCurrencies,
 	uniqueValues
 } from './typed.js';
@@ -851,5 +852,197 @@ describe('TypedFigure state helpers and source contract', () => {
 				defaultCurrency: 'SEK'
 			})
 		).toBe('');
+	});
+
+	it('resolves and validates inline cost basis payloads for typed positions', () => {
+		const pos = { quantity: '10', currency: 'USD', tab: 'ETFs' };
+
+		// Omitted in balance mode or remove mode even if stale draft values exist
+		expect(
+			resolveInlineCostPayload(
+				'balance',
+				false,
+				{ amount: '500', mode: 'total', date: '2025-01-01', note: 'stale' },
+				pos
+			)
+		).toEqual({ payload: null, errorKey: null });
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				true,
+				{ amount: '500', mode: 'total', date: '2025-01-01', note: 'stale' },
+				pos
+			)
+		).toEqual({ payload: null, errorKey: null });
+
+		// All-blank cost fields omit cost basis without error
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: ' ', mode: 'per_share', date: '', note: '  ' },
+				pos
+			)
+		).toEqual({ payload: null, errorKey: null });
+
+		// Date or note without amount is rejected before POST
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '', mode: 'total', date: '2025-06-01', note: '' },
+				pos
+			)
+		).toEqual({ payload: null, errorKey: 'typed.costBasisRequiresAmount' });
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '', mode: 'total', date: '', note: 'lot' },
+				pos
+			)
+		).toEqual({ payload: null, errorKey: 'typed.costBasisRequiresAmount' });
+
+		// Invalid numbers, negative amounts, and >9 decimals return costBasis validation errors
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: 'abc', mode: 'total', date: '', note: '' },
+				pos
+			).errorKey
+		).toBe('holdings.costBasisErrorNumber');
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '-10', mode: 'total', date: '', note: '' },
+				pos
+			).errorKey
+		).toBe('holdings.costBasisErrorNegative');
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '1.1234567891', mode: 'total', date: '', note: '' },
+				pos
+			).errorKey
+		).toBe('holdings.costBasisErrorPrecision');
+
+		// Valid total and per-share payloads include position currency
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: ' 1250.50 ', mode: 'total', date: '2025-06-15', note: '  opening  ' },
+				pos
+			)
+		).toEqual({
+			payload: {
+				cost_amount: '1250.50',
+				cost_mode: 'total',
+				cost_currency: 'USD',
+				cost_date: '2025-06-15',
+				cost_note: 'opening'
+			},
+			errorKey: null
+		});
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '50', mode: 'per_share', date: '', note: '' },
+				pos
+			)
+		).toEqual({
+			payload: {
+				cost_amount: '50',
+				cost_mode: 'per_share',
+				cost_currency: 'USD',
+				cost_date: null,
+				cost_note: ''
+			},
+			errorKey: null
+		});
+
+		// Zero quantity falls back to total mode automatically
+		expect(
+			resolveInlineCostPayload(
+				'position',
+				false,
+				{ amount: '100', mode: 'per_share', date: '', note: '' },
+				{ quantity: '0', currency: 'CHF', tab: '' }
+			)
+		).toEqual({
+			payload: {
+				cost_amount: '100',
+				cost_mode: 'total',
+				cost_currency: 'CHF',
+				cost_date: null,
+				cost_note: ''
+			},
+			errorKey: null
+		});
+	});
+
+	it('renders a collapsed-by-default cost basis toggle on position mode and enforces UI contract', () => {
+		expect(typedFigureSource).not.toContain('<details');
+		expect(typedFigureSource).toContain('Segmented');
+		expect(typedFigureSource).toContain('resolveInlineCostPayload');
+		expect(typedFigureSource).toContain('min-h-11');
+		expect(typedFigureSource).toContain('focus-visible:ring-2');
+		expect(typedFigureSource).toContain('focus-visible:ring-focus');
+
+		setLanguage('en');
+		const balanceMode = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: ['Broker'],
+				currencies: ['USD'],
+				today: '2026-12-06',
+				token: 'tok',
+				ondone: () => {}
+			}
+		}).body;
+		expect(balanceMode).not.toContain('Cost basis');
+
+		const positionMode = render(TypedFigure, {
+			props: {
+				owners: ['Lukas'],
+				owner: 'Lukas',
+				accounts: ['Broker'],
+				currencies: ['USD'],
+				today: '2026-12-06',
+				token: 'tok',
+				initialWhat: 'position',
+				ondone: () => {}
+			}
+		}).body;
+		expect(positionMode).toContain('Cost basis');
+		expect(positionMode).toContain('Optional');
+		expect(positionMode).toContain('aria-expanded="false"');
+		expect(positionMode).toContain('min-h-11');
+		expect(positionMode).not.toContain('<details');
+
+		setLanguage('it');
+		try {
+			const itPosition = render(TypedFigure, {
+				props: {
+					owners: ['Lukas'],
+					owner: 'Lukas',
+					accounts: ['Broker'],
+					currencies: ['USD'],
+					today: '2026-12-06',
+					token: 'tok',
+					initialWhat: 'position',
+					ondone: () => {}
+				}
+			}).body;
+			expect(itPosition).toContain('Costo di carico');
+			expect(itPosition).toContain('Facoltativo');
+		} finally {
+			setLanguage('en');
+		}
 	});
 });
