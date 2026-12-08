@@ -152,6 +152,11 @@
 	const moveFileChoices = $derived(
 		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files, singlePerson) : []
 	);
+	const editKindOptions = $derived(
+		modal?.kind === 'edit' && modal.rule.kind && !rules.kinds.includes(modal.rule.kind)
+			? [...rules.kinds, modal.rule.kind]
+			: rules.kinds
+	);
 
 	function openAdd() {
 		triggerRef = addButtonRef;
@@ -251,7 +256,7 @@
 			modal = null;
 			return;
 		}
-		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply));
+		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply, rules.kinds));
 	}
 
 	async function submitMoveFile(event: SubmitEvent) {
@@ -667,7 +672,7 @@
 						class={controlClass({ className: 'w-full' })}
 					>
 						<option value="">{t('settings.kindKeepStatement')}</option>
-						{#each rules.kinds as kind (kind)}
+						{#each editKindOptions as kind (kind)}
 							<option value={kind}>{kindName(kind)}</option>
 						{/each}
 					</select>

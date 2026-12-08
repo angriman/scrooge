@@ -196,6 +196,41 @@ describe('a change', () => {
 			apply: false
 		});
 	});
+
+	it('omits an unchanged hand-edited non-editable kind while still sending explicit clears or editable changes', () => {
+		const handEdited = { ...rule(shared, 1), kind: 'commission' };
+		const unchangedKind = edited(
+			handEdited,
+			{ ...draftOf(handEdited), match: 'UPDATED', account: 'Migros' },
+			true,
+			['expense', 'income', 'transfer']
+		);
+		expect('kind' in unchangedKind).toBe(false);
+		expect(unchangedKind).toEqual({
+			file: 'rules.yaml',
+			position: 1,
+			version: 'v1',
+			match: 'UPDATED',
+			category: 'Groceries',
+			direction: '',
+			account: 'Migros',
+			apply: true
+		});
+		expect(
+			edited(handEdited, { ...draftOf(handEdited), kind: '' }, true, [
+				'expense',
+				'income',
+				'transfer'
+			]).kind
+		).toBeNull();
+		expect(
+			edited(handEdited, { ...draftOf(handEdited), kind: 'transfer' }, true, [
+				'expense',
+				'income',
+				'transfer'
+			]).kind
+		).toBe('transfer');
+	});
 });
 
 describe('moved', () => {

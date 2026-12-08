@@ -2074,10 +2074,11 @@ def test_reapply_move_move_to_and_remove_rules(
 def test_rules_account_and_kind_listing_and_validation(
     conn: sqlite3.Connection, places: settings.Places
 ) -> None:
-    # Listing exposes valid Kind and tolerates hand-edited invalid YAML kind as None.
+    # Listing exposes valid Kind (including hand-edited non-flow kinds) and tolerates nonsense.
     _shared(places).write_text(
         "rules:\n"
         "  - {match: 'KONSUM', category: Groceries, kind: transfer, account: Revolut CHF}  # keep\n"
+        "  - {match: 'FEE', category: Fees, kind: commission}\n"
         "  - {match: 'BROKEN', category: Gifts, kind: nonsense}\n",
         encoding="utf-8",
     )
@@ -2087,27 +2088,62 @@ def test_rules_account_and_kind_listing_and_validation(
     shared_listed = [r for r in listed if r.file.key == "rules.yaml"]
     assert [(r.match, r.account, r.kind) for r in shared_listed] == [
         ("KONSUM", "Revolut CHF", Kind.TRANSFER),
+        ("FEE", "", Kind.COMMISSION),
         ("BROKEN", "", None),
     ]
 
-    # Validation refusals leave disk untouched on both add_rule and edit_rule.
+    # Editing a hand-edited non-flow kind rule with kind=KEEP preserves YAML and never drops rows
+    # out of store.rule_rows; clearing kind=None removes the override cleanly.
+    _shared(places).write_text(
+        "rules:\n  - {match: 'FEE', category: Fees, kind: commission}\n",
+        encoding="utf-8",
+    )
+    ctx = _ctx(conn, places)
+    settings.edit_rule(
+        _seen(places, 1),
+        match="KONSUM",
+        category=categories.FEES,
+        direction="",
+        categories_file=places.categories_file,
+        reapply=ctx,
+    )
+    _, after_keep = rulesfile.read(_shared(places))
+    assert after_keep[0].kind == "commission"
+    assert _row_state(conn, OWNER)["KONSUM"][:2] == (categories.FEES, "expense")
+    settings.edit_rule(
+        _seen(places, 1),
+        match="KONSUM",
+        category=categories.GROCERIES,
+        direction="",
+        kind=None,
+        categories_file=places.categories_file,
+        reapply=ctx,
+    )
+    _, after_clear = rulesfile.read(_shared(places))
+    assert after_clear[0].kind == ""
+
+    # Validation refusals (unknown + non-flow/non-transfer kinds) leave disk untouched.
     _shared(places).write_text(SHARED, encoding="utf-8")
     before = _shared(places).read_text(encoding="utf-8")
     for bad_rule in (
         settings.NewRule(match="X", category=categories.GROCERIES, kind="bogus"),
+        settings.NewRule(match="X", category=categories.GROCERIES, kind=Kind.COMMISSION),
+        settings.NewRule(match="X", category=categories.GROCERIES, kind="internal"),
+        settings.NewRule(match="X", category=categories.GROCERIES, kind="fx"),
         settings.NewRule(match="X", category=categories.GROCERIES, account="Bank\n1"),
     ):
         with pytest.raises(settings.SettingsError):
             settings.add_rule(_shared(places), bad_rule, places.categories_file)
-    with pytest.raises(settings.SettingsError, match="kind must be one of"):
-        settings.edit_rule(
-            _seen(places, 1),
-            match="KONSUM",
-            category=categories.GROCERIES,
-            direction="",
-            kind="bogus",
-            categories_file=places.categories_file,
-        )
+    for bad_kind in ("bogus", Kind.COMMISSION, "internal", "fx"):
+        with pytest.raises(settings.SettingsError, match="kind must be one of"):
+            settings.edit_rule(
+                _seen(places, 1),
+                match="KONSUM",
+                category=categories.GROCERIES,
+                direction="",
+                kind=bad_kind,
+                categories_file=places.categories_file,
+            )
     with pytest.raises(settings.SettingsError, match="single-line text"):
         settings.edit_rule(
             _seen(places, 1),
@@ -2309,6 +2345,259 @@ def test_rules_account_and_kind_editing_and_reapply(
         == 1
     )
     assert lukas_rows()[("Revolut CHF", "KONSUM")] == (categories.OWN_TRANSFER, "transfer")
+
+
+def _seed_kind_reset_rows(conn: sqlite3.Connection) -> None:
+    sep = (date(2026, 9, 1), date(2026, 9, 30))
+    rows = [
+        txn(
+            "-18",
+            date=date(2026, 9, 5),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r1",
+            description="CAFE OUT",
+        ),
+        txn(
+            "18",
+            date=date(2026, 9, 6),
+            account="Revolut CHF",
+            source_file="revolut.csv",
+            source_ref="r2",
+            description="CAFE REFUND",
+            kind=Kind.INCOME,
+            category=categories.REFUNDS,
+        ),
+    ]
+    helpers.close(conn, OWNER, sep, sep[1], ("revolut", rows))
+
+
+def test_superseding_kind_override_via_add_move_and_broadening_edit(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    _seed_kind_reset_rows(conn)
+    ctx = _ctx(conn, places)
+
+    def cafe_kinds() -> tuple[tuple[str | None, str], tuple[str | None, str]]:
+        rows = _row_state(conn, OWNER)
+        return (rows["CAFE OUT"][:2], rows["CAFE REFUND"][:2])
+
+    # Seed lower-priority rules that invert both statement kinds:
+    # negative CAFE OUT -> kind=income, positive CAFE REFUND -> kind=expense.
+    _shared(places).write_text("rules: []\n", encoding="utf-8")
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(
+                match="CAFE OUT", category=categories.FEES, direction="out", kind=Kind.INCOME
+            ),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(
+                match="CAFE REFUND",
+                category=categories.REFUNDS,
+                direction="in",
+                kind=Kind.EXPENSE,
+            ),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.REFUNDS, "expense"))
+
+    # 1. add_rule(first=True) with kind=None supersedes both and resets kinds to statement flow.
+    assert (
+        settings.add_rule(
+            _shared(places),
+            settings.NewRule(match="^CAFE", category=categories.EATING_OUT, first=True),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert cafe_kinds() == ((categories.EATING_OUT, "expense"), (categories.EATING_OUT, "income"))
+
+    # 2. move_rule swapping the kind-overriding rules above ^CAFE and back resets stale kinds.
+    def move_up(pos: int) -> int:
+        beside = _seen(places, pos - 1).version
+        return settings.move_rule(
+            _seen(places, pos), -1, beside, places.categories_file, reapply=ctx
+        )
+
+    assert move_up(2) == 1
+    assert move_up(3) == 1
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.REFUNDS, "expense"))
+    # Now order is: 1=CAFE OUT(income), 2=CAFE REFUND(expense), 3=^CAFE(None).
+    assert move_up(3) == 1
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.EATING_OUT, "income"))
+    assert move_up(2) == 1
+    assert cafe_kinds() == ((categories.EATING_OUT, "expense"), (categories.EATING_OUT, "income"))
+
+    # 3. Broadening edit (matched_old=False): narrow top rule to Migros (so CAFE falls back to
+    #    overridden kinds), then clear account="" so top kind=None rule re-captures and resets both.
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="^CAFE",
+            category=categories.EATING_OUT,
+            direction="",
+            account="Migros",
+            kind=None,
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.REFUNDS, "expense"))
+    assert (
+        settings.edit_rule(
+            _seen(places, 1),
+            match="^CAFE",
+            category=categories.EATING_OUT,
+            direction="",
+            account="",
+            kind=None,
+            categories_file=places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert cafe_kinds() == ((categories.EATING_OUT, "expense"), (categories.EATING_OUT, "income"))
+
+
+def test_superseding_kind_override_via_move_file_and_category_change(
+    conn: sqlite3.Connection, places: settings.Places
+) -> None:
+    _seed_kind_reset_rows(conn)
+    ctx = _ctx(conn, places)
+    lukas_file = places.rule_files[0]
+
+    def cafe_kinds() -> tuple[tuple[str | None, str], tuple[str | None, str]]:
+        rows = _row_state(conn, OWNER)
+        return (rows["CAFE OUT"][:2], rows["CAFE REFUND"][:2])
+
+    # Place kind-overriding rules in Lukas's personal file and a kind=None rule in shared.
+    lukas_file.write_text("rules: []\n", encoding="utf-8")
+    _shared(places).write_text("rules: []\n", encoding="utf-8")
+    settings.add_rule(
+        lukas_file,
+        settings.NewRule(match="CAFE OUT", category=categories.FEES, kind=Kind.INCOME),
+        places.categories_file,
+        reapply=ctx,
+    )
+    settings.add_rule(
+        lukas_file,
+        settings.NewRule(match="CAFE REFUND", category=categories.REFUNDS, kind=Kind.EXPENSE),
+        places.categories_file,
+        reapply=ctx,
+    )
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="^CAFE", category=categories.EATING_OUT),
+        places.categories_file,
+        reapply=ctx,
+    )
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.REFUNDS, "expense"))
+
+    # 1. move_rule_to moving shared kind=None rule to personal (first=True) supersedes & resets.
+    assert (
+        settings.move_rule_to(
+            _seen(places, 1),
+            lukas_file,
+            places.categories_file,
+            first=True,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert cafe_kinds() == ((categories.EATING_OUT, "expense"), (categories.EATING_OUT, "income"))
+
+    # Move ^CAFE back to shared -> personal overrides win again.
+    assert (
+        settings.move_rule_to(
+            _seen(places, 1, lukas_file),
+            _shared(places),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 2
+    )
+    assert cafe_kinds() == ((categories.FEES, "income"), (categories.REFUNDS, "expense"))
+
+    # 2. Moving a personal kind-overriding rule below shared ^CAFE (shared bottom) resets its row.
+    assert (
+        settings.move_rule_to(
+            _seen(places, 1, lukas_file),
+            _shared(places),
+            places.categories_file,
+            reapply=ctx,
+        )
+        == 1
+    )
+    assert cafe_kinds() == ((categories.EATING_OUT, "expense"), (categories.REFUNDS, "expense"))
+
+    # 3. apply_transaction_category(rule_action="add" and "update") reset superseded kinds too.
+    refund_id = next(
+        r.id for r in store.rule_rows(conn, owner=OWNER) if r.description == "CAFE REFUND"
+    )
+    assert (
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                owner=OWNER,
+                txn_id=refund_id,
+                category=categories.GIFTS,
+                rule_action="add",
+                apply_matching=True,
+            ),
+            places.categories_file,
+        )
+        == 1
+    )
+    assert cafe_kinds()[1] == (categories.GIFTS, "income")
+
+    # Broaden top rule via rule_action="update" from direction="in" -> "" to capture CAFE OUT
+    # previously matched by lower CAFE OUT(kind=income) rule.
+    _shared(places).write_text("rules: []\n", encoding="utf-8")
+    lukas_file.write_text("rules: []\n", encoding="utf-8")
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="^CAFE", category=categories.EATING_OUT, direction="in"),
+        places.categories_file,
+        reapply=ctx,
+    )
+    settings.add_rule(
+        _shared(places),
+        settings.NewRule(match="CAFE OUT", category=categories.FEES, kind=Kind.INCOME),
+        places.categories_file,
+        reapply=ctx,
+    )
+    assert cafe_kinds()[0] == (categories.FEES, "income")
+    out_id = next(r.id for r in store.rule_rows(conn, owner=OWNER) if r.description == "CAFE OUT")
+    assert (
+        settings.apply_transaction_category(
+            ctx,
+            settings.CategoryChange(
+                owner=OWNER,
+                txn_id=out_id,
+                category=categories.EATING_OUT,
+                direction="",
+                rule_action="update",
+                rule=_seen(places, 1),
+                apply_matching=True,
+            ),
+            places.categories_file,
+        )
+        == 1
+    )
+    assert cafe_kinds()[0] == (categories.EATING_OUT, "expense")
 
 
 def test_reapply_rolls_back_db_yaml_and_backup_on_failure(

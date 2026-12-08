@@ -57,6 +57,9 @@ LONGEST = classification.LONGEST  # characters of a pattern tried or saved here
 BUDGET = 2.0  # seconds a pattern is tried for, newest rows first
 COUNTING = 5.0  # seconds the rules of the page are counted for, in their order
 DIRECTIONS = ("", "in", "out")
+# Kinds a rule edited through settings may assign: the same flow and transfer kinds that
+# `store.rule_rows` and `store.CHANGEABLE` can re-apply and revert cleanly.
+RULE_KINDS: tuple[Kind, ...] = (Kind.EXPENSE, Kind.INCOME, Kind.TRANSFER)
 
 
 class SettingsError(Exception):
@@ -248,16 +251,20 @@ def _kind(raw: Kind | str | None) -> Kind | None:
     if raw is None or raw == "":
         return None
     if isinstance(raw, Kind):
-        return raw
-    cleaned = raw.strip()
-    if not cleaned:
-        return None
-    try:
-        return Kind(cleaned)
-    except ValueError:
-        allowed = ", ".join(kind.value for kind in Kind)
+        parsed: Kind | None = raw
+    else:
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        try:
+            parsed = Kind(cleaned)
+        except ValueError:
+            parsed = None
+    if parsed not in RULE_KINDS:
+        allowed = ", ".join(kind.value for kind in RULE_KINDS)
         msg = f"kind must be one of {allowed}, not {raw!r}"
-        raise SettingsError(msg) from None
+        raise SettingsError(msg)
+    return parsed
 
 
 def _listed_kind(raw: str) -> Kind | None:
@@ -456,11 +463,12 @@ class _ReapplyEnv:
 
 @dataclass(frozen=True, slots=True)
 class _OwnerState:
-    """Compiled post-change rules and candidate rows for one owner."""
+    """Compiled pre- and post-change rules and candidate rows for one owner."""
 
     owner: str
     paths: tuple[Path, ...]
     others: classification.Patterns
+    before_rules: tuple[_TaggedRule, ...]
     after_rules: tuple[_TaggedRule, ...]
     rows: list[store.RuleRow]
 
@@ -572,6 +580,38 @@ def _reset_kind(rule: classification.Rule | None, row: store.RuleRow) -> bool:
     return rule is not None and rule.kind is not None and row.kind == rule.kind.value
 
 
+def _winner_resets_kind(rules: Sequence[_TaggedRule], row: store.RuleRow, txn: Transaction) -> bool:
+    winner = _winner(rules, txn)
+    return winner is not None and _reset_kind(winner.rule, row)
+
+
+def _before_reset_kind(state: _OwnerState, row: store.RuleRow, txn: Transaction) -> bool:
+    return _winner_resets_kind(state.before_rules, row, txn)
+
+
+def _snapshot_entries(paths: Iterable[Path]) -> dict[Path, tuple[rulesfile.Entry, ...]]:
+    return {path.resolve(): _safe_file_entries(path) for path in paths}
+
+
+def _tagged_before_rules(
+    paths: Sequence[Path],
+    before_entries: Mapping[Path, tuple[rulesfile.Entry, ...]],
+    others: classification.Patterns,
+    transfers: Collection[str],
+) -> tuple[_TaggedRule, ...]:
+    tagged: list[_TaggedRule] = []
+    for path in paths:
+        resolved = path.resolve()
+        entries = (
+            before_entries[resolved] if resolved in before_entries else _safe_file_entries(path)
+        )
+        for pos, entry in enumerate(entries, start=1):
+            rule = _entry_rule(entry, others, transfers)
+            if rule is not None:
+                tagged.append(_TaggedRule(resolved, pos, rule))
+    return tuple(tagged)
+
+
 def _target_kind(
     row: store.RuleRow,
     category_key: str,
@@ -580,7 +620,7 @@ def _target_kind(
     *,
     reset_kind: bool = False,
 ) -> str:
-    if explicit_kind is not None:
+    if explicit_kind is not None and explicit_kind in RULE_KINDS:
         return explicit_kind.value
     if category_key in transfers:
         return Kind.TRANSFER.value
@@ -666,11 +706,12 @@ def _make_reapply_env(reapply: RuleContext, extras: Sequence[categories.Extra]) 
     )
 
 
-def _reapply_for_owners(
+def _reapply_for_owners(  # noqa: PLR0913  # context, extras, paths, pre-change entries, owner filter, evaluator
     reapply: RuleContext,
     extras: Sequence[categories.Extra],
     touched_paths: Sequence[Path],
     *,
+    before_entries: Mapping[Path, tuple[rulesfile.Entry, ...]],
     owner_filter: str | None,
     evaluate: Callable[[_OwnerState, _ReapplyEnv], int],
 ) -> int:
@@ -688,8 +729,11 @@ def _reapply_for_owners(
         if not any(path.resolve() in relevant for path in paths):
             continue
         others = _others_for(owner, reapply.people)
+        before_rules = _tagged_before_rules(paths, before_entries, others, env.transfers)
         after_rules = _tagged_rules(paths, others, env.known, env.transfers)
-        updated += evaluate(_OwnerState(owner, paths, others, after_rules, owner_rows), env)
+        updated += evaluate(
+            _OwnerState(owner, paths, others, before_rules, after_rules, owner_rows), env
+        )
     return updated
 
 
@@ -709,7 +753,12 @@ def _apply_added(
         winner = _winner(state.after_rules, txn)
         if winner is not None and (winner.file, winner.position) == (target_resolved, added_pos):
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_before_reset_kind(state, row, txn),
             )
     return updated
 
@@ -767,13 +816,16 @@ def _apply_edited(  # noqa: PLR0913  # owner state, env, edited rule position, o
             continue
         winner = _winner(state.after_rules, txn)
         if winner is not None and (winner.file, winner.position) == (seen_resolved, position):
+            reset_kind = (matched_old and _reset_kind(old_rule, row)) or _before_reset_kind(
+                state, row, txn
+            )
             updated += _update_row(
                 env,
                 row,
                 txn,
                 category_key=winner.rule.category,
                 explicit_kind=winner.rule.kind,
-                reset_kind=matched_old and _reset_kind(old_rule, row),
+                reset_kind=reset_kind,
             )
         elif matched_old and old_rule is not None:
             updated += _apply_edit_fallback(env, row, txn, winner, old_rule)
@@ -827,7 +879,12 @@ def _apply_reevaluated(
         winner = _winner(state.after_rules, txn)
         if winner is not None:
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_before_reset_kind(state, row, txn),
             )
     return updated
 
@@ -858,7 +915,7 @@ def _commit_rule_change(
     categories_file: Path | None,
     extras: Sequence[categories.Extra],
     reapply: RuleContext | None,
-    apply_rows: Callable[[RuleContext], int],
+    apply_rows: Callable[[RuleContext, Mapping[Path, tuple[rulesfile.Entry, ...]]], int],
 ) -> int | None:
     known = categories.names(extras)
     paths = [path for path, _ in writes]
@@ -868,8 +925,9 @@ def _commit_rule_change(
         return None
 
     def act() -> int:
+        before_entries = _snapshot_entries(paths)
         _write_and_validate(writes, known)
-        return apply_rows(reapply)
+        return apply_rows(reapply, before_entries)
 
     return _with_copy_files(
         reapply.conn,
@@ -969,10 +1027,11 @@ def add_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [target],
+                before_entries=before,
                 owner_filter=_file_owner(target, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_added(state, env, target_resolved, added_pos),
             ),
@@ -1046,10 +1105,11 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_edited(
                     state, env, seen_resolved, seen.position, entry
@@ -1080,10 +1140,11 @@ def remove_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_removed(state, env, entry),
             ),
@@ -1142,10 +1203,11 @@ def move_rule(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file],
+                before_entries=before,
                 owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                 evaluate=lambda state, env: _apply_reevaluated(
                     state, env, seen_resolved, {seen.position, other_pos}
@@ -1216,10 +1278,11 @@ def move_rule_to(
             categories_file,
             extras,
             reapply,
-            lambda ctx: _reapply_for_owners(
+            lambda ctx, before: _reapply_for_owners(
                 ctx,
                 extras,
                 [seen.file, target],
+                before_entries=before,
                 owner_filter=None,
                 evaluate=lambda state, env: _apply_moved_file(state, env, moved),
             ),
@@ -1589,13 +1652,19 @@ def _apply_target_row(  # noqa: PLR0913  # context, env, target row, category, a
     category_key: str,
     covers: bool,
     explicit_kind: Kind | None = None,
+    reset_kind: bool = False,
 ) -> int:
     if not covers:
         _set_manual_override(ctx.conn, env, target, category_key, ctx.now)
         return 1
     removed_override = store.delete_override(ctx.conn, target.id)
     updated = _update_row(
-        env, target, target_txn, category_key=category_key, explicit_kind=explicit_kind
+        env,
+        target,
+        target_txn,
+        category_key=category_key,
+        explicit_kind=explicit_kind,
+        reset_kind=reset_kind,
     )
     return 1 if (updated or removed_override) else 0
 
@@ -1654,6 +1723,10 @@ def _apply_update_mode(
         seen_resolved = seen.file.resolve()
 
         def act() -> int:
+            before_entries = _snapshot_entries([seen.file])
+            before_rules = _tagged_before_rules(
+                _owner_rule_paths(ctx.shared, change.owner), before_entries, others, transfers
+            )
             _write_and_validate([(seen.file, updated_text)], known)
             env = _make_reapply_env(ctx, extras)
             changed = _apply_target_row(
@@ -1664,12 +1737,14 @@ def _apply_update_mode(
                 category_key=cat_key,
                 covers=covers,
                 explicit_kind=edited_rule.kind if edited_rule is not None else None,
+                reset_kind=_winner_resets_kind(before_rules, target, target_txn),
             )
             if change.apply_matching:
                 changed += _reapply_for_owners(
                     ctx,
                     extras,
                     [seen.file],
+                    before_entries=before_entries,
                     owner_filter=_file_owner(seen.file, ctx.shared, ctx.people),
                     evaluate=lambda state, env_: _apply_edited(
                         state, env_, seen_resolved, seen.position, entry, skip_ids={target.id}
@@ -1727,16 +1802,27 @@ def _apply_add_mode(ctx: RuleContext, change: CategoryChange, categories_file: P
         target_resolved = target_path.resolve()
 
         def act() -> int:
+            before_entries = _snapshot_entries([target_path])
+            before_rules = _tagged_before_rules(
+                _owner_rule_paths(ctx.shared, change.owner), before_entries, others, transfers
+            )
             _write_and_validate([(target_path, updated_text)], known)
             env = _make_reapply_env(ctx, extras)
             changed = _apply_target_row(
-                ctx, env, target, target_txn, category_key=cat_key, covers=covers
+                ctx,
+                env,
+                target,
+                target_txn,
+                category_key=cat_key,
+                covers=covers,
+                reset_kind=_winner_resets_kind(before_rules, target, target_txn),
             )
             if change.apply_matching:
                 changed += _reapply_for_owners(
                     ctx,
                     extras,
                     [target_path],
+                    before_entries=before_entries,
                     owner_filter=_file_owner(target_path, ctx.shared, ctx.people),
                     evaluate=lambda state, env_: _apply_added(
                         state, env_, target_resolved, 1, skip_ids={target.id}

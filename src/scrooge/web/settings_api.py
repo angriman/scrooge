@@ -92,7 +92,7 @@ def _rules(request: Request) -> Response:
             "rules": [wire.listed_rule(rule, found.label) for rule in listed],
             "leaves": wire.choices(found)["leaves"],
             "accounts": accounts,
-            "kinds": [kind.value for kind in Kind],
+            "kinds": [kind.value for kind in settings.RULE_KINDS],
             "editable": _editable(request),
             "errors": [wire.sentence(ConfigError(problem)) for problem in problems],
         }
@@ -230,11 +230,14 @@ def _parse_kind(sent: dict[str, object]) -> Kind | None:
     if not cleaned:
         return None
     try:
-        return Kind(cleaned)
+        parsed: Kind | None = Kind(cleaned)
     except ValueError:
-        allowed = ", ".join(kind.value for kind in Kind)
+        parsed = None
+    if parsed not in settings.RULE_KINDS:
+        allowed = ", ".join(kind.value for kind in settings.RULE_KINDS)
         msg = f"Unknown kind {raw!r}; expected one of {allowed}."
-        raise _UnreadableError(msg) from None
+        raise _UnreadableError(msg)
+    return parsed
 
 
 async def _add_rule(request: Request) -> Response:

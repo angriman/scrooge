@@ -12,7 +12,7 @@ import yaml
 from starlette.testclient import TestClient
 
 from scrooge import benchmark, categories, classification, networth, settings, staging
-from scrooge.models import Kind, TypedHolding
+from scrooge.models import TypedHolding
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from scrooge.web import auth
@@ -80,7 +80,7 @@ def test_the_rules_are_listed_in_the_order_they_are_tried(site: Site) -> None:
         ("KONSUM|FRISCHMARKT", 2),
     ]
     assert sent["accounts"] == ["Migros"]
-    assert sent["kinds"] == [kind.value for kind in Kind]
+    assert sent["kinds"] == [kind.value for kind in settings.RULE_KINDS]
     assert sent["editable"] is True
     assert "Income" in [group["heading"] for group in sent["leaves"]]
     assert sent["errors"] == []
@@ -194,7 +194,7 @@ def test_rules_api_supports_account_scope_kind_override_and_account_choices(site
 
     listed = client.get("/api/settings/rules").json()
     assert listed["accounts"] == ["Migros", "Neon CHF", "Revolut CHF"]
-    assert listed["kinds"] == [kind.value for kind in Kind]
+    assert listed["kinds"] == [kind.value for kind in settings.RULE_KINDS]
 
     # Add a rule scoped to Revolut CHF with kind override "transfer": only Revolut KONSUM updates.
     added = _post(
@@ -303,9 +303,12 @@ def test_rules_api_supports_account_scope_kind_override_and_account_choices(site
     )
     assert (rev_txn_after["category"], rev_txn_after["kind"]) == ("Eating out", "expense")
 
-    # Validation errors on add and edit return 400 (bad kind/types) or 409 (control-char account).
+    # Validation errors on add and edit return 400 (unknown/non-flow kind/types) or 409 (account).
     for bad in (
         {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "invalid_kind"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "commission"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "internal"},
+        {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": "fx"},
         {"file": "rules.yaml", "match": "A", "category": "Groceries", "kind": 123},
         {"file": "rules.yaml", "match": "A", "category": "Groceries", "account": 123},
     ):
@@ -331,11 +334,62 @@ def test_rules_api_supports_account_scope_kind_override_and_account_choices(site
     }
     for bad_edit in (
         {**edit_base, "kind": "nonsense"},
+        {**edit_base, "kind": "commission"},
+        {**edit_base, "kind": "internal"},
         {**edit_base, "kind": True},
         {**edit_base, "account": 42},
     ):
         assert _post(site, "rules/edit", bad_edit, client).status_code == 400
     assert _post(site, "rules/edit", {**edit_base, "account": "Bad\x00"}, client).status_code == 409
+
+    # A hand-edited non-flow kind in YAML stays listed, is preserved when kind is omitted,
+    # and can be cleared back to None cleanly.
+    (site.folder / "rules.yaml").write_text(
+        "rules:\n  - {match: 'KONSUM', category: Fees, kind: commission}\n", encoding="utf-8"
+    )
+    hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert hand["kind"] == "commission"
+    keep_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": hand["file"],
+            "position": hand["position"],
+            "version": hand["version"],
+            "match": "^KONSUM$",
+            "category": "Fees",
+            "direction": "",
+            "account": "",
+        },
+        client,
+    )
+    assert keep_resp.status_code == 200
+    kept = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert kept["kind"] == "commission"
+    clear_resp = _post(
+        site,
+        "rules/edit",
+        {
+            "file": kept["file"],
+            "position": kept["position"],
+            "version": kept["version"],
+            "match": "^KONSUM$",
+            "category": "Groceries",
+            "direction": "",
+            "account": "",
+            "kind": None,
+        },
+        client,
+    )
+    assert clear_resp.status_code == 200
+    cleared_hand = next(
+        r for r in client.get("/api/settings/rules").json()["rules"] if r["file"] == "rules.yaml"
+    )
+    assert cleared_hand["kind"] is None
 
 
 def test_a_pattern_is_tried_only_for_these_pages(site: Site) -> None:

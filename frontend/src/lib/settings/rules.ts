@@ -326,16 +326,39 @@ export const addedRulePayload = (draft: NewRuleDraft, apply = true) => ({
 	apply
 });
 
-/** What `/api/settings/rules/edit` takes. */
-export const edited = (rule: Rule, draft: Draft, apply = true) => ({
-	...seen(rule),
-	match: draft.match,
-	category: draft.category,
-	direction: draft.direction,
-	account: draft.account.trim(),
-	kind: draft.kind || null,
-	apply
-});
+/** What `/api/settings/rules/edit` takes. Preserves an unchanged hand-edited non-editable `kind`
+ * by omitting it from the payload so editing pattern/category/account never fails validation. */
+export function edited(
+	rule: Rule,
+	draft: Draft,
+	apply = true,
+	allowedKinds: readonly string[] = ['expense', 'income', 'transfer']
+) {
+	const preserveUnsupportedKind =
+		draft.kind !== '' && draft.kind === rule.kind && !allowedKinds.includes(draft.kind);
+	const payload: {
+		file: string;
+		position: number;
+		version: string;
+		match: string;
+		category: string;
+		direction: Rule['direction'];
+		account: string;
+		kind?: string | null;
+		apply: boolean;
+	} = {
+		...seen(rule),
+		match: draft.match,
+		category: draft.category,
+		direction: draft.direction,
+		account: draft.account.trim(),
+		apply
+	};
+	if (!preserveUnsupportedKind) {
+		payload.kind = draft.kind || null;
+	}
+	return payload;
+}
 
 /** Status sentence after a rule change updates existing transactions, or null when none changed. */
 export function appliedStatus(rows: number | undefined): string | null {
