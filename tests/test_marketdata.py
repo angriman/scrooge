@@ -738,3 +738,97 @@ def test_fetch_logos_single_symbol_refreshes_preserves_on_miss_and_refuses_unkno
         marketdata.fetch_logos(conn, FakeLogoSource({}), now=LATER, symbol="NOPE")
     with pytest.raises(logos.LogoError, match="912797ZZ1: no instrument has this symbol"):
         marketdata.fetch_logos(conn, FakeLogoSource({}), now=LATER, symbol="912797ZZ1")
+
+
+# ---------------------------------------------------------------- freshness
+
+
+def test_freshness_tracks_newest_market_day_stale_missing_and_unpriced(
+    conn: sqlite3.Connection,
+) -> None:
+    # Empty DB: no prices/rates yet, and nothing held so not stale.
+    assert store.newest_market_day(conn) is None
+    empty = marketdata.freshness(conn, date(2026, 10, 1), currencies=("EUR", "USD"))
+    assert empty == marketdata.Freshness(latest_day=None, problems=())
+    assert empty.stale is False
+
+    # After importing a holding without prices or FX rates: latest_day is None and stale is True.
+    hold(conn, bought("WIDG", "10", day(15), currency="USD", asset_tab="ETFs"))
+    missing = marketdata.freshness(conn, date(2026, 10, 1), currencies=("EUR", "USD"))
+    assert missing.latest_day is None
+    assert missing.stale is True
+    assert missing.problems == (
+        "WIDG: no close stored",
+        "EUR: no rate stored",
+        "USD: no rate stored",
+    )
+
+    # Only prices stored (no fx_rates yet): newest_market_day picks up the close date.
+    widg_id = store.instruments(conn)[0].id
+    store.add_price(
+        conn,
+        widg_id,
+        date(2026, 9, 25),
+        D(50),
+        source="fetched:fake",
+        fetched_at="2026-09-25T00:00:00Z",
+    )
+    assert store.newest_market_day(conn) == date(2026, 9, 25)
+
+    # Refreshing closes and FX rates up to yesterday clears stale problems.
+    source = FakeSource(
+        {
+            "WIDG": [(day(15), "50"), (day(30), "55")],
+            "EURCHF=X": [(day(15), "0.94"), (day(30), "0.95")],
+            "USDCHF=X": [(day(15), "0.80"), (day(30), "0.81")],
+        }
+    )
+    done = marketdata.refresh(
+        conn, source, through=date(2026, 9, 30), now=NOW, currencies=("EUR", "USD")
+    )
+    assert done.problems == ()
+    assert store.newest_market_day(conn) == date(2026, 9, 30)
+    fresh = marketdata.freshness(conn, date(2026, 10, 1), currencies=("EUR", "USD"))
+    assert fresh == marketdata.Freshness(latest_day=date(2026, 9, 30), problems=())
+    assert fresh.stale is False
+
+    # Advancing the clock past STALE (>7 days behind yesterday) flags every series as stale.
+    aged = marketdata.freshness(conn, date(2026, 10, 9), currencies=("EUR", "USD"))
+    assert aged.latest_day == date(2026, 9, 30)
+    assert aged.stale is True
+    assert aged.problems == (
+        "WIDG: the newest close is of 2026-09-30",
+        "EUR: the newest rate is of 2026-09-30",
+        "USD: the newest rate is of 2026-09-30",
+    )
+
+    # Mixed freshness: existing FX/ETF are current, newly imported ticker has no close yet.
+    new_buy = trade(
+        "0",
+        "NEWX",
+        "2",
+        date=date(2026, 10, 1),
+        currency="USD",
+        asset_tab="Stocks",
+        source_file="oct.csv",
+        source_ref="NEWX1",
+    )
+    oct_stmt = statement(
+        "ibkr",
+        [new_buy],
+        [CashBalance("IBKR USD", "USD", D(0), D(0))],
+        filename="oct.csv",
+        month=date(2026, 10, 1),
+    )
+    staging.stage(conn, batch(oct_stmt), LATER)
+    mixed = marketdata.freshness(conn, date(2026, 10, 2), currencies=("EUR", "USD"))
+    assert mixed.latest_day == date(2026, 9, 30)
+    assert mixed.stale is True
+    assert mixed.problems == ("NEWX: no close stored",)
+
+    # Marking NEWX unpriced excludes it from freshness just like doctor._prices.
+    opted_out = marketdata.freshness(
+        conn, date(2026, 10, 2), currencies=("EUR", "USD"), unpriced={"NEWX"}
+    )
+    assert opted_out == marketdata.Freshness(latest_day=date(2026, 9, 30), problems=())
+    assert opted_out.stale is False

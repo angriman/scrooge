@@ -2011,6 +2011,46 @@ export const it: Messages = {
 		'Backup salvato ({filename}), ma sono stati rilevati problemi di integrità. Nessun backup precedente è stato rimosso.',
 	'settings.systemDownload': 'Scarica',
 	'settings.systemDownloadAria': 'Scarica {filename}',
+	'settings.systemPricesTitle': 'Dati di mercato',
+	'settings.systemPricesNote':
+		'Chiusure giornaliere, frazionamenti, dividendi e tassi di cambio fino a ieri.',
+	'settings.systemPricesLatestDate': 'Ultimo dato salvato: {date}',
+	'settings.systemPricesNoneStored': 'Nessun prezzo salvato',
+	'settings.systemPricesUpToDate': 'Tutti i titoli detenuti e le valute sono aggiornati.',
+	'settings.systemPricesNoneNeeded': 'Nessun titolo o valuta richiede ancora prezzi.',
+	'settings.systemPricesStaleOne': '1 titolo o valuta non è aggiornato.',
+	'settings.systemPricesStaleMany': '{count} titoli o valute non sono aggiornati.',
+	'settings.systemPricesSkippedTitle': 'Non verificati',
+	'settings.systemPricesSkippedDetail':
+		'Il controllo del database deve riuscire prima di leggere i dati di mercato.',
+	'settings.systemPricesReadOnlyHint':
+		'In modalità sola lettura non è possibile aggiornare i prezzi.',
+	'settings.systemPricesUnavailableHint':
+		'Lo scaricamento automatico dei prezzi non è attivo su questo server.',
+
+	'prices.fetchLatest': 'Aggiorna prezzi',
+	'prices.fetching': 'Aggiornamento…',
+	'prices.alreadyUpToDate': 'Già aggiornati.',
+	'prices.addedSummary': 'Aggiunti: {items}.',
+	'prices.closesOne': '1 chiusura',
+	'prices.closesMany': '{count} chiusure',
+	'prices.ratesOne': '1 tasso di cambio',
+	'prices.ratesMany': '{count} tassi di cambio',
+	'prices.splitsOne': '1 frazionamento',
+	'prices.splitsMany': '{count} frazionamenti',
+	'prices.dividendsOne': '1 dividendo',
+	'prices.dividendsMany': '{count} dividendi',
+	'prices.addedWithErrorOne': '{summary} 1 titolo o valuta non è stato trovato.',
+	'prices.addedWithErrorMany': '{summary} {count} titoli o valute non sono stati trovati.',
+	'prices.noneAddedErrorOne': 'Impossibile scaricare 1 titolo o valuta.',
+	'prices.noneAddedErrorMany': 'Impossibile scaricare {count} titoli o valute.',
+	'prices.fetchFailed': 'Impossibile scaricare i prezzi di mercato.',
+	'prices.staleNoneStored': 'Nessun prezzo di mercato o tasso di cambio salvato.',
+	'prices.staleUpTo': 'I prezzi di mercato arrivano solo al {date}.',
+	'prices.staleMixedOne':
+		'I prezzi di mercato arrivano al {date}, con 1 prezzo o tasso non aggiornato.',
+	'prices.staleMixedMany':
+		'I prezzi di mercato arrivano al {date}, con {count} prezzi o tassi non aggiornati.',
 
 	'typed.title': 'Registra saldo o posizione',
 	'typed.button': 'Registra saldo',

@@ -11,6 +11,7 @@ waits.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Inbox from '@lucide/svelte/icons/inbox';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Scale from '@lucide/svelte/icons/scale';
 	import Tags from '@lucide/svelte/icons/tags';
@@ -18,9 +19,9 @@ waits.
 	import { resolve } from '$app/paths';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { folded, noticeLines, type NoticeKind } from '#lib/overview/notices.js';
-	import type { Attention } from '#lib/types.js';
+	import type { Attention, PriceFreshness } from '#lib/types.js';
 	import Notice from '#lib/ui/Notice.svelte';
-	import { here, pick } from '#lib/view.js';
+	import { here, pick, type Address } from '#lib/view.js';
 
 	interface Props {
 		attention: Attention;
@@ -28,12 +29,32 @@ waits.
 		onePerson: boolean;
 		/** Whether this is a copy, where nothing can be changed. */
 		readOnly: boolean;
+		/** Stored market-price freshness (passed on Overview only). */
+		priceFreshness?: PriceFreshness | null;
+		/** Whether the server allows on-demand price refreshes. */
+		canFetchPrices?: boolean;
+		/** Whether a price refresh is currently in progress. */
+		fetchingPrices?: boolean;
+		/** Triggered when clicking Fetch latest prices on the stale-prices notice. */
+		onfetchprices?: () => void;
+		/** Explicit page address (defaults to `here()`; passed in SSR tests). */
+		url?: Address;
 	}
 
-	let { attention, onePerson, readOnly }: Props = $props();
+	let {
+		attention,
+		onePerson,
+		readOnly,
+		priceFreshness = null,
+		canFetchPrices = false,
+		fetchingPrices = false,
+		onfetchprices,
+		url
+	}: Props = $props();
 
 	const ICONS = {
 		staged: Inbox,
+		stale_prices: RefreshCw,
 		behind: Clock,
 		differ: Scale,
 		missing_cost: CircleAlert,
@@ -42,25 +63,27 @@ waits.
 		new: Repeat
 	} satisfies Record<NoticeKind, unknown>;
 
+	const currentUrl = $derived(url ?? here());
+
 	const lines = $derived(
 		noticeLines(
 			attention,
-			{ onePerson, readOnly },
+			{ onePerson, readOnly, priceFreshness, canFetchPrices, fetchingPrices, onfetchprices },
 			{
 				importing: (owner) => `${resolve('/import')}?owner=${encodeURIComponent(owner)}`,
 				// The checks are on the Accounts page, for the same person and currency.
 				checks: (() => {
-					const query = pick(here(), ['owner', 'currency']).toString();
+					const query = pick(currentUrl, ['owner', 'currency']).toString();
 					return `${resolve('/accounts')}${query ? `?${query}` : ''}#checks`;
 				})(),
 				investments: (() => {
-					const query = pick(here(), ['owner', 'currency']).toString();
+					const query = pick(currentUrl, ['owner', 'currency']).toString();
 					return `${resolve('/investments')}${query ? `?${query}` : ''}`;
 				})(),
 				// The rows, in the currency of the page: the person is the line's own.
 				transactions: (fields) => {
 					const query = new URLSearchParams(fields);
-					const currency = here().searchParams.get('currency');
+					const currency = currentUrl.searchParams.get('currency');
 					if (currency) query.set('currency', currency);
 					return `${resolve('/transactions')}?${query}`;
 				}

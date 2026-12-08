@@ -318,6 +318,8 @@ describe('Settings UX architecture invariants', () => {
 		expect(routePage).toContain('SystemSettings');
 		expect(routePage).toContain('clearGetCache()');
 		expect(routePage).toContain("invalidate('api:settings:system')");
+		expect(routePage).toContain('invalidateAll()');
+		expect(routePage).toContain('fetchLatestPrices');
 		expect(routePage).toContain('/api/settings/system/backup');
 
 		const systemView = read('lib/settings/SystemSettings.svelte');
@@ -327,10 +329,27 @@ describe('Settings UX architecture invariants', () => {
 		expect(systemView).toContain('Notice');
 		expect(systemView).toContain('EmptyState');
 		expect(systemView).toContain('aria-busy={rechecking || undefined}');
+		expect(systemView).toContain('aria-busy={fetchingPrices || undefined}');
 		expect(systemView).toContain('aria-busy={backingUp || undefined}');
 		expect(systemView).not.toMatch(/disabled=\{[^}]*rechecking/);
+		expect(systemView).not.toMatch(/disabled=\{[^}]*fetchingPrices/);
 		expect(systemView).not.toMatch(/disabled=\{[^}]*backingUp/);
 		expect(systemView).toContain('aria-expanded={expanded}');
 		expect(systemView).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+
+		const overviewPage = read('routes/+page.svelte');
+		expect(overviewPage).toContain('priceFreshness={data.session.price_freshness}');
+		expect(overviewPage).toContain('fetchLatestPrices');
+
+		const investmentsPage = read('routes/investments/+page.svelte');
+		expect(investmentsPage).toContain('stalePricesNoticeText');
+		expect(investmentsPage).toContain('fetchLatestPrices');
+		expect(investmentsPage).toContain('data.session.price_freshness?.stale');
+		expect(investmentsPage).toContain('!data.session.read_only');
+
+		const perfHero = read('lib/investments/PerformanceHero.svelte');
+		expect(perfHero).toContain('fetchLatestPrices');
+		expect(perfHero).toContain('aria-busy={fetching || undefined}');
+		expect(perfHero).not.toMatch(/disabled=\{fetching\}/);
 	});
 });

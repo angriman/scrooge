@@ -57,6 +57,18 @@ class Refreshed:
 
 
 @dataclass(frozen=True, slots=True)
+class Freshness:
+    """How up to date stored closes and exchange rates are, and what is missing."""
+
+    latest_day: date | None
+    problems: tuple[str, ...]
+
+    @property
+    def stale(self) -> bool:
+        return bool(self.problems)
+
+
+@dataclass(frozen=True, slots=True)
 class _Fetched:
     instrument: store.Instrument | None  # None: a benchmark that is no instrument yet
     price_symbol: str
@@ -159,6 +171,21 @@ def stale(
 
 def _newest(what: str, day: date | None) -> str:
     return f"no {what} stored" if day is None else f"the newest {what} is of {day}"
+
+
+def freshness(
+    conn: sqlite3.Connection,
+    today: date,
+    currencies: Collection[str] = (),
+    *,
+    unpriced: Collection[str] = (),
+) -> Freshness:
+    """The newest stored close or rate day and any held securities or currencies that are stale
+    or missing (`stale(...)`). Nothing is fetched."""
+    return Freshness(
+        latest_day=store.newest_market_day(conn),
+        problems=tuple(stale(conn, today, currencies, unpriced=unpriced)),
+    )
 
 
 def _closes(

@@ -1167,6 +1167,19 @@ def newest_rate(conn: sqlite3.Connection, currency: str) -> date | None:
     return None if day is None else date.fromisoformat(day)
 
 
+def newest_market_day(conn: sqlite3.Connection) -> date | None:
+    """The latest day any close or exchange rate is stored for, from any source."""
+    row = conn.execute(
+        "SELECT max(day) FROM ("
+        "SELECT max(date) AS day FROM prices "
+        "UNION ALL "
+        "SELECT max(date) AS day FROM fx_rates"
+        ")"
+    ).fetchone()
+    found = row[0]
+    return None if found is None else date.fromisoformat(found)
+
+
 def asked_from(conn: sqlite3.Connection, series: str, source: str) -> date | None:
     """The earliest day a request to `source` for the series began on, if one was made."""
     row = conn.execute(

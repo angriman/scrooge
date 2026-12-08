@@ -22,9 +22,11 @@ from scrooge import (
     staging,
 )
 from scrooge.models import CashBalance, TypedHolding
+from scrooge.prices import rate_symbol
 from scrooge.storage import db, store
 from scrooge.web import app as webapp
 from scrooge.web import auth
+from tests.fakes import FakeSource
 from tests.storage.helpers import OWNER, PARTNER, PEOPLE, batch, statement, trade, txn
 from tests.web.builders import AUGUST_DAYS, BUILT, CLICKED, SITE, Site, close
 from tests.web.test_login import STORED, sign_in
@@ -2549,6 +2551,13 @@ def test_system_reports_doctor_checks_and_newest_first_verified_backups(folder: 
         True,
         [],
     )
+    assert body["prices"] == {
+        "latest_price_date": None,
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": False,
+    }
 
     older_moment = datetime(2026, 10, 10, 8, 15, 0, tzinfo=UTC)
     newer_moment = datetime(2026, 10, 12, 9, 30, 0, tzinfo=UTC)
@@ -2625,20 +2634,119 @@ def test_system_surfaces_degraded_doctor_checks(folder: Path) -> None:
         conn.execute(f"DELETE FROM schema_version WHERE version = {latest}")  # noqa: S608  # int version
     finally:
         conn.close()
-    older = {item["name"]: item for item in client.get("/api/settings/system").json()["checks"]}
+    older_body = client.get("/api/settings/system").json()
+    older = {item["name"]: item for item in older_body["checks"]}
     assert older["schema"]["ok"] is False
     assert older["originals"]["ok"] is False
     assert older["originals"]["problems"] == []
     assert older["originals"]["said"].startswith("not looked at:")
     assert older["prices"]["ok"] is False
     assert older["prices"]["problems"] == []
+    assert older_body["prices"] == {
+        "latest_price_date": None,
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": False,
+    }
 
-    # Unreadable DB returns the database check alongside rules.
+    # Unreadable DB returns the database check alongside rules and safe prices fallback.
     site.database.write_text("not a sqlite file" * 20, encoding="utf-8")
-    broken_list = client.get("/api/settings/system").json()["checks"]
+    broken_body = client.get("/api/settings/system").json()
+    broken_list = broken_body["checks"]
     assert [item["name"] for item in broken_list] == ["database", "rules"]
     assert broken_list[0]["ok"] is False
     assert broken_list[0]["problems"]
+    assert broken_body["prices"] == {
+        "latest_price_date": None,
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": False,
+    }
+
+
+def test_system_price_freshness_and_on_demand_refresh(folder: Path) -> None:
+    site = Site(folder)
+    conn = db.connect(site.database)
+    try:
+        bought_ok = trade(
+            "0", "ACME", "10", date=date(2026, 9, 15), asset_tab="Stocks", source_ref="acme"
+        )
+        bought_bad = trade(
+            "0", "BADD", "5", date=date(2026, 9, 15), asset_tab="Stocks", source_ref="badd"
+        )
+        balance = CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))
+        staging.stage(
+            conn,
+            batch(statement("ibkr", [bought_ok, bought_bad], [balance])),
+            CLICKED,
+        )
+        staging.commit(conn, owner=OWNER, now=CLICKED)
+    finally:
+        conn.close()
+
+    fx = {
+        rate_symbol(cur, "CHF"): [(date(2026, 9, 15), "0.90"), (date(2026, 10, 11), "0.91")]
+        for cur in networth.CURRENCIES
+        if cur != "CHF"
+    }
+    source = FakeSource(
+        {"ACME": [(date(2026, 9, 15), "50"), (date(2026, 10, 11), "55")], **fx},
+    )
+    client = _app(site, price_source=source)
+    token = str(client.get("/api/session").json()["token"])
+
+    # Before refresh: stale=True, latest_price_date=None, can_fetch=True, matches doctor._prices.
+    before = client.get("/api/settings/system").json()
+    before_check = {item["name"]: item for item in before["checks"]}["prices"]
+    assert before["prices"]["latest_price_date"] is None
+    assert before["prices"]["stale"] is True
+    assert before["prices"]["can_fetch"] is True
+    assert before["prices"]["problems"] == before_check["problems"]
+    assert before["prices"]["missing_count"] == len(before_check["problems"])
+
+    # Read-only copy with price_source still suppresses can_fetch.
+    ro_client = _app(site, price_source=source, read_only=True)
+    ro_prices = ro_client.get("/api/settings/system").json()["prices"]
+    assert ro_prices["stale"] is True
+    assert ro_prices["can_fetch"] is False
+
+    # Partial refresh: ACME + FX rates stored, BADD fails cleanly in errors[].
+    partial = client.post("/api/prices", json={}, headers={"x-token": token})
+    assert partial.status_code == 200
+    partial_body = partial.json()
+    assert partial_body["closes"] == 2
+    assert partial_body["rates"] == len(fx) * 2
+    assert len(partial_body["errors"]) == 1
+    assert "BADD" in partial_body["errors"][0]
+
+    mid = client.get("/api/settings/system").json()
+    assert mid["prices"]["latest_price_date"] == "2026-10-11"
+    assert mid["prices"]["stale"] is True
+    assert mid["prices"]["missing_count"] == 1
+    assert mid["prices"]["problems"] == ["BADD: no close stored"]
+
+    # Provide BADD closes and refresh again -> healthy, up to date, and repeat returns zeros.
+    source.closes["BADD"] = [(date(2026, 9, 15), "12"), (date(2026, 10, 11), "14")]
+    finished = client.post("/api/prices", json={}, headers={"x-token": token})
+    assert finished.status_code == 200
+    assert finished.json() == {"closes": 2, "rates": 0, "splits": 0, "dividends": 0, "errors": []}
+
+    after = client.get("/api/settings/system").json()
+    after_check = {item["name"]: item for item in after["checks"]}["prices"]
+    assert after_check["ok"] is True
+    assert after["prices"] == {
+        "latest_price_date": "2026-10-11",
+        "stale": False,
+        "missing_count": 0,
+        "problems": [],
+        "can_fetch": True,
+    }
+
+    already = client.post("/api/prices", json={}, headers={"x-token": token})
+    assert already.status_code == 200
+    assert already.json() == {"closes": 0, "rates": 0, "splits": 0, "dividends": 0, "errors": []}
 
 
 def test_system_backup_creates_verifies_prunes_and_handles_errors(folder: Path) -> None:

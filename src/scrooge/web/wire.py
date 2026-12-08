@@ -34,6 +34,7 @@ from scrooge import (
     holding_returns,
     holds,
     importing,
+    marketdata,
     months,
     networth,
     overview,
@@ -109,6 +110,17 @@ def doctor_check(item: doctor.Check) -> JSON:
         "problems": list(item.problems),
         "advice": item.advice,
         "ok": not item.problems and not skipped,
+    }
+
+
+def price_freshness(fresh: marketdata.Freshness, *, can_fetch: bool) -> JSON:
+    """How up to date stored market closes and exchange rates are."""
+    return {
+        "latest_price_date": day(fresh.latest_day),
+        "stale": fresh.stale,
+        "missing_count": len(fresh.problems),
+        "problems": list(fresh.problems),
+        "can_fetch": can_fetch,
     }
 
 

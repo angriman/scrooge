@@ -48,6 +48,7 @@
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
 	import { parseRange, resolveRange } from '#lib/period.js';
+	import { fetchLatestPrices } from '#lib/prices.js';
 	import type {
 		HeldInstrument,
 		Holding,
@@ -465,6 +466,28 @@
 		heldState = null;
 		await invalidateAll();
 	}
+
+	let fetchingPrices = $state(false);
+	let priceFetchErrors = $state<string[]>([]);
+
+	async function handleFetchPrices() {
+		if (fetchingPrices || !data.session.prices || data.session.read_only) return;
+		fetchingPrices = true;
+		priceFetchErrors = [];
+		try {
+			const result = await fetchLatestPrices(data.session.token);
+			priceFetchErrors = result.errors;
+			if (result.ok) {
+				heldState = null;
+				pensionsState = null;
+				worthOverride = null;
+				monthOverride = null;
+				await invalidateAll();
+			}
+		} finally {
+			fetchingPrices = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -477,7 +500,17 @@
 	attention={data.attention}
 	onePerson={single || owner !== null}
 	readOnly={data.session.read_only}
+	priceFreshness={data.session.price_freshness}
+	canFetchPrices={data.session.prices}
+	{fetchingPrices}
+	onfetchprices={handleFetchPrices}
 />
+
+{#each priceFetchErrors as error, idx (`${idx}:${error}`)}
+	<Notice tone="loss" icon={CircleAlert} role="alert" class="mb-4">
+		<span class="[overflow-wrap:anywhere]">{error}</span>
+	</Notice>
+{/each}
 
 {#each pageErrors as error (error)}
 	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>

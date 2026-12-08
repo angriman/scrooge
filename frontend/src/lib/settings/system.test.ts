@@ -12,6 +12,7 @@ import {
 	checkTitle,
 	formatBackupTimestamp,
 	formatBytes,
+	marketDataSummary,
 	systemHealthSummary
 } from './system.js';
 
@@ -44,6 +45,13 @@ const HEALTHY_CHECKS: SystemCheck[] = [
 function makeSystem(overrides: Partial<SettingsSystem> = {}): SettingsSystem {
 	return {
 		checks: HEALTHY_CHECKS,
+		prices: {
+			latest_price_date: '2026-10-11',
+			stale: false,
+			missing_count: 0,
+			problems: [],
+			can_fetch: true
+		},
 		backups: [
 			{
 				filename: 'scrooge-backup-20261012T093000Z.db',
@@ -217,6 +225,92 @@ describe('system settings helpers', () => {
 			details: ['orphan row']
 		});
 	});
+
+	it('summarizes market data freshness across current, empty, stale, and skipped states in EN and IT', () => {
+		setLanguage('en');
+		expect(marketDataSummary(makeSystem())).toEqual({
+			status: 'ok',
+			skipped: false,
+			badge: 'OK',
+			primary: 'Latest stored: 11 Oct 2026',
+			secondary: 'All held securities and currencies are up to date.'
+		});
+		expect(
+			marketDataSummary(
+				makeSystem({
+					prices: {
+						latest_price_date: null,
+						stale: false,
+						missing_count: 0,
+						problems: [],
+						can_fetch: true
+					}
+				})
+			)
+		).toEqual({
+			status: 'ok',
+			skipped: false,
+			badge: 'OK',
+			primary: 'No prices stored yet',
+			secondary: 'Nothing requires market prices yet.'
+		});
+		expect(
+			marketDataSummary(
+				makeSystem({
+					prices: {
+						latest_price_date: '2026-09-20',
+						stale: true,
+						missing_count: 1,
+						problems: ['ACME: the newest close is of 2026-09-20'],
+						can_fetch: true
+					}
+				})
+			)
+		).toEqual({
+			status: 'warning',
+			skipped: false,
+			badge: '1 issue',
+			primary: 'Latest stored: 20 Sep 2026',
+			secondary: '1 holding or currency is out of date.'
+		});
+		expect(
+			marketDataSummary(
+				makeSystem({
+					checks: [
+						{
+							name: 'prices',
+							said: 'not looked at: they read schema version 16',
+							problems: [],
+							advice: '',
+							ok: false
+						}
+					],
+					prices: {
+						latest_price_date: null,
+						stale: false,
+						missing_count: 0,
+						problems: [],
+						can_fetch: false
+					}
+				})
+			)
+		).toEqual({
+			status: 'warning',
+			skipped: true,
+			badge: 'Skipped',
+			primary: 'Not checked',
+			secondary: 'not looked at: they read schema version 16'
+		});
+
+		setLanguage('it');
+		expect(marketDataSummary(makeSystem())).toEqual({
+			status: 'ok',
+			skipped: false,
+			badge: 'OK',
+			primary: 'Ultimo dato salvato: 11 Ott 2026',
+			secondary: 'Tutti i titoli detenuti e le valute sono aggiornati.'
+		});
+	});
 });
 
 describe('SystemSettings.svelte SSR rendering', () => {
@@ -336,5 +430,110 @@ describe('SystemSettings.svelte SSR rendering', () => {
 		expect(body).toContain('12 Ott 2026, 09:30 UTC');
 		expect(body).toContain('Più recente');
 		expect(body).toContain('Scarica');
+		expect(body).toContain('Dati di mercato');
+		expect(body).toContain('Aggiorna prezzi');
+		expect(body).toContain('Ultimo dato salvato: 11 Ott 2026');
+	});
+
+	it('renders Market data card across current, stale, busy, feedback, read-only, unavailable, and skipped states', () => {
+		const fresh = render(SystemSettings, {
+			props: { system: makeSystem() }
+		}).body;
+		expect(fresh).toContain('Market data');
+		expect(fresh).toContain('Latest stored: 11 Oct 2026');
+		expect(fresh).toContain('All held securities and currencies are up to date.');
+		expect(fresh).toContain('Fetch latest prices');
+
+		const staleBusy = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					prices: {
+						latest_price_date: null,
+						stale: true,
+						missing_count: 2,
+						problems: ['ACME: no close stored', 'USD: no rate stored'],
+						can_fetch: true
+					}
+				}),
+				fetchingPrices: true,
+				priceFeedback: {
+					tone: 'caution',
+					message: 'Added 4 closes. 1 ticker or currency couldn’t be fetched.',
+					details: ['BADD: no prices.']
+				}
+			}
+		}).body;
+		expect(staleBusy).toContain('No prices stored yet');
+		expect(staleBusy).toContain('2 holdings or currencies are out of date.');
+		expect(staleBusy).toContain('2 issues');
+		expect(staleBusy).toContain('bg-brand');
+		expect(staleBusy).toContain('text-on-brand');
+		expect(staleBusy).toContain('aria-busy="true"');
+		expect(staleBusy).toContain('Fetching prices…');
+		expect(staleBusy).toContain('animate-spin motion-reduce:animate-none');
+		expect(staleBusy).toContain('Added 4 closes. 1 ticker or currency couldn’t be fetched.');
+		expect(staleBusy).toContain('BADD: no prices.');
+
+		const readOnly = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					read_only: true,
+					can_backup: false,
+					can_download: false,
+					prices: {
+						latest_price_date: '2026-10-11',
+						stale: false,
+						missing_count: 0,
+						problems: [],
+						can_fetch: false
+					}
+				})
+			}
+		}).body;
+		expect(readOnly).not.toContain('Fetch latest prices');
+		expect(readOnly).toContain('Prices can’t be fetched in read-only mode.');
+
+		const unavailable = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					prices: {
+						latest_price_date: '2026-10-11',
+						stale: false,
+						missing_count: 0,
+						problems: [],
+						can_fetch: false
+					}
+				})
+			}
+		}).body;
+		expect(unavailable).not.toContain('Fetch latest prices');
+		expect(unavailable).toContain('Automatic price fetching isn’t enabled on this server.');
+
+		const skipped = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					checks: [
+						{
+							name: 'database',
+							said: 'cannot be read',
+							problems: ['corrupt'],
+							advice: '',
+							ok: false
+						}
+					],
+					prices: {
+						latest_price_date: null,
+						stale: false,
+						missing_count: 0,
+						problems: [],
+						can_fetch: false
+					}
+				})
+			}
+		}).body;
+		expect(skipped).toContain('Not checked');
+		expect(skipped).toContain('Skipped');
+		expect(skipped).not.toContain('Fetch latest prices');
+		expect(skipped).not.toContain('Automatic price fetching isn’t enabled on this server.');
 	});
 });

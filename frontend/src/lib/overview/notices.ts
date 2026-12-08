@@ -2,11 +2,13 @@ import { everyName } from '#lib/cashflow/recurring.js';
 import { day, dayOfYear } from '#lib/format/date.js';
 import { currencySymbol, money } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import type { Account, Attention, RecurringChange } from '#lib/types.js';
+import { stalePricesNoticeText } from '#lib/prices.js';
+import type { Account, Attention, PriceFreshness, RecurringChange } from '#lib/types.js';
+import type { NoticeAction } from '#lib/ui/Notice.svelte';
 
 /** What a line is about: its icon goes by it. */
 export type NoticeKind =
-	'staged' | 'behind' | 'differ' | 'missing_cost' | 'uncategorised' | 'up' | 'new';
+	'staged' | 'stale_prices' | 'behind' | 'differ' | 'missing_cost' | 'uncategorised' | 'up' | 'new';
 
 /** One line of the strip: what waits, and where it is dealt with. */
 export interface NoticeLine {
@@ -16,7 +18,7 @@ export interface NoticeLine {
 	tone: 'waiting' | 'caution';
 	text: string;
 	/** Where it is dealt with; none for a payment whose rows no filter lists alone. */
-	action?: { label: string; href: string };
+	action?: NoticeAction;
 }
 
 export interface NoticeOptions {
@@ -24,6 +26,14 @@ export interface NoticeOptions {
 	onePerson: boolean;
 	/** Whether this is a copy, where nothing can be changed. */
 	readOnly: boolean;
+	/** Stored market-price freshness; surfaced on Overview only when stale and writable. */
+	priceFreshness?: PriceFreshness | null;
+	/** Whether the app can fetch missing prices from the price source. */
+	canFetchPrices?: boolean;
+	/** Whether an on-demand price fetch is currently in flight. */
+	fetchingPrices?: boolean;
+	/** Handler invoked by the stale-prices notice's Fetch latest prices action. */
+	onfetchprices?: () => void;
 }
 
 /** Where the lines lead: the component resolves the pages. */
@@ -94,6 +104,24 @@ export function noticeLines(
 			action: options.readOnly
 				? undefined
 				: { label: t('notices.commitThem'), href: links.importing(waiting.owner) }
+		});
+	}
+	if (
+		!options.readOnly &&
+		options.canFetchPrices &&
+		options.priceFreshness?.stale &&
+		options.onfetchprices
+	) {
+		lines.push({
+			key: 'stale_prices',
+			kind: 'stale_prices',
+			tone: 'caution',
+			text: stalePricesNoticeText(options.priceFreshness),
+			action: {
+				label: t(options.fetchingPrices ? 'prices.fetching' : 'prices.fetchLatest'),
+				onclick: options.onfetchprices,
+				busy: Boolean(options.fetchingPrices)
+			}
 		});
 	}
 	for (const account of attention.behind) {
