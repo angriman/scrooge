@@ -40,8 +40,9 @@ __pycache__/
 .idea/
 .vscode/
 
-# Internal docs and local agent configuration: not committed.
-docs/
+# Internal docs and local agent configuration: not committed (public CLI reference is tracked).
+docs/*
+!docs/cli.md
 CLAUDE.local.md
 GEMINI.local.md
 AGENTS.md

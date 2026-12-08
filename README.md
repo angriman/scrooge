@@ -1,233 +1,140 @@
-# scrooge
+<h1>
+  <img src="src/scrooge/web/static/icons/icon.svg" alt="Scrooge" width="36" height="36" align="absmiddle">
+  scrooge
+</h1>
 
 [![CI](https://github.com/angriman/scrooge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/angriman/scrooge/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fangriman%2Fscrooge%2Fbadges%2Fcoverage.json)](https://github.com/angriman/scrooge/actions/workflows/coverage-badge.yml)
 [![version](https://img.shields.io/github/v/tag/angriman/scrooge?sort=semver&label=version)](https://github.com/angriman/scrooge/tags)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fangriman%2Fscrooge-2496ED)](deploy/README.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-Parses bank and broker statements, checks them against their own balances and keeps the
-transactions in a local SQLite database for two people, with a small web app for net worth,
-holdings, cash flow and transactions. Everything is offline except fetching daily prices.
+Self-hosted personal and household finance web app that parses bank, card, brokerage, and pension statements, reconciles every balance, and stores your history in a local SQLite database.  
+Offline and deterministic — no bank logins, no LLMs, and no cloud sync; only optional daily market-price and FX lookups.
 
-Sources: Migros Bank, Revolut, Revolut Savings, Wise, Swiss bank statements as camt.053 XML or
-MT940 (UBS, PostFinance, cantonal banks and others), IBKR, Tastytrade, Swisscard, Morgan Stanley
-stock plan, Charles Schwab Equity Awards, finpension 3a, and the scanned pension certificates of
-AXA and Servisa.
+| Night | Alpine |
+| :---: | :---: |
+| ![Overview in Night theme: net worth over the past year by asset type, allocation, largest holdings, YTD net-worth bridge, and spending](.github/screenshots/overview.png) | ![Overview in Alpine light theme: net worth over the past year by asset type, allocation, largest holdings, YTD net-worth bridge, and spending](.github/screenshots/overview-alpine.png) |
 
-![The overview: net worth over the past year by kind of asset, how it moved and what was spent this year, what is held and the largest holdings](.github/screenshots/overview.png)
+![Cash Flow: YTD income, spending, and savings rate with the Sankey diagram from income sources to spending categories and savings](.github/screenshots/cashflow.png)
 
-![The investments: time-weighted portfolio return, every security as a map and in a sortable list, allocation, accounts and pensions](.github/screenshots/investments.png)
+![Investments: time-weighted portfolio return, securities treemap and sortable holdings list, allocation, margin debt, and investment & pension accounts](.github/screenshots/investments.png)
 
-![The cash flow: money in, spent and saved over the year to date, and the Sankey flow from where it came from to each category and what was saved](.github/screenshots/cashflow.png)
+*All screenshots are captured from `make demo` (two invented people and two years of synthetic statements).*
 
-The screenshots show `make demo`: two invented people and two years of invented statements.
+---
 
-## Use
+## Why Scrooge
 
-```sh
-make setup                                                          # install, then answer a few questions
-./uv run --no-dev scrooge import users/<name>/statements/           # recognise, reconcile, classify, stage
-./uv run --no-dev scrooge import users/<name>/statements/ --review  # categorise unknown merchants; saved as rules
-./uv run --no-dev scrooge commit                                    # commit everything staged for the person
-./uv run --no-dev scrooge prices                                    # fetch the closes and rates not stored yet
-./uv run --no-dev scrooge serve                                     # the web app
-```
+- **Offline & private**: Everything lives in a local SQLite database and plain YAML files on your machine or NAS. Zero bank credentials, zero API keys, zero LLMs, and vendored assets with no external CDN. All optional network calls (daily prices/FX, on-demand T-bill maturities, and keyless logo fetches) go through a single module (`scrooge.prices`).
+- **Reconciled & transactional**: Every statement is verified against its stated running/closing balances, chained against prior statements, checked for holdings and split continuity, and matched against bank card debits before an atomic single-transaction commit. A broken file is refused on its own without blocking siblings.
+- **One person or two-person household**: Works cleanly for an individual or a couple sharing a database. Counterparty rules identify partner transfers so household views never double-count income or spending, while preserving per-person slices and "Who paid" breakdowns.
+- **Zero lock-in**: Open SQLite schema, human-readable YAML configs, content-addressed copies of every imported statement (`originals/`), CSV exports, and automated verified backups.
 
-`make setup` installs the app with `./uv` and runs `scrooge init`, which asks your name, how
-it is printed on your statements, who else shares the database and the currency to show, then
-makes your setup in `users/<name>/` (git-ignored). Put your statement exports in its
-`statements/` folder.
+---
 
-Files are recognised by their content, never by their name. A file that does not reconcile
-is refused on its own, and the others are staged. Every command has `--help`.
+## Supported institutions
 
-## Configuration
+Files are recognized strictly by **content** (never by filename), and `.zip` archives unpack automatically.
 
-| File in `users/<name>/` | Purpose |
-|---|---|
-| `scrooge.yaml` | database, owners, the currency shown, account labels, web app, where the rules and instruments are |
-| `rules.yaml` | description → category rules; `--review` and the import page append here |
-| `rules.<owner>.yaml` | one person's rules for rows naming either person (transfers between the two); read first |
-| `categories.yaml` | categories added to the built-in taxonomy (`+Name` in `--review`) |
-| `instruments.yaml` | asset tab for Tastytrade tickers, T-bill maturities, price symbols |
-| `statements/` | the statement exports to import |
-| `scrooge.db`, `originals/`, `backups/` | the database, every statement imported as it came, a copy before each commit and the daily backups |
+| Category | Institutions & formats |
+| --- | --- |
+| **Banks** | Migros Bank (`CSV`), Revolut (`CSV` / `TSV`), Revolut Savings (`TSV`), Wise (`CSV`, multi-currency pockets & FX), `camt.053` (`XML` — UBS, PostFinance, cantonal & ISO 20022 banks), `MT940` (`.sta` / `.mt940` / `.940` / `.txt`) |
+| **Cards** | Swisscard (`PDF` invoice & Web Services `CSV` — reconciled against bank card debits) |
+| **Brokers & Equity Plans** | Interactive Brokers / IBKR (`CSV` activity statements — stocks, ETFs, options, bonds/T-bills, margin), Tastytrade (`CSV`), Morgan Stanley Stock Plan (`PDF`), Charles Schwab Equity Awards (`CSV`) |
+| **Pensions** | finpension 3a (`TSV` / `CSV`), AXA & Servisa Pillar 2 scanned certificates (`PDF` via local Tesseract OCR) |
 
-A command reads `--config <path>`, else `scrooge.yaml` in the folder it runs in, else the
-setup `--user <name>` (or `SCROOGE_USER`) names, or the only one in `users/`. Relative paths
-in it are relative to the folder the command runs in: run from another folder, a command finds
-no database or rules file there and refuses to go on, saying where it looked. Only `scrooge
-init` makes a database (`scrooge init --db <path>` an empty one alone, for a config written by
-hand).
+Any institution without an extractor — or pension funds between annual certificates — can be tracked with point-in-time **typed balances and positions** directly from the **Accounts** page.
 
-```yaml
-database: users/lukas/scrooge.db
-owner: Lukas                         # whose statements these are; or pass --owner
-owners:                              # how each person appears as a counterparty
-  Lukas: {match: ["LUKAS MEIER"]}
-  Anna: {match: ["ANNA MEIER", "CH00 0000 0000"]}
-currency: CHF                        # EUR, CHF, USD, GBP or JPY; EUR without it
-currencies: [CHF, USD, EUR]          # the month-end table's columns; these without it
-unmatched: Uncategorized             # the category of rows no rule matches
-account_labels: {U7654321: "IBKR 2"} # a second account at a broker, by its number
-frozen: [Deposito, {Anna: Risparmio}]  # frozen like the pensions; {owner: account} for one alone
-benchmarks: [VT, VOO]               # what investments are compared with, as Yahoo names them
-```
+---
 
-`unmatched` lets every statement be committed without choosing categories (net worth needs
-none). To track expenses, delete it and run `scrooge import --review`: it asks once per unknown
-merchant and saves the answers as rules. Answer with a category's number or part of its name;
-`+Loans` creates a category, `+Home:Garden` one under `Home`.
+## Quick Start
 
-Rows whose counterparty is the other person are marked, so the combined view leaves them out.
+### 1. Docker Compose (Recommended)
 
-Files written before 2026-11-24 may name categories in Italian (`Spesa`) and call the sides of
-`categories.yaml` `uscite` and `entrate`. They are still read so, but `scrooge migrate-files`
-writes them once with today's names: it says what it would change, and changes it with
-`--write`, keeping each file as it was beside it (`rules.yaml.before-migrate-files`). Comments,
-order and quotes stay as they were.
-
-## The database
-
-Statements are committed as they come, of any period: there are no months to close.
-
-```
-scrooge statements          # the statements stored, staged ones first, with their ids
-scrooge uncommit <id>       # take a committed statement back: it is staged again
-scrooge discard <id>        # remove a staged statement and everything it staged
-scrooge keep <path>...      # keep the files of statements imported before originals/ existed
-scrooge doctor              # the schema, the database file, the rules, the originals, the prices
-scrooge migrate --dry-run   # what this version would do to the database, tried on a copy
-scrooge backup              # a backup into backups/, the older ones pruned (7 days, 8 weeks, 12 months)
-scrooge query --from 2026-09 --to 2026-09 --category Groceries --summary
-```
-
-- An import is for one person. Of each account, what is already committed stays as it is and
-  the statement is staged from the day after; today's rows wait for the next import. A
-  statement of the other person's account is refused.
-- A commit is one transaction, refused while a staged row has no category or a balance does
-  not follow from the previous statement's plus what was booked in between.
-- The credit card is an account of its own: every payment its invoice lists must be a card
-  debit on the bank within a week.
-- A pension certificate is imported like any statement: it gives the fund's account the balance
-  it states for its day, and the figure read is printed to compare with the paper. A figure
-  that does not read cleanly is refused, never guessed.
-- `scrooge query` lists committed transactions and their totals, one per currency, never
-  converted. A name the database does not have is an error, not an empty result.
-
-### Typed figures
-
-For what has no statements, figures are typed. Each counts from its day until the next one;
-`--remove` takes one back.
-
-```sh
-scrooge balance Sparkasse 2023-01-31 1234.56 EUR         # cash held that day
-scrooge position Broker 2026-11-20 ACME 120 USD           # shares held, valued at the daily closes
-scrooge balance "Pillar 2 AXA" 2026-11-21 60000 CHF      # a pension fund between its certificates
-```
-
-The Schwab export prints no balance and no holdings, so its shares and cash add up from its
-first row. Export it from the first vest on, keep the name Schwab gives the file (its period
-runs to the day in it), then type once what Schwab shows: a `position` and a `balance` of the
-account `Schwab`. A later figure that does not follow from it and the rows in between is
-refused. Don't also type those shares in another account: they would count twice.
-
-### Closing an account
-
-An account that is closed, or a pension fund left, is closed on a day it held nothing at the
-end of. It keeps its history and is listed apart, under closed accounts, and it is never
-behind. After that day nothing may be booked, stated or typed for it but zero.
-
-```sh
-scrooge balance "Pillar 2 AXA" 2026-06-30 0 CHF   # a fund left without a certificate of zero
-scrooge close "Pillar 2 AXA" 2026-06-30
-scrooge close Sparkasse --reopen                  # it is in use again
-```
-
-An account used now and then, such as a second currency or a savings pot, can be marked quiet
-(on the accounts page too). Its statements end on its last row, so a quiet quarter leaves
-nothing newer to import: it counts as behind only after 200 days, and the day every statement
-is in does not wait for it.
-
-```sh
-scrooge quiet "Revolut USD"
-scrooge quiet "Revolut USD" --off                 # expected every month again
-```
-
-## Prices and net worth
-
-`scrooge prices` is the one command that goes online: it fetches from Yahoo the daily closes,
-splits and exchange rates not stored yet, and stores them for good, the closes of the
-`benchmarks` included. Run it once a day, after the markets close.
-
-Net worth is worked out for every day at that day's closes and rates, up to the newest close
-stored; after a person's last statement, what they held then is carried at the later closes.
-Options and futures are not assets; a pension fund is carried at its last stated balance.
-
-## The web app
-
-`scrooge serve` shows the pages on <http://127.0.0.1:8765>, for one person or both together.
-It answers on this machine only unless `serve` in `scrooge.yaml` names another address; then
-every page asks for a password (`scrooge password` prints the line to put there):
-
-```yaml
-serve:
-  host: 0.0.0.0
-  names: [nas.example.ts.net]   # every name or address typed in a browser to reach it
-  password: scrypt$...
-```
-
-A machine that only shows the data has `serve: {read_only: true}` and a copy of the database,
-sent there by `scrooge publish <folder>`.
-
-## With Docker
-
-The app runs as a container on any machine with Docker (a server, a NAS, a Raspberry Pi, a
-Mac), over the one database: statements are imported on its import page, prices fetched
-every day by a second container. The image is public, for x86-64 and 64-bit ARM:
+Runs on any Linux server, NAS (Synology, QNAP, Unraid), 64-bit Raspberry Pi, Mac, or Windows PC (`amd64` and `arm64` image at `ghcr.io/angriman/scrooge`). Includes built-in containers for **daily market-price fetches** and **daily verified backups**.
 
 ```sh
 mkdir -p ~/scrooge/data && cd ~/scrooge
 curl -fsSLO https://raw.githubusercontent.com/angriman/scrooge/main/deploy/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/angriman/scrooge/main/deploy/.env.example
-# in .env: SCROOGE_UID and SCROOGE_GID, as `id -u` and `id -g` print them
-docker compose run --rm scrooge scrooge init --container   # who you are, a password
-docker compose up -d                                       # http://localhost:8765
+# Set SCROOGE_UID and SCROOGE_GID in .env to match `id -u` and `id -g`
+docker compose run --rm scrooge scrooge init --container
+docker compose up -d
 ```
 
-Everything else, from updates to reaching it from other devices and a Synology NAS:
-[deploy/README.md](deploy/README.md). GitHub builds the image on every tag `v*` once
-`make check` passes; `make release VERSION=v1.2.3` tags `main` and waits for it, and
-`make deploy-update` pulls it where the app runs (`Makefile.local` says where), tries its
-migrations on a copy of the database (`scrooge migrate --dry-run`) and only then restarts;
-after it, `scrooge doctor` there says the database was brought up to date, and "A new
-version" in deploy/README.md lists what else an update may ask for.
+Open **`http://localhost:8765`**, sign in with the password you chose, and drop your first statements on the **Import** page. See [deploy/README.md](deploy/README.md) for updates, Tailscale/reverse-proxy access, Synology NAS notes, and restores.
 
-## Everything in this folder
+### 2. Run locally (macOS / Linux)
 
-`./uv` is uv kept in the project: its first run downloads uv into `.local/bin` (checked against
-the SHA-256 digests in the script), and its cache, Python and tools stay in `.local/`, the
-environment in `.venv/`. Nothing goes to `~/.cache`, `~/.local` or `~/.config`. With your data
-in `users/`, deleting the folder deletes all of it. Use `./uv run --no-dev`: plain `uv run`
-installs the development tools again.
+Installs a self-contained Python environment in `.local/` and `.venv/` (nothing written to `~/.cache` or `~/.config`), creates your setup under `users/<name>/`, and starts the web app on loopback:
 
-`./tesseract` does the same for Tesseract, which reads the scanned pension certificates only:
-`make ocr` installs it from conda-forge into `.local/`, and `./uv` and the Makefile put it
-first on the PATH. A Tesseract installed elsewhere works too; CI and the image use Debian's.
+```sh
+make setup                       # install via ./uv and run `scrooge init`
+make ocr                         # optional: install local Tesseract for AXA/Servisa scans
+./uv run --no-dev scrooge serve  # open http://127.0.0.1:8765
+```
 
-## Development
+### 3. Try the Demo
 
-`make check` runs ruff, `mypy --strict` and pytest with branch coverage. Real statements stay in
-`users/<name>/statements/` (git-ignored); only redacted fixtures live in `tests/fixtures/`.
-To add a bank or broker, see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-source).
+Explore two years of synthetic two-person history (`output/demo/`, including two extra months of unimported statements in `output/demo/to_import/` to try the Import flow):
 
-`make dev-db` builds a database from those fixtures alone (two invented people, every source,
-invented prices) in `output/dev/`, made again on every run, and prints how to serve it. It
-never empties a folder it did not make, nor the real database's.
-`make demo` does the same in `output/demo/` with two years of statements written for the
-same people (the README's screenshots).
+```sh
+make demo
+./uv run scrooge serve --config output/demo/scrooge.yaml --rules output/demo/rules.yaml --instruments output/demo/instruments.yaml
+```
 
-## License
+---
 
-Apache License 2.0: see [LICENSE](LICENSE). Contributions are accepted under the same
-license.
+## Using Scrooge (in the browser)
+
+Once initialized, day-to-day workflows happen in the web UI (English & Italian, Night & Alpine themes, desktop & mobile):
+
+- **Import**: Drag and drop PDFs, CSVs, TSVs, XMLs, folders, or `.zip` archives. Scrooge identifies each source, reconciles balances, resolves missing instrument tabs or T-bill maturities inline, groups unknown merchants for quick categorization (including adding new categories or expense groups), offers one-click rule suggestions, and commits atomically.
+- **Accounts**: Inspect statement coverage across open and closed accounts, download original imported files, uncommit or discard statements, enter typed cash balances and security positions (with optional inline cost basis), mark infrequent accounts quiet, close or reopen zero-balance accounts, and review the reconciliation checks ledger.
+- **Explore**:
+  - **Home**: Daily net worth over time (by asset type, person, liquidity, or total) with a month-end table, allocation donut, largest holdings, net-worth movement waterfall, top spending vs. usual, and on-demand price/FX refresh.
+  - **Investments**: **Holdings** and **Payouts** views, time-weighted portfolio return (TWR %, absolute, attribution) with benchmark comparisons, interactive securities treemap and sortable holdings list with detail drawer and manual cost basis overrides, allocation breakdowns, margin debt & effective APR, and account/pension returns.
+  - **Cash Flow**: **Overview** and multi-year **Compare** views, custom date ranges, Sankey flow diagram, interactive Over Time drill-down, income/spending tables, recurring payments & subscriptions, and household "Who paid" splits.
+  - **Transactions**: Fast multi-filter search (date, account, searchable category picker, multi-select kind, amount bounds, owner, text), single and bulk recategorization, and native-currency CSV export.
+- **Settings**:
+  - *General*: **Appearance** (Night/Alpine themes, 6 asset color palettes + per-asset overrides, display preferences), **People** (counterparty match patterns & live tester), **Accounts** (frozen/illiquid accounts & broker/bank labels), **Currencies & language** (display currency, month-end columns, EN/IT), and **System** (live setup health checks, on-demand price/FX refresh, and verified backup creation & downloads).
+  - *Classification*: **Categories** (add, rename, reorder, merge, remove, and unmatched fallback) and **Rules** (search, filter, live regex tester, account scope, kind override, and reapply to history).
+  - *Portfolio & data*: **Instruments** (asset tabs, symbol aliases, T-bill maturities, price symbols, unpriced flags, and manual cost bases), **Benchmarks**, and **Logos** (upload SVG/PNG or fetch keyless).
+
+---
+
+## Data layout & backups
+
+Each setup lives in a single git-ignored folder under `users/<name>/` (or `data/users/<name>/` in Docker):
+
+| Path | Contents |
+| --- | --- |
+| `scrooge.db` | Local SQLite database (transactions, holdings, prices, FX rates, logos) |
+| `originals/` | Content-addressed archive of every raw statement file imported |
+| `backups/` | Daily verified backups (`scrooge-backup-…Z.db`, retained 7 days / 8 weeks / 12 months) plus newest 10 pre-operation snapshots |
+| `scrooge.yaml` | Setup config (owners, currencies, frozen accounts, benchmarks, UI preferences, server auth) |
+| `rules.yaml`, `rules.<owner>.yaml` | Shared and per-person regex classification rules |
+| `categories.yaml` | Editable expense groups, income, and transfer categories |
+| `instruments.yaml` | Asset tabs, ticker aliases, T-bill maturities, and Yahoo price symbols |
+| `statements/` | Optional local drop folder for CLI imports |
+
+Back up `users/<name>/` (or `data/` in Docker) to another disk or encrypted cloud storage to protect against local disk failure.
+
+---
+
+## CLI & operations
+
+Host/container bootstrap (`init`, `serve`, `password`, `migrate --dry-run`, `migrate-files`, `publish`, `keep`), automation/scripting (`prices`, `doctor`, `backup`, `query`), terminal equivalents of UI actions, self-contained `./uv` & `./tesseract` details, and full YAML schemas are documented in **[docs/cli.md](docs/cli.md)**.
+
+For Docker Compose deployment, upgrades, reverse proxies, Tailscale, Synology NAS permissions, and restores, see **[deploy/README.md](deploy/README.md)**.
+
+---
+
+## Development & License
+
+- **Tests & gates**: `make check` runs Ruff lint/format, `mypy --strict`, and pytest with branch coverage (90% global floor, 100% on validation, staging, market data, and storage). `make web-check` checks Prettier formatting, `svelte-check`, and Vitest unit tests; `make web` builds the SPA.
+- **Synthetic databases**: `make dev-db` builds a quick fixture database in `output/dev/`; `make demo` builds the two-year synthetic showcase in `output/demo/`. Never commit real statements or `users/`.
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) (including [Adding a source](CONTRIBUTING.md#adding-a-source) for new bank/broker extractors).
+- **License**: Apache License 2.0 — see [LICENSE](LICENSE).

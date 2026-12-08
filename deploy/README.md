@@ -82,26 +82,31 @@ then `docker compose restart scrooge`.
 
 ## Commands
 
-What the pages do not do runs inside the container, in `/data`, from the folder of
-`compose.yaml`:
+Day-to-day workflows — importing and categorizing statements, viewing coverage, entering
+typed balances and positions, closing or quieting accounts, uncommitting statements,
+refreshing prices, checking setup health, and taking verified backups — live in the web UI.
+
+Host/container operations and scriptable commands run inside the container, in `/data`, from
+the folder of `compose.yaml`:
 
 ```sh
-docker compose exec scrooge scrooge statements --owner Name
-docker compose exec scrooge scrooge balance --owner Name "Account" 2026-10-31 1234.50 CHF
-docker compose exec scrooge scrooge position --owner Name "Broker" 2026-10-31 ACME 120 USD
-docker compose exec scrooge scrooge close --owner Name "Account" 2026-10-31   # --reopen
-docker compose exec scrooge scrooge uncommit --owner Name 42
+# Bootstrap & host/container operations
+docker compose run --rm scrooge scrooge init --container    # initial setup, hostnames, password
+docker compose exec scrooge scrooge password                # generate a scrypt password digest
+docker compose run --rm scrooge scrooge migrate --dry-run   # test a new schema on a copy
+docker compose exec scrooge scrooge migrate-files           # preview legacy YAML rewrites (--write to apply)
+docker compose exec scrooge scrooge keep originals-to-add/  # archive raw files for older imports
+
+# Scripting, cron & terminal inspection (also available in Settings -> System / Transactions)
 docker compose exec scrooge scrooge query --from 2026-09 --text rent
-docker compose exec scrooge scrooge password
-docker compose exec scrooge scrooge keep originals-to-add/
-docker compose exec scrooge scrooge import --owner Name --review users/name/statements/
-docker compose exec scrooge scrooge migrate-files          # then with --write
-docker compose exec scrooge scrooge doctor                 # what is wrong; changes nothing
-docker compose exec scrooge scrooge migrate --dry-run      # a new schema, tried on a copy
-docker compose exec scrooge scrooge backup                 # a backup now, as the service does
+docker compose exec scrooge scrooge doctor                  # check schema, rules, originals, prices
+docker compose exec scrooge scrooge backup                  # verified backup now, as the service does
+docker compose exec scrooge scrooge prices                  # fetch missing daily closes and FX rates
 ```
 
-A path given to a command is a path inside the container: under `/data`.
+A path given to a command is a path inside the container: under `/data`. For the complete CLI
+and YAML reference (including terminal equivalents of browser actions), see
+[docs/cli.md](../docs/cli.md).
 
 ## Prices, every day
 
