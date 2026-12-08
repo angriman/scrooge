@@ -281,6 +281,8 @@ def rules(
     files: Sequence[RulesFile],
     owner: str | None = None,
     budget: float = COUNTING,
+    *,
+    known_owners: Collection[str] = (),
 ) -> tuple[list[ListedRule], list[str]]:
     """Every rule of `files`, in the order they are tried, with the committed rows of `owner`
     (of everyone without one) each one would match on its own; and what could not be read, a
@@ -288,7 +290,8 @@ def rules(
     `budget` seconds at most: those time did not reach are listed uncounted, and a sentence
     says so."""
     texts = Counter(
-        (row.owner, _text(row)) for row in query.run(conn, query.Filter(owner=owner)).rows
+        (row.owner, _text(row))
+        for row in query.run(conn, query.Filter(owner=owner), known_owners=known_owners).rows
     )
     found: list[tuple[RulesFile, int, rulesfile.Entry]] = []
     problems: list[str] = []
@@ -339,7 +342,7 @@ class Tried:
     complete: bool  # False when time ran out before the oldest
 
 
-def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
+def try_pattern(  # noqa: PLR0913  # query filters, known owners, and matching budget
     conn: sqlite3.Connection,
     match: str,
     *,
@@ -347,6 +350,7 @@ def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
     owner: str | None = None,
     account: str = "",
     budget: float = BUDGET,
+    known_owners: Collection[str] = (),
 ) -> Tried:
     """The committed rows of `owner` (of everyone without one) that the pattern `match`
     matches in `direction` (and `account`, when given), newest first. Nothing is saved. The
@@ -355,7 +359,7 @@ def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
     _compiled(match)
     _direction(direction)
     cleaned_account = _account(account)
-    rows = query.run(conn, query.Filter(owner=owner)).rows[::-1]
+    rows = query.run(conn, query.Filter(owner=owner), known_owners=known_owners).rows[::-1]
     order: dict[patterns.Text, int] = {}  # each text once, in the order of its newest row
     for row in rows:
         order.setdefault(_text(row), len(order))

@@ -280,3 +280,27 @@ def test_the_csv_excludes_transfers_when_requested(tmp_path: Path) -> None:
     assert len(excl_lines) == 1
     named = dict(zip(header, excl_lines[0], strict=True))
     assert (named["amount"], named["kind"]) == ("-45.2", "expense")
+
+
+def test_the_csv_returns_header_only_for_configured_empty_owner_and_404_for_unknown(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, BUILT)
+    close(conn, OWNER, (date(2026, 7, 1), date(2026, 7, 31)), ("migros", ANNA))
+    conn.close()
+    rules = webapp.Rules(tmp_path / "rules.yaml", {OWNER: [], PARTNER: []})
+    app_client = TestClient(
+        webapp.create_app(path, rules=rules),
+        base_url="http://127.0.0.1:8765",
+    )
+
+    empty = app_client.get("/transactions.csv", params={"owner": PARTNER})
+    assert empty.status_code == 200
+    header, *rows = csv.reader(io.StringIO(empty.text))
+    assert header[:4] == ["date", "booking_date", "owner", "account"]
+    assert rows == []
+
+    unknown = app_client.get("/transactions.csv", params={"owner": "Nobody"})
+    assert unknown.status_code == 404

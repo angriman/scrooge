@@ -418,3 +418,41 @@ def test_a_copy_allows_system_health_and_blocks_backup_creation_and_download(
     assert unauth.headers["location"].startswith("/login?next=")
     assert sign_in(guarded_client).status_code == 303
     assert guarded_client.get(f"/system/backups/{made.path.name}").status_code == 403
+
+
+def test_a_copy_includes_configured_empty_owners_and_preserves_db_only_replicas(
+    locked: Path, tmp_path: Path
+) -> None:
+    extra = "Elena"
+    # Bare DB-only read-only replica preserves DB owners and still rejects unknown owners.
+    bare = TestClient(webapp.create_app(locked, read_only=True), base_url=SITE)
+    bare_names = [person["name"] for person in bare.get("/api/session").json()["people"]]
+    assert bare_names == ["Anna", "Lukas"]
+    assert bare.get("/api/overview", params={"owner": extra}).status_code == 404
+    assert bare.get("/api/transactions", params={"owner": extra}).status_code == 400
+
+    # Read-only with imports (stored on doctor_setup since state.imports is None) exposes Elena.
+    setup = importing.Setup([], tmp_path / "instruments.yaml", {"Lukas": [], extra: []}, {})
+    via_setup = TestClient(webapp.create_app(locked, imports=setup, read_only=True), base_url=SITE)
+    setup_people = {p["name"]: p for p in via_setup.get("/api/session").json()["people"]}
+    assert sorted(setup_people) == ["Anna", extra, "Lukas"]
+    assert setup_people[extra] == {
+        "name": extra,
+        "committed": 0,
+        "first": None,
+        "last": None,
+        "staged": 0,
+        "transactions": 0,
+        "covered": None,
+    }
+    assert via_setup.get("/api/overview", params={"owner": extra}).status_code == 200
+    assert via_setup.get("/api/transactions", params={"owner": extra}).status_code == 200
+    assert via_setup.get("/api/overview", params={"owner": "Nobody"}).status_code == 404
+
+    # Read-only with config_path alone also resolves configured owners without writing the DB.
+    cfg = tmp_path / "scrooge.yaml"
+    cfg.write_text(f"owners:\n  Lukas: {{}}\n  {extra}: {{}}\n", encoding="utf-8")
+    via_cfg = TestClient(webapp.create_app(locked, config_path=cfg, read_only=True), base_url=SITE)
+    assert extra in {p["name"] for p in via_cfg.get("/api/session").json()["people"]}
+    assert via_cfg.get("/api/statements", params={"owner": extra}).status_code == 200
+    assert [file.name for file in locked.parent.iterdir()] == ["scrooge.db"]

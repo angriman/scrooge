@@ -2,6 +2,7 @@
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Download from '@lucide/svelte/icons/download';
 	import { goto, invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { get, post } from '#lib/api.js';
 	import { todayIso } from '#lib/format/date.js';
@@ -51,6 +52,9 @@
 	const context = $derived(data.context);
 	const session = $derived(data.session);
 	const owner = $derived(page.url.searchParams.get('owner'));
+	const importHref = $derived(
+		owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined
+	);
 	const headerCurrency = $derived(here().searchParams.get('currency') ?? session.currency);
 	const people = $derived(session.people.length > 1 && !owner);
 	const values = $derived(
@@ -305,6 +309,7 @@
 		heading={t('transactions.emptyHeading')}
 		body={t('transactions.emptyBody')}
 		importCta={!session.read_only}
+		{importHref}
 	/>
 {:else}
 	{@const clearHref = withQuery(here(), {

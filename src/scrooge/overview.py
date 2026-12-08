@@ -265,6 +265,13 @@ def from_worth(
     )
 
 
+def empty(conn: sqlite3.Connection, currency: str = networth.DEFAULT_CURRENCY) -> Overview:
+    """An empty overview in `currency` when nothing is committed for the requested scope."""
+    worth = networth.worth_of(conn, None, currency)
+    nothing = Part("", Decimal(0), None)
+    return Overview(currency, None, Decimal(0), (), (), (), (), (), None, nothing, worth)
+
+
 def run(
     conn: sqlite3.Connection,
     *,
@@ -276,9 +283,7 @@ def run(
     """Net worth of `owner`, or of everyone, on the last day, and the `top` largest holdings."""
     valued = networth.value(conn, owner)
     if valued is None:
-        empty = networth.worth_of(conn, None, currency)
-        nothing = Part("", Decimal(0), None)
-        return Overview(currency, None, Decimal(0), (), (), (), (), (), None, nothing, empty)
+        return empty(conn, currency)
     rates = networth.rates_on(conn, valued.days)
     worth = networth.worth_of(conn, valued, currency, rates, frozen=frozen)
     return from_worth(conn, valued, worth, rates, top=top)

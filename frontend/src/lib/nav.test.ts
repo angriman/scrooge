@@ -112,4 +112,24 @@ describe('header navigation', () => {
 		expect(transitions.length).toBeGreaterThanOrEqual(6);
 		expect(reduced).toHaveLength(transitions.length);
 	});
+
+	it('gates owner picker on session.people.length > 1 and preserves ?owner= on EmptyState import CTAs across all five routes', () => {
+		expect(layoutSource).toContain(
+			'const showOwnerPicker = $derived(data.session.people.length > 1 && !onSettings);'
+		);
+		const routeFiles = [
+			'../routes/+page.svelte',
+			'../routes/investments/+page.svelte',
+			'../routes/cashflow/+page.svelte',
+			'../routes/transactions/+page.svelte',
+			'../routes/accounts/+page.svelte'
+		];
+		for (const relPath of routeFiles) {
+			const src = readFileSync(new URL(relPath, import.meta.url), 'utf8');
+			expect(src, relPath).toContain(
+				"owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined"
+			);
+			expect(src, relPath).toContain('{importHref}');
+		}
+	});
 });

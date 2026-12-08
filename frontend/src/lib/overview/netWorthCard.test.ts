@@ -246,7 +246,7 @@ function sampleWorth(): NetWorth {
 	};
 }
 
-async function runOverviewLoad(href: string) {
+async function runOverviewLoad(href: string, sessionOverride?: Session) {
 	const requested: string[] = [];
 	const trackedParams: string[] = [];
 	const untrackedParams: string[] = [];
@@ -299,7 +299,7 @@ async function runOverviewLoad(href: string) {
 	const event = {
 		fetch: fetchMock,
 		url,
-		parent: async () => ({ session: sampleSession() }),
+		parent: async () => ({ session: sessionOverride ?? sampleSession() }),
 		untrack
 	} as unknown as Parameters<typeof load>[0];
 
@@ -567,5 +567,43 @@ describe('Overview recap default and URL routing', () => {
 		const steppedYtdUrl = monthRequest(steppedYtd.requested);
 		expect(steppedYtdUrl.searchParams.get('recap')).toBe('ytd');
 		expect(steppedYtdUrl.searchParams.has('month')).toBe(false);
+	});
+
+	it('handles a 1-of-2 household with a configured-but-empty partner on both household and partner views', async () => {
+		const partialSession: Session = {
+			...sampleSession(),
+			people: [
+				{
+					name: 'Anna',
+					committed: 0,
+					first: null,
+					last: null,
+					staged: 0,
+					transactions: 0,
+					covered: null
+				},
+				{
+					name: 'Lukas',
+					committed: 2,
+					first: '2026-07-01',
+					last: '2026-08-31',
+					staged: 0,
+					transactions: 90,
+					covered: '2026-08-31'
+				}
+			]
+		};
+		const householdLoad = await runOverviewLoad('/app?by=owner', partialSession);
+		expect(householdLoad.result.people).toBe(true);
+		expect(householdLoad.result.by).toBe('owner');
+
+		const emptyPartnerLoad = await runOverviewLoad('/app?owner=Anna&by=owner', partialSession);
+		expect(emptyPartnerLoad.result.people).toBe(false);
+		expect(emptyPartnerLoad.result.by).toBe('asset');
+		expect(
+			emptyPartnerLoad.requested.every(
+				(req) => new URL(req, 'http://127.0.0.1').searchParams.get('owner') === 'Anna'
+			)
+		).toBe(true);
 	});
 });

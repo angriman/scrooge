@@ -4,6 +4,7 @@
 	import { Popover } from 'bits-ui';
 	import { tick, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { leadRangeLabel } from '#lib/cashflow/names.js';
@@ -135,6 +136,9 @@
 	});
 
 	const owner = $derived(page.url.searchParams.get('owner'));
+	const importHref = $derived(
+		owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined
+	);
 	const people = $derived(data.session.people.length > 1 && !owner);
 	const title = $derived(
 		data.session.people.length < 2
@@ -611,6 +615,7 @@
 				heading={t('overview.emptyHeading')}
 				body={t('investments.incomeEmptyBody')}
 				importCta={!data.session.read_only}
+				{importHref}
 			/>
 		{/if}
 	{:else}
@@ -639,6 +644,7 @@
 				heading={t('investments.noSecuritiesHeading')}
 				body={t('investments.noSecuritiesBody')}
 				importCta={!data.session.read_only}
+				{importHref}
 			/>
 		{:else}
 			<EmptyState
@@ -646,6 +652,7 @@
 				heading={t('overview.emptyHeading')}
 				body={t('investments.holdingsEmptyBody')}
 				importCta={!data.session.read_only}
+				{importHref}
 			/>
 		{/if}
 	{/if}

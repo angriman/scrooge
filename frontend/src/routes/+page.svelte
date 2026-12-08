@@ -78,6 +78,9 @@
 	const figures = $derived(data.shown.overview);
 	const currency = $derived(figures?.currency ?? data.session.currency);
 	const owner = $derived(page.url.searchParams.get('owner'));
+	const importHref = $derived(
+		owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined
+	);
 	// The header's monthly-statement floor for whose figures are shown, shared with the hero card.
 	const covered = $derived(coveredUpTo(data.session.people, owner ?? ''));
 	// One person alone: nothing on the page is about whose it is.
@@ -522,6 +525,7 @@
 		heading={t('overview.emptyHeading')}
 		body={t('overview.emptyBody')}
 		importCta={!data.session.read_only}
+		{importHref}
 	/>
 {:else}
 	<div class="grid grid-cols-1 gap-5">

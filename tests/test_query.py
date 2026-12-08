@@ -831,3 +831,19 @@ def test_filtering_by_investments_group_vs_securities_leaf_and_banking() -> None
     bank_descs = [r.description for r in query.run(conn, Filter(category="Banking")).rows]
     assert bank_descs == ["Debit Interest", "Commission"]
     conn.close()
+
+
+def test_query_stays_strict_without_known_owners_and_validates_non_owner_filters(
+    conn: sqlite3.Connection,
+) -> None:
+    with pytest.raises(query.QueryError, match="no owner named 'Elena'"):
+        query.run(conn, Filter(owner="Elena"))
+
+    empty = query.run(conn, Filter(owner="Elena", merchant="Coop"), known_owners=("Elena",))
+    assert (empty.rows, empty.totals, empty.by_year, empty.by_month) == ((), (), (), ())
+
+    with pytest.raises(query.QueryError, match="no account named 'Migros' of Elena"):
+        query.run(conn, Filter(owner="Elena", account="Migros"), known_owners=("Elena",))
+
+    with pytest.raises(query.QueryError, match="no category named 'NoSuch'"):
+        query.run(conn, Filter(owner="Elena", category="NoSuch"), known_owners=("Elena",))

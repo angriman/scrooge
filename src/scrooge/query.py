@@ -543,32 +543,44 @@ def _hydrate_rows(found: Sequence[sqlite3.Row], needle: str) -> tuple[Row, ...]:
     return tuple(out)
 
 
-def run(conn: sqlite3.Connection, wanted: Filter) -> Result:
+def run(
+    conn: sqlite3.Connection,
+    wanted: Filter,
+    *,
+    known_owners: Collection[str] = (),
+) -> Result:
     """The committed transactions that match `wanted`, with what they add up to. Its category
     may be named by its key or its label (`category_key`), and finds the rows the cash flow
     counts under it: Interest those at or above nothing, Banking and Interest charged those
     below (plan decision 52)."""
     if wanted.category is not None:
         wanted = replace(wanted, category=category_key(conn, wanted.category))
-    check_names(conn, wanted)
+    check_names(conn, wanted, known_owners=known_owners)
     resolved_accounts = (
         resolve_accounts(conn, wanted.account, wanted.owner) if wanted.account is not None else None
     )
     column = "booking_date" if wanted.booking else "date"
     found = _fetch_rows(conn, wanted, resolved_accounts, column)
     rows = _hydrate_rows(found, wanted.text.casefold())
-    if wanted.merchant is not None:
+    if wanted.merchant is not None and rows:
         rows = _spent_at(conn, wanted.merchant, wanted.owner, rows, direction=wanted.direction)
     totals, by_year, by_month = _all_sums(rows, wanted.booking)
     return Result(rows, totals=totals, by_year=by_year, by_month=by_month)
 
 
-def check_names(conn: sqlite3.Connection, wanted: Filter) -> None:
+def check_names(
+    conn: sqlite3.Connection,
+    wanted: Filter,
+    *,
+    known_owners: Collection[str] = (),
+) -> None:
     """Refuse a name nothing can match: a typo would otherwise read as "no transactions". A
-    category may be named by its key or its label."""
+    category may be named by its key or its label. Owners in `known_owners` are accepted even
+    before any statement has created a row in `owners` (used by web read routes, never the CLI)."""
     category = wanted.category and category_key(conn, wanted.category)
     if (
         wanted.owner is not None
+        and wanted.owner not in known_owners
         and conn.execute("SELECT 1 FROM owners WHERE name = ?", (wanted.owner,)).fetchone() is None
     ):
         msg = f"no owner named {wanted.owner!r}"

@@ -37,6 +37,9 @@
 
 	const listed = $derived(data.listed);
 	const owner = $derived(page.url.searchParams.get('owner'));
+	const importHref = $derived(
+		owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined
+	);
 	const single = $derived(data.session.people.length < 2);
 	const people = $derived(!single && !owner);
 	const today = todayIso();
@@ -219,6 +222,7 @@
 		heading={t('overview.emptyHeading')}
 		body={t('accounts.emptyBody')}
 		importCta={!data.session.read_only}
+		{importHref}
 	/>
 	{#if canTypeAny}
 		<div class="mt-4 flex flex-col items-center gap-2">

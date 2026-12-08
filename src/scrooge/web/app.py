@@ -422,7 +422,9 @@ def _transactions_csv(request: Request) -> Response:
     if parsed.errors:
         return PlainTextResponse("\n".join(parsed.errors) + "\n", status_code=400)
     with db.reading(request.app.state.database) as conn:
-        rows = query.run(conn, parsed.wanted).rows
+        rows = query.run(
+            conn, parsed.wanted, known_owners=api.configured_owners(request.app.state)
+        ).rows
         label = store.category_labels(conn, language=api.language_of(request))
     out = io.StringIO()
     writer = csv.writer(out)

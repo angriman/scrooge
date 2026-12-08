@@ -22,6 +22,21 @@ describe('up to which day the statements shown are in', () => {
 		expect(coveredUpTo(people, 'Mia')).toBeNull();
 		expect(coveredUpTo(people.slice(2), '')).toBeNull();
 		expect(coveredUpTo([], '')).toBeNull();
+		// 1-of-2 configured household: empty partner does not hold back the imported partner.
+		const partial = [
+			{ name: 'Anna', covered: null },
+			{ name: 'Lukas', covered: '2026-09-30' }
+		];
+		expect(coveredUpTo(partial, '')).toBe('2026-09-30');
+		expect(coveredUpTo(partial, 'Lukas')).toBe('2026-09-30');
+		expect(coveredUpTo(partial, 'Anna')).toBeNull();
+		// 0-of-2 configured household: nobody has coverage yet.
+		const emptyHousehold = [
+			{ name: 'Anna', covered: null },
+			{ name: 'Lukas', covered: null }
+		];
+		expect(coveredUpTo(emptyHousehold, '')).toBeNull();
+		expect(coveredUpTo(emptyHousehold, 'Anna')).toBeNull();
 	});
 
 	it('is not known of someone who is not there', () => {

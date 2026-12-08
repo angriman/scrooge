@@ -13,7 +13,7 @@ import calendar
 import sqlite3
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -153,10 +153,14 @@ def rows(
     owner: str | None,
     currency: str,
     wanted: Callable[[Counted], bool],
+    *,
+    known_owners: Collection[str] = (),
 ) -> Rows:
     """The counted rows of `owner` (of everyone) that are `wanted`, converted into
     `currency`."""
-    selected = (row for row in cashflow.counted(conn, owner) if wanted(row))
+    selected = (
+        row for row in cashflow.counted(conn, owner, known_owners=known_owners) if wanted(row)
+    )
     return _from_converted(_convert_rows(conn, selected, currency), through(conn, owner))
 
 
