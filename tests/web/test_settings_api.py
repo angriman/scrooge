@@ -2865,3 +2865,38 @@ def test_system_backup_download_serves_only_verified_backups_and_requires_auth(
     authed = guarded_client.get(f"/system/backups/{made.path.name}")
     assert authed.status_code == 200
     assert authed.content == made.path.read_bytes()
+
+
+def test_settings_rules_and_pattern_test_allow_configured_but_empty_owner(site: Site) -> None:
+    empty_owner = "Elena"
+    rules = webapp.Rules(site.folder / "rules.yaml", {**PEOPLE, empty_owner: []})
+    setup = dataclasses.replace(site.setup, people={**PEOPLE, empty_owner: []})
+    client = site.app(imports=setup, rules=rules)
+    token = str(client.get("/api/session").json()["token"])
+
+    listed = client.get("/api/settings/rules", params={"owner": empty_owner})
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["errors"] == []
+    assert empty_owner in body["people"]
+    assert body["rules"]
+    assert all(rule["matches"] == 0 for rule in body["rules"])
+
+    tested = client.get(
+        "/api/settings/rules/test",
+        params={"owner": empty_owner, "match": "Coop"},
+        headers={"x-token": token},
+    )
+    assert tested.status_code == 200
+    assert tested.json() == {"count": 0, "rows": [], "errors": []}
+
+    # Truly unknown owners remain rejected with 400.
+    assert client.get("/api/settings/rules", params={"owner": "Nobody"}).status_code == 400
+    assert (
+        client.get(
+            "/api/settings/rules/test",
+            params={"owner": "Nobody", "match": "Coop"},
+            headers={"x-token": token},
+        ).status_code
+        == 400
+    )

@@ -93,7 +93,7 @@ def _rules(request: Request) -> Response:
     shared = _shared(request)
     files = settings.rule_files(shared, people, owner) if shared else []
     with db.reading(request.app.state.database) as conn:
-        listed, problems = settings.rules(conn, files, owner)
+        listed, problems = settings.rules(conn, files, owner, known_owners=people)
         found = query.choices(conn, language=language_of(request))
     labels, _ = _configured_account_labels(request)
     accounts = sorted(
@@ -119,8 +119,9 @@ def _test(request: Request) -> Response:
     saved. Tried for a while (`settings.BUDGET`); what time left untried is said in `errors`."""
     _origin_and_token(request, request.headers.get("x-token", ""))
     params = request.query_params
+    people = _people(request)
     owner = params.get("owner") or None
-    if owner is not None and owner not in _people(request):
+    if owner is not None and owner not in people:
         return _refused((f"{owner} is nobody the config names.",))
     with db.reading(request.app.state.database) as conn:
         try:
@@ -131,6 +132,7 @@ def _test(request: Request) -> Response:
                 owner=owner,
                 account=params.get("account", ""),
                 budget=settings.BUDGET,
+                known_owners=people,
             )
         except settings.SettingsError as exc:
             return _refused((wire.sentence(exc),))
