@@ -909,6 +909,29 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes inline typed cost basis and Settings Manual cost bases copy in EN and IT', () => {
+		setLanguage('en');
+		expect(t('typed.costBasisToggle')).toBe('Cost basis');
+		expect(t('typed.optional')).toBe('Optional');
+		expect(t('typed.costBasisAdded')).toBe('Added');
+		expect(t('settings.manualCostsTitle')).toBe('Manual cost bases');
+		expect(t('settings.manualCostsStatusClosed')).toBe('Closed');
+		expect(t('settings.manualCostsStatusHidden')).toBe('Hidden (options)');
+		expect(t('settings.manualCostsClearButton')).toBe('Clear');
+
+		setLanguage('it');
+		expect(t('typed.costBasisToggle')).toBe('Costo di carico');
+		expect(t('typed.optional')).toBe('Facoltativo');
+		expect(t('typed.costBasisAdded')).toBe('Inserito');
+		expect(t('typed.costBasisPerShareLabel')).toBe('Prezzo medio per quota');
+		expect(t('settings.manualCostsTitle')).toBe('Costi di carico manuali');
+		expect(t('settings.manualCostsStatusClosed')).toBe('Chiusa');
+		expect(t('settings.manualCostsStatusHidden')).toBe('Nascosta (opzioni)');
+		expect(t('settings.manualCostsClearButton')).toBe('Rimuovi');
+
+		setLanguage('en');
+	});
+
 	test('localizes Settings -> System health checks and backup copy in EN and IT', () => {
 		setLanguage('en');
 		expect(t('settings.sectionSystem')).toBe('System');

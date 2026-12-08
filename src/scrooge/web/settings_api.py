@@ -30,6 +30,7 @@ from scrooge import (
     categories,
     classification,
     configfile,
+    costbasis,
     doctor,
     importing,
     networth,
@@ -1279,7 +1280,7 @@ async def _update_benchmarks(request: Request) -> Response:
 
 
 def _instruments(request: Request) -> Response:
-    """Configured `instruments.yaml` entries alongside known database instruments."""
+    """Configured `instruments.yaml` entries, known DB instruments, and manual cost bases."""
     state = request.app.state
     errors: list[str] = []
     entries: dict[str, classification.Instrument] = {}
@@ -1290,10 +1291,16 @@ def _instruments(request: Request) -> Response:
             errors.append(wire.sentence(exc))
     with db.reading(state.database) as conn:
         known = settings.listed_instruments(conn)
+        manual_costs = costbasis.list_detailed_costs(
+            conn,
+            entries=entries,
+            show_options=state.ui.securities_show_options,
+        )
     return JSONResponse(
         {
             "entries": [wire.instrument_entry(sym, item) for sym, item in entries.items()],
             "known": [wire.known_instrument(item) for item in known],
+            "costs": [wire.manual_cost(item) for item in manual_costs],
             "tabs": list(classification.ASSET_TAB_ORDER),
             "editable": _instruments_editable(request),
             "errors": errors,

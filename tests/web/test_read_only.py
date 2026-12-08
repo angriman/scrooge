@@ -20,6 +20,8 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/overview?currency=CHF",
     "/api/networth?currency=CHF",
     "/api/holdings?currency=CHF",
+    "/api/holdings/costs",
+    "/api/settings/instruments",
     "/api/cashflow?currency=CHF",
     "/api/cashflow/compare?currency=CHF",
     "/api/statements",
@@ -306,6 +308,23 @@ def test_a_copy_refuses_manual_cost_basis_updates_and_leaves_db_unchanged(
         client.post(
             "/api/holdings/cost/clear",
             json={"owner": "Lukas", "account": "IBKR USD", "symbol": "WIDG"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/accounts/typed",
+            json={
+                "owner": "Lukas",
+                "account": "Typed",
+                "day": "2026-08-31",
+                "what": "position",
+                "symbol": "WIDG",
+                "quantity": "10",
+                "currency": "USD",
+                "cost_amount": "500",
+            },
             headers=headers,
         ).status_code
         == 403

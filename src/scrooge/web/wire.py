@@ -27,6 +27,7 @@ from scrooge import (
     classification,
     compare,
     configfile,
+    costbasis,
     costs,
     debt,
     doctor,
@@ -512,6 +513,37 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
             for rung in held.ladder
         ],
         "notes": list(held.notes),
+    }
+
+
+def cost_entry(entry: costbasis.Entry) -> JSON:
+    """One stored manual cost basis override (`costbasis.Entry`)."""
+    return {
+        "owner": entry.owner,
+        "account": entry.account,
+        "symbol": entry.symbol,
+        "currency": entry.currency,
+        "cost": number(entry.cost),
+        "date": day(entry.day),
+        "note": entry.note,
+    }
+
+
+def manual_cost(entry: costbasis.DetailedEntry) -> JSON:
+    """One manual cost basis override enriched with instrument metadata and holding status."""
+    return {
+        "owner": entry.owner,
+        "account": entry.account,
+        "symbol": entry.symbol,
+        "name": entry.name,
+        "ticker": entry.ticker,
+        "kind": entry.kind,
+        "currency": entry.currency,
+        "cost": number(entry.cost),
+        "date": day(entry.day),
+        "note": entry.note,
+        "status": entry.status,
+        "quantity": number(entry.quantity),
     }
 
 

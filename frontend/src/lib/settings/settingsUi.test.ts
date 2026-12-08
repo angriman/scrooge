@@ -209,6 +209,12 @@ describe('Settings UX architecture invariants', () => {
 		const instruments = read('routes/settings/instruments/+page.svelte');
 		expect(instruments).toContain('instrumentKindName(item.kind)');
 		expect(instruments).toContain('instrumentsCountLabel(settings.entries.length)');
+		expect(instruments).toContain('manualCostsCountLabel(settings.costs.length)');
+		expect(instruments).toContain('CostBasisDialog');
+		expect(instruments).toContain('EmptyState');
+		expect(instruments).toContain("kind: 'confirm-clear-cost'");
+		expect(instruments).toContain('canEditCosts');
+		expect(instruments).not.toContain('cursor-help');
 		expect(instruments).toContain('settings.instrumentsConfigureAria');
 		expect(instruments).toContain('class="sm:col-span-2"');
 		expect(instruments).toContain('[content-visibility:auto]');

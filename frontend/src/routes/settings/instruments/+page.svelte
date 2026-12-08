@@ -6,6 +6,9 @@
 	import { errorMessage, send } from '#lib/api.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
+	import { currencySymbol, money } from '#lib/format/number.js';
+	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
+	import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
@@ -18,14 +21,17 @@
 		instrumentKindName,
 		instrumentsCountLabel,
 		knownBySymbol,
+		manualCostsCountLabel,
+		toCostBasisTarget,
 		toSavePayload,
 		unconfiguredKnownInstruments,
 		type InstrumentDraft
 	} from '#lib/settings/instruments.js';
-	import type { InstrumentConfigEntry, KnownInstrumentInfo } from '#lib/types.js';
+	import type { InstrumentConfigEntry, KnownInstrumentInfo, ManualCostEntry } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Swatch from '#lib/ui/Swatch.svelte';
@@ -36,26 +42,64 @@
 
 	const settings = $derived(data.instruments);
 	const token = $derived(data.session.token);
+	const showOwner = $derived(data.session.people.length > 1);
+	const canEditCosts = $derived(!data.session.read_only && Boolean(token));
 
 	type InstrumentModal =
 		| { kind: 'add' }
 		| { kind: 'configure'; symbol: string }
 		| { kind: 'edit'; previousSymbol: string }
-		| { kind: 'confirm-remove'; symbol: string };
+		| { kind: 'confirm-remove'; symbol: string }
+		| { kind: 'confirm-clear-cost'; entry: ManualCostEntry };
 
 	let modal = $state<InstrumentModal | null>(null);
 	let triggerRef = $state<HTMLElement | null>(null);
 	let addButtonRef = $state<HTMLButtonElement | null>(null);
+	let costTarget = $state<CostBasisTarget | null>(null);
+	let costTriggerRef = $state<HTMLElement | null>(null);
 	let draft = $state<InstrumentDraft>(emptyInstrumentDraft());
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
 	const returnFocus = () => triggerRef;
+	const returnCostFocus = () => costTriggerRef;
 	const knownLookup = $derived(knownBySymbol(settings.known));
 	const unconfigured = $derived(unconfiguredKnownInstruments(settings.known, settings.entries));
 
 	const isFormModal = $derived(
 		modal?.kind === 'add' || modal?.kind === 'configure' || modal?.kind === 'edit'
+	);
+	const isConfirmModal = $derived(
+		modal?.kind === 'confirm-remove' || modal?.kind === 'confirm-clear-cost'
+	);
+
+	const confirmTitle = $derived.by(() => {
+		if (modal?.kind === 'confirm-remove') {
+			return t('settings.instrumentsConfirmRemoveTitle', { symbol: modal.symbol });
+		}
+		if (modal?.kind === 'confirm-clear-cost') {
+			return t('settings.manualCostsConfirmClearTitle', { symbol: modal.entry.symbol });
+		}
+		return '';
+	});
+
+	const confirmMessage = $derived.by(() => {
+		if (modal?.kind === 'confirm-remove') {
+			return t('settings.instrumentsConfirmRemove', { symbol: modal.symbol });
+		}
+		if (modal?.kind === 'confirm-clear-cost') {
+			return t('settings.manualCostsConfirmClear', {
+				symbol: modal.entry.symbol,
+				account: modal.entry.account
+			});
+		}
+		return '';
+	});
+
+	const confirmLabel = $derived(
+		modal?.kind === 'confirm-clear-cost'
+			? t('settings.manualCostsClearButton')
+			: t('accounts.remove')
 	);
 
 	const formTitle = $derived.by(() => {
@@ -93,6 +137,17 @@
 		triggerRef = trigger;
 		problem = null;
 		modal = { kind: 'confirm-remove', symbol };
+	}
+
+	function openEditCost(entry: ManualCostEntry, trigger: HTMLElement | null) {
+		costTriggerRef = trigger;
+		costTarget = toCostBasisTarget(entry);
+	}
+
+	function openClearCost(entry: ManualCostEntry, trigger: HTMLElement | null) {
+		triggerRef = trigger;
+		problem = null;
+		modal = { kind: 'confirm-clear-cost', entry };
 	}
 
 	function closeModal() {
@@ -134,22 +189,59 @@
 		}
 	}
 
-	async function confirmRemove() {
-		if (modal?.kind !== 'confirm-remove' || !settings.editable || busy) return;
-		busy = true;
-		problem = null;
-		try {
-			const done = await send('/api/settings/instruments/remove', { symbol: modal.symbol }, token);
-			if (!done.ok) {
-				problem = errorMessage(done);
-				return;
+	async function confirmAction() {
+		if (busy) return;
+		if (modal?.kind === 'confirm-remove') {
+			if (!settings.editable) return;
+			busy = true;
+			problem = null;
+			try {
+				const done = await send(
+					'/api/settings/instruments/remove',
+					{ symbol: modal.symbol },
+					token
+				);
+				if (!done.ok) {
+					problem = errorMessage(done);
+					return;
+				}
+				modal = null;
+				await invalidateAll();
+			} finally {
+				busy = false;
 			}
-			modal = null;
-			await invalidateAll();
-		} finally {
-			busy = false;
+			return;
+		}
+		if (modal?.kind === 'confirm-clear-cost') {
+			if (!canEditCosts) return;
+			busy = true;
+			problem = null;
+			try {
+				const { entry } = modal;
+				const done = await send(
+					'/api/holdings/cost/clear',
+					{
+						owner: entry.owner,
+						account: entry.account,
+						symbol: entry.symbol,
+						currency: entry.currency
+					},
+					token
+				);
+				if (!done.ok) {
+					problem = errorMessage(done);
+					return;
+				}
+				modal = null;
+				await invalidateAll();
+			} finally {
+				busy = false;
+			}
 		}
 	}
+
+	const costKey = (entry: ManualCostEntry) =>
+		`${entry.owner}|${entry.account}|${entry.symbol}|${entry.currency}`;
 </script>
 
 <svelte:head>
@@ -263,6 +355,104 @@
 					{t('settings.instrumentsNoFileHint')}
 				{/if}
 			</p>
+		{/if}
+	</Panel>
+
+	<Panel title={t('settings.manualCostsTitle')} note={t('settings.manualCostsNote')}>
+		{#if !settings.costs.length}
+			<EmptyState
+				variant="inline"
+				level="h3"
+				heading={t('settings.manualCostsEmptyHeading')}
+				body={t('settings.manualCostsEmptyBody')}
+			/>
+		{:else}
+			<p class="mb-3 text-caption text-ink-secondary tabular-nums">
+				{manualCostsCountLabel(settings.costs.length)}
+			</p>
+			<SettingsList>
+				{#each settings.costs as entry (costKey(entry))}
+					<SettingsRow class="[content-visibility:auto] [contain-intrinsic-size:auto_4.5rem]">
+						<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+							<div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+								<span class="font-mono text-body font-medium text-ink">{entry.symbol}</span>
+								{#if entry.ticker && entry.ticker !== entry.symbol}
+									<span class="font-mono text-caption text-ink-muted">{entry.ticker}</span>
+								{/if}
+								{#if entry.name}
+									<span class="truncate text-small text-ink-secondary">{entry.name}</span>
+								{/if}
+								{#if entry.status !== 'held'}
+									<span
+										class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary"
+									>
+										{t(
+											entry.status === 'hidden'
+												? 'settings.manualCostsStatusHidden'
+												: 'settings.manualCostsStatusClosed'
+										)}
+									</span>
+								{/if}
+							</div>
+							<span class="shrink-0 text-body font-medium text-ink tabular-nums">
+								{money(entry.cost)}
+								<span class="text-small font-normal text-ink-secondary"
+									>{currencySymbol(entry.currency)}</span
+								>
+							</span>
+						</div>
+						<p
+							class="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-caption text-ink-muted"
+						>
+							<span>{entry.account}</span>
+							{#if showOwner}
+								<span aria-hidden="true">·</span>
+								<span>{entry.owner}</span>
+							{/if}
+							{#if entry.date}
+								<span aria-hidden="true">·</span>
+								<span class="tabular-nums">{day(entry.date)}</span>
+							{/if}
+						</p>
+						{#if entry.note}
+							<p class="mt-1 text-caption break-words text-ink-secondary">{entry.note}</p>
+						{/if}
+
+						{#snippet actions()}
+							{#if canEditCosts}
+								<Button
+									variant="ghost"
+									size="icon"
+									disabled={busy}
+									aria-label={t('settings.manualCostsEditAria', {
+										symbol: entry.symbol,
+										account: entry.account
+									})}
+									title={t('settings.edit')}
+									class="transition-opacity md:opacity-55 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus-visible:opacity-100"
+									onclick={(event) => openEditCost(entry, event.currentTarget)}
+								>
+									<Pencil class="size-4" aria-hidden="true" />
+								</Button>
+								<Button
+									variant="danger-ghost"
+									size="icon"
+									disabled={busy}
+									aria-label={t('settings.manualCostsClearAria', {
+										symbol: entry.symbol,
+										account: entry.account
+									})}
+									title={t('settings.manualCostsClearButton')}
+									class="transition-opacity md:opacity-55 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus-visible:opacity-100"
+									onclick={(event) => openClearCost(entry, event.currentTarget)}
+								>
+									<Trash class="size-4" aria-hidden="true" />
+								</Button>
+							{/if}
+						{/snippet}
+					</SettingsRow>
+				{/each}
+			</SettingsList>
 		{/if}
 	</Panel>
 
@@ -430,18 +620,23 @@
 </Dialog>
 
 <ConfirmDialog
-	open={modal?.kind === 'confirm-remove'}
-	title={modal?.kind === 'confirm-remove'
-		? t('settings.instrumentsConfirmRemoveTitle', { symbol: modal.symbol })
-		: ''}
-	message={modal?.kind === 'confirm-remove'
-		? t('settings.instrumentsConfirmRemove', { symbol: modal.symbol })
-		: ''}
-	confirmLabel={t('accounts.remove')}
+	open={isConfirmModal}
+	title={confirmTitle}
+	message={confirmMessage}
+	{confirmLabel}
 	tone="danger"
 	{busy}
 	error={problem}
 	{returnFocus}
-	onconfirm={confirmRemove}
+	onconfirm={confirmAction}
 	oncancel={closeModal}
+/>
+
+<CostBasisDialog
+	target={costTarget}
+	token={canEditCosts ? token : null}
+	people={showOwner}
+	returnFocus={returnCostFocus}
+	onclose={() => (costTarget = null)}
+	onsaved={() => invalidateAll()}
 />
