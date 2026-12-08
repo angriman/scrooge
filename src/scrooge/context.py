@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -303,7 +303,7 @@ def _sum_by_month(flows: Sequence[tuple[date, Decimal]], through: date) -> dict[
     return sums
 
 
-def run(  # noqa: PLR0913  # target, owner, currency, optional side, range, and sort
+def run(  # noqa: PLR0913  # target, owner, currency, optional side, range, sort, and known owners
     conn: sqlite3.Connection,
     kind: str,
     name: str,
@@ -314,6 +314,7 @@ def run(  # noqa: PLR0913  # target, owner, currency, optional side, range, and 
     first: date | None = None,
     last: date | None = None,
     sort: str = DEFAULT_SORT,
+    known_owners: Collection[str] = (),
 ) -> Context:
     """`name`, a category, a merchant or an account (`kind`), of `owner` or of everyone, month
     by month in `currency`. When `side` (`expenses` or `income`) is given for a category or
@@ -331,13 +332,14 @@ def run(  # noqa: PLR0913  # target, owner, currency, optional side, range, and 
             account=name if kind == "account" else None,
             category=name if kind == "category" else None,
         ),
+        known_owners=known_owners,
     )
     if kind == "category":  # named by its key or its label
         name = query.category_key(conn, name)
     dual_side = _is_dual_side(conn, kind, name)
     # Every counted row, so that the months known are those of the history, not only those
     # of the rows that match.
-    found = analysis.rows(conn, owner, currency, lambda _: True)
+    found = analysis.rows(conn, owner, currency, lambda _: True, known_owners=known_owners)
     earned = _earned_for(conn, found, kind, name, side)
     if found.through is None:
         return Context(

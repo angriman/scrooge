@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from scrooge import analysis, cashflow, income, networth, paidby, query, savings, spending
 from scrooge.cashflow import Grouping
@@ -36,6 +37,19 @@ class Report:
     cashflow: cashflow.CashFlow  # in each currency as stored: nothing is converted
     shortcuts: tuple[Shortcut, ...]
     paid_by: paidby.PaidBy | None  # who paid, for both people together only
+
+
+def empty(currency: str = DEFAULT_CURRENCY) -> Report:
+    """An empty report in `currency` when nothing is committed for the requested scope."""
+    nothing = Decimal(0)
+    return Report(
+        savings.Savings(currency, None, None, None, None, (), None),
+        spending.Spending(currency, 0, nothing, nothing, (), (), (), (), 0, nothing, None),
+        income.Income(currency, (), (), None),
+        cashflow.CashFlow((), (), ()),
+        (),
+        None,
+    )
 
 
 def run(  # noqa: PLR0913  # the range, whose, how grouped, in what

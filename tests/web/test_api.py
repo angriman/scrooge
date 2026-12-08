@@ -2882,3 +2882,206 @@ def test_session_price_freshness_tracks_empty_stale_refresh_unpriced_and_read_on
     )
     via_setup.app.state.instruments_path = None  # type: ignore[attr-defined]  # Starlette TestClient exposes app.state
     assert via_setup.get("/api/session").json()["price_freshness"]["stale"] is False
+
+
+_READ_ENDPOINTS_404_ON_UNKNOWN = (
+    "/api/overview",
+    "/api/networth",
+    "/api/networth?by=liquidity",
+    "/api/networth/months",
+    "/api/month",
+    "/api/attention",
+    "/api/attention?recurring=1",
+    "/api/holdings",
+    "/api/statements",
+)
+_READ_ENDPOINTS_400_ON_UNKNOWN = (
+    "/api/cashflow",
+    "/api/cashflow/compare",
+    "/api/cashflow/compare?align=ytd",
+    "/api/income",
+    "/api/performance",
+    "/api/portfolio-performance",
+    "/api/costs",
+    "/api/debt",
+    "/api/pensions",
+    "/api/recurring",
+    "/api/transactions",
+    "/api/transactions?merchant=Coop",
+    "/api/transactions/context?category=groceries",
+    "/api/transactions/context?merchant=Coop",
+    "/api/transactions/merchants",
+    "/api/holdings/costs",
+)
+
+
+def _assert_empty_owner_reads(app_client: TestClient, empty_owner: str) -> None:
+    for path in _READ_ENDPOINTS_404_ON_UNKNOWN:
+        sep = "&" if "?" in path else "?"
+        ok = app_client.get(f"{path}{sep}owner={empty_owner}")
+        assert ok.status_code == 200, (path, ok.text)
+        bad = app_client.get(f"{path}{sep}owner=Nobody")
+        assert bad.status_code == 404, (path, bad.text)
+
+    for path in _READ_ENDPOINTS_400_ON_UNKNOWN:
+        sep = "&" if "?" in path else "?"
+        ok = app_client.get(f"{path}{sep}owner={empty_owner}")
+        assert ok.status_code == 200, (path, ok.text)
+        bad = app_client.get(f"{path}{sep}owner=Nobody")
+        assert bad.status_code == 400, (path, bad.text)
+
+    # Holding detail returns 404 (no holding) for empty owner, 400 for unknown owner.
+    empty_detail = app_client.get(
+        "/api/holdings/detail", params={"symbol": "ACME", "owner": empty_owner}
+    )
+    assert empty_detail.status_code == 404
+    unknown_detail = app_client.get(
+        "/api/holdings/detail", params={"symbol": "ACME", "owner": "Nobody"}
+    )
+    assert unknown_detail.status_code == 400
+
+
+def test_configured_but_empty_owners_on_empty_and_partial_household_db(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    store.seed_categories(conn)
+    conn.commit()
+    conn.close()
+    setup = importing.Setup([], tmp_path / "instruments.yaml", {OWNER: [], PARTNER: []}, {})
+    app_client = TestClient(
+        webapp.create_app(path, currency="CHF", imports=setup),
+        base_url=SITE,
+    )
+
+    # 0-of-2 imported: /api/session lists both configured owners with zero counts and null dates.
+    session_empty = app_client.get("/api/session").json()
+    assert session_empty["people"] == [
+        {
+            "name": PARTNER,
+            "committed": 0,
+            "first": None,
+            "last": None,
+            "staged": 0,
+            "transactions": 0,
+            "covered": None,
+        },
+        {
+            "name": OWNER,
+            "committed": 0,
+            "first": None,
+            "last": None,
+            "staged": 0,
+            "transactions": 0,
+            "covered": None,
+        },
+    ]
+    _assert_empty_owner_reads(app_client, PARTNER)
+    empty_overview = app_client.get("/api/overview", params={"owner": PARTNER}).json()["overview"]
+    assert empty_overview["day"] is None
+    assert app_client.get("/api/attention", params={"owner": PARTNER}).json()["recurring"] is None
+    assert (
+        app_client.get("/api/attention", params={"owner": PARTNER, "recurring": "1"}).json()[
+            "recurring"
+        ]
+        == []
+    )
+    assert app_client.get("/api/statements", params={"owner": PARTNER}).json()["accounts"] == []
+    assert app_client.get("/api/transactions", params={"owner": PARTNER}).json()["count"] == 0
+    assert app_client.get("/api/holdings/costs", params={"owner": PARTNER}).json() == {
+        "costs": [],
+        "errors": [],
+    }
+
+    # 1-of-2 imported: Lukas has committed data, Anna is configured-but-empty.
+    conn = db.connect(path)
+    builders.close(
+        conn,
+        OWNER,
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        ("migros", [txn("-45.20", date=date(2026, 8, 5), source_ref="1")]),
+    )
+    conn.close()
+
+    session_partial = {p["name"]: p for p in app_client.get("/api/session").json()["people"]}
+    assert sorted(session_partial) == [PARTNER, OWNER]
+    assert session_partial[OWNER]["committed"] == 1
+    assert session_partial[OWNER]["covered"] == "2026-08-31"
+    assert session_partial[PARTNER] == {
+        "name": PARTNER,
+        "committed": 0,
+        "first": None,
+        "last": None,
+        "staged": 0,
+        "transactions": 0,
+        "covered": None,
+    }
+    _assert_empty_owner_reads(app_client, PARTNER)
+
+    # Invalid non-owner filters paired with a configured-but-empty owner still return 400.
+    for bad_query in (
+        f"/api/transactions?owner={PARTNER}&account=Migros",
+        f"/api/transactions?owner={PARTNER}&category=Nope",
+        f"/api/transactions/context?owner={PARTNER}&account=Migros",
+        f"/api/transactions/context?owner={PARTNER}&category=Nope",
+        f"/api/performance?owner={PARTNER}&compare=Nope",
+        f"/api/portfolio-performance?owner={PARTNER}&accounts=Nope",
+        f"/api/portfolio-performance?owner={PARTNER}&compare=Nope",
+    ):
+        resp = app_client.get(bad_query)
+        assert resp.status_code == 400, (bad_query, resp.text)
+
+
+def test_settings_people_add_and_remove_bypasses_read_cache_immediately(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    conn.close()
+    cfg = tmp_path / "scrooge.yaml"
+    cfg.write_text(f"database: {path}\nowners:\n  {OWNER}: {{}}\n", encoding="utf-8")
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text("rules: []\n", encoding="utf-8")
+    setup = importing.Setup([rules_file], tmp_path / "instruments.yaml", {OWNER: []}, {})
+    rules = webapp.Rules(rules_file, {OWNER: []})
+    app_client = TestClient(
+        webapp.create_app(path, currency="CHF", rules=rules, imports=setup, config_path=cfg),
+        base_url=SITE,
+    )
+    token = str(app_client.get("/api/session").json()["token"])
+    headers = {"x-token": token}
+
+    # Before adding Elena, requests for Elena are rejected.
+    assert app_client.get("/api/overview", params={"owner": "Elena"}).status_code == 404
+    assert app_client.get("/api/cashflow", params={"owner": "Elena"}).status_code == 400
+
+    # Add Elena via Settings -> People (scrooge.yaml changes, scrooge.db stamp unchanged).
+    added = app_client.post(
+        "/api/settings/people/add", json={"name": "Elena", "match": []}, headers=headers
+    )
+    assert added.status_code == 200
+    assert [p["name"] for p in app_client.get("/api/session").json()["people"]] == ["Elena", OWNER]
+    assert app_client.get("/api/overview", params={"owner": "Elena"}).status_code == 200
+    assert app_client.get("/api/cashflow", params={"owner": "Elena"}).status_code == 200
+
+    # Remove Elena: even with unchanged db_stamp, ReadCache must not serve stale 200 views.
+    removed = app_client.post(
+        "/api/settings/people/remove", json={"name": "Elena"}, headers=headers
+    )
+    assert removed.status_code == 200
+    assert [p["name"] for p in app_client.get("/api/session").json()["people"]] == [OWNER]
+    assert app_client.get("/api/overview", params={"owner": "Elena"}).status_code == 404
+    assert app_client.get("/api/cashflow", params={"owner": "Elena"}).status_code == 400
+
+
+def test_configured_owners_ignores_malformed_config_file(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    conn.close()
+    bad_cfg = tmp_path / "scrooge.yaml"
+    bad_cfg.write_text("owners: [\n", encoding="utf-8")
+    app_client = TestClient(
+        webapp.create_app(path, currency="CHF", config_path=bad_cfg),
+        base_url=SITE,
+    )
+    assert app_client.get("/api/session").json()["people"] == []

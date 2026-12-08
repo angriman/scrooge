@@ -11,12 +11,21 @@ imported (`importCta`), the button that goes to `/import`.
 		heading: string;
 		body: string;
 		importCta?: boolean;
+		/** Optional custom `/import` link (e.g. preserving `?owner=...`); defaults to `/import`. */
+		importHref?: string;
 		level?: 'h1' | 'h2' | 'h3';
 		/** `'panel'` renders a standalone bordered card; `'inline'` sits inside an existing `Panel`. */
 		variant?: 'panel' | 'inline';
 	}
 
-	let { heading, body, importCta = false, level = 'h2', variant = 'panel' }: Props = $props();
+	let {
+		heading,
+		body,
+		importCta = false,
+		importHref,
+		level = 'h2',
+		variant = 'panel'
+	}: Props = $props();
 </script>
 
 {#snippet content()}
@@ -30,7 +39,7 @@ imported (`importCta`), the button that goes to `/import`.
 	<p class="mx-auto mt-2 max-w-prose text-body text-ink-secondary">{body}</p>
 	{#if importCta}
 		<a
-			href={resolve('/import')}
+			href={importHref ?? resolve('/import')}
 			class="mt-6 inline-flex min-h-11 items-center rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand hover:bg-brand-hover sm:min-h-0"
 		>
 			{t('overview.emptyCta')}

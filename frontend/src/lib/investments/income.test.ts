@@ -165,6 +165,23 @@ describe('what investments paid', () => {
 		expect(firstStatementMonth(people, 'Lukas')).toBe('2025-01-01');
 		expect(firstStatementMonth(people, null)).toBe('2025-01-01');
 		expect(firstStatementMonth([{ name: 'Anna', first: null }], null)).toBeNull();
+		// 1-of-2 and 0-of-2 configured households ignore empty partners with first=null.
+		const partial = [
+			{ name: 'Anna', first: null },
+			{ name: 'Lukas', first: '2025-04-12' }
+		];
+		expect(firstStatementMonth(partial, null)).toBe('2025-04-01');
+		expect(firstStatementMonth(partial, 'Lukas')).toBe('2025-04-01');
+		expect(firstStatementMonth(partial, 'Anna')).toBeNull();
+		expect(
+			firstStatementMonth(
+				[
+					{ name: 'Anna', first: null },
+					{ name: 'Lukas', first: null }
+				],
+				null
+			)
+		).toBeNull();
 
 		expect(isTrailing({ first: '2026-01-01', last: through, through }, '2026-01-01')).toBe(true);
 		expect(isTrailing({ first: '2026-03-01', last: through, through }, '2026-01-01')).toBe(false);

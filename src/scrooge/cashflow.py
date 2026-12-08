@@ -14,7 +14,7 @@ their own currency: nothing is converted here.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -142,10 +142,15 @@ class Counted:
         return self.leaf in _BROKER_COSTS and self.account_kind in _BROKERS
 
 
-def counted(conn: sqlite3.Connection, owner: str | None = None) -> list[Counted]:
+def counted(
+    conn: sqlite3.Connection,
+    owner: str | None = None,
+    *,
+    known_owners: Collection[str] = (),
+) -> list[Counted]:
     """Every committed row of `owner` (of everyone) that counts, oldest first. For everyone,
     what the two paid each other is left out; for one person it is there, and marked."""
-    query.check_names(conn, query.Filter(owner=owner))
+    query.check_names(conn, query.Filter(owner=owner), known_owners=known_owners)
     kinds = {
         (str(whose), str(name)): str(kind)
         for whose, name, kind in conn.execute(

@@ -226,6 +226,21 @@ describe('EmptyState.svelte rendering', () => {
 		expect(inlineHtml).not.toContain('<section');
 		expect(inlineHtml).not.toContain('rounded-lead');
 		expect(inlineHtml).not.toContain('border-line');
+
+		const defaultCtaHtml = render(EmptyState, {
+			props: { heading: 'Nothing here', body: 'Import a statement.', importCta: true }
+		}).body;
+		expect(defaultCtaHtml).toContain('href="/app/import"');
+
+		const ownerCtaHtml = render(EmptyState, {
+			props: {
+				heading: 'Nothing here',
+				body: 'Import a statement.',
+				importCta: true,
+				importHref: '/app/import?owner=Anna'
+			}
+		}).body;
+		expect(ownerCtaHtml).toContain('href="/app/import?owner=Anna"');
 	});
 });
 

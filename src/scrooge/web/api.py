@@ -13,7 +13,7 @@ import contextlib
 import json
 import secrets
 import sqlite3
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -38,6 +38,7 @@ from scrooge import (
     classification,
     closing,
     compare,
+    configfile,
     context,
     costbasis,
     costs,
@@ -257,13 +258,7 @@ def _overview_summary(
     def compute() -> overview.Overview:
         valued = _valued(request, conn, owner, stamp)
         if valued is None:
-            return overview.run(
-                conn,
-                owner=owner,
-                currency=currency,
-                top=overview.TOP,
-                frozen=frozen,
-            )
+            return overview.empty(conn, currency)
         rates = _rates(request, conn, valued.days, stamp)
         worth = _worth(request, conn, owner, currency, stamp=stamp)
         return overview.from_worth(conn, valued, worth, rates, top=overview.TOP)
@@ -346,23 +341,67 @@ def price_freshness(
     )
 
 
+def configured_owners(state: State) -> frozenset[str]:
+    """People configured in `scrooge.yaml` (even before any statement is imported), or empty
+    when running without config (e.g. a bare DB-only read-only replica)."""
+    if state.imports is not None:
+        return frozenset(state.imports.people)
+    if state.rules is not None:
+        return frozenset(state.rules.people)
+    if state.doctor_setup is not None:
+        return frozenset(state.doctor_setup.people)
+    if state.config_path is not None:
+        with contextlib.suppress(ConfigError):
+            return frozenset(configfile.read_owners(state.config_path))
+    return frozenset()
+
+
+def _owner_state(request: Request, conn: sqlite3.Connection, owner: str | None) -> bool:
+    """Return True when `owner` is configured in `scrooge.yaml` with no DB rows yet, False when
+    `owner` is None or exists in SQLite's `owners` table, and raise `query.QueryError` for an
+    unknown owner. Called before `_cached(...)` so live Settings -> People edits cannot serve
+    stale cached views."""
+    if owner is None or store.owner_id(conn, owner) is not None:
+        return False
+    if owner in configured_owners(request.app.state):
+        return True
+    msg = f"no owner named {owner!r}"
+    raise query.QueryError(msg)
+
+
+def _session_people(
+    conn: sqlite3.Connection,
+    configured: Collection[str],
+    lines: Sequence[months.Coverage],
+) -> list[wire.JSON]:
+    """Union of DB owners and configured-but-empty owners, sorted by name."""
+    by_name = {person.name: person for person in query.people(conn)}
+    for name in configured:
+        by_name.setdefault(name, query.Person(name, 0, None, None, 0, 0))
+    return [
+        wire.person(
+            by_name[name],
+            months.covered([line for line in lines if line.owner == name]),
+        )
+        for name in sorted(by_name)
+    ]
+
+
 def _session(request: Request) -> Response:
     """What every screen needs: who there is and up to which day each one's statements are
     all in, what the figures can be shown in, and what this app lets a browser do. `token` goes
     with every change sent, once there are any."""
     state = request.app.state
     stamp = cache.db_stamp(state.database)
+    configured = configured_owners(state)
     with db.reading(state.database) as conn:
-        people = query.people(conn)
         lines = together.lines(conn)
+        people = _session_people(conn, configured, lines)
         fresh = price_freshness(request, conn, stamp=stamp)
     prices_enabled = can_fetch_prices(request)
     return JSONResponse(
         {
-            "people": [
-                wire.person(p, months.covered([line for line in lines if line.owner == p.name]))
-                for p in people
-            ],
+            "people": people,
             "currencies": list(networth.CURRENCIES),
             "currency": state.currency,
             "table_currencies": list(state.currencies),
@@ -397,14 +436,18 @@ def _overview(request: Request) -> Response:
     errors: list[str] = []
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
-        shown = wire.unless_rate_missing(
-            errors,
-            lambda: _overview_summary(request, conn, asked.owner, asked.currency, stamp=stamp),
-            None,
-        )
-        checks = wire.unless_rate_missing(
-            errors, lambda: _checks(request, conn, asked.owner, stamp), ()
-        )
+        if _owner_state(request, conn, asked.owner):
+            shown: overview.Overview | None = overview.empty(conn, asked.currency)
+            checks: tuple[networth.Check, ...] = ()
+        else:
+            shown = wire.unless_rate_missing(
+                errors,
+                lambda: _overview_summary(request, conn, asked.owner, asked.currency, stamp=stamp),
+                None,
+            )
+            checks = wire.unless_rate_missing(
+                errors, lambda: _checks(request, conn, asked.owner, stamp), ()
+            )
         found = logos(request, conn)
     return JSONResponse(
         {
@@ -426,13 +469,17 @@ def _networth(request: Request) -> Response:
     errors: list[str] = []
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
+        empty_owner = _owner_state(request, conn, asked.owner)
         if asked.by == "liquidity":
             errors += networth.frozen_notes(conn, frozen)
-        worth = wire.unless_rate_missing(
-            errors,
-            lambda: _worth(request, conn, asked.owner, asked.currency, stamp=stamp),
-            None,
-        )
+        if empty_owner:
+            worth: networth.NetWorth | None = networth.worth_of(conn, None, asked.currency)
+        else:
+            worth = wire.unless_rate_missing(
+                errors,
+                lambda: _worth(request, conn, asked.owner, asked.currency, stamp=stamp),
+                None,
+            )
     series = None if worth is None else wire.series(worth, asked.by)
     return JSONResponse({"series": series, "errors": errors})
 
@@ -464,15 +511,18 @@ def _month(request: Request) -> Response:
         )
 
     with db.reading(request.app.state.database) as conn:
-        try:
-            shown = _cached(
-                request,
-                ("month", asked.owner, asked.currency, asked.month, asked.ytd, frozen),
-                lambda: compute(conn),
-                stamp,
-            )
-        except networth.MissingRateError as exc:
-            return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
+        if _owner_state(request, conn, asked.owner):
+            shown: recap.Recap | None = None
+        else:
+            try:
+                shown = _cached(
+                    request,
+                    ("month", asked.owner, asked.currency, asked.month, asked.ytd, frozen),
+                    lambda: compute(conn),
+                    stamp,
+                )
+            except networth.MissingRateError as exc:
+                return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
         label = store.category_labels(conn, language=language_of(request))
     month = None if shown is None else wire.month(shown, label)
     return JSONResponse({"month": month, "errors": []})
@@ -534,12 +584,23 @@ def _attention(request: Request) -> Response:
         return _AttentionData(people, lines, checks, unsorted, changed, unknown_cost, tuple(errs))
 
     with db.reading(request.app.state.database) as conn:
-        found = _cached(
-            request,
-            ("attention", owner, asked.currency, unmatched, want_recurring),
-            lambda: compute(conn),
-            stamp,
-        )
+        if _owner_state(request, conn, owner):
+            found = _AttentionData(
+                (),
+                (),
+                (),
+                (),
+                attention.Changes(asked.currency, (), ()) if want_recurring else None,
+                0,
+                (),
+            )
+        else:
+            found = _cached(
+                request,
+                ("attention", owner, asked.currency, unmatched, want_recurring),
+                lambda: compute(conn),
+                stamp,
+            )
         label = store.category_labels(conn, language=lang)
     return JSONResponse(
         {
@@ -576,17 +637,20 @@ def _holdings(request: Request) -> Response:
         return held, returned
 
     with db.reading(request.app.state.database) as conn:
-        try:
-            held, returned = _cached(
-                request,
-                ("holdings", asked.owner, asked.currency, today),
-                lambda: compute(conn),
-                stamp,
-            )
-        except networth.MissingRateError as exc:
-            return JSONResponse({"holdings": None, "logos": {}, "errors": [wire.sentence(exc)]})
+        if _owner_state(request, conn, asked.owner):
+            shown: wire.JSON | None = None
+        else:
+            try:
+                held, returned = _cached(
+                    request,
+                    ("holdings", asked.owner, asked.currency, today),
+                    lambda: compute(conn),
+                    stamp,
+                )
+            except networth.MissingRateError as exc:
+                return JSONResponse({"holdings": None, "logos": {}, "errors": [wire.sentence(exc)]})
+            shown = wire.holdings(held, returned) if held.day else None
         found = logos(request, conn)
-    shown = wire.holdings(held, returned) if held.day else None
     return JSONResponse({"holdings": shown, "logos": found, "errors": []})
 
 
@@ -597,15 +661,18 @@ def _holding_detail(request: Request) -> Response:
         return _refused(asked.errors)
     with db.reading(request.app.state.database) as conn:
         try:
-            detail = holding_detail.run(
-                conn,
-                symbol=asked.symbol,
-                instrument_currency=asked.instrument_currency,
-                asset=asked.asset,
-                owner=asked.owner,
-                currency=asked.currency,
-                limit=asked.limit,
-            )
+            if _owner_state(request, conn, asked.owner):
+                detail: holding_detail.Detail | None = None
+            else:
+                detail = holding_detail.run(
+                    conn,
+                    symbol=asked.symbol,
+                    instrument_currency=asked.instrument_currency,
+                    asset=asked.asset,
+                    owner=asked.owner,
+                    currency=asked.currency,
+                    limit=asked.limit,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
         if detail is None:
@@ -726,13 +793,16 @@ def _holding_costs(request: Request) -> Response:
             errors.append(wire.sentence(exc))
     with db.reading(state.database) as conn:
         try:
-            listed = costbasis.list_detailed_costs(
-                conn,
-                owner=owner,
-                entries=entries,
-                show_options=state.ui.securities_show_options,
-            )
-        except costbasis.CostBasisError as exc:
+            if _owner_state(request, conn, owner):
+                listed: tuple[costbasis.DetailedEntry, ...] = ()
+            else:
+                listed = costbasis.list_detailed_costs(
+                    conn,
+                    owner=owner,
+                    entries=entries,
+                    show_options=state.ui.securities_show_options,
+                )
+        except (query.QueryError, costbasis.CostBasisError) as exc:
             return _refused((wire.sentence(exc),))
     return JSONResponse(
         {
@@ -945,7 +1015,10 @@ def _statements(request: Request) -> Response:
     folder = originals.folder_of(state.database)
     stamp = cache.db_stamp(state.database)
     with db.reading(state.database) as conn:
-        data = _statements_data(request, conn, asked.owner, asked.currency, stamp)
+        if _owner_state(request, conn, asked.owner):
+            data = _StatementsData({}, (), (), (), {}, (), ())
+        else:
+            data = _statements_data(request, conn, asked.owner, asked.currency, stamp)
     held, checks, rows = data.held, data.checks, data.rows
     coverage_lines, typed_by_account, manuals = (
         data.coverage_lines,
@@ -1075,10 +1148,14 @@ def _transactions(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            result = _query_result(request, conn, wanted, stamp)
+            empty_owner = _owner_state(request, conn, wanted.owner)
+            if empty_owner:
+                result = query.run(conn, wanted, known_owners=configured_owners(request.app.state))
+            else:
+                result = _query_result(request, conn, wanted, stamp)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        every = _recurring_map(request, conn, wanted.owner, stamp)
+        every = {} if empty_owner else _recurring_map(request, conn, wanted.owner, stamp)
         found = query.choices(conn, wanted.owner, language=language_of(request))
         ranks = store.category_ranks(conn)
         offset = _count(params, "offset", 0, len(result.rows))
@@ -2222,11 +2299,11 @@ def _cashflow(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            query.check_names(conn, query.Filter(owner=asked.owner))
+            empty_owner = _owner_state(request, conn, asked.owner)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        through = analysis.through(conn, asked.owner)
-        earliest = analysis.since(conn, asked.owner)
+        through = None if empty_owner else analysis.through(conn, asked.owner)
+        earliest = None if empty_owner else analysis.since(conn, asked.owner)
         first, last = asked.first, asked.last
         if first is None and last is None:
             first, last = _period_bounds(asked.range or "ytd", through, earliest)
@@ -2253,12 +2330,16 @@ def _cashflow(request: Request) -> Response:
             )
             return shown, tuple(errs)
 
-        shown, errs = _cached(
-            request,
-            ("cashflow", asked.owner, asked.currency, first, last, asked.grouping),
-            compute,
-            stamp,
-        )
+        if empty_owner:
+            shown: report.Report | None = report.empty(asked.currency)
+            errs: tuple[str, ...] = ()
+        else:
+            shown, errs = _cached(
+                request,
+                ("cashflow", asked.owner, asked.currency, first, last, asked.grouping),
+                compute,
+                stamp,
+            )
         label = store.category_labels(conn, language=language_of(request))
     return JSONResponse(
         {
@@ -2281,7 +2362,7 @@ def _cashflow_compare(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            query.check_names(conn, query.Filter(owner=asked.owner))
+            empty_owner = _owner_state(request, conn, asked.owner)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
 
@@ -2303,12 +2384,19 @@ def _cashflow_compare(request: Request) -> Response:
             )
             return shown, tuple(errs)
 
-        shown, errs = _cached(
-            request,
-            ("cashflow_compare", asked.owner, asked.currency, asked.align),
-            compute,
-            stamp,
-        )
+        if empty_owner:
+            chosen_align: compare.Align = "ytd" if asked.align == "ytd" else "full"
+            shown: compare.Compare | None = compare.Compare(
+                asked.currency, chosen_align, "full", None, None, (), (), ()
+            )
+            errs: tuple[str, ...] = ()
+        else:
+            shown, errs = _cached(
+                request,
+                ("cashflow_compare", asked.owner, asked.currency, asked.align),
+                compute,
+                stamp,
+            )
         label = store.category_labels(conn, language=language_of(request))
     return JSONResponse(
         {
@@ -2328,24 +2416,29 @@ def _income(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            query.check_names(conn, query.Filter(owner=asked.owner))
+            empty_owner = _owner_state(request, conn, asked.owner)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
-        through = analysis.through(conn, asked.owner)
-        earliest = analysis.since(conn, asked.owner)
+        through = None if empty_owner else analysis.through(conn, asked.owner)
+        earliest = None if empty_owner else analysis.since(conn, asked.owner)
         first, last = asked.first, asked.last
         if first is None and last is None:
             first, last = _period_bounds(asked.range, through, earliest)
         elif earliest is not None and (last is None or last >= earliest):
             first = earliest if first is None else max(first, earliest)
-        shown = _cached(
-            request,
-            ("income", asked.owner, asked.currency, first, last),
-            lambda: payouts.run(
-                conn, first=first, last=last, owner=asked.owner, currency=asked.currency
-            ),
-            stamp,
-        )
+        if empty_owner:
+            shown = payouts.Payouts(
+                asked.currency, None, None, payouts.NOTHING, None, payouts.NOTHING, (), (), None
+            )
+        else:
+            shown = _cached(
+                request,
+                ("income", asked.owner, asked.currency, first, last),
+                lambda: payouts.run(
+                    conn, first=first, last=last, owner=asked.owner, currency=asked.currency
+                ),
+                stamp,
+            )
         found = logos(request, conn)
     return JSONResponse(
         {
@@ -2369,9 +2462,13 @@ def _performance(request: Request) -> Response:
     state = request.app.state
     stamp = cache.db_stamp(state.database)
 
-    def compute(conn: sqlite3.Connection) -> performance.Performance:
+    def compute(conn: sqlite3.Connection, *, empty_owner: bool = False) -> performance.Performance:
         wanted = benchmark.validate_requested(conn, asked.compare, state.benchmarks)
-        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        prepared = (
+            performance.Prepared(None)
+            if empty_owner
+            else _prepared_worth(request, conn, asked.owner, stamp)
+        )
         return performance.from_valued(
             conn,
             prepared,
@@ -2382,19 +2479,22 @@ def _performance(request: Request) -> Response:
 
     with db.reading(state.database) as conn:
         try:
-            shown = _cached(
-                request,
-                (
-                    "performance",
-                    asked.owner,
-                    asked.currency,
-                    asked.range,
-                    asked.compare,
-                    state.benchmarks,
-                ),
-                lambda: compute(conn),
-                stamp,
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = compute(conn, empty_owner=True)
+            else:
+                shown = _cached(
+                    request,
+                    (
+                        "performance",
+                        asked.owner,
+                        asked.currency,
+                        asked.range,
+                        asked.compare,
+                        state.benchmarks,
+                    ),
+                    lambda: compute(conn),
+                    stamp,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
@@ -2412,9 +2512,15 @@ def _portfolio_performance(request: Request) -> Response:
     state = request.app.state
     stamp = cache.db_stamp(state.database)
 
-    def compute(conn: sqlite3.Connection) -> portfolio_performance.PortfolioPerformance:
+    def compute(
+        conn: sqlite3.Connection, *, empty_owner: bool = False
+    ) -> portfolio_performance.PortfolioPerformance:
         benchmark.validate_requested(conn, asked.compare, state.benchmarks)
-        prepared = _prepared_worth(request, conn, asked.owner, stamp)
+        prepared = (
+            performance.Prepared(None)
+            if empty_owner
+            else _prepared_worth(request, conn, asked.owner, stamp)
+        )
         spec = portfolio_performance.Spec(
             currency=asked.currency,
             range_=asked.range,
@@ -2426,20 +2532,23 @@ def _portfolio_performance(request: Request) -> Response:
 
     with db.reading(state.database) as conn:
         try:
-            shown = _cached(
-                request,
-                (
-                    "portfolio_perf",
-                    asked.owner,
-                    asked.currency,
-                    asked.range,
-                    asked.selected,
-                    asked.compare,
-                    state.benchmarks,
-                ),
-                lambda: compute(conn),
-                stamp,
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = compute(conn, empty_owner=True)
+            else:
+                shown = _cached(
+                    request,
+                    (
+                        "portfolio_perf",
+                        asked.owner,
+                        asked.currency,
+                        asked.range,
+                        asked.selected,
+                        asked.compare,
+                        state.benchmarks,
+                    ),
+                    lambda: compute(conn),
+                    stamp,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
@@ -2516,12 +2625,15 @@ def _costs(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = _cached(
-                request,
-                ("costs", asked.owner, asked.currency),
-                lambda: costs.run(conn, owner=asked.owner, currency=asked.currency),
-                stamp,
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = costs.Costs(asked.currency, None, (), costs.NOTHING, Decimal(0), ())
+            else:
+                shown = _cached(
+                    request,
+                    ("costs", asked.owner, asked.currency),
+                    lambda: costs.run(conn, owner=asked.owner, currency=asked.currency),
+                    stamp,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
@@ -2537,7 +2649,10 @@ def _recurring(request: Request) -> Response:
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         try:
-            found = _recurring_view(request, conn, asked.owner, asked.currency, stamp)
+            if _owner_state(request, conn, asked.owner):
+                found = recurring.Recurring(asked.currency, None, (), (), Decimal(0), (), ())
+            else:
+                found = _recurring_view(request, conn, asked.owner, asked.currency, stamp)
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     return JSONResponse(wire.recurring_payments(found))
@@ -2621,6 +2736,7 @@ def _transactions_context(request: Request) -> Response:
                     first=asked.first,
                     last=asked.last,
                     sort=asked.sort,
+                    known_owners=configured_owners(request.app.state),
                 ),
                 empty,
             )
@@ -2653,11 +2769,14 @@ def _transactions_merchants(request: Request) -> Response:
     errors: list[str] = []
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = wire.unless_rate_missing(
-                errors,
-                lambda: merchants.run(conn, owner=asked.owner, currency=asked.currency),
-                merchants.Merchants(asked.currency, None, None, (), ()),
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = merchants.Merchants(asked.currency, None, None, (), ())
+            else:
+                shown = wire.unless_rate_missing(
+                    errors,
+                    lambda: merchants.run(conn, owner=asked.owner, currency=asked.currency),
+                    merchants.Merchants(asked.currency, None, None, (), ()),
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     return JSONResponse({**wire.known_merchants(shown), "errors": errors})
@@ -2683,8 +2802,9 @@ def _networth_months(request: Request) -> Response:
     errors: list[str] = []
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
+        empty_owner = _owner_state(request, conn, asked.owner)
         errors += networth.frozen_notes(conn, frozen)
-        valued = _valued(request, conn, asked.owner, stamp)
+        valued = None if empty_owner else _valued(request, conn, asked.owner, stamp)
         worths: list[networth.NetWorth] = []
         if valued is not None:
             for ccy in currencies:
@@ -2725,12 +2845,21 @@ def _debt(request: Request) -> Response:
 
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = _cached(
-                request,
-                ("debt", asked.owner, asked.currency, asked.range),
-                lambda: compute(conn),
-                stamp,
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = debt.from_valued(
+                    conn,
+                    performance.Prepared(None),
+                    currency=asked.currency,
+                    range_=asked.range,
+                    counted_rows=(),
+                )
+            else:
+                shown = _cached(
+                    request,
+                    ("debt", asked.owner, asked.currency, asked.range),
+                    lambda: compute(conn),
+                    stamp,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]
@@ -2754,12 +2883,17 @@ def _pensions(request: Request) -> Response:
 
     with db.reading(request.app.state.database) as conn:
         try:
-            shown = _cached(
-                request,
-                ("pensions", asked.owner, asked.currency),
-                lambda: compute(conn),
-                stamp,
-            )
+            if _owner_state(request, conn, asked.owner):
+                shown = pensions.from_valued(
+                    conn, performance.Prepared(None), currency=asked.currency
+                )
+            else:
+                shown = _cached(
+                    request,
+                    ("pensions", asked.owner, asked.currency),
+                    lambda: compute(conn),
+                    stamp,
+                )
         except query.QueryError as exc:
             return _refused((wire.sentence(exc),))
     errors = [wire.sentence(networth.MissingRateError(why)) for why in shown.missing]

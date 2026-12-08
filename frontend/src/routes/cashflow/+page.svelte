@@ -92,6 +92,9 @@
 	const compareReport = $derived(compareData?.compare ?? null);
 	const colors = $derived(partColors(report?.parts ?? []));
 	const owner = $derived(page.url.searchParams.get('owner'));
+	const importHref = $derived(
+		owner ? `${resolve('/import')}?owner=${encodeURIComponent(owner)}` : undefined
+	);
 	const detailCurrency = $derived(
 		(view === 'compare' ? compareReport?.currency : report?.currency) ??
 			here().searchParams.get('currency') ??
@@ -556,6 +559,7 @@
 				heading={t('cashflow.emptyHeading')}
 				body={t('cashflow.emptyBody')}
 				importCta={!data.session.read_only}
+				{importHref}
 			/>
 		{/if}
 	{:else}
@@ -684,6 +688,7 @@
 			heading={t('cashflow.emptyHeading')}
 			body={t('cashflow.emptyBody')}
 			importCta={!data.session.read_only}
+			{importHref}
 		/>
 	{:else}
 		{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
