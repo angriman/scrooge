@@ -63,6 +63,13 @@ class SettingsError(Exception):
     """What was asked cannot be done; the message says why, as a sentence for the page."""
 
 
+class KeepType:
+    """Sentinel meaning keep an existing rule field unchanged when editing."""
+
+
+KEEP = KeepType()
+
+
 @dataclass(frozen=True, slots=True)
 class RulesFile:
     """A file of rules, as the page names it."""
@@ -86,6 +93,7 @@ class ListedRule:
     version: str  # what a change of it sends back (`rulesfile.Entry.version`)
     fixed: str  # why it cannot be changed here at all; "" when it can
     counted: bool = True
+    kind: Kind | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +237,38 @@ def _direction(direction: str) -> str:
     return direction
 
 
+def _account(raw: str) -> str:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        msg = "account name must be single-line text"
+        raise SettingsError(msg)
+    return raw.strip()
+
+
+def _kind(raw: Kind | str | None) -> Kind | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, Kind):
+        return raw
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        return Kind(cleaned)
+    except ValueError:
+        allowed = ", ".join(kind.value for kind in Kind)
+        msg = f"kind must be one of {allowed}, not {raw!r}"
+        raise SettingsError(msg) from None
+
+
+def _listed_kind(raw: str) -> Kind | None:
+    if not raw:
+        return None
+    try:
+        return Kind(raw)
+    except ValueError:
+        return None
+
+
 def rules(
     conn: sqlite3.Connection,
     files: Sequence[RulesFile],
@@ -275,6 +315,7 @@ def rules(
             entry.version,
             entry.refusal(editing=False),
             n in counts,
+            kind=_listed_kind(entry.kind),
         )
         for n, (file, position, entry) in enumerate(found)
     ]
@@ -306,12 +347,13 @@ def try_pattern(  # noqa: PLR0913  # query filters plus matching budget
     rows it decided are those counted (`Tried.tried`)."""
     _compiled(match)
     _direction(direction)
+    cleaned_account = _account(account)
     rows = query.run(conn, query.Filter(owner=owner)).rows[::-1]
     order: dict[patterns.Text, int] = {}  # each text once, in the order of its newest row
     for row in rows:
         order.setdefault(_text(row), len(order))
     batches, _ = patterns.bounded(
-        patterns.matching, (match, direction, list(order), account), budget
+        patterns.matching, (match, direction, list(order), cleaned_account), budget
     )
     decided = max((upto for upto, _ in batches), default=0)
     matched = {n for _, found in batches for n in found}
@@ -526,17 +568,23 @@ def _counterparty_owner_name(
     )
 
 
+def _reset_kind(rule: classification.Rule | None, row: store.RuleRow) -> bool:
+    return rule is not None and rule.kind is not None and row.kind == rule.kind.value
+
+
 def _target_kind(
     row: store.RuleRow,
     category_key: str,
     explicit_kind: Kind | None,
     transfers: Collection[str],
+    *,
+    reset_kind: bool = False,
 ) -> str:
     if explicit_kind is not None:
         return explicit_kind.value
     if category_key in transfers:
         return Kind.TRANSFER.value
-    if row.kind == Kind.TRANSFER.value:
+    if row.kind == Kind.TRANSFER.value or reset_kind:
         return Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value
     return row.kind
 
@@ -559,20 +607,23 @@ def _update_row(  # noqa: PLR0913  # row context plus target category and kind
     category_key: str | None,
     explicit_kind: Kind | None = None,
     from_transfer: bool = False,
+    reset_kind: bool = False,
 ) -> int:
     """Apply a target category (or clear to None) to `row`; returns 1 if stored fields changed."""
     if category_key is None:
         new_category_id: int | None = None
         new_kind = (
             (Kind.INCOME.value if row.amount_nano > 0 else Kind.EXPENSE.value)
-            if (from_transfer and row.kind == Kind.TRANSFER.value)
+            if ((from_transfer and row.kind == Kind.TRANSFER.value) or reset_kind)
             else row.kind
         )
     else:
         new_category_id = store.category_id_for(
             env.leaves, category_key, from_nano(row.amount_nano)
         )
-        new_kind = _target_kind(row, category_key, explicit_kind, env.transfers)
+        new_kind = _target_kind(
+            row, category_key, explicit_kind, env.transfers, reset_kind=reset_kind
+        )
 
     if new_kind not in _FLOW_KINDS:
         new_cp: int | None = None
@@ -670,12 +721,18 @@ def _apply_edit_fallback(
     winner: _TaggedRule | None,
     old_rule: classification.Rule,
 ) -> int:
+    reset_kind = _reset_kind(old_rule, row)
     if winner is not None:
         return _update_row(
-            env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+            env,
+            row,
+            txn,
+            category_key=winner.rule.category,
+            explicit_kind=winner.rule.kind,
+            reset_kind=reset_kind,
         )
     if env.unmatched:
-        return _update_row(env, row, txn, category_key=env.unmatched)
+        return _update_row(env, row, txn, category_key=env.unmatched, reset_kind=reset_kind)
     if not row.committed:
         return _update_row(
             env,
@@ -683,6 +740,7 @@ def _apply_edit_fallback(
             txn,
             category_key=None,
             from_transfer=old_rule.category in env.transfers,
+            reset_kind=reset_kind,
         )
     return 0
 
@@ -710,7 +768,12 @@ def _apply_edited(  # noqa: PLR0913  # owner state, env, edited rule position, o
         winner = _winner(state.after_rules, txn)
         if winner is not None and (winner.file, winner.position) == (seen_resolved, position):
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=matched_old and _reset_kind(old_rule, row),
             )
         elif matched_old and old_rule is not None:
             updated += _apply_edit_fallback(env, row, txn, winner, old_rule)
@@ -731,7 +794,12 @@ def _apply_removed(state: _OwnerState, env: _ReapplyEnv, removed_entry: rulesfil
         winner = _winner(state.after_rules, txn)
         if winner is not None:
             updated += _update_row(
-                env, row, txn, category_key=winner.rule.category, explicit_kind=winner.rule.kind
+                env,
+                row,
+                txn,
+                category_key=winner.rule.category,
+                explicit_kind=winner.rule.kind,
+                reset_kind=_reset_kind(removed_rule, row),
             )
     return updated
 
@@ -844,6 +912,8 @@ class NewRule:
     category: str
     direction: str = ""
     first: bool = False
+    account: str = ""
+    kind: Kind | str | None = None
 
 
 @overload
@@ -870,6 +940,8 @@ def add_rule(
     With `reapply`, updates matching non-manual transactions atomically and returns the count."""
     _compiled(rule.match)
     _direction(rule.direction)
+    account = _account(rule.account)
+    kind = _kind(rule.kind)
     with yamlfiles.LOCK:
         extras = _extras(categories_file)
         known = categories.names(extras)
@@ -878,7 +950,13 @@ def add_rule(
             msg = f"there is no category {rule.category!r}"
             raise SettingsError(msg)
         written = categories.Labels.of(extras).written(cat_key)
-        block = rulesfile.formatted_rule(rule.match, written, direction=rule.direction)
+        block = rulesfile.formatted_rule(
+            rule.match,
+            written,
+            kind="" if kind is None else kind.value,
+            account=account,
+            direction=rule.direction,
+        )
         try:
             text, before_entries = rulesfile.read(target)
             updated = rulesfile.inserted(text, target, block, first=rule.first)
@@ -909,6 +987,8 @@ def edit_rule(
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: None = None,
 ) -> None: ...
 
@@ -921,6 +1001,8 @@ def edit_rule(
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: RuleContext,
 ) -> int: ...
 
@@ -932,12 +1014,18 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
     category: str,
     direction: str,
     categories_file: Path | None,
+    account: str | KeepType = KEEP,
+    kind: Kind | str | KeepType | None = KEEP,
     reapply: RuleContext | None = None,
 ) -> int | None:
-    """Give the rule `seen` another pattern, category or direction ("" for both).
-    With `reapply`, updates affected non-manual transactions atomically and returns the count."""
+    """Give the rule `seen` another pattern, category, direction ("" for both), account scope, or
+    kind override. Omitting `account` or `kind` keeps the existing YAML value; passing `""` or
+    `None` clears it. With `reapply`, updates affected non-manual transactions atomically and
+    returns the count."""
     _compiled(match)
     _direction(direction)
+    cleaned_account = None if isinstance(account, KeepType) else _account(account)
+    cleaned_kind: Kind | KeepType | None = KEEP if isinstance(kind, KeepType) else _kind(kind)
     with yamlfiles.LOCK:
         extras = _extras(categories_file)
         cat_key = categories.key(category)
@@ -946,6 +1034,10 @@ def edit_rule(  # noqa: PLR0913  # rule identity, new fields, categories file, a
             raise SettingsError(msg)
         written = categories.Labels.of(extras).written(cat_key)
         changes = {"match": match, "category": written, "direction": direction}
+        if cleaned_account is not None:
+            changes["account"] = cleaned_account
+        if not isinstance(cleaned_kind, KeepType):
+            changes["kind"] = "" if cleaned_kind is None else cleaned_kind.value
         text, _, entry = _find_editable(seen, editing=True)
         updated = rulesfile.rewritten(text, entry, changes)
         seen_resolved = seen.file.resolve()

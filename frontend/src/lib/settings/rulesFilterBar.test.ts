@@ -26,6 +26,7 @@ const sampleRule: Rule = {
 	category: 'Groceries',
 	direction: 'out',
 	account: '',
+	kind: null,
 	matches: 5,
 	version: 'v1',
 	fixed: null,

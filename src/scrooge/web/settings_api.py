@@ -36,6 +36,7 @@ from scrooge import (
     yamlfiles,
 )
 from scrooge.errors import ConfigError
+from scrooge.models import Kind
 from scrooge.storage import db, store
 from scrooge.web import wire
 from scrooge.web.api import _origin_and_token, _refused, _sent, language_of, logos
@@ -80,12 +81,18 @@ def _rules(request: Request) -> Response:
     with db.reading(request.app.state.database) as conn:
         listed, problems = settings.rules(conn, files, owner)
         found = query.choices(conn, language=language_of(request))
+    labels, _ = _configured_account_labels(request)
+    accounts = sorted(
+        {*found.accounts, *(name.strip() for name in labels.values() if name.strip())}
+    )
     return JSONResponse(
         {
             "people": people,
             "files": [{"key": file.key, "owner": file.owner} for file in files],
             "rules": [wire.listed_rule(rule, found.label) for rule in listed],
             "leaves": wire.choices(found)["leaves"],
+            "accounts": accounts,
+            "kinds": [kind.value for kind in Kind],
             "editable": _editable(request),
             "errors": [wire.sentence(ConfigError(problem)) for problem in problems],
         }
@@ -212,9 +219,27 @@ def _allow_target(request: Request, target: settings.RulesFile) -> None:
         raise settings.SettingsError(msg)
 
 
+def _parse_kind(sent: dict[str, object]) -> Kind | None:
+    raw = sent.get("kind")
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        msg = "Send 'kind' as text or null."
+        raise _UnreadableError(msg)
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        return Kind(cleaned)
+    except ValueError:
+        allowed = ", ".join(kind.value for kind in Kind)
+        msg = f"Unknown kind {raw!r}; expected one of {allowed}."
+        raise _UnreadableError(msg) from None
+
+
 async def _add_rule(request: Request) -> Response:
     """Add a rule to a configured rules file: `{"file", "match", "category", "direction",
-    "first", "apply"}`."""
+    "account", "kind", "first", "apply"}`."""
 
     def act(sent: dict[str, object]) -> object:
         target = _file(request, _text(sent, "file"))
@@ -224,6 +249,8 @@ async def _add_rule(request: Request) -> Response:
             category=_text(sent, "category"),
             direction=_text(sent, "direction"),
             first=_bool(sent, "first", default=False),
+            account=_text(sent, "account"),
+            kind=_parse_kind(sent),
         )
         apply_existing = _bool(sent, "apply", default=True)
         categories_file = _categories_file(request)
@@ -243,14 +270,21 @@ async def _add_rule(request: Request) -> Response:
 
 
 async def _edit_rule(request: Request) -> Response:
-    """Give a rule another pattern, category or direction: `{"file", "position", "version",
-    "match", "category", "direction", "apply"}`."""
+    """Give a rule another pattern, category, direction, account scope or kind override:
+    `{"file", "position", "version", "match", "category", "direction", "account"?, "kind"?,
+    "apply"}`."""
 
     def act(sent: dict[str, object]) -> object:
         seen = _seen(request, sent)
         match = _text(sent, "match")
         category = _text(sent, "category")
         direction = _text(sent, "direction")
+        account: str | settings.KeepType = (
+            _text(sent, "account") if "account" in sent else settings.KEEP
+        )
+        kind: Kind | settings.KeepType | None = (
+            _parse_kind(sent) if "kind" in sent else settings.KEEP
+        )
         apply_existing = _bool(sent, "apply", default=True)
         categories_file = _categories_file(request)
         if not apply_existing:
@@ -259,6 +293,8 @@ async def _edit_rule(request: Request) -> Response:
                 match=match,
                 category=category,
                 direction=direction,
+                account=account,
+                kind=kind,
                 categories_file=categories_file,
             )
             return {"rows": 0}
@@ -270,6 +306,8 @@ async def _edit_rule(request: Request) -> Response:
                     match=match,
                     category=category,
                     direction=direction,
+                    account=account,
+                    kind=kind,
                     categories_file=categories_file,
                     reapply=_rule_context(request, conn),
                 )

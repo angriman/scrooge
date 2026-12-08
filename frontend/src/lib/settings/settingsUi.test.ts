@@ -43,6 +43,7 @@ describe('Settings UX architecture invariants', () => {
 		const auditedFiles = [
 			...ALL_SETTINGS_PAGES,
 			'lib/settings/CategoryRow.svelte',
+			'lib/settings/RuleAccountSelect.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
 			'lib/holdings/LogoControl.svelte'
@@ -221,10 +222,16 @@ describe('Settings UX architecture invariants', () => {
 		expect(patternTest).toContain('account');
 
 		const rulesPage = read('routes/settings/rules/+page.svelte');
+		expect(rulesPage).not.toContain('<datalist');
 		expect(rulesPage).toContain('sm:max-w-xl');
 		expect(rulesPage).toContain('owner={fileOwner(rules.files, addDraft.file)}');
 		expect(rulesPage).toContain("owner={modal.rule.owner ?? ''}");
-		expect(rulesPage).toContain('account={modal.rule.account}');
+		expect(rulesPage).toContain('account={addDraft.account.trim()}');
+		expect(rulesPage).toContain('account={editDraft.account.trim()}');
+		expect(rulesPage).toContain('bind:account={testAccount}');
+		expect(rulesPage).toContain('RuleAccountSelect');
+		expect(rulesPage).toContain('settings.ruleKindLabel');
+		expect(rulesPage).toContain('settings.kindKeepStatement');
 		expect(rulesPage).toContain('showOwner={!singlePerson}');
 		expect(rulesPage).toContain('settings.editRuleButton');
 		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');
