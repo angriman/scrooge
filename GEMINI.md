@@ -4,9 +4,9 @@ Scrooge parses bank, brokerage, and pension statements into normalized transacti
 and reconciles them against stated balances, and stores them in a local SQLite database with a
 web UI.
 
-For user documentation and CLI examples, see [README.md](README.md). For adding a new statement
-source and SQL conventions, see [CONTRIBUTING.md](CONTRIBUTING.md). For Docker deployment, see
-[deploy/README.md](deploy/README.md).
+For user documentation, see [README.md](README.md). For the full CLI and YAML reference, see
+[docs/cli.md](docs/cli.md). For adding a new statement source and SQL conventions, see
+[CONTRIBUTING.md](CONTRIBUTING.md). For Docker deployment, see [deploy/README.md](deploy/README.md).
 
 ## Hard rules
 
@@ -59,8 +59,8 @@ source and SQL conventions, see [CONTRIBUTING.md](CONTRIBUTING.md). For Docker d
   commit/uncommit/discard, pre-operation DB copies (pruned to newest 10), account closing on
   zero-balance days, and merchant rule suggestions.
 - `src/scrooge/dbcli.py`: CLI commands (`init`, `import`, `commit`, `statements`, `uncommit`,
-  `discard`, `balance`, `position`, `close`, `keep`, `logo`, `prices`, `query`, `serve`,
-  `password`, `publish`, `migrate-files`, `doctor`, `migrate`, `backup`).
+  `discard`, `balance`, `position`, `cost`, `close`, `quiet`, `keep`, `logo`, `prices`, `query`,
+  `serve`, `password`, `publish`, `migrate-files`, `doctor`, `migrate`, `backup`).
 - Domain & analytics services (read-only over committed data):
   - Transactions & cash flow: `query.py`, `months.py`, `cashflow.py`, `analysis.py`,
     `income.py`, `spending.py`, `savings.py`, `report.py`, `paidby.py`, `recurring.py`,
