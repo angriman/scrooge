@@ -1,0 +1,135 @@
+// Pure helpers for Settings -> System (health checks and verified SQLite backups).
+
+import { day } from '#lib/format/date.js';
+import { getLanguage, t, type Language, type MessageKey } from '#lib/i18n/index.svelte.js';
+import type { SystemBackup, SystemBackupResult, SystemCheck } from '#lib/types.js';
+
+export type SystemCheckStatus = 'ok' | 'warning' | 'error';
+
+export interface SystemFeedback {
+	tone: 'gain' | 'loss';
+	message: string;
+	details?: string[];
+}
+
+const ERROR_CHECKS: ReadonlySet<string> = new Set(['database', 'schema', 'integrity', 'rules']);
+
+const CHECK_TITLE_KEYS: Readonly<Record<string, MessageKey>> = {
+	schema: 'settings.systemCheckSchema',
+	integrity: 'settings.systemCheckIntegrity',
+	rules: 'settings.systemCheckRules',
+	originals: 'settings.systemCheckOriginals',
+	prices: 'settings.systemCheckPrices',
+	database: 'settings.systemCheckDatabase'
+};
+
+const UTC_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2})?Z$/;
+
+/** Map a `doctor` check into a semantic UI status. Skipped checks (`not looked at: ...`) are
+ * always warnings rather than green `ok`. */
+export function checkStatus(check: SystemCheck): SystemCheckStatus {
+	if (check.problems.length > 0) {
+		return ERROR_CHECKS.has(check.name) ? 'error' : 'warning';
+	}
+	if (!check.ok || check.said.startsWith('not looked at:')) {
+		return 'warning';
+	}
+	return 'ok';
+}
+
+/** Localized display title for a `doctor` check name, with a graceful fallback for future checks. */
+export function checkTitle(name: string): string {
+	const key = CHECK_TITLE_KEYS[name];
+	if (key) return t(key);
+	return name ? name[0].toUpperCase() + name.slice(1) : name;
+}
+
+/** Concise localized badge label summarizing one `doctor` check's status. */
+export function checkBadgeLabel(check: SystemCheck): string {
+	if (check.problems.length === 1) return t('settings.systemProblemsOne');
+	if (check.problems.length > 1) {
+		return t('settings.systemProblemsMany', { count: check.problems.length });
+	}
+	if (!check.ok || check.said.startsWith('not looked at:')) {
+		return t('settings.systemStatusSkipped');
+	}
+	return t('settings.systemStatusOk');
+}
+
+/** Overall summary line for the Setup health panel header. */
+export function systemHealthSummary(checks: readonly SystemCheck[]): string {
+	const issues = checks.reduce((sum, check) => sum + check.problems.length, 0);
+	if (issues === 1) return t('settings.systemHealthIssuesOne', { count: checks.length });
+	if (issues > 1) return t('settings.systemHealthIssuesMany', { issues, count: checks.length });
+	const attention = checks.filter((check) => checkStatus(check) !== 'ok').length;
+	if (attention === 1) return t('settings.systemHealthAttentionOne');
+	if (attention > 1) return t('settings.systemHealthAttentionMany', { attention });
+	return t('settings.systemHealthAllOk', { count: checks.length });
+}
+
+/** Format a byte count into a concise human-readable label (`0 B`, `512 B`, `1.5 KB`, `12.4 MB`). */
+export function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+	const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+	let value = bytes;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit += 1;
+	}
+	if (unit === 0) return `${Math.round(value)} B`;
+	const formatted = value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, '');
+	return `${formatted} ${units[unit]}`;
+}
+
+/** Format a UTC ISO timestamp (`YYYY-MM-DDTHH:MM:SSZ`) deterministically as `12 Oct 2026, 09:30 UTC`. */
+export function formatBackupTimestamp(isoUtc: string, language: Language = getLanguage()): string {
+	const match = UTC_TIMESTAMP.exec(isoUtc.trim());
+	if (!match) return isoUtc;
+	const [, datePart, hours, minutes] = match;
+	return `${day(datePart, language)}, ${hours}:${minutes} UTC`;
+}
+
+/** Safe URL for downloading a verified backup by its filename. */
+export function backupDownloadUrl(filename: string): string {
+	return `/system/backups/${encodeURIComponent(filename)}`;
+}
+
+/** Summary line shown above the verified backups list (`null` when empty). */
+export function backupsSummary(
+	backups: readonly SystemBackup[],
+	language: Language = getLanguage()
+): string | null {
+	if (!backups.length) return null;
+	const date = formatBackupTimestamp(backups[0].created_at, language);
+	if (backups.length === 1) return t('settings.systemBackupsSummaryOne', { date });
+	return t('settings.systemBackupsSummaryMany', { count: backups.length, date });
+}
+
+/** User-facing feedback notice after `POST /api/settings/system/backup` completes. */
+export function backupSuccessSummary(result: SystemBackupResult): SystemFeedback {
+	const filename = result.backup.filename;
+	if (result.damage.length > 0) {
+		return {
+			tone: 'loss',
+			message: t('settings.systemBackupDamaged', { filename }),
+			details: result.damage
+		};
+	}
+	if (result.pruned === 1) {
+		return {
+			tone: 'gain',
+			message: t('settings.systemBackupSavedPrunedOne', { filename })
+		};
+	}
+	if (result.pruned > 1) {
+		return {
+			tone: 'gain',
+			message: t('settings.systemBackupSavedPrunedMany', { filename, count: result.pruned })
+		};
+	}
+	return {
+		tone: 'gain',
+		message: t('settings.systemBackupSaved', { filename })
+	};
+}

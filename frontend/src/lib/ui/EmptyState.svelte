@@ -11,14 +11,18 @@ imported (`importCta`), the button that goes to `/import`.
 		heading: string;
 		body: string;
 		importCta?: boolean;
-		level?: 'h1' | 'h2';
+		level?: 'h1' | 'h2' | 'h3';
+		/** `'panel'` renders a standalone bordered card; `'inline'` sits inside an existing `Panel`. */
+		variant?: 'panel' | 'inline';
 	}
 
-	let { heading, body, importCta = false, level = 'h2' }: Props = $props();
+	let { heading, body, importCta = false, level = 'h2', variant = 'panel' }: Props = $props();
 </script>
 
-<section class="rounded-lead border border-line bg-panel px-6 py-16 text-center">
-	{#if level === 'h2'}
+{#snippet content()}
+	{#if level === 'h3'}
+		<h3 class="text-body font-medium text-ink">{heading}</h3>
+	{:else if level === 'h2'}
 		<h2 class="text-heading font-medium text-ink">{heading}</h2>
 	{:else}
 		<h1 class="text-heading font-medium text-ink">{heading}</h1>
@@ -32,4 +36,14 @@ imported (`importCta`), the button that goes to `/import`.
 			{t('overview.emptyCta')}
 		</a>
 	{/if}
-</section>
+{/snippet}
+
+{#if variant === 'inline'}
+	<div class="px-4 py-8 text-center">
+		{@render content()}
+	</div>
+{:else}
+	<section class="rounded-lead border border-line bg-panel px-6 py-16 text-center">
+		{@render content()}
+	</section>
+{/if}

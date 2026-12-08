@@ -41,7 +41,7 @@ export default defineConfig({
 	],
 	server: {
 		proxy: Object.fromEntries(
-			['/api', '/logos', '/login', '/logout', '/static'].map((path) => [path, served])
+			['/api', '/logos', '/login', '/logout', '/static', '/system'].map((path) => [path, served])
 		)
 	},
 	test: {

@@ -11,7 +11,8 @@ export type SettingsSectionKey =
 	| 'benchmarks'
 	| 'instruments'
 	| 'logos'
-	| 'appearance';
+	| 'appearance'
+	| 'system';
 
 export type SettingsPath =
 	| '/settings/categories'
@@ -22,7 +23,8 @@ export type SettingsPath =
 	| '/settings/benchmarks'
 	| '/settings/instruments'
 	| '/settings/logos'
-	| '/settings/appearance';
+	| '/settings/appearance'
+	| '/settings/system';
 
 export type SettingsGroupKey = 'general' | 'classification' | 'portfolio';
 
@@ -93,6 +95,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		path: '/settings/appearance',
 		labelKey: 'settings.sectionAppearance',
 		group: 'general'
+	},
+	{
+		key: 'system',
+		path: '/settings/system',
+		labelKey: 'settings.sectionSystem',
+		group: 'general'
 	}
 ];
 
@@ -108,7 +116,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 	{
 		key: 'general',
 		labelKey: 'settings.groupGeneral',
-		sections: pickSections(['appearance', 'people', 'accounts', 'currencies'])
+		sections: pickSections(['appearance', 'people', 'accounts', 'currencies', 'system'])
 	},
 	{
 		key: 'classification',

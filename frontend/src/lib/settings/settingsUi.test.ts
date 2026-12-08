@@ -39,9 +39,11 @@ describe('Settings UX architecture invariants', () => {
 		expect(layout).toContain('settings.readOnlyBanner');
 	});
 
-	it('eliminates window.confirm(), <details>, and duplicated local style constants across all 9 Settings routes and shared controls', () => {
+	it('eliminates window.confirm(), <details>, and duplicated local style constants across all 10 Settings routes and shared controls', () => {
 		const auditedFiles = [
 			...ALL_SETTINGS_PAGES,
+			'routes/settings/system/+page.svelte',
+			'lib/settings/SystemSettings.svelte',
 			'lib/settings/CategoryRow.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
@@ -282,5 +284,26 @@ describe('Settings UX architecture invariants', () => {
 		expect(confirmDialog).toContain("escapeKeydownBehavior={busy ? 'ignore' : 'close'}");
 		expect(confirmDialog).toContain("interactOutsideBehavior={busy ? 'ignore' : 'close'}");
 		expect(confirmDialog).toContain("tone === 'danger' && cancelRef");
+	});
+
+	it('uses shared primitives, focus-preserving busy guards, and cache clearing on Settings -> System', () => {
+		const routePage = read('routes/settings/system/+page.svelte');
+		expect(routePage).toContain('SystemSettings');
+		expect(routePage).toContain('clearGetCache()');
+		expect(routePage).toContain("invalidate('api:settings:system')");
+		expect(routePage).toContain('/api/settings/system/backup');
+
+		const systemView = read('lib/settings/SystemSettings.svelte');
+		expect(systemView).toContain('SettingsList');
+		expect(systemView).toContain('SettingsRow');
+		expect(systemView).toContain('Button');
+		expect(systemView).toContain('Notice');
+		expect(systemView).toContain('EmptyState');
+		expect(systemView).toContain('aria-busy={rechecking || undefined}');
+		expect(systemView).toContain('aria-busy={backingUp || undefined}');
+		expect(systemView).not.toMatch(/disabled=\{[^}]*rechecking/);
+		expect(systemView).not.toMatch(/disabled=\{[^}]*backingUp/);
+		expect(systemView).toContain('aria-expanded={expanded}');
+		expect(systemView).toContain('focus-visible:ring-2 focus-visible:ring-focus');
 	});
 });
