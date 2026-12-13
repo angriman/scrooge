@@ -248,7 +248,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 						onkeydown={handleKeyDown}
 						onblur={() => (activeIndex = null)}
 					>
-						<!-- Solid hairline gridlines matching PerformanceHero & NetWorthChart -->
+						<!-- Solid hairline gridlines matching PerformanceHero & SeriesChart -->
 						<line
 							x1={chart.plotLeft}
 							x2={chart.plotRight}

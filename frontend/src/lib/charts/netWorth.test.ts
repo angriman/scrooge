@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
+	bringToFront,
 	canHighlightSlices,
 	divergingSeriesPaths,
 	netWorthChartLabel,
@@ -316,5 +317,34 @@ describe('divergingSeriesPaths', () => {
 			yOf
 		);
 		expect(nonFinite.get('Cash')).toEqual({ area: '', line: '' });
+	});
+});
+
+describe('bringToFront', () => {
+	const items = [{ key: 'a' }, { key: 'b' }, { key: 'c' }] as const;
+
+	it('returns the original array untouched when activeKey is null or absent', () => {
+		expect(bringToFront(items, (item) => item.key, null)).toBe(items);
+		expect(bringToFront(items, (item) => item.key, 'missing')).toBe(items);
+		const empty: readonly { key: string }[] = [];
+		expect(bringToFront(empty, (item) => item.key, 'a')).toBe(empty);
+	});
+
+	it('moves matching items to the end while preserving relative order of the rest', () => {
+		expect(bringToFront(items, (item) => item.key, 'a').map((item) => item.key)).toEqual([
+			'b',
+			'c',
+			'a'
+		]);
+		expect(bringToFront(items, (item) => item.key, 'b').map((item) => item.key)).toEqual([
+			'a',
+			'c',
+			'b'
+		]);
+		expect(bringToFront(items, (item) => item.key, 'c').map((item) => item.key)).toEqual([
+			'a',
+			'b',
+			'c'
+		]);
 	});
 });

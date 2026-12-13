@@ -361,3 +361,19 @@ export function pruneSliceKey(
 	if (!canHighlightSlices(visibleKeys) || !visibleKeys.includes(current)) return null;
 	return current;
 }
+
+/** Return `items` with entries matching `activeKey` moved to the end so they render on top. */
+export function bringToFront<T>(
+	items: readonly T[],
+	keyOf: (item: T) => string,
+	activeKey: string | null
+): readonly T[] {
+	if (activeKey === null) return items;
+	const rest: T[] = [];
+	const front: T[] = [];
+	for (const item of items) {
+		if (keyOf(item) === activeKey) front.push(item);
+		else rest.push(item);
+	}
+	return front.length > 0 ? [...rest, ...front] : items;
+}

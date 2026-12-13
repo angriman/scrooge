@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount, PortfolioPerformanceReport } from '#lib/types.js';
-import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
+import SeriesChart from '#lib/charts/SeriesChart.svelte';
 import AccountsPicker from './AccountsPicker.svelte';
 import BaselinePicker from './BaselinePicker.svelte';
 import PerformanceHero from './PerformanceHero.svelte';
@@ -320,6 +320,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 
 		expect(twrPlot(flat.slice(0, 1), frame)).toBeNull();
 		expect(twrPlot(flat, { ...frame, width: 60 })).toBeNull();
+		expect(twrPlot(flat, { ...frame, height: 30 })).toBeNull();
 	});
 
 	it('absolutePlot scales value and invested on a single currency Y-axis ignoring benchmarks', () => {
@@ -382,6 +383,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(Number.isFinite(drawnFlat.yValue(5000))).toBe(true);
 		expect(absolutePlot(flat.slice(0, 1), frame)).toBeNull();
 		expect(absolutePlot(flat, { ...frame, width: 60 })).toBeNull();
+		expect(absolutePlot(flat, { ...frame, height: 30 })).toBeNull();
 	});
 
 	it('formats ticks with currency symbols and exact percentage signs', () => {
@@ -424,8 +426,8 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			new URL('./AccountsPicker.svelte', import.meta.url),
 			'utf8'
 		);
-		const perfChartSource = readFileSync(
-			new URL('../charts/PerformanceChart.svelte', import.meta.url),
+		const seriesChartSource = readFileSync(
+			new URL('../charts/SeriesChart.svelte', import.meta.url),
 			'utf8'
 		);
 
@@ -438,7 +440,10 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(investmentsPageSource).toContain('splitOfferedRanges(ranges)');
 		expect(investmentsPageSource).toContain('pastYears(perfHistoryFirst, perfHistoryLast)');
 		expect(investmentsPageSource).toContain('years={perfYears}');
-		expect(heroSource).toContain('<PerformanceChart');
+		expect(heroSource).toContain('<SeriesChart');
+		expect(heroSource).toContain('layout="lines"');
+		// Single unified SVG slider shell shared between TWR % and Absolute modes.
+		expect(heroSource.match(/role="slider"/g)).toHaveLength(1);
 		expect(heroSource).toContain('<SeriesLegend');
 		expect(heroSource).toContain("t('investments.perfByHolding')");
 		expect(heroSource).toContain("t('investments.perfByAccount')");
@@ -483,19 +488,20 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(accountsPickerSource).toContain("t('investments.perfAccountOnly')");
 		expect(accountsPickerSource).toContain('min-h-11 min-w-11');
 		expect(pickerSource).toContain('min-h-11 min-w-11');
-		expect(perfChartSource).toContain("t('investments.viewPerformance')");
-		expect(perfChartSource).not.toContain("t('overview.viewPerformance')");
-		expect(perfChartSource).toContain('<LineChart');
-		expect(perfChartSource).not.toContain('stackDiverging');
-		expect(perfChartSource).toContain('stroke-panel stroke-[5]');
-		expect(perfChartSource).toContain('stroke-ink stroke-[2.5]');
-		expect(perfChartSource).toContain('<Rule y={0}');
-		expect(perfChartSource).toContain('y0={() => 0}');
-		expect(perfChartSource).toContain('strokeWidth={14}');
-		expect(perfChartSource).toContain('data-chart-slice={s.key}');
-		expect(perfChartSource).toContain('resolveScrubIndex(event.key, scrubbedIndex, days.length)');
-		expect(perfChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
-		expect(perfChartSource).toContain('dx: 56');
+		expect(seriesChartSource).toContain("t('investments.viewPerformance')");
+		expect(seriesChartSource).not.toContain("t('overview.viewPerformance')");
+		const lineChartTag = seriesChartSource.match(/<LineChart\b[\s\S]*?>/)?.[0];
+		expect(lineChartTag).toBeDefined();
+		expect(lineChartTag).not.toContain('stackDiverging');
+		expect(seriesChartSource).toContain('stroke-panel stroke-[5]');
+		expect(seriesChartSource).toContain('stroke-ink stroke-[2.5]');
+		expect(seriesChartSource).toContain('<Rule y={0}');
+		expect(seriesChartSource).toContain('y0={() => 0}');
+		expect(seriesChartSource).toContain('strokeWidth={14}');
+		expect(seriesChartSource).toContain('data-chart-slice={s.key}');
+		expect(seriesChartSource).toContain('resolveScrubIndex(event.key, scrubbedIndex, days.length)');
+		expect(seriesChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
+		expect(seriesChartSource).toContain('dx: 56');
 	});
 
 	it('renders PerformanceHero with unified HeroHeader, TWR info trigger, and clean TWR footer across edge states', () => {
@@ -667,7 +673,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(beforeBroker).not.toContain('border-brand/40 bg-brand-soft');
 	});
 
-	it('renders PerformancePending hero skeleton matching HeroHeader and PerformanceChart keyboard scrubber', () => {
+	it('renders PerformancePending hero skeleton matching HeroHeader and SeriesChart keyboard scrubber', () => {
 		const skeleton = render(PerformancePending, { props: { kind: 'hero' } }).body;
 		expect(skeleton).toContain('sm:h-[7.75rem]');
 		expect(skeleton).toContain('[grid-area:title]');
@@ -675,8 +681,9 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(skeleton).toContain('[grid-area:when]');
 		expect(skeleton).not.toContain('grid-cols-3');
 
-		const chartHtml = render(PerformanceChart, {
+		const chartHtml = render(SeriesChart, {
 			props: {
+				layout: 'lines',
 				series: {
 					currency: 'CHF',
 					first: '2026-01-01',
@@ -707,14 +714,21 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			'utf8'
 		);
 
-		// AccountsPicker: Trigger, expand chevron, parent checkbox, parent Only, sub checkbox, sub Only, Default, All = 8 focusable buttons.
+		// AccountsPicker: Trigger, expand chevron, shared checkRow checkbox + Only, Default, All = 6 interactive templates (every button gets a focus ring and every transition has motion-reduce).
+		const accountsButtons =
+			(accountsSource.match(/<button\b/g)?.length ?? 0) +
+			(accountsSource.match(/<Popover\.Trigger\b/g)?.length ?? 0);
+		expect(accountsButtons).toBe(6);
 		expect(
 			accountsSource.match(
 				/focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/g
 			)?.length
-		).toBe(8);
-		expect(accountsSource.match(/motion-reduce:transition-none/g)?.length).toBeGreaterThanOrEqual(
-			10
+		).toBe(accountsButtons);
+		const accountsTransitions = accountsSource.match(
+			/\btransition-(?:colors|transform)\b/g
+		)?.length;
+		expect(accountsSource.match(/motion-reduce:transition-none/g)?.length).toBe(
+			accountsTransitions
 		);
 		expect(accountsSource).toContain('min-h-11 min-w-11');
 

@@ -2,6 +2,8 @@
 // Single click (or Enter/Space) toggles one series; double click (or Shift+Click /
 // Shift+Enter / Shift+Space) isolates a series, or restores all when already isolated.
 
+import { joinList, t } from '#lib/i18n/index.svelte.js';
+
 const DEFAULT_DOUBLE_CLICK_MS = 600;
 
 interface LegendClickEvent {
@@ -104,6 +106,29 @@ export function isolateSeries(
 		if (other !== key) next.add(other);
 	}
 	return next;
+}
+
+/**
+ * Format a filtered series title using whichever name list is shorter:
+ * all visible -> `title`; fewer or equal hidden than visible -> `"{title} without {hidden}"`;
+ * fewer visible than hidden -> `"{visible}"`.
+ */
+export function formatFilteredTitle(
+	title: string,
+	visibleKeys: readonly string[],
+	hidden: ReadonlySet<string>,
+	nameOf: (key: string) => string = (key) => key
+): string {
+	if (hidden.size === 0) return title;
+	if (hidden.size <= visibleKeys.length) {
+		return t('overview.without', { title, excluded: joinList([...hidden].map(nameOf)) });
+	}
+	return joinList(visibleKeys.map(nameOf));
+}
+
+/** Whether a breakdown suffix (e.g. "by asset", "by holding") still applies to a filtered title. */
+export function includesBreakdownTitle(visibleCount: number, hiddenCount: number): boolean {
+	return visibleCount > 0 && hiddenCount <= visibleCount;
 }
 
 /**

@@ -9,14 +9,18 @@ dialog.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import SeriesChart, { type Day } from '#lib/charts/SeriesChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
-	import { pruneHidden } from '#lib/charts/seriesFilter.js';
+	import {
+		formatFilteredTitle,
+		includesBreakdownTitle,
+		pruneHidden
+	} from '#lib/charts/seriesFilter.js';
 	import { downloadCsv } from '#lib/format/csv.js';
 	import { addDays, day } from '#lib/format/date.js';
 	import { short, sum } from '#lib/format/number.js';
-	import { joinList, t } from '#lib/i18n/index.svelte.js';
+	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Day as IsoDay, NetWorthMonths, PricesStatusSummary, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
@@ -162,14 +166,9 @@ dialog.
 				}`
 	);
 
+	const visiblePartKeys = $derived(parts.map((part) => part.name));
 	// What the headline adds up: the fewer names, whether those left out or those kept.
-	const shownTitle = $derived(
-		hidden.size === 0
-			? title
-			: hidden.size <= parts.length
-				? t('overview.without', { title, excluded: joinList([...hidden].map(nameOf)) })
-				: joinList(parts.map((part) => nameOf(part.name)))
-	);
+	const shownTitle = $derived(formatFilteredTitle(title, visiblePartKeys, hidden, nameOf));
 	const firstShownDay = $derived(
 		series.first && activeWindow ? addDays(series.first, activeWindow.start) : null
 	);
@@ -180,7 +179,7 @@ dialog.
 		netWorthChartLabel(
 			shownTitle,
 			activeSeriesBy,
-			parts.length > 0 && hidden.size <= parts.length,
+			includesBreakdownTitle(visiblePartKeys.length, hidden.size),
 			firstShownDay,
 			lastShownDay
 		)
@@ -319,7 +318,8 @@ dialog.
 						</Notice>
 					</div>
 				{:else}
-					<NetWorthChart
+					<SeriesChart
+						layout="stacked"
 						{series}
 						{colors}
 						{nameOf}
