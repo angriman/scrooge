@@ -145,3 +145,7 @@ Read-only codebase sweep that proposes concrete candidate issues (never writes c
 ## Switching a Stage to an External CLI (Optional)
 
 By default every stage runs natively inside Antigravity (`"engine": "antigravity"` in `config.json`). To run a stage (for example `invariant_reviewer`) with an external CLI (`claude`, `codex`, or `gemini`) later, update its entry in `config.json` (e.g. `{"engine": "claude"}`). `factory_ctl.py run-external-stage` provides the subprocess adapter.
+
+## Dynamic Stage Skills (Optional)
+
+Stages in `config.json` may list external skill names under `"skills"` resolved from `"skill_sources"` (by default `~/.gemini/config/plugins/pstack/skills`). During Phase 1 (`_stage_runtime`), `factory_ctl.py` resolves configured skills once, strips frontmatter/port notes, and stages `runtime/stage_skills.json` so Phase 2 workflows stay fully inside `run_dir` without touching `$HOME`. Uninstalled skills are skipped cleanly (`factory init` / `preflight` reports loaded vs. missing skills; use `factory_ctl.py load-stage-skills --stage <stage>` to inspect a single stage).

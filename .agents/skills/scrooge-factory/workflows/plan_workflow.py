@@ -12,6 +12,17 @@ first_packet = json.loads(Path(args["packet_paths"][0]).read_text(encoding="utf-
 runtime_dir = Path(first_packet.get("runtime_dir") or args["skill_dir"])
 config = json.loads((runtime_dir / "config.json").read_text(encoding="utf-8"))
 tracks_doc = (runtime_dir / "references" / "tracks.md").read_text(encoding="utf-8")
+_skills_path = runtime_dir / "stage_skills.json"
+stage_skills = json.loads(_skills_path.read_text(encoding="utf-8")) if _skills_path.is_file() else {}
+
+
+def skill_block(stage_key):
+    block = stage_skills.get(stage_key, "")
+    return f"\n{block}\n" if block else ""
+
+
+planner_skills_block = skill_block("planner")
+plan_reviewer_skills_block = skill_block("plan_reviewer")
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -110,7 +121,7 @@ Instructions:
    - Scrooge invariants impacted (Decimal/`_nano`, offline, migrations, reconciliation, EN/IT localization, coverage floors)
    - Test plan (unit, golden/refusal, Night/Alpine + Desktop/Mobile + IT visual verification if UI)
    - Open questions or risks (empty list if none)
-"""
+{planner_skills_block}"""
 
         draft = await agent(
             planner_prompt,
@@ -150,7 +161,8 @@ Check for:
 
 If the plan is solid, set `approved: true` and return the polished markdown in `refined_markdown_comment`.
 If anything is missing or risky, fix it directly in `refined_markdown_comment` and list the adjustments in `issues`.
-"""
+Apply any writing-style skills below only to plan prose — never override `scrooge-ui` UI copy rules (such as typographic `’`/`…` or `→`).
+{plan_reviewer_skills_block}"""
 
         critique = await agent(
             critique_prompt,

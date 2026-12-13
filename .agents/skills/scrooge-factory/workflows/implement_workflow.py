@@ -22,6 +22,13 @@ config = json.loads((skill_dir / "config.json").read_text(encoding="utf-8"))
 tracks_doc = (skill_dir / "references" / "tracks.md").read_text(encoding="utf-8")
 rubrics_doc = (skill_dir / "references" / "review-rubrics.md").read_text(encoding="utf-8")
 ctl_script = str(skill_dir / "scripts" / "factory_ctl.py")
+_skills_path = skill_dir / "stage_skills.json"
+stage_skills = json.loads(_skills_path.read_text(encoding="utf-8")) if _skills_path.is_file() else {}
+
+
+def skill_block(stage_key):
+    block = stage_skills.get(stage_key, "")
+    return f"\n{block}\n" if block else ""
 
 MINI_PLAN_SCHEMA = {
     "type": "object",
@@ -187,6 +194,7 @@ async def run_single_reviewer(
     browser_routes=None,
 ):
     stage_cfg = config["stages"][stage_key]
+    stage_skills_block = skill_block(stage_key)
     plan_context = ""
     if mini_plan and stage_key in {"spec_reviewer", "ui_reviewer"}:
         plan_context = (
@@ -237,12 +245,12 @@ Instructions:
    - Inspect the captured PNGs with `read_file` and check returned `measurements` (`overflowX`) and `console_errors`.
    - If Playwright/Chromium is unavailable in the sandbox, do NOT fail solely on missing Playwright — complete the full 7-dimension code/design-system/SSR audit and note in `non_blocking_notes` that screenshot capture was skipped.
 4. Return strict JSON verdict with `reviewer: "{reviewer_label}"`. Every real UI/UX, design-system, accessibility, visual, contrast, overflow, i18n, or read-only/single-person defect MUST be listed in `blocking_issues` with exact file/line/rule/problem/fix.
-"""
+{stage_skills_block}"""
     else:
         prompt = f"""You are the independent `{reviewer_label}` reviewer for Scrooge issue #{issue['number']}.
 You have NO prior context from the implementer. Inspect the actual git diff and files in `{clone_dir}`.
 
-Repository clone: {clone_dir}
+Repository clone (READ-ONLY — NEVER edit, write, or commit files inside `{clone_dir}`): {clone_dir}
 Base ref: {base_ref}
 Issue #{issue['number']}: {issue['title']}
 Track: {track}
@@ -259,7 +267,7 @@ Instructions:
 1. Run `git -C {clone_dir} diff {base_ref}..HEAD` and inspect the changed files directly.
 2. Read `{clone_dir}/GEMINI.md` and `{clone_dir}/CONTRIBUTING.md` if verifying any invariant.
 3. Return the strict JSON verdict with `reviewer: "{reviewer_label}"`.
-"""
+{stage_skills_block}"""
     if stage_cfg.get("engine", "antigravity") != "antigravity":
         prompt_file = Path(clone_dir).parent / f"prompt_{stage_key}.txt"
         prompt_file.write_text(prompt, encoding="utf-8")
@@ -383,7 +391,7 @@ Instructions:
 5. Follow the `{track}` track rules:
 {tracks_doc}
 6. Return a tight, concrete mini-plan: architecture approach, exact files to edit, Scrooge invariants (including `scrooge-ui` checklist constraints if UI) to preserve, exact test cases (including failing repro test first if bugfix), and edge cases.
-""",
+{skill_block("planner")}""",
                     schema=MINI_PLAN_SCHEMA,
                     role=f"Mini-Planner #{issue_num}",
                     model=config["stages"]["planner"]["model"],
@@ -408,7 +416,7 @@ Hard rules:
 - Follow the `{track}` track strictly:
 {tracks_doc}
 - Before finishing each turn, ensure all changes are committed (`git status` clean), `make check` passes, and if `frontend/` changed, `cd frontend && npm run format` and `make web-check` pass.
-"""
+{skill_block("implementer")}"""
         impl = agent(
             impl_standing,
             role=f"Implementer #{issue_num}",

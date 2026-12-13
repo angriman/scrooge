@@ -17,6 +17,16 @@ skill_dir = Path(first_packet.get("runtime_dir") or args["skill_dir"])
 config = json.loads((skill_dir / "config.json").read_text(encoding="utf-8"))
 rubrics_doc = (skill_dir / "references" / "review-rubrics.md").read_text(encoding="utf-8")
 ctl_script = str(skill_dir / "scripts" / "factory_ctl.py")
+_skills_path = skill_dir / "stage_skills.json"
+stage_skills = json.loads(_skills_path.read_text(encoding="utf-8")) if _skills_path.is_file() else {}
+
+
+def skill_block(stage_key):
+    block = stage_skills.get(stage_key, "")
+    return f"\n{block}\n" if block else ""
+
+
+implementer_skills_block = skill_block("implementer")
 
 RESPOND_SCHEMA = {
     "type": "object",
@@ -107,7 +117,7 @@ Hard rules:
 - Whenever touching `frontend/`, read and follow `{clone_dir}/.agents/skills/scrooge-ui/SKILL.md` (Workflow B), `{clone_dir}/.agents/skills/scrooge-ui/references/checklist.md`, `{clone_dir}/frontend/GEMINI.md`, and `{clone_dir}/frontend/src/lib/design/README.md`.
 - Write concise, well-maintainable code (small single-purpose functions, shallow nesting, no duplicated logic) and add or update tests for every behavior or bugfix change.
 - Commit every fix cleanly with clear commit messages and keep `git status` clean.
-""",
+{implementer_skills_block}""",
             role=f"PR Responder #{pr_num}",
             model=config["stages"]["implementer"]["model"],
         )
@@ -153,11 +163,12 @@ For each addressed item, add a crisp bullet in `thread_replies` naming the file/
 
             async def run_pr_reviewer(spec):
                 stage_key, label = spec
+                rev_skills_block = skill_block(stage_key)
                 if stage_key == "ui_reviewer":
                     ui_review_dir = run_dir / "ui-review"
                     routes = resp_out.get("browser_routes") or ["/app"]
                     prompt = f"""You are the independent `ui` UI/UX reviewer for Scrooge PR #{pr_num} ({pr['title']}) in `{clone_dir}` against `{base_ref}`.
-You have NO prior context from the PR Responder. NEVER edit files inside `{clone_dir}`.
+You have NO prior context from the PR Responder. NEVER edit, write, or commit files inside `{clone_dir}`.
 
 Affected routes reported: {json.dumps(routes)}
 
@@ -168,14 +179,14 @@ Affected routes reported: {json.dumps(routes)}
 {rubrics_doc}
 4. When Playwright is available, capture Night Desktop, Alpine Desktop, and Mobile (`390×844`) against synthetic `make dev-db` via `python3 {skill_dir}/scripts/factory_ctl.py capture-media --repo {clone_dir} --plan {ui_review_dir}/<name>.json --out-dir {ui_review_dir} --prefix <name> --port 0 --no-upload` and inspect with `read_file` (do not block solely on missing Playwright).
 5. Return strict JSON with `reviewer: "ui"`.
-"""
+{rev_skills_block}"""
                     return await agent(
                         prompt,
                         schema=REVIEW_SCHEMA,
                         role=f"PR UI Reviewer #{pr_num}",
                         model=config["stages"]["ui_reviewer"]["model"],
                     )
-                rev_prompt = f"""Independently review the updated diff of PR #{pr_num} ({pr['title']}) in `{clone_dir}` against `{base_ref}`.
+                rev_prompt = f"""Independently review the updated diff of PR #{pr_num} ({pr['title']}) in `{clone_dir}` (READ-ONLY — NEVER edit, write, or commit files inside `{clone_dir}`) against `{base_ref}`.
 
 Verify:
 1. Every human review thread and CI failure in this payload was genuinely addressed:
@@ -184,7 +195,7 @@ Verify:
 {rubrics_doc}
 
 Inspect `git -C {clone_dir} diff {base_ref}..HEAD` directly and return strict JSON with `reviewer: "invariants"`.
-"""
+{rev_skills_block}"""
                 return await agent(
                     rev_prompt,
                     schema=REVIEW_SCHEMA,

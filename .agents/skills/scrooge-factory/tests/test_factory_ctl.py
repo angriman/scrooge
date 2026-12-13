@@ -932,5 +932,135 @@ class TestUiSkillIntegration(unittest.TestCase):
         self.assertIn("| `ui` | `approve` | Verified Night, Alpine, and 390px mobile |", body)
 
 
+class TestStageSkills(unittest.TestCase):
+    def test_strip_skill_preamble_handles_lf_crlf_empty_frontmatter_and_port_note(self) -> None:
+        lf_doc = (
+            "---\nname: sample\ndescription: x\n---\n\n"
+            "**Antigravity port.** Load the adapter.\n\n# Heading\nBody line.\n"
+        )
+        self.assertEqual(factory_ctl._strip_skill_preamble(lf_doc), "# Heading\nBody line.")
+
+        crlf_doc = "---\r\nname: sample\r\n---\r\n\r\n# Heading\r\nLine 2.\r\n"
+        self.assertEqual(factory_ctl._strip_skill_preamble(crlf_doc), "# Heading\nLine 2.")
+
+        empty_fm = "---\n---\n\n# Heading\nOnly body.\n"
+        self.assertEqual(factory_ctl._strip_skill_preamble(empty_fm), "# Heading\nOnly body.")
+
+        plain = "# Plain\nNo frontmatter."
+        self.assertEqual(factory_ctl._strip_skill_preamble(plain), plain)
+
+    def test_load_stage_skills_dedupes_rejects_traversal_and_handles_missing_or_null(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skills_dir = root / "skills"
+            (skills_dir / "good-skill").mkdir(parents=True)
+            (skills_dir / "good-skill" / "SKILL.md").write_text(
+                "---\nname: good-skill\n---\n\n**Antigravity port.** note\n\n# Good\nRule 1.\n",
+                encoding="utf-8",
+            )
+            (skills_dir / "bad-utf8").mkdir(parents=True)
+            (skills_dir / "bad-utf8" / "SKILL.md").write_bytes(b"\xff\xfe\x00")
+
+            cfg = {
+                "skill_sources": ["./skills"],
+                "stages": {
+                    "impl": {
+                        "skills": [
+                            "good-skill",
+                            "good-skill",
+                            "../escape",
+                            "missing-skill",
+                            "bad-utf8",
+                        ]
+                    },
+                    "nulls": {"skills": None},
+                },
+            }
+
+            out = factory_ctl.load_stage_skills(cfg, "impl", base_dir=root)
+            self.assertTrue(out["ok"])
+            self.assertEqual(out["loaded"], ["good-skill"])
+            self.assertEqual(out["missing"], ["../escape", "missing-skill", "bad-utf8"])
+            self.assertIn("# Good\nRule 1.", out["prompt_block"])
+            self.assertEqual(out["prompt_block"].count("# Good"), 1)
+            self.assertIn("read-only stages must never write, edit, or commit files", out["prompt_block"])
+            self.assertNotIn("**Antigravity port.**", out["prompt_block"])
+
+            null_out = factory_ctl.load_stage_skills(cfg, "nulls", base_dir=root)
+            self.assertEqual(null_out["loaded"], [])
+            self.assertEqual(null_out["missing"], [])
+            self.assertEqual(null_out["prompt_block"], "")
+
+            null_sources = factory_ctl.load_stage_skills(
+                {"skill_sources": None, "stages": {"impl": {"skills": ["good-skill"]}}},
+                "impl",
+                base_dir=root,
+            )
+            self.assertEqual(null_sources["loaded"], [])
+            self.assertEqual(null_sources["missing"], ["good-skill"])
+
+    def test_stage_runtime_writes_resolved_stage_skills_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skills_dir = root / "skills"
+            (skills_dir / "alpha").mkdir(parents=True)
+            (skills_dir / "alpha" / "SKILL.md").write_text(
+                "---\nname: alpha\n---\n\n# Alpha\nKeep it small.\n",
+                encoding="utf-8",
+            )
+            cfg_path = root / "config.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "repo": "angriman/scrooge",
+                        "skill_sources": ["./skills"],
+                        "stages": {
+                            "planner": {"engine": "antigravity", "model": "pro", "skills": ["alpha"]},
+                            "auditor": {"engine": "antigravity", "model": "pro"},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            run_dir = root / "run"
+            runtime_dir = factory_ctl._stage_runtime(run_dir, cfg_path)
+            staged_path = runtime_dir / "stage_skills.json"
+            self.assertTrue(staged_path.is_file())
+            staged = json.loads(staged_path.read_text(encoding="utf-8"))
+            self.assertIn("planner", staged)
+            self.assertNotIn("auditor", staged)
+            self.assertIn("# Alpha\nKeep it small.", staged["planner"])
+
+    def test_preflight_reports_stage_skills_without_failing_on_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skills_dir = root / "skills"
+            (skills_dir / "present").mkdir(parents=True)
+            (skills_dir / "present" / "SKILL.md").write_text("# Present\nBody.\n", encoding="utf-8")
+            cfg_path = root / "config.json"
+            cfg = {
+                "repo": "angriman/scrooge",
+                "labels": {"ready": {"name": "factory:ready"}},
+                "skill_sources": ["./skills"],
+                "stages": {
+                    "planner": {"skills": ["present", "absent"]},
+                },
+            }
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            ns = factory_ctl.build_parser().parse_args(
+                ["--workspace", str(root), "--config", str(cfg_path), "preflight"]
+            )
+            with (
+                mock.patch.object(factory_ctl, "resolve_main_repo", return_value=root),
+                mock.patch.object(factory_ctl, "run_cmd", return_value=mock.Mock(returncode=0)),
+                mock.patch.object(factory_ctl, "gh_json", return_value=[{"name": "factory:ready"}]),
+                mock.patch.object(factory_ctl, "find_uv_executable", return_value="uv"),
+                mock.patch.object(factory_ctl.shutil, "which", return_value="/usr/bin/uv"),
+            ):
+                res = factory_ctl.cmd_preflight(ns, cfg)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["stage_skills"], {"loaded": ["present"], "missing": ["absent"]})
+
+
 if __name__ == "__main__":
     unittest.main()
