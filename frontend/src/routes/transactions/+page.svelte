@@ -18,6 +18,7 @@
 	import Summary from '#lib/transactions/Summary.svelte';
 	import { amountDirection } from '#lib/transactions/categoryDialog.js';
 	import {
+		contextDirectionParam,
 		formatDetail,
 		parseDetail,
 		type DetailKind,
@@ -454,10 +455,8 @@
 				kind === 'category'
 					? { category: name, merchant: null, account: null, view: null, detail: null }
 					: { merchant: name, category: null, account: null, view: null, detail: null };
-			if (ctx) {
-				if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
-				else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
-			}
+			const direction = contextDirectionParam(kind, ctx);
+			if (direction) changes.direction = direction;
 			return withQuery(here(), changes);
 		}}
 		returnFocus={() => lastDetailTrigger}

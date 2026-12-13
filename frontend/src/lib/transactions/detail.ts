@@ -37,6 +37,18 @@ export const EMPTY_DRILL: DrillState = {
 	entered: false
 };
 
+/** Direction query parameter (`in` | `out`) when opening transactions from a ContextPanel, or
+ * `undefined` when the category/merchant is unambiguous without a direction filter. */
+export function contextDirectionParam(
+	kind: DetailKind,
+	ctx: { dual_side?: boolean; earned: boolean } | null | undefined
+): 'in' | 'out' | undefined {
+	if (!ctx) return undefined;
+	if (ctx.dual_side) return ctx.earned ? 'in' : 'out';
+	if (kind === 'merchant' && ctx.earned) return 'in';
+	return undefined;
+}
+
 /** Encode a category or merchant target for the `detail` query parameter. */
 export function formatDetail(kind: DetailKind, name: string): string {
 	return `${kind}:${name}`;

@@ -50,6 +50,7 @@
 	import { t } from '#lib/i18n/index.svelte.js';
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
 	import {
+		contextDirectionParam,
 		formatDetail,
 		parseDetail,
 		type DetailKind,
@@ -235,44 +236,53 @@
 			: null
 	);
 
+	function prepareDetailToggle(
+		kind: DetailKind,
+		name: string,
+		trigger: HTMLElement | SVGElement | null | undefined,
+		sameScope: boolean
+	): string | null {
+		if (trigger) lastDetailTrigger = trigger;
+		const encoded = formatDetail(kind, name);
+		const sameTarget =
+			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
+		if (sameTarget && sameScope) {
+			closeDetail();
+			return null;
+		}
+		return encoded;
+	}
+
 	function openDetail(
 		kind: DetailKind,
 		name: string,
 		trigger?: HTMLElement | SVGElement | null,
 		side: DetailSide | null = null
 	) {
-		if (trigger) lastDetailTrigger = trigger;
-		const encoded = formatDetail(kind, name);
-		const sameTarget =
-			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
-		if (sameTarget && detailSide === side && detailPeriod === null) {
-			detailSide = null;
-			void setDetail('detail', null);
-			return;
-		}
+		const encoded = prepareDetailToggle(
+			kind,
+			name,
+			trigger,
+			detailSide === side && detailPeriod === null
+		);
+		if (!encoded) return;
 		detailPeriod = null;
 		detailSide = side;
 		void setDetail('detail', encoded);
 	}
 
 	function openPeriodDetail(category: string, period: CashFlowPeriod, trigger: HTMLElement) {
-		lastDetailTrigger = trigger;
 		const bounds = periodDateBounds(period, activeRange);
-		const encoded = formatDetail('category', category);
-		const sameTarget =
-			rawDetail === encoded || (detail?.kind === 'category' && activeDetailName === category);
-		if (
-			sameTarget &&
+		const encoded = prepareDetailToggle(
+			'category',
+			category,
+			trigger,
 			detailSide === 'expenses' &&
-			detailPeriod?.name === period.name &&
-			detailPeriod.first === bounds.first &&
-			detailPeriod.last === bounds.last
-		) {
-			detailSide = null;
-			detailPeriod = null;
-			void setDetail('detail', null);
-			return;
-		}
+				detailPeriod?.name === period.name &&
+				detailPeriod.first === bounds.first &&
+				detailPeriod.last === bounds.last
+		);
+		if (!encoded) return;
 		detailPeriod = { name: period.name, first: bounds.first, last: bounds.last };
 		detailSide = 'expenses';
 		void setDetail('detail', encoded);
@@ -291,17 +301,14 @@
 		side: DetailSide | null,
 		trigger?: HTMLElement | null
 	) {
-		if (trigger) lastDetailTrigger = trigger;
-		const encoded = formatDetail(kind, name);
-		const sameTarget =
-			rawDetail === encoded || (detail?.kind === kind && activeDetailName === name);
 		const currentYear = activeCompareYear?.year ?? detailYear;
-		if (sameTarget && effectiveCompareSide === side && currentYear === year) {
-			detailSide = null;
-			detailYear = null;
-			void show(here(), { detail: null, year: null, side: null }, { shallow: true });
-			return;
-		}
+		const encoded = prepareDetailToggle(
+			kind,
+			name,
+			trigger,
+			effectiveCompareSide === side && currentYear === year
+		);
+		if (!encoded) return;
 		const replace = rawDetail !== null;
 		detailSide = side;
 		detailYear = year;
@@ -310,6 +317,14 @@
 			{ detail: encoded, year: String(year), side: side ?? null },
 			{ shallow: true, replace }
 		);
+	}
+
+	function navigatePanelDetail(kind: DetailKind, name: string, side: DetailSide | null) {
+		if (view === 'compare') {
+			if (activeCompareYear) openCompareDetail(kind, name, activeCompareYear.year, side);
+			return;
+		}
+		drillDetail(kind, name, side);
 	}
 
 	function closeDetail() {
@@ -340,6 +355,29 @@
 		first: flow?.first ?? null,
 		last: flow?.last ?? null,
 		through: report?.through ?? null
+	});
+	const leadRange = $derived(
+		flow && report ? leadRangeLabel(chosen || null, flow.first, flow.last, report.through) : null
+	);
+	const panelScope = $derived.by(() => {
+		if (view === 'compare') {
+			if (!compareReport || compareReport.years.length === 0) return null;
+			return {
+				side: effectiveCompareSide,
+				from: activeCompareYear?.first ?? null,
+				to: activeCompareYear?.last ?? null,
+				rangeLabel: activeCompareYear
+					? compareYearContextLabel(activeCompareYear, compareReport.cutoff)
+					: null
+			};
+		}
+		if (!flow || !report?.totals) return null;
+		return {
+			side: detailSide,
+			from: detailPeriod?.first ?? flow.first,
+			to: detailPeriod?.last ?? flow.last,
+			rangeLabel: detailPeriod ? periodContextLabel(detailPeriod, activeRange) : leadRange
+		};
 	});
 	let previousChosen = $state<string | null>(null);
 	$effect.pre(() => {
@@ -547,6 +585,16 @@
 	{/if}
 </div>
 
+{#snippet emptyState()}
+	<EmptyState
+		level="h2"
+		heading={t('cashflow.emptyHeading')}
+		body={t('cashflow.emptyBody')}
+		importCta={!data.session.read_only}
+		{importHref}
+	/>
+{/snippet}
+
 {#if view === 'compare'}
 	{#each compareData?.errors ?? [] as error (error)}
 		<Notice tone="caution" icon={CircleAlert} role="status" class="mb-4">{error}</Notice>
@@ -554,13 +602,7 @@
 
 	{#if !compareReport || compareReport.years.length === 0}
 		{#if !(compareData?.errors.length ?? 0)}
-			<EmptyState
-				level="h2"
-				heading={t('cashflow.emptyHeading')}
-				body={t('cashflow.emptyBody')}
-				importCta={!data.session.read_only}
-				{importHref}
-			/>
+			{@render emptyState()}
 		{/if}
 	{:else}
 		{#if compareReport.years.length === 1}
@@ -630,52 +672,6 @@
 				openCompareDetail('category', name, year, side, trigger)}
 			class="mt-6"
 		/>
-
-		<ContextPanel
-			raw={rawDetail}
-			{owner}
-			people={data.session.people.length > 1 && !owner}
-			currency={detailCurrency}
-			language={data.session.language}
-			side={effectiveCompareSide}
-			from={activeCompareYear?.first ?? null}
-			to={activeCompareYear?.last ?? null}
-			rangeLabel={activeCompareYear
-				? compareYearContextLabel(activeCompareYear, compareReport.cutoff)
-				: null}
-			bind:resolvedName={resolvedDetailName}
-			actionHref={(kind, name, ctx) => {
-				const changes: Record<string, string> =
-					kind === 'category' ? { category: name } : { merchant: name };
-				if (ctx) {
-					if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
-					else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
-				}
-				return transactions(changes, {
-					first: activeCompareYear?.first ?? null,
-					last: activeCompareYear?.last ?? null
-				});
-			}}
-			actionLabel={(kind) =>
-				t(
-					kind === 'category'
-						? 'cashflow.viewCategoryTransactions'
-						: 'cashflow.viewMerchantTransactions'
-				)}
-			actionIcon="link"
-			returnFocus={() => lastDetailTrigger}
-			onclose={closeDetail}
-			onmerchant={(name, side) => {
-				if (activeCompareYear) {
-					openCompareDetail('merchant', name, activeCompareYear.year, side);
-				}
-			}}
-			oncategory={(name, side) => {
-				if (activeCompareYear) {
-					openCompareDetail('category', name, activeCompareYear.year, side);
-				}
-			}}
-		/>
 	{/if}
 {:else if flow}
 	{#each flow.errors as error (error)}
@@ -683,21 +679,14 @@
 	{/each}
 
 	{#if !report?.totals}
-		<EmptyState
-			level="h2"
-			heading={t('cashflow.emptyHeading')}
-			body={t('cashflow.emptyBody')}
-			importCta={!data.session.read_only}
-			{importHref}
-		/>
+		{@render emptyState()}
 	{:else}
 		{@const rangeText = rangeName(chosen || null, flow.first, flow.last, report.through)}
-		{@const leadRange = leadRangeLabel(chosen || null, flow.first, flow.last, report.through)}
 		<Lead
 			totals={report.totals}
 			yearBefore={report.year_before}
 			currency={report.currency}
-			range={leadRange}
+			range={leadRange ?? ''}
 			first={flow.first}
 			last={flow.last}
 			through={report.through}
@@ -832,40 +821,38 @@
 				</div>
 			{/if}
 		{/if}
-
-		<ContextPanel
-			raw={rawDetail}
-			{owner}
-			people={data.session.people.length > 1 && !owner}
-			currency={detailCurrency}
-			language={data.session.language}
-			side={detailSide}
-			from={detailPeriod?.first ?? flow.first}
-			to={detailPeriod?.last ?? flow.last}
-			rangeLabel={detailPeriod ? periodContextLabel(detailPeriod, activeRange) : leadRange}
-			bind:resolvedName={resolvedDetailName}
-			actionHref={(kind, name, ctx) => {
-				const changes: Record<string, string> =
-					kind === 'category' ? { category: name } : { merchant: name };
-				if (ctx) {
-					if (ctx.dual_side) changes.direction = ctx.earned ? 'in' : 'out';
-					else if (kind === 'merchant' && ctx.earned) changes.direction = 'in';
-				}
-				return detailPeriod
-					? transactions(changes, { first: detailPeriod.first, last: detailPeriod.last })
-					: transactions(changes);
-			}}
-			actionLabel={(kind) =>
-				t(
-					kind === 'category'
-						? 'cashflow.viewCategoryTransactions'
-						: 'cashflow.viewMerchantTransactions'
-				)}
-			actionIcon="link"
-			returnFocus={() => lastDetailTrigger}
-			onclose={closeDetail}
-			onmerchant={(name, side) => drillDetail('merchant', name, side)}
-			oncategory={(name, side) => drillDetail('category', name, side)}
-		/>
 	{/if}
+{/if}
+
+{#if panelScope}
+	<ContextPanel
+		raw={rawDetail}
+		{owner}
+		people={data.session.people.length > 1 && !owner}
+		currency={detailCurrency}
+		language={data.session.language}
+		side={panelScope.side}
+		from={panelScope.from}
+		to={panelScope.to}
+		rangeLabel={panelScope.rangeLabel}
+		bind:resolvedName={resolvedDetailName}
+		actionHref={(kind, name, ctx) => {
+			const changes: Record<string, string> =
+				kind === 'category' ? { category: name } : { merchant: name };
+			const direction = contextDirectionParam(kind, ctx);
+			if (direction) changes.direction = direction;
+			return transactions(changes, { first: panelScope.from, last: panelScope.to });
+		}}
+		actionLabel={(kind) =>
+			t(
+				kind === 'category'
+					? 'cashflow.viewCategoryTransactions'
+					: 'cashflow.viewMerchantTransactions'
+			)}
+		actionIcon="link"
+		returnFocus={() => lastDetailTrigger}
+		onclose={closeDetail}
+		onmerchant={(name, side) => navigatePanelDetail('merchant', name, side)}
+		oncategory={(name, side) => navigatePanelDetail('category', name, side)}
+	/>
 {/if}

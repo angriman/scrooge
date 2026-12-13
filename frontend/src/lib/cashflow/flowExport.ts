@@ -319,6 +319,75 @@ function drawRoundedRect(
 	}
 }
 
+interface ShapePaint {
+	fill: string;
+	stroke: string;
+	hasFill: boolean;
+	hasStroke: boolean;
+	fillAlpha: number;
+	strokeAlpha: number;
+	lineWidth: number;
+}
+
+function resolveElementOpacity(element: Element, style: CSSStyleDeclaration): number {
+	const exportOpacityAttr = element.getAttribute('data-export-opacity');
+	return exportOpacityAttr !== null
+		? parseOpacity(exportOpacityAttr, 1)
+		: parseOpacity(style.opacity, 1);
+}
+
+function resolveShapePaint(
+	element: Element,
+	style: CSSStyleDeclaration,
+	ancestorOpacity: number
+): ShapePaint | null {
+	const fill = normalizeCssColor(style.fill || element.getAttribute('fill') || 'none');
+	const stroke = normalizeCssColor(style.stroke || element.getAttribute('stroke') || 'none');
+	const hasFill = !isTransparentColor(fill);
+	const hasStroke = !isTransparentColor(stroke);
+	if (!hasFill && !hasStroke) return null;
+
+	const exportOpacityAttr = element.getAttribute('data-export-opacity');
+	const exportStrokeOpacityAttr = element.getAttribute('data-export-stroke-opacity');
+	const strokeOnlyOverride = !hasFill && exportOpacityAttr !== null;
+	const elemOpacity = strokeOnlyOverride ? 1 : resolveElementOpacity(element, style);
+	const strokeOpacity =
+		exportStrokeOpacityAttr !== null
+			? parseOpacity(exportStrokeOpacityAttr, 1)
+			: strokeOnlyOverride
+				? parseOpacity(exportOpacityAttr, 1)
+				: parseOpacity(style.strokeOpacity || element.getAttribute('stroke-opacity'), 1);
+	const parsedWidth = Number.parseFloat(
+		style.strokeWidth || element.getAttribute('stroke-width') || '1'
+	);
+
+	return {
+		fill,
+		stroke,
+		hasFill,
+		hasStroke,
+		fillAlpha: ancestorOpacity * elemOpacity * parseOpacity(style.fillOpacity, 1),
+		strokeAlpha: ancestorOpacity * elemOpacity * strokeOpacity,
+		lineWidth: Number.isFinite(parsedWidth) && parsedWidth > 0 ? parsedWidth : 1
+	};
+}
+
+function paintShape(ctx: CanvasRenderingContext2D, paint: ShapePaint, path?: Path2D): void {
+	if (paint.hasFill) {
+		ctx.fillStyle = paint.fill;
+		ctx.globalAlpha = paint.fillAlpha;
+		if (path) ctx.fill(path);
+		else ctx.fill();
+	}
+	if (paint.hasStroke) {
+		ctx.strokeStyle = paint.stroke;
+		ctx.lineWidth = paint.lineWidth;
+		ctx.globalAlpha = paint.strokeAlpha;
+		if (path) ctx.stroke(path);
+		else ctx.stroke();
+	}
+}
+
 /** Render a live Cash Flow Sankey `<svg>` onto a crisp 2× PNG `Blob`, resolving current theme
  * variables and skipping interactive hit targets and active hover dimming. */
 export async function renderSvgToPngBlob(
@@ -374,44 +443,12 @@ export async function renderSvgToPngBlob(
 		if (tag === 'path') {
 			const d = element.getAttribute('d');
 			if (!d) continue;
-			const fill = normalizeCssColor(style.fill || element.getAttribute('fill') || 'none');
-			const stroke = normalizeCssColor(style.stroke || element.getAttribute('stroke') || 'none');
-			const exportOpacityAttr = element.getAttribute('data-export-opacity');
-			const exportStrokeOpacityAttr = element.getAttribute('data-export-stroke-opacity');
-			const hasFill = !isTransparentColor(fill);
-			const hasStroke = !isTransparentColor(stroke);
-			if (!hasFill && !hasStroke) continue;
-
-			const elemOpacity =
-				!hasFill && exportOpacityAttr !== null
-					? 1
-					: exportOpacityAttr !== null
-						? parseOpacity(exportOpacityAttr, 1)
-						: parseOpacity(style.opacity, 1);
+			const paint = resolveShapePaint(element, style, ancestorOpacity);
+			if (!paint) continue;
 
 			ctx.save();
 			applyElementTransform(ctx, element, svg);
-			const path = createPath(d);
-			if (hasFill) {
-				ctx.fillStyle = fill;
-				ctx.globalAlpha = ancestorOpacity * elemOpacity * parseOpacity(style.fillOpacity, 1);
-				ctx.fill(path);
-			}
-			if (hasStroke) {
-				const strokeOpacity =
-					exportStrokeOpacityAttr !== null
-						? parseOpacity(exportStrokeOpacityAttr, 1)
-						: !hasFill && exportOpacityAttr !== null
-							? parseOpacity(exportOpacityAttr, 1)
-							: parseOpacity(style.strokeOpacity || element.getAttribute('stroke-opacity'), 1);
-				const lineWidth = Number.parseFloat(
-					style.strokeWidth || element.getAttribute('stroke-width') || '1'
-				);
-				ctx.strokeStyle = stroke;
-				ctx.lineWidth = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1;
-				ctx.globalAlpha = ancestorOpacity * elemOpacity * strokeOpacity;
-				ctx.stroke(path);
-			}
+			paintShape(ctx, paint, createPath(d));
 			ctx.restore();
 		} else if (tag === 'rect') {
 			const x = Number.parseFloat(element.getAttribute('x') ?? '0') || 0;
@@ -421,35 +458,13 @@ export async function renderSvgToPngBlob(
 			if (w <= 0 || h <= 0) continue;
 			const rx = Number.parseFloat(element.getAttribute('rx') ?? element.getAttribute('ry') ?? '0');
 			const radius = Number.isFinite(rx) && rx > 0 ? rx : 0;
-			const fill = normalizeCssColor(style.fill || element.getAttribute('fill') || 'none');
-			const stroke = normalizeCssColor(style.stroke || element.getAttribute('stroke') || 'none');
-			const hasFill = !isTransparentColor(fill);
-			const hasStroke = !isTransparentColor(stroke);
-			if (!hasFill && !hasStroke) continue;
-
-			const exportOpacityAttr = element.getAttribute('data-export-opacity');
-			const elemOpacity =
-				exportOpacityAttr !== null
-					? parseOpacity(exportOpacityAttr, 1)
-					: parseOpacity(style.opacity, 1);
+			const paint = resolveShapePaint(element, style, ancestorOpacity);
+			if (!paint) continue;
 
 			ctx.save();
 			applyElementTransform(ctx, element, svg);
 			drawRoundedRect(ctx, x, y, w, h, radius);
-			if (hasFill) {
-				ctx.fillStyle = fill;
-				ctx.globalAlpha = ancestorOpacity * elemOpacity * parseOpacity(style.fillOpacity, 1);
-				ctx.fill();
-			}
-			if (hasStroke) {
-				const lineWidth = Number.parseFloat(
-					style.strokeWidth || element.getAttribute('stroke-width') || '1'
-				);
-				ctx.strokeStyle = stroke;
-				ctx.lineWidth = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1;
-				ctx.globalAlpha = ancestorOpacity * elemOpacity * parseOpacity(style.strokeOpacity, 1);
-				ctx.stroke();
-			}
+			paintShape(ctx, paint);
 			ctx.restore();
 		} else if (tag === 'text') {
 			const runs = collectTextRuns(element, getStyle);
@@ -458,11 +473,7 @@ export async function renderSvgToPngBlob(
 			const y = Number.parseFloat(element.getAttribute('y') ?? '0') || 0;
 			const textAnchor = element.getAttribute('text-anchor') || style.textAnchor || 'start';
 			const dyOffset = resolveVerticalTextOffset(element.getAttribute('dy'), runs[0].fontSizePx);
-			const exportOpacityAttr = element.getAttribute('data-export-opacity');
-			const elemOpacity =
-				exportOpacityAttr !== null
-					? parseOpacity(exportOpacityAttr, 1)
-					: parseOpacity(style.opacity, 1);
+			const elemOpacity = resolveElementOpacity(element, style);
 
 			ctx.save();
 			applyElementTransform(ctx, element, svg);

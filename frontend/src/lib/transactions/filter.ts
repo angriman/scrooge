@@ -1,6 +1,7 @@
 // The filter of the transactions page, as its address has it: the fields `/api/transactions`
 // reads, what each is called on a chip, and the periods a chip offers.
 
+import { tick } from 'svelte';
 import { addDays, day, month } from '#lib/format/date.js';
 import { difference } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
@@ -301,4 +302,50 @@ export function validateAmountDraft(least: string, most: string): AmountDraftVal
 		return { ok: false, min, max, minInvalid: true, maxInvalid: true, error: 'invertedRange' };
 	}
 	return { ok: true, min, max, minInvalid: false, maxInvalid: false, error: null };
+}
+
+/** Scroll the currently highlighted Bits UI `Command.Item` into view inside `list` without
+ * scrolling ancestor containers. */
+export function scrollSelectedIntoList(list: HTMLElement | null): void {
+	if (!list) return;
+	const selected = list.querySelector<HTMLElement>('[data-command-item][data-selected]');
+	if (!selected) return;
+	const listRect = list.getBoundingClientRect();
+	const itemRect = selected.getBoundingClientRect();
+	if (itemRect.top < listRect.top) {
+		list.scrollTop -= listRect.top - itemRect.top;
+	} else if (itemRect.bottom > listRect.bottom) {
+		list.scrollTop += itemRect.bottom - listRect.bottom;
+	}
+}
+
+/** Restore the highlighted Command item and scroll it into view after Bits UI's
+ * `CommandInputState` finishes its `afterTick(() => #selectFirstItem())`. Returns a cleanup
+ * function suitable for returning directly from `$effect`. */
+export function scheduleCommandHighlightRestore(
+	target: string,
+	scrollActive: boolean,
+	applyHighlight: (value: string) => void,
+	getList: () => HTMLElement | null
+): () => void {
+	applyHighlight(target);
+	let cancelled = false;
+	let frame = 0;
+	void tick()
+		.then(() => tick())
+		.then(() => {
+			if (cancelled) return;
+			applyHighlight(target);
+			if (!scrollActive || typeof requestAnimationFrame !== 'function') return;
+			return tick().then(() => {
+				if (cancelled) return;
+				frame = requestAnimationFrame(() => {
+					if (!cancelled) scrollSelectedIntoList(getList());
+				});
+			});
+		});
+	return () => {
+		cancelled = true;
+		if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+	};
 }

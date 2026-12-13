@@ -7,16 +7,17 @@ spent. Choosing a category or payee opens its details in the side panel.
 -->
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import { approximate, signedPercent } from '#lib/format/number.js';
+	import { approximate } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { CashFlowReport, RecurringPayment } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import CadenceChip from '#lib/ui/CadenceChip.svelte';
-	import ColumnHint from '#lib/ui/ColumnHint.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { against, barWidth, changeTone, INSIGHT_GRID, PAYEES_GRID } from './bars.js';
+	import InsightHeader from './InsightHeader.svelte';
+	import InsightRow from './InsightRow.svelte';
+	import { PAYEES_GRID } from './bars.js';
 	import { spendingPartName } from './names.js';
 	import { merchantKey } from './recurring.js';
 
@@ -77,154 +78,24 @@ spent. Choosing a category or payee opens its details in the side panel.
 		{#if !report.categories.length}
 			<p class="text-body text-ink-secondary">{t('cashflow.nothingSpent')}</p>
 		{:else}
-			<div
-				class={cn(
-					'mb-2 hidden items-center gap-x-3 border-b border-line px-2 pb-1.5 text-caption font-medium text-ink-muted md:grid lg:gap-x-4',
-					INSIGHT_GRID
-				)}
-			>
-				<span>{t('cashflow.colCategory')}</span>
-				<span></span>
-				<span class="text-right">{t('cashflow.colTotal')}</span>
-				<ColumnHint
-					label={t('cashflow.colPerMonth')}
-					hint={t('cashflow.colPerMonthTitle')}
-					class="justify-self-end text-right"
-				/>
-				<ColumnHint
-					label={t('common.vsUsual')}
-					hint={t('common.vsUsualTitle')}
-					class="justify-self-end text-right"
-				/>
-				<ColumnHint
-					label={t('common.yoy')}
-					hint={t('common.yoyTitle')}
-					class="justify-self-end text-right"
-				/>
-				<span></span>
-			</div>
+			<InsightHeader label={t('cashflow.colCategory')} />
 
 			<ul class="divide-y divide-line">
 				{#each report.categories as category (category.name)}
-					{@const usual = against(category.monthly, category.usual)}
-					{@const before = against(category.spent, category.year_before)}
-					{@const width = barWidth(category.spent, largest)}
-					{@const color = colors.get(category.name) ?? 'var(--data-other)'}
-					{@const label = spendingPartName(category.name)}
-					{@const active = selectedCategory === category.name}
-					<li>
-						<button
-							type="button"
-							aria-haspopup="dialog"
-							aria-expanded={active}
-							onclick={(event) => onselectCategory(category.name, event.currentTarget)}
-							title={t('transactions.categoryDetailsTitle', { category: label })}
-							class={cn(
-								'group grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-control px-2 py-2.5 text-left transition-colors md:min-h-0 md:gap-y-0 md:py-2 lg:gap-x-4',
-								INSIGHT_GRID,
-								active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
-							)}
-						>
-							<!-- 1. Category swatch + name + count -->
-							<span
-								class="flex min-w-0 items-center gap-2 text-body md:grid md:grid-cols-[auto_minmax(0,1fr)_auto]"
-							>
-								<span
-									class="size-2 shrink-0 rounded-mark"
-									style:background={color}
-									aria-hidden="true"
-								></span>
-								<span class={cn('truncate', active ? 'font-medium text-brand' : 'text-ink')}>
-									{label}
-								</span>
-								<span class="shrink-0 text-caption text-ink-muted tabular-nums md:text-right">
-									{category.count}×
-								</span>
-							</span>
-
-							<!-- 2. Proportional bar -->
-							<span
-								class="order-3 col-span-2 h-1.5 w-full self-center rounded-full bg-sunken transition-colors group-hover:bg-line/60 md:order-none md:col-span-1"
-								aria-hidden="true"
-							>
-								{#if width > 0}
-									<span
-										class="block h-full rounded-full"
-										style:width="{width}%"
-										style:background={color}
-									></span>
-								{/if}
-							</span>
-
-							<!-- 3. Total (plus mobile chevron) -->
-							<span
-								class="order-2 flex items-center justify-end gap-1 text-right md:order-none md:block"
-							>
-								<Amount value={category.spent} places={0} class="text-body text-ink" />
-								<ChevronRight
-									class={cn(
-										'size-3.5 shrink-0 md:hidden',
-										active ? 'text-brand' : 'text-ink-muted'
-									)}
-									aria-hidden="true"
-								/>
-							</span>
-
-							<!-- 4. Per month (desktop) -->
-							<span class="hidden text-right text-small tabular-nums md:block">
-								<Amount value={category.monthly} places={0} class="text-ink-secondary" />
-							</span>
-
-							<!-- 5. vs usual (desktop) -->
-							<span
-								class={cn(
-									'hidden text-right text-small tabular-nums md:block',
-									usual !== null ? changeTone(usual, 'down') : 'text-ink-muted'
-								)}
-							>
-								{usual !== null ? signedPercent(usual, 0) : '–'}
-							</span>
-
-							<!-- 6. vs year before (desktop) -->
-							<span
-								class={cn(
-									'hidden text-right text-small tabular-nums md:block',
-									before !== null ? changeTone(before, 'down') : 'text-ink-muted'
-								)}
-							>
-								{before !== null ? signedPercent(before, 0) : '–'}
-							</span>
-
-							<!-- 7. Chevron (desktop) -->
-							<ChevronRight
-								class={cn(
-									'hidden size-3.5 justify-self-end md:block',
-									active ? 'text-brand' : 'text-ink-muted'
-								)}
-								aria-hidden="true"
-							/>
-
-							<!-- Mobile insight line -->
-							<span
-								class="order-4 col-span-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-muted md:hidden"
-							>
-								<span>
-									<Amount value={category.monthly} places={0} class="text-ink-secondary" />
-									{t('cashflow.aMonthSuffix')}
-								</span>
-								{#if usual !== null}
-									<span class={changeTone(usual, 'down')}>
-										{t('cashflow.usualSuffix', { pct: signedPercent(usual, 0) })}
-									</span>
-								{/if}
-								{#if before !== null}
-									<span class={changeTone(before, 'down')}>
-										{t('common.yoyPct', { pct: signedPercent(before, 0) })}
-									</span>
-								{/if}
-							</span>
-						</button>
-					</li>
+					<InsightRow
+						label={spendingPartName(category.name)}
+						count={category.count}
+						total={category.spent}
+						monthly={category.monthly}
+						usual={category.usual}
+						yearBefore={category.year_before}
+						{largest}
+						color={colors.get(category.name) ?? 'var(--data-other)'}
+						favorable="down"
+						active={selectedCategory === category.name}
+						swatch
+						onselect={(trigger) => onselectCategory(category.name, trigger)}
+					/>
 				{/each}
 			</ul>
 		{/if}

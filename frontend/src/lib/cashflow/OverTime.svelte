@@ -195,17 +195,22 @@ clicking the legend filters series (single click toggles, double click isolates)
 
 	$effect.pre(() => {
 		const keys = visibleSeriesKeys;
-		const currentPinned = untrack(() => pinnedSeries);
-		const nextPinned = pruneSliceKey(keys, currentPinned);
-		if (nextPinned !== currentPinned) pinnedSeries = nextPinned;
-
-		const currentHovered = untrack(() => hoveredSeries);
-		const nextHovered = pruneSliceKey(keys, currentHovered);
-		if (nextHovered !== currentHovered) hoveredSeries = nextHovered;
-
-		const currentLegend = untrack(() => legendHovered);
-		const nextLegend = pruneSliceKey(keys, currentLegend);
-		if (nextLegend !== currentLegend) legendHovered = nextLegend;
+		const prune = (current: string | null, set: (next: string | null) => void) => {
+			const next = pruneSliceKey(keys, current);
+			if (next !== current) set(next);
+		};
+		prune(
+			untrack(() => pinnedSeries),
+			(next) => (pinnedSeries = next)
+		);
+		prune(
+			untrack(() => hoveredSeries),
+			(next) => (hoveredSeries = next)
+		);
+		prune(
+			untrack(() => legendHovered),
+			(next) => (legendHovered = next)
+		);
 	});
 
 	const resolvedSeries = $derived(
@@ -445,6 +450,57 @@ clicking the legend filters series (single click toggles, double click isolates)
 
 <svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
 
+{#snippet barSegment(
+	piece: { name: string; y: number; height: number; fill: string },
+	key: string,
+	x: number,
+	periodId: string,
+	index: number,
+	isColumnActive: boolean,
+	baseOpacity: number
+)}
+	{#if piece.height > 0}
+		{@const isActive = resolvedSeries === key}
+		{@const showStroke = isActive && (activeColumn === null || isColumnActive)}
+		{#if sliceHighlightEnabled}
+			<rect
+				{x}
+				y={piece.y}
+				width={bar}
+				height={piece.height}
+				fill={piece.fill}
+				opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, baseOpacity)}
+				data-chart-slice={key}
+				data-period={periodId}
+				role="presentation"
+				class={cn(
+					'cursor-pointer transition-opacity duration-150 motion-reduce:transition-none',
+					showStroke && 'stroke-ink stroke-[1.25]'
+				)}
+				onpointerenter={(event) => {
+					if (event.pointerType !== 'touch') hoveredSeries = key;
+				}}
+				onpointerleave={(event) => {
+					if (event.pointerType !== 'touch' && hoveredSeries === key) {
+						hoveredSeries = null;
+					}
+				}}
+				onclick={() => handleSegmentClick(key, index)}
+			/>
+		{:else}
+			<rect
+				{x}
+				y={piece.y}
+				width={bar}
+				height={piece.height}
+				fill={piece.fill}
+				opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, baseOpacity)}
+				class="pointer-events-none transition-opacity duration-150 motion-reduce:transition-none"
+			/>
+		{/if}
+	{/if}
+{/snippet}
+
 <div bind:this={rootRef} bind:clientWidth={width}>
 	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
 	<span id={hintId} class="sr-only">{t('cashflow.overTimeColumnHint')}</span>
@@ -527,90 +583,26 @@ clicking the legend filters series (single click toggles, double click isolates)
 						/>
 					{/if}
 					{#each column.above as piece (piece.name)}
-						{#if piece.height > 0}
-							{@const key = incomeKey(piece.name)}
-							{@const isActive = resolvedSeries === key}
-							{@const showStroke = isActive && (activeColumn === null || isColumnActive)}
-							{#if sliceHighlightEnabled}
-								<rect
-									x={column.x}
-									y={piece.y}
-									width={bar}
-									height={piece.height}
-									fill={piece.fill}
-									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 1)}
-									data-chart-slice={key}
-									data-period={column.period.name}
-									role="presentation"
-									class={cn(
-										'cursor-pointer transition-opacity duration-150 motion-reduce:transition-none',
-										showStroke && 'stroke-ink stroke-[1.25]'
-									)}
-									onpointerenter={(event) => {
-										if (event.pointerType !== 'touch') hoveredSeries = key;
-									}}
-									onpointerleave={(event) => {
-										if (event.pointerType !== 'touch' && hoveredSeries === key) {
-											hoveredSeries = null;
-										}
-									}}
-									onclick={() => handleSegmentClick(key, index)}
-								/>
-							{:else}
-								<rect
-									x={column.x}
-									y={piece.y}
-									width={bar}
-									height={piece.height}
-									fill={piece.fill}
-									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 1)}
-									class="pointer-events-none transition-opacity duration-150 motion-reduce:transition-none"
-								/>
-							{/if}
-						{/if}
+						{@render barSegment(
+							piece,
+							incomeKey(piece.name),
+							column.x,
+							column.period.name,
+							index,
+							isColumnActive,
+							1
+						)}
 					{/each}
 					{#each column.below as piece (piece.name)}
-						{#if piece.height > 0}
-							{@const key = spendingKey(piece.name)}
-							{@const isActive = resolvedSeries === key}
-							{@const showStroke = isActive && (activeColumn === null || isColumnActive)}
-							{#if sliceHighlightEnabled}
-								<rect
-									x={column.x}
-									y={piece.y}
-									width={bar}
-									height={piece.height}
-									fill={piece.fill}
-									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 0.85)}
-									data-chart-slice={key}
-									data-period={column.period.name}
-									role="presentation"
-									class={cn(
-										'cursor-pointer transition-opacity duration-150 motion-reduce:transition-none',
-										showStroke && 'stroke-ink stroke-[1.25]'
-									)}
-									onpointerenter={(event) => {
-										if (event.pointerType !== 'touch') hoveredSeries = key;
-									}}
-									onpointerleave={(event) => {
-										if (event.pointerType !== 'touch' && hoveredSeries === key) {
-											hoveredSeries = null;
-										}
-									}}
-									onclick={() => handleSegmentClick(key, index)}
-								/>
-							{:else}
-								<rect
-									x={column.x}
-									y={piece.y}
-									width={bar}
-									height={piece.height}
-									fill={piece.fill}
-									opacity={overTimeSegmentOpacity(key, index, activeColumn, resolvedSeries, 0.85)}
-									class="pointer-events-none transition-opacity duration-150 motion-reduce:transition-none"
-								/>
-							{/if}
-						{/if}
+						{@render barSegment(
+							piece,
+							spendingKey(piece.name),
+							column.x,
+							column.period.name,
+							index,
+							isColumnActive,
+							0.85
+						)}
 					{/each}
 					{#if index % every === 0 || index === columns.length - 1}
 						<text

@@ -14,6 +14,11 @@ afterEach(() => {
 
 const incomeSource = readFileSync(new URL('./Income.svelte', import.meta.url), 'utf8');
 const spendingSource = readFileSync(new URL('./Spending.svelte', import.meta.url), 'utf8');
+const insightHeaderSource = readFileSync(
+	new URL('./InsightHeader.svelte', import.meta.url),
+	'utf8'
+);
+const insightRowSource = readFileSync(new URL('./InsightRow.svelte', import.meta.url), 'utf8');
 
 function makeReport(): CashFlowReport {
 	return {
@@ -194,7 +199,7 @@ describe('Income.svelte & Spending.svelte contract', () => {
 	});
 
 	it('indents child source rows without duplicating the square color swatch and preserves side-panel accessibility', () => {
-		const buttonMatch = incomeSource.match(/<button[\s\S]*?<\/button>/);
+		const buttonMatch = insightRowSource.match(/<button[\s\S]*?<\/button>/);
 		expect(buttonMatch).not.toBeNull();
 		const button = buttonMatch![0];
 
@@ -203,24 +208,29 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(button).toContain('min-h-11');
 		expect(button).toContain('INSIGHT_GRID');
 		expect(button).toContain('pl-4');
-		expect(button).not.toContain('rounded-mark');
 		expect(button).not.toContain('rounded-[2px]');
+		expect(incomeSource).toContain('<InsightRow');
+		expect(incomeSource).not.toContain('swatch');
+		expect(spendingSource).toContain('<InsightRow');
+		expect(spendingSource).toContain('swatch');
 	});
 
-	it('replaces panel notes with clickable ColumnHint popovers in Income.svelte and Spending.svelte', () => {
+	it('replaces panel notes with clickable ColumnHint popovers in shared InsightHeader and InsightRow', () => {
 		for (const svelte of [incomeSource, spendingSource]) {
 			expect(svelte).not.toContain("t('cashflow.spendingNote')");
 			expect(svelte).not.toContain("t('cashflow.topPlacesNote')");
-			expect(svelte).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
-			expect(svelte).toContain("hint={t('cashflow.colPerMonthTitle')}");
-			expect(svelte).toContain("hint={t('common.vsUsualTitle')}");
-			expect(svelte).toContain("t('common.vsUsual')");
-			expect(svelte).toContain("hint={t('common.yoyTitle')}");
-			expect(svelte).toContain("t('common.yoy')");
-			expect(svelte).toContain("t('common.yoyPct'");
+			expect(svelte).toContain('<InsightHeader');
 			expect(svelte).not.toContain('cursor-help');
-			expect(svelte).toContain('justify-self-end');
 		}
+		expect(insightHeaderSource).toContain("import ColumnHint from '#lib/ui/ColumnHint.svelte';");
+		expect(insightHeaderSource).toContain("hint={t('cashflow.colPerMonthTitle')}");
+		expect(insightHeaderSource).toContain("hint={t('common.vsUsualTitle')}");
+		expect(insightHeaderSource).toContain("t('common.vsUsual')");
+		expect(insightHeaderSource).toContain("hint={t('common.yoyTitle')}");
+		expect(insightHeaderSource).toContain("t('common.yoy')");
+		expect(insightHeaderSource).toContain('justify-self-end');
+		expect(insightHeaderSource).not.toContain('cursor-help');
+		expect(insightRowSource).toContain("t('common.yoyPct'");
 	});
 
 	it('wires Top payees naming, header switcher, PAYEES_GRID, footer divider, and aligned spacing in Spending.svelte', () => {
@@ -235,7 +245,7 @@ describe('Income.svelte & Spending.svelte contract', () => {
 		expect(spendingSource).not.toContain('fullWidth');
 		expect(spendingSource).toContain('border-t border-line px-2 pt-3');
 		expect(spendingSource).toContain('mb-2 hidden items-center');
-		expect(incomeSource).toContain('mb-2 hidden items-center');
+		expect(insightHeaderSource).toContain('mb-2 hidden items-center');
 		expect(spendingSource).toContain('md:grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)]');
 		expect(spendingSource).toContain('<CadenceChip {every} class="md:justify-self-start" />');
 	});

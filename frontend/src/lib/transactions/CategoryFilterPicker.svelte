@@ -7,14 +7,12 @@ through items, Enter picks the highlighted item.
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
-	import Search from '@lucide/svelte/icons/search';
-	import X from '@lucide/svelte/icons/x';
 	import { Command } from 'bits-ui';
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Headed } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
-	import { focusIfFinePointer } from '#lib/ui/focus.js';
+	import CommandSearchInput from './CommandSearchInput.svelte';
 	import {
 		EMPTY_CATEGORY_VALUE,
 		buildCategoryFilterGroups,
@@ -23,6 +21,7 @@ through items, Enter picks the highlighted item.
 		isActiveCategory,
 		searchCategoryFilter
 	} from './categoryFilter.js';
+	import { scheduleCommandHighlightRestore } from './filter.js';
 
 	interface Props {
 		/** The active category; empty when none. */
@@ -82,19 +81,6 @@ through items, Enter picks the highlighted item.
 	// top match while typing so Enter picks immediately.
 	let highlighted = $state(untrack(() => activeItemValue || firstItemValue));
 
-	function scrollSelectedIntoList(list: HTMLElement | null) {
-		if (!list) return;
-		const selected = list.querySelector<HTMLElement>('[data-command-item][data-selected]');
-		if (!selected) return;
-		const listRect = list.getBoundingClientRect();
-		const itemRect = selected.getBoundingClientRect();
-		if (itemRect.top < listRect.top) {
-			list.scrollTop -= listRect.top - itemRect.top;
-		} else if (itemRect.bottom > listRect.bottom) {
-			list.scrollTop += itemRect.bottom - listRect.bottom;
-		}
-	}
-
 	$effect(() => {
 		// Track raw `typed` so clearing whitespace-only input also restores `activeItemValue`
 		// after Bits UI's `CommandInputState` runs `#selectFirstItem()`.
@@ -103,35 +89,13 @@ through items, Enter picks the highlighted item.
 			highlighted = hits[0]?.value ?? '';
 			return;
 		}
-		const target = activeItemValue || firstItemValue;
-		highlighted = target;
-		let cancelled = false;
-		let frame = 0;
-		// Yield past Bits UI `CommandInputState`'s `afterTick(() => #selectFirstItem())` so clearing
-		// search back to Browse view restores the active category highlight instead of jumping to index 0.
-		void tick()
-			.then(() => tick())
-			.then(() => {
-				if (cancelled) return;
-				highlighted = target;
-				if (!activeItemValue || typeof requestAnimationFrame !== 'function') return;
-				return tick().then(() => {
-					if (cancelled) return;
-					frame = requestAnimationFrame(() => {
-						if (!cancelled) scrollSelectedIntoList(listRef);
-					});
-				});
-			});
-		return () => {
-			cancelled = true;
-			if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
-		};
+		return scheduleCommandHighlightRestore(
+			activeItemValue || firstItemValue,
+			Boolean(activeItemValue),
+			(value) => (highlighted = value),
+			() => listRef
+		);
 	});
-
-	function clearSearch() {
-		typed = '';
-		focusIfFinePointer(inputRef);
-	}
 
 	const item =
 		'flex min-h-11 w-full cursor-default items-center justify-between gap-2 rounded-control px-2 py-2.5 text-left text-small text-ink outline-none transition-colors motion-reduce:transition-none data-selected:bg-brand-soft sm:min-h-0 sm:py-1.5';
@@ -144,37 +108,12 @@ through items, Enter picks the highlighted item.
 	label={t('transactions.pickerSearchAria')}
 	class="flex min-h-0 flex-col"
 >
-	<div class="relative shrink-0">
-		<Search
-			class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-ink-muted"
-			aria-hidden="true"
-		/>
-		<Command.Input
-			bind:ref={inputRef}
-			bind:value={typed}
-			placeholder={t('transactions.pickerSearchPlaceholder')}
-			aria-label={t('transactions.pickerSearchAria')}
-			autocomplete="off"
-			spellcheck="false"
-			class={cn(
-				'h-11 w-full rounded-control border border-line bg-sunken pl-8 text-small text-ink transition-colors placeholder:text-ink-muted focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:h-8',
-				typed ? 'pr-11 sm:pr-8' : 'pr-2'
-			)}
-		/>
-		{#if typed}
-			<button
-				type="button"
-				onclick={clearSearch}
-				onkeydown={(event) => {
-					if (event.key === 'Enter') event.stopPropagation();
-				}}
-				aria-label={t('transactions.pickerClearSearch')}
-				class="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-muted transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:right-0.5 sm:size-7"
-			>
-				<X class="size-3.5" aria-hidden="true" />
-			</button>
-		{/if}
-	</div>
+	<CommandSearchInput
+		bind:value={typed}
+		bind:inputRef
+		placeholder={t('transactions.pickerSearchPlaceholder')}
+		ariaLabel={t('transactions.pickerSearchAria')}
+	/>
 
 	<Command.List
 		bind:ref={listRef}

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { detailNavigation, type Address } from '#lib/view.js';
 import {
+	contextDirectionParam,
 	drillDown,
 	EMPTY_DRILL,
 	formatDetail,
@@ -56,6 +57,19 @@ describe('transactions detail parameter', () => {
 			href: '/app/cashflow?range=1y',
 			replace: false
 		});
+	});
+
+	it('derives direction query param for dual-side contexts and earned merchants only', () => {
+		expect(contextDirectionParam('category', null)).toBeUndefined();
+		expect(contextDirectionParam('merchant', undefined)).toBeUndefined();
+		expect(contextDirectionParam('category', { dual_side: true, earned: true })).toBe('in');
+		expect(contextDirectionParam('category', { dual_side: true, earned: false })).toBe('out');
+		expect(contextDirectionParam('merchant', { dual_side: true, earned: true })).toBe('in');
+		expect(contextDirectionParam('merchant', { dual_side: true, earned: false })).toBe('out');
+		expect(contextDirectionParam('merchant', { dual_side: false, earned: true })).toBe('in');
+		expect(contextDirectionParam('merchant', { dual_side: false, earned: false })).toBeUndefined();
+		expect(contextDirectionParam('category', { dual_side: false, earned: true })).toBeUndefined();
+		expect(contextDirectionParam('category', { dual_side: false, earned: false })).toBeUndefined();
 	});
 });
 

@@ -4,15 +4,7 @@
 import { color, incomeGroupName, type Slot } from '#lib/design/data.js';
 import { csvNumber, toCsv, type CsvCell } from '#lib/format/csv.js';
 import { dayOfYear, fullMonth, shortMonth } from '#lib/format/date.js';
-import {
-	approximate,
-	difference,
-	divideExact,
-	money,
-	percentOf,
-	signed,
-	sum
-} from '#lib/format/number.js';
+import { approximate, difference, divideExact, money, percentOf, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type {
 	Amount,
@@ -24,7 +16,7 @@ import type {
 	CompareMonthPoint,
 	CompareYear
 } from '#lib/types.js';
-import type { DeltaTone } from './lead.js';
+import { deltaTone, pointsDelta, type DeltaTone } from './lead.js';
 import { GROUPS } from './names.js';
 
 type CashflowView = 'overview' | 'compare';
@@ -217,6 +209,62 @@ export function cellForYear(
 	return cells[String(year)] ?? ZERO_CELL;
 }
 
+export interface CompareHeaderState {
+	years: readonly CompareYear[];
+	focus: CompareYear | null;
+	baseline: CompareYear | null;
+	hasPair: boolean;
+	unequalMonths: boolean;
+	unitLabel: string;
+	changeHint: string;
+	tableMinWidth: string | undefined;
+}
+
+/** Responsive visibility class for a Compare table year column (`hidden sm:table-cell` on mobile
+ * when not part of the active focus/baseline pair). */
+export function yearVisibility(
+	year: number,
+	focusYear: number | null,
+	baselineYear: number | null
+): string | undefined {
+	return isMobileVisibleYear(year, focusYear, baselineYear) ? undefined : 'hidden sm:table-cell';
+}
+
+/** Shared table header and pair state derived identically by `CompareSummary` and `CompareMatrix`. */
+export function compareHeaderState(
+	report: CashFlowCompareReport,
+	unit: CompareUnit,
+	focusYear: number | null,
+	baselineYear: number | null
+): CompareHeaderState {
+	const years = report.years;
+	const byYear = new Map(years.map((y) => [y.year, y]));
+	const focus = focusYear !== null ? (byYear.get(focusYear) ?? null) : null;
+	const baseline = baselineYear !== null ? (byYear.get(baselineYear) ?? null) : null;
+	const hasPair = focus !== null && baseline !== null;
+	const unequalMonths = hasUnequalPairMonths(report.align, unit, focus, baseline);
+	const unitLabel =
+		unit === 'monthly' ? t('cashflow.compareUnitMonthly') : t('cashflow.compareUnitTotal');
+	const changeHint =
+		!focus || !baseline
+			? ''
+			: unequalMonths
+				? t('cashflow.compareColChangeHintUnequal', {
+						focus: focus.year,
+						focusMonths: focus.months,
+						baseline: baseline.year,
+						baselineMonths: baseline.months
+					})
+				: t('cashflow.compareColChangeHint', {
+						focus: focus.year,
+						baseline: baseline.year,
+						unit: unitLabel
+					});
+	const tableMinWidth =
+		years.length > 6 ? `${14 + years.length * 8 + (hasPair ? 9 : 0)}rem` : undefined;
+	return { years, focus, baseline, hasPair, unequalMonths, unitLabel, changeHint, tableMinWidth };
+}
+
 /** Signed amount delta and whole-percent change (`focus` vs `baseline`). Returns `pct: null` when
  * `baseline <= 0`. */
 export function compareDelta(
@@ -226,14 +274,7 @@ export function compareDelta(
 ): CompareDelta {
 	const delta = difference(focusValue, baselineValue);
 	const pct = approximate(baselineValue) > 0 ? percentOf(delta, baselineValue, 0) : null;
-	const isZero = money(delta, 0) === '0';
-	const negative = !isZero && delta.startsWith('-');
-	const tone: DeltaTone = isZero
-		? 'text-ink-secondary'
-		: (negative ? favorable === 'down' : favorable === 'up')
-			? 'text-gain'
-			: 'text-loss';
-	return { delta, pct, tone };
+	return { delta, pct, tone: deltaTone(delta, isRoundedZero(delta), favorable) };
 }
 
 /** Signed percentage-point delta (`focusRate - baselineRate`), rounded to 1 decimal. */
@@ -242,17 +283,9 @@ export function comparePointsDelta(
 	baselineRate: Amount | null,
 	favorable: 'up' | 'down'
 ): ComparePointsDelta | null {
-	if (focusRate === null || baselineRate === null) return null;
-	const points = difference(focusRate, baselineRate);
-	const isZero = money(points, 1) === '0.0';
-	const formatted = isZero ? '0.0' : signed(points, 1);
-	const negative = !isZero && points.startsWith('-');
-	const tone: DeltaTone = isZero
-		? 'text-ink-secondary'
-		: (negative ? favorable === 'down' : favorable === 'up')
-			? 'text-gain'
-			: 'text-loss';
-	return { points, formatted, tone };
+	const result = pointsDelta(focusRate, baselineRate, favorable);
+	if (!result) return null;
+	return { points: result.points, formatted: result.formatted, tone: result.tone };
 }
 
 /** Canonical token colour per calendar year: `focus` wears `var(--brand)` (indigo), `baseline`

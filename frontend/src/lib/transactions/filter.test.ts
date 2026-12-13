@@ -760,14 +760,20 @@ describe('the filter of the transactions page', () => {
 			new URL('./AccountFilterPicker.svelte', import.meta.url),
 			'utf8'
 		);
+		const inputSource = readFileSync(
+			new URL('./CommandSearchInput.svelte', import.meta.url),
+			'utf8'
+		);
 		const pickerMarkup = pickerSource.slice(pickerSource.indexOf('</script>'));
+		expect(pickerSource).toContain('<CommandSearchInput');
+		expect(pickerSource).toContain('scheduleCommandHighlightRestore');
 		expect(pickerSource).toContain('shouldFilter={false}');
 		expect(pickerSource).toContain('loop');
 		expect(pickerSource).toContain('--bits-popover-content-available-height');
 		expect(pickerSource).toContain('overscroll-contain');
 		expect(pickerSource).toContain('min-h-11');
-		expect(pickerSource).toContain('size-11');
-		expect(pickerSource).toContain('sm:size-7');
+		expect(inputSource).toContain('size-11');
+		expect(inputSource).toContain('sm:size-7');
 		expect(pickerSource).toContain('focus-visible:ring-2');
 		expect(pickerSource).toContain('focus-visible:ring-focus');
 		expect(pickerSource).toContain('motion-reduce:transition-none');

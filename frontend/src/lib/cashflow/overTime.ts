@@ -13,7 +13,7 @@ import {
 import { t } from '#lib/i18n/index.svelte.js';
 import { formatContextSpan } from '#lib/transactions/context.js';
 import type { Amount, CashFlowPeriod, OfferedRange } from '#lib/types.js';
-import { PAID_BACK, rangePillLabel } from './names.js';
+import { effectiveRangeLast, PAID_BACK, rangePillLabel } from './names.js';
 import { periodName } from './table.js';
 
 export const INCOME_PREFIX = 'income:';
@@ -62,6 +62,40 @@ export interface OverTimeDetail {
 	rate_salary_12: Amount | null;
 }
 
+interface VisibleSeries {
+	visibleGroups: string[];
+	visibleParts: string[];
+	showRate: boolean;
+	allIncomeVisible: boolean;
+	allSpendingVisible: boolean;
+}
+
+function visibleSeries(
+	groups: readonly string[],
+	parts: readonly string[],
+	hidden: ReadonlySet<string>
+): VisibleSeries {
+	const visibleGroups = groups.filter((group) => !hidden.has(incomeKey(group)));
+	const visibleParts = parts.filter((name) => !hidden.has(spendingKey(name)));
+	return {
+		visibleGroups,
+		visibleParts,
+		showRate: !hidden.has(RATE_KEY),
+		allIncomeVisible: visibleGroups.length === groups.length,
+		allSpendingVisible: visibleParts.length === parts.length
+	};
+}
+
+function visibleTotal(
+	visible: readonly string[],
+	allVisible: boolean,
+	fullTotal: Amount,
+	values: Readonly<Record<string, Amount>>
+): Amount | null {
+	if (visible.length === 0) return null;
+	return allVisible ? fullTotal : sum(visible.map((name) => values[name] ?? '0'));
+}
+
 /** Compute visible series and dynamic Y-axis scale/baseline for OverTime. */
 export function overTimeScale(
 	periods: readonly CashFlowPeriod[],
@@ -71,13 +105,10 @@ export function overTimeScale(
 	frame: OverTimeFrame
 ): OverTimeScale {
 	const plot = frame.height - frame.top - frame.bottom;
-	const visibleGroups = groups.filter((group) => !hidden.has(incomeKey(group)));
-	const visibleParts = parts.filter((name) => !hidden.has(spendingKey(name)));
-	const showRate = !hidden.has(RATE_KEY);
+	const { visibleGroups, visibleParts, showRate, allIncomeVisible, allSpendingVisible } =
+		visibleSeries(groups, parts, hidden);
 	const hasIncome = visibleGroups.length > 0;
 	const hasSpending = visibleParts.length > 0;
-	const allIncomeVisible = visibleGroups.length === groups.length;
-	const allSpendingVisible = visibleParts.length === parts.length;
 
 	let rawHighest = 0;
 	if (hasIncome) {
@@ -181,14 +212,11 @@ export function overTimeDetail(
 	hidden: ReadonlySet<string>,
 	salaryMetrics = true
 ): OverTimeDetail {
-	const visibleGroups = groups.filter((group) => !hidden.has(incomeKey(group)));
-	const visibleParts = parts.filter((name) => !hidden.has(spendingKey(name)));
-	const showRate = !hidden.has(RATE_KEY);
+	const { visibleGroups, visibleParts, showRate, allIncomeVisible, allSpendingVisible } =
+		visibleSeries(groups, parts, hidden);
 
 	const hasIncome = visibleGroups.length > 0;
 	const hasSpending = visibleParts.length > 0;
-	const allIncomeVisible = visibleGroups.length === groups.length;
-	const allSpendingVisible = visibleParts.length === parts.length;
 	const barsUnfiltered = allIncomeVisible && allSpendingVisible;
 
 	if (barsUnfiltered) {
@@ -205,17 +233,8 @@ export function overTimeDetail(
 		};
 	}
 
-	const income = !hasIncome
-		? null
-		: allIncomeVisible
-			? period.income
-			: sum(visibleGroups.map((group) => period.earned_by[group] ?? '0'));
-
-	const spent = !hasSpending
-		? null
-		: allSpendingVisible
-			? period.spent
-			: sum(visibleParts.map((name) => period.spent_by[name] ?? '0'));
+	const income = visibleTotal(visibleGroups, allIncomeVisible, period.income, period.earned_by);
+	const spent = visibleTotal(visibleParts, allSpendingVisible, period.spent, period.spent_by);
 
 	const saved = income !== null && spent !== null ? difference(income, spent) : null;
 	const showRates = showRate && !hasIncome && !hasSpending;
@@ -302,18 +321,19 @@ export function overTimeBreakdown(
 	activeKey: string | null = null,
 	maxSpendingRows = MAX_BREAKDOWN_ROWS
 ): OverTimeBreakdown {
-	const visibleGroups = groups.filter((group) => !hidden.has(incomeKey(group)));
-	const visibleParts = parts.filter((name) => !hidden.has(spendingKey(name)));
-	const allIncomeVisible = visibleGroups.length === groups.length;
-	const allSpendingVisible = visibleParts.length === parts.length;
+	const { visibleGroups, visibleParts, allIncomeVisible, allSpendingVisible } = visibleSeries(
+		groups,
+		parts,
+		hidden
+	);
 
 	const income = buildBreakdownRows(visibleGroups, period.earned_by, incomeKey);
-	const incomeTotal =
-		visibleGroups.length === 0
-			? null
-			: allIncomeVisible
-				? period.income
-				: sum(visibleGroups.map((group) => period.earned_by[group] ?? '0'));
+	const incomeTotal = visibleTotal(
+		visibleGroups,
+		allIncomeVisible,
+		period.income,
+		period.earned_by
+	);
 
 	const allSpending = buildBreakdownRows(visibleParts, period.spent_by, spendingKey);
 	let spending = allSpending;
@@ -328,12 +348,12 @@ export function overTimeBreakdown(
 		hiddenSpendingCount = allSpending.length - selected.length;
 	}
 
-	const spendingTotal =
-		visibleParts.length === 0
-			? null
-			: allSpendingVisible
-				? period.spent
-				: sum(visibleParts.map((name) => period.spent_by[name] ?? '0'));
+	const spendingTotal = visibleTotal(
+		visibleParts,
+		allSpendingVisible,
+		period.spent,
+		period.spent_by
+	);
 
 	const rawPaidBack = allSpendingVisible ? period.spent_by[PAID_BACK] : undefined;
 	const paidBack = rawPaidBack !== undefined && approximate(rawPaidBack) !== 0 ? rawPaidBack : null;
@@ -451,14 +471,6 @@ const QUARTER_ENDS: readonly [start: string, end: string, label: string][] = [
 	['07-01', '09-30', 'Q3'],
 	['10-01', '12-31', 'Q4']
 ];
-
-function effectiveRangeLast(
-	last: string | null | undefined,
-	through: string | null | undefined
-): string | null {
-	if (last && through) return last > through ? through : last;
-	return last ?? through ?? null;
-}
 
 function calendarBoundsOfPeriod(name: string): PeriodBounds | null {
 	if (/^\d{4}$/.test(name)) {

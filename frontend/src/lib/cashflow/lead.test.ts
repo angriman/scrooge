@@ -5,11 +5,18 @@ import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { Saved } from '#lib/types.js';
 import Lead from './Lead.svelte';
-import { priorPeriodLabel, summarizeLead, yoyPercentSummary, yoyPointsSummary } from './lead.js';
+import {
+	deltaTone,
+	pointsDelta,
+	priorPeriodLabel,
+	summarizeLead,
+	yoyPercentSummary,
+	yoyPointsSummary
+} from './lead.js';
 
 const source = readFileSync(new URL('./Lead.svelte', import.meta.url), 'utf8');
 const columnSource = readFileSync(new URL('./LeadColumn.svelte', import.meta.url), 'utf8');
-const incomeSource = readFileSync(new URL('./Income.svelte', import.meta.url), 'utf8');
+const insightRowSource = readFileSync(new URL('./InsightRow.svelte', import.meta.url), 'utf8');
 const spendingSource = readFileSync(new URL('./Spending.svelte', import.meta.url), 'utf8');
 const cashflowPageSource = readFileSync(
 	new URL('../../routes/cashflow/+page.svelte', import.meta.url),
@@ -28,6 +35,30 @@ function makeSaved(overrides: Partial<Saved> = {}): Saved {
 		...overrides
 	};
 }
+
+describe('deltaTone and pointsDelta', () => {
+	it('maps signed values and favorable direction to gain, loss, or neutral tone', () => {
+		expect(deltaTone('10.00', false, 'up')).toBe('text-gain');
+		expect(deltaTone('-10.00', false, 'up')).toBe('text-loss');
+		expect(deltaTone('-10.00', false, 'down')).toBe('text-gain');
+		expect(deltaTone('10.00', false, 'down')).toBe('text-loss');
+		expect(deltaTone('-0.01', true, 'down')).toBe('text-ink-secondary');
+		expect(deltaTone('0.00', true, 'up')).toBe('text-ink-secondary');
+	});
+
+	it('computes percentage-point deltas and handles null inputs', () => {
+		expect(pointsDelta('55.0', '50.0', 'up')).toEqual({
+			points: '5.0',
+			prior: '50.0',
+			formatted: '+5.0',
+			tone: 'text-gain'
+		});
+		expect(pointsDelta('55.0', '50.0', 'down')?.tone).toBe('text-loss');
+		expect(pointsDelta('50.02', '50.00', 'up')?.formatted).toBe('0.0');
+		expect(pointsDelta(null, '50.0', 'up')).toBeNull();
+		expect(pointsDelta('50.0', null, 'up')).toBeNull();
+	});
+});
 
 describe('summarizeLead', () => {
 	it('computes spentOfSalary directly from spent/work on mixed income (not 100 - rate_salary)', () => {
@@ -614,8 +645,8 @@ describe('Lead.svelte contract', () => {
 		expect(cashflowPageSource).toContain('last={flow.last}');
 		expect(cashflowPageSource).toContain('through={report.through}');
 
-		// Income and Spending keep valid non-nested row <button> markup.
-		for (const listSource of [incomeSource, spendingSource]) {
+		// InsightRow and Spending keep valid non-nested row <button> markup.
+		for (const listSource of [insightRowSource, spendingSource]) {
 			const rowButtons = listSource.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
 			expect(rowButtons.length).toBeGreaterThan(0);
 			for (const chunk of rowButtons) {

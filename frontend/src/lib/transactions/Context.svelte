@@ -192,6 +192,56 @@ period-scoped transactions with a Largest | Latest switcher.
 	}
 </script>
 
+{#snippet leafRowContent(
+	leaf: NonNullable<TransactionsContext['leaves']>[number],
+	pct: number,
+	barFill: string,
+	clickable: boolean
+)}
+	<span class="flex w-full items-baseline gap-2.5">
+		<span class="min-w-0 flex-1 truncate text-body text-ink">{leaf.name}</span>
+		<span class="shrink-0 text-caption text-ink-muted tabular-nums">{leaf.count}×</span>
+		<Amount
+			value={leaf.amount}
+			currency={context.currency}
+			places={0}
+			class="shrink-0 text-body text-ink"
+		/>
+		{#if clickable}
+			<ChevronRight
+				class="size-3.5 shrink-0 self-center text-ink-muted transition-colors group-hover:text-ink motion-reduce:transition-none"
+				aria-hidden="true"
+			/>
+		{/if}
+	</span>
+	<span
+		class={cn(
+			'block h-1 w-full rounded-full bg-sunken',
+			clickable && 'transition-colors group-hover:bg-line/60 motion-reduce:transition-none'
+		)}
+		aria-hidden="true"
+	>
+		{#if pct > 0}
+			<span class={cn('block h-full rounded-full', barFill)} style:width="{pct}%"></span>
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet merchantRowContent(
+	payee: NonNullable<TransactionsContext['merchants']>[number],
+	showChevron: boolean
+)}
+	<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
+	<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
+	<Amount value={payee.amount} currency={context.currency} places={0} class="text-body text-ink" />
+	{#if showChevron}
+		<ChevronRight
+			class="size-3.5 shrink-0 self-center text-ink-muted transition-colors group-hover:text-ink motion-reduce:transition-none"
+			aria-hidden="true"
+		/>
+	{/if}
+{/snippet}
+
 {#snippet body()}
 	{#each context.errors as error (error)}
 		<p class="mb-3 flex items-start gap-2 text-small text-ink" role="status">
@@ -434,52 +484,11 @@ period-scoped transactions with a Largest | Latest switcher.
 										onclick={() => oncategory?.(leaf.name)}
 										class="group -mx-1.5 flex min-h-11 w-[calc(100%+0.75rem)] flex-col justify-center gap-1 rounded-control px-1.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-0 sm:py-1.5 dark:hover:bg-raised"
 									>
-										<span class="flex w-full items-baseline gap-2.5">
-											<span class="min-w-0 flex-1 truncate text-body text-ink">{leaf.name}</span>
-											<span class="shrink-0 text-caption text-ink-muted tabular-nums"
-												>{leaf.count}×</span
-											>
-											<Amount
-												value={leaf.amount}
-												currency={context.currency}
-												places={0}
-												class="shrink-0 text-body text-ink"
-											/>
-											<ChevronRight
-												class="size-3.5 shrink-0 self-center text-ink-muted transition-colors group-hover:text-ink motion-reduce:transition-none"
-												aria-hidden="true"
-											/>
-										</span>
-										<span
-											class="block h-1 w-full rounded-full bg-sunken transition-colors group-hover:bg-line/60 motion-reduce:transition-none"
-											aria-hidden="true"
-										>
-											{#if pct > 0}
-												<span class={cn('block h-full rounded-full', barFill)} style:width="{pct}%"
-												></span>
-											{/if}
-										</span>
+										{@render leafRowContent(leaf, pct, barFill, true)}
 									</button>
 								{:else}
 									<div class="flex flex-col gap-1 py-2 sm:py-1.5">
-										<div class="flex w-full items-baseline gap-2.5">
-											<span class="min-w-0 flex-1 truncate text-body text-ink">{leaf.name}</span>
-											<span class="shrink-0 text-caption text-ink-muted tabular-nums"
-												>{leaf.count}×</span
-											>
-											<Amount
-												value={leaf.amount}
-												currency={context.currency}
-												places={0}
-												class="shrink-0 text-body text-ink"
-											/>
-										</div>
-										<div class="h-1 w-full rounded-full bg-sunken" aria-hidden="true">
-											{#if pct > 0}
-												<span class={cn('block h-full rounded-full', barFill)} style:width="{pct}%"
-												></span>
-											{/if}
-										</div>
+										{@render leafRowContent(leaf, pct, barFill, false)}
 									</div>
 								{/if}
 							</li>
@@ -502,34 +511,14 @@ period-scoped transactions with a Largest | Latest switcher.
 										onclick={() => onmerchant(payee.name)}
 										class="group -mx-1.5 flex min-h-11 w-[calc(100%+0.75rem)] items-center gap-3 rounded-control px-1.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
-										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
-										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
-										<Amount
-											value={payee.amount}
-											currency={context.currency}
-											places={0}
-											class="text-body text-ink"
-										/>
-										{#if embedded}
-											<ChevronRight
-												class="size-3.5 shrink-0 self-center text-ink-muted transition-colors group-hover:text-ink motion-reduce:transition-none"
-												aria-hidden="true"
-											/>
-										{/if}
+										{@render merchantRowContent(payee, embedded)}
 									</button>
 								{:else}
 									<a
 										href={merchant?.(payee.name)}
 										class="-mx-1.5 flex min-h-11 items-center gap-3 rounded-control px-1.5 py-2 transition-colors hover:bg-sunken focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-0 sm:items-baseline sm:py-1.5 dark:hover:bg-raised"
 									>
-										<span class="min-w-0 flex-1 truncate text-body text-ink">{payee.name}</span>
-										<span class="text-caption text-ink-muted tabular-nums">{payee.count}×</span>
-										<Amount
-											value={payee.amount}
-											currency={context.currency}
-											places={0}
-											class="text-body text-ink"
-										/>
+										{@render merchantRowContent(payee, false)}
 									</a>
 								{/if}
 							</li>

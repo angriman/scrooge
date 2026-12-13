@@ -15,31 +15,25 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { incomeGroupName } from '#lib/design/data.js';
-	import { approximate, currencySymbol, money, signedPercent } from '#lib/format/number.js';
+	import { approximate, currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { DetailSide } from '#lib/transactions/detail.js';
 	import type { Amount, CashFlowCompareReport, CompareCell, CompareYear } from '#lib/types.js';
 	import AmountView from '#lib/ui/Amount.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
-	import ColumnHint from '#lib/ui/ColumnHint.svelte';
-	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import CompareDeltaCell from './CompareDeltaCell.svelte';
+	import CompareTable from './CompareTable.svelte';
 	import {
-		COMPARE_CHANGE_COL_WIDTH,
-		COMPARE_SINGLE_YEAR_COL_WIDTH,
-		COMPARE_YEAR_COL_WIDTH,
 		cellForYear,
 		compareDelta,
+		compareHeaderState,
 		displayAmount,
 		groupCompareIncome,
-		hasUnequalPairMonths,
-		isMobileVisibleYear,
 		isRoundedNegative,
-		isRoundedZero,
-		shortYear,
-		shouldShowMonthSublabel,
 		sortSpendingRows,
+		yearVisibility,
 		type CompareDelta,
 		type CompareSpendingSort,
 		type CompareUnit
@@ -83,38 +77,18 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 		else localSort = next;
 	}
 
-	const years = $derived(report.years);
+	const header = $derived(compareHeaderState(report, unit, focusYear, baselineYear));
+	const years = $derived(header.years);
+	const focus = $derived(header.focus);
+	const baseline = $derived(header.baseline);
+	const hasPair = $derived(header.hasPair);
 	const monthsByYear = $derived(new Map(years.map((y) => [y.year, y.months])));
-	const byYear = $derived(new Map(years.map((y) => [y.year, y])));
-	const focus = $derived(focusYear !== null ? (byYear.get(focusYear) ?? null) : null);
-	const baseline = $derived(baselineYear !== null ? (byYear.get(baselineYear) ?? null) : null);
-	const hasPair = $derived(focus !== null && baseline !== null);
-	const unequalMonths = $derived(hasUnequalPairMonths(report.align, unit, focus, baseline));
 	const unitSymbol = $derived(currencySymbol(report.currency));
-	const unitLabel = $derived(
-		unit === 'monthly' ? t('cashflow.compareUnitMonthly') : t('cashflow.compareUnitTotal')
-	);
 	const subtitle = $derived(
 		unit === 'monthly'
 			? `${report.currency} Â· ${t('cashflow.compareUnitMonthly')}`
 			: report.currency
 	);
-	const changeHint = $derived.by(() => {
-		if (!focus || !baseline) return '';
-		if (unequalMonths) {
-			return t('cashflow.compareColChangeHintUnequal', {
-				focus: focus.year,
-				focusMonths: focus.months,
-				baseline: baseline.year,
-				baselineMonths: baseline.months
-			});
-		}
-		return t('cashflow.compareColChangeHint', {
-			focus: focus.year,
-			baseline: baseline.year,
-			unit: unitLabel
-		});
-	});
 	const favorable = $derived<'up' | 'down'>(side === 'income' ? 'up' : 'down');
 
 	const incomeGroups = $derived(
@@ -133,9 +107,6 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 			: []
 	);
 	const hasRows = $derived(side === 'income' ? incomeGroups.length > 0 : sortedSpending.length > 0);
-	const tableMinWidth = $derived(
-		years.length > 6 ? `${14 + years.length * 8 + (hasPair ? 9 : 0)}rem` : undefined
-	);
 
 	const sortOptions = $derived([
 		{ value: 'largest' as const, label: t('cashflow.compareSortLargest') },
@@ -155,8 +126,8 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 	);
 	const caption = $derived(
 		side === 'income'
-			? t('cashflow.compareIncomeCaption', { currency: report.currency, unit: unitLabel })
-			: t('cashflow.compareSpendingCaption', { currency: report.currency, unit: unitLabel })
+			? t('cashflow.compareIncomeCaption', { currency: report.currency, unit: header.unitLabel })
+			: t('cashflow.compareSpendingCaption', { currency: report.currency, unit: header.unitLabel })
 	);
 
 	const paidBackNote = $derived.by(() => {
@@ -209,10 +180,6 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 		);
 	}
 
-	function yearVisibility(year: number): string | undefined {
-		return isMobileVisibleYear(year, focusYear, baselineYear) ? undefined : 'hidden sm:table-cell';
-	}
-
 	function toggleExpand(key: string) {
 		const next = new Set(expanded);
 		if (next.has(key)) next.delete(key);
@@ -221,32 +188,17 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 	}
 </script>
 
-{#snippet deltaCell(change: CompareDelta | null)}
-	{#if change}
-		{@const isZero = isRoundedZero(change.delta)}
-		<div class="flex flex-col items-end leading-tight tabular-nums">
-			<span class={cn('text-small font-medium whitespace-nowrap', change.tone)}>
-				{#if isZero}
-					<AmountView value="0" places={0} />
-				{:else}
-					<AmountView value={change.delta} places={0} sign />
-				{/if}
-			</span>
-			<span class="text-caption whitespace-nowrap text-ink-muted">
-				{change.pct !== null ? (change.pct === '0' ? '0%' : signedPercent(change.pct, 0)) : 'â€“'}
-			</span>
-		</div>
-	{:else}
-		<span class="text-small text-ink-muted">â€“</span>
-	{/if}
-{/snippet}
-
 {#snippet valueCell(name: string, item: CompareYear, cell: CompareCell, mutedRow: boolean)}
 	{@const shown = norm(cell.amount, item)}
 	{@const active = isSelectedCell(name, item.year)}
 	{@const empty = isEmptyCell(cell)}
 	{@const isNeg = isRoundedNegative(shown)}
-	<td class={cn('px-0.5 py-1 text-right tabular-nums sm:px-1', yearVisibility(item.year))}>
+	<td
+		class={cn(
+			'px-0.5 py-1 text-right tabular-nums sm:px-1',
+			yearVisibility(item.year, focusYear, baselineYear)
+		)}
+	>
 		{#if empty}
 			<span
 				class={cn(
@@ -310,360 +262,257 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 	/>
 {/snippet}
 
-<Panel
+{#snippet emptyRows()}
+	<p class="text-body text-ink-secondary">
+		{side === 'income' ? t('cashflow.nothingCameIn') : t('cashflow.nothingSpent')}
+	</p>
+{/snippet}
+
+{#snippet paidBackFooter()}
+	<p class="mt-3 border-t border-line pt-3 text-caption text-ink-muted tabular-nums">
+		{paidBackNote}
+	</p>
+{/snippet}
+
+<CompareTable
+	{report}
+	{unit}
+	{focusYear}
+	{baselineYear}
+	{yearColors}
 	{title}
 	note={hasRows ? subtitle : undefined}
+	{caption}
+	firstColLabel={side === 'income' ? t('cashflow.colSource') : t('cashflow.colCategory')}
 	actions={side === 'expenses' && hasPair && hasRows ? sortActions : undefined}
+	empty={hasRows ? undefined : emptyRows}
+	footer={paidBackNote ? paidBackFooter : undefined}
 	class={className}
 >
-	{#if !hasRows}
-		<p class="text-body text-ink-secondary">
-			{side === 'income' ? t('cashflow.nothingCameIn') : t('cashflow.nothingSpent')}
-		</p>
-	{:else}
-		<div class="overflow-x-auto">
-			<table class="w-full table-fixed border-collapse text-left" style:min-width={tableMinWidth}>
-				<caption class="sr-only">{caption}</caption>
-				<colgroup>
-					<col />
+	{#if side === 'income'}
+		<tbody>
+			{#each incomeGroups as { group, sources, totalsByYear }, groupIndex (group)}
+				{@const color = incomeColor(group)}
+				{@const gDelta = groupDelta(totalsByYear)}
+				<tr class={cn('bg-sunken dark:bg-raised', groupIndex > 0 && 'border-t border-line')}>
+					<th
+						scope="row"
+						class="sticky left-0 z-10 bg-sunken py-1.5 pr-1.5 pl-1.5 sm:pr-3 sm:pl-2 dark:bg-raised"
+					>
+						<span class="inline-flex max-w-full items-center gap-1.5 sm:gap-2">
+							<span class="size-2 shrink-0 rounded-mark" style:background={color} aria-hidden="true"
+							></span>
+							<span
+								class="truncate text-caption font-semibold text-ink-secondary uppercase sm:tracking-wider"
+							>
+								{incomeGroupName(group)}
+							</span>
+						</span>
+					</th>
 					{#each years as item (item.year)}
-						{@const mobileVisible = isMobileVisibleYear(item.year, focusYear, baselineYear)}
-						<col
+						{@const grpVal = norm(totalsByYear[String(item.year)] ?? '0.00', item)}
+						<td
 							class={cn(
-								hasPair ? COMPARE_YEAR_COL_WIDTH : COMPARE_SINGLE_YEAR_COL_WIDTH,
-								!mobileVisible && 'hidden sm:table-column'
+								'px-1 py-1.5 text-right text-small font-semibold whitespace-nowrap tabular-nums sm:px-3',
+								isRoundedNegative(grpVal) ? 'text-loss' : 'text-ink',
+								yearVisibility(item.year, focusYear, baselineYear)
 							)}
-						/>
+						>
+							<AmountView value={grpVal} places={0} />
+						</td>
 					{/each}
 					{#if hasPair}
-						<col class={COMPARE_CHANGE_COL_WIDTH} />
+						<td class="py-1.5 pl-1.5 text-right sm:pl-3">
+							<CompareDeltaCell change={gDelta} />
+						</td>
 					{/if}
-				</colgroup>
-				<thead>
-					<tr class="border-b border-line text-caption font-medium text-ink-muted">
+				</tr>
+
+				{#each sources as source (source.key)}
+					{@const delta = rowDelta(source.years)}
+					{@const labelActive = focusYear !== null && isSelectedCell(source.name, focusYear)}
+					<tr
+						class="border-t border-line transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
+					>
 						<th
-							scope="col"
-							class="sticky left-0 z-10 bg-panel py-2 pr-1.5 align-top font-medium sm:pr-3"
+							scope="row"
+							class="sticky left-0 z-10 bg-panel py-1 pr-1.5 pl-2 font-normal sm:pr-2 sm:pl-4"
 						>
-							{side === 'income' ? t('cashflow.colSource') : t('cashflow.colCategory')}
+							{#if focusYear !== null}
+								<button
+									type="button"
+									aria-haspopup="dialog"
+									aria-expanded={labelActive}
+									aria-label={t('cashflow.compareRowAria', {
+										name: source.name,
+										year: focusYear
+									})}
+									onclick={(event) =>
+										onselect(source.name, focusYear, 'income', event.currentTarget)}
+									class={cn(
+										'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-8 sm:min-w-0 sm:px-1.5 sm:text-body',
+										labelActive ? 'font-medium text-brand' : 'text-ink hover:text-brand'
+									)}
+								>
+									<span class="truncate">{source.name}</span>
+								</button>
+							{:else}
+								<span class="block truncate px-1 text-small text-ink sm:px-1.5 sm:text-body">
+									{source.name}
+								</span>
+							{/if}
 						</th>
 						{#each years as item (item.year)}
-							{@const isFocus = item.year === focusYear}
-							{@const isBaseline = item.year === baselineYear}
-							<th
-								scope="col"
-								class={cn(
-									hasPair ? COMPARE_YEAR_COL_WIDTH : COMPARE_SINGLE_YEAR_COL_WIDTH,
-									'px-1 py-2 text-right align-top font-medium tabular-nums sm:px-3',
-									yearVisibility(item.year)
-								)}
-							>
-								<span class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-									<span
-										class="size-2 shrink-0 rounded-full"
-										style:background={yearColors.get(item.year) ?? 'var(--data-other)'}
-										aria-hidden="true"
-									></span>
-									<span
-										class={isFocus
-											? 'font-semibold text-ink'
-											: isBaseline
-												? 'font-medium text-ink-secondary'
-												: 'font-normal text-ink-muted'}
-									>
-										{item.year}
-									</span>
-								</span>
-								{#if shouldShowMonthSublabel(item, report)}
-									<span
-										class="mt-0.5 block text-caption font-normal whitespace-nowrap text-ink-muted"
-									>
-										{t('cashflow.compareMonthsShort', { months: item.months })}
-									</span>
-								{/if}
-							</th>
+							{@render valueCell(source.name, item, cellForYear(source.years, item.year), false)}
 						{/each}
-						{#if hasPair && focus && baseline}
-							<th
-								scope="col"
-								class={cn(
-									COMPARE_CHANGE_COL_WIDTH,
-									'py-2 pl-1.5 text-right align-top font-medium sm:pl-3'
-								)}
-							>
-								<ColumnHint
-									label={t('cashflow.compareColChange')}
-									hint={changeHint}
-									class="-mt-2 -mb-5 items-start pt-2 pb-1 sm:my-0 sm:items-center sm:py-0"
-								/>
-								<span
-									class="mt-0.5 block text-caption font-normal whitespace-nowrap text-ink-muted tabular-nums"
-								>
-									<span class="hidden sm:inline">
-										{t('cashflow.compareColChangePair', {
-											focus: focus.year,
-											baseline: baseline.year
-										})}
-									</span>
-									<span class="sm:hidden">
-										{t('cashflow.compareColChangePair', {
-											focus: shortYear(focus.year),
-											baseline: shortYear(baseline.year)
-										})}
-									</span>
-								</span>
-							</th>
+						{#if hasPair}
+							<td class="py-1.5 pl-1.5 text-right sm:pl-3">
+								<CompareDeltaCell change={delta} />
+							</td>
 						{/if}
 					</tr>
-				</thead>
-
-				{#if side === 'income'}
-					<tbody>
-						{#each incomeGroups as { group, sources, totalsByYear }, groupIndex (group)}
-							{@const color = incomeColor(group)}
-							{@const gDelta = groupDelta(totalsByYear)}
-							<tr class={cn('bg-sunken dark:bg-raised', groupIndex > 0 && 'border-t border-line')}>
-								<th
-									scope="row"
-									class="sticky left-0 z-10 bg-sunken py-1.5 pr-1.5 pl-1.5 sm:pr-3 sm:pl-2 dark:bg-raised"
-								>
-									<span class="inline-flex max-w-full items-center gap-1.5 sm:gap-2">
-										<span
-											class="size-2 shrink-0 rounded-mark"
-											style:background={color}
-											aria-hidden="true"
-										></span>
-										<span
-											class="truncate text-caption font-semibold text-ink-secondary uppercase sm:tracking-wider"
-										>
-											{incomeGroupName(group)}
-										</span>
-									</span>
-								</th>
-								{#each years as item (item.year)}
-									{@const grpVal = norm(totalsByYear[String(item.year)] ?? '0.00', item)}
-									<td
-										class={cn(
-											'px-1 py-1.5 text-right text-small font-semibold whitespace-nowrap tabular-nums sm:px-3',
-											isRoundedNegative(grpVal) ? 'text-loss' : 'text-ink',
-											yearVisibility(item.year)
-										)}
-									>
-										<AmountView value={grpVal} places={0} />
-									</td>
-								{/each}
-								{#if hasPair}
-									<td class="py-1.5 pl-1.5 text-right sm:pl-3">
-										{@render deltaCell(gDelta)}
-									</td>
-								{/if}
-							</tr>
-
-							{#each sources as source (source.key)}
-								{@const delta = rowDelta(source.years)}
-								{@const labelActive = focusYear !== null && isSelectedCell(source.name, focusYear)}
-								<tr
-									class="border-t border-line transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
-								>
-									<th
-										scope="row"
-										class="sticky left-0 z-10 bg-panel py-1 pr-1.5 pl-2 font-normal sm:pr-2 sm:pl-4"
-									>
-										{#if focusYear !== null}
-											<button
-												type="button"
-												aria-haspopup="dialog"
-												aria-expanded={labelActive}
-												aria-label={t('cashflow.compareRowAria', {
-													name: source.name,
-													year: focusYear
-												})}
-												onclick={(event) =>
-													onselect(source.name, focusYear, 'income', event.currentTarget)}
-												class={cn(
-													'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-8 sm:min-w-0 sm:px-1.5 sm:text-body',
-													labelActive ? 'font-medium text-brand' : 'text-ink hover:text-brand'
-												)}
-											>
-												<span class="truncate">{source.name}</span>
-											</button>
-										{:else}
-											<span class="block truncate px-1 text-small text-ink sm:px-1.5 sm:text-body">
-												{source.name}
-											</span>
-										{/if}
-									</th>
-									{#each years as item (item.year)}
-										{@render valueCell(
-											source.name,
-											item,
-											cellForYear(source.years, item.year),
-											false
-										)}
-									{/each}
-									{#if hasPair}
-										<td class="py-1.5 pl-1.5 text-right sm:pl-3">
-											{@render deltaCell(delta)}
-										</td>
-									{/if}
-								</tr>
-							{/each}
-						{/each}
-					</tbody>
-				{:else}
-					<tbody>
-						{#each sortedSpending as category, catIndex (category.key)}
-							{@const canExpand = category.leaves.length > 1}
-							{@const isOpen = canExpand && expanded.has(category.key)}
-							{@const delta = rowDelta(category.years)}
-							{@const labelActive = focusYear !== null && isSelectedCell(category.name, focusYear)}
-							{@const sortedLeaves = isOpen
-								? sortSpendingRows(
-										category.leaves,
-										focusYear,
-										baselineYear,
-										monthsByYear,
-										unit,
-										activeSort
-									)
-								: []}
-							<tr
-								class={cn(
-									'transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40',
-									catIndex > 0 && 'border-t border-line'
-								)}
-							>
-								<th scope="row" class="sticky left-0 z-10 bg-panel py-1 pr-1.5 font-normal sm:pr-2">
-									<div class="flex min-w-0 items-center gap-0.5 sm:gap-1">
-										{#if canExpand}
-											<button
-												type="button"
-												data-sidepanel-trigger
-												aria-expanded={isOpen}
-												aria-label={t(
-													isOpen
-														? 'cashflow.compareCollapseSubcategories'
-														: 'cashflow.compareExpandSubcategories',
-													{ category: category.name, count: category.leaves.length }
-												)}
-												onclick={() => toggleExpand(category.key)}
-												class="-ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:ml-0 sm:h-7 sm:w-10 sm:justify-start sm:px-1.5 dark:hover:bg-line/70"
-											>
-												{#if isOpen}
-													<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
-												{:else}
-													<ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
-												{/if}
-												<span class="hidden text-caption tabular-nums sm:inline" aria-hidden="true">
-													{category.leaves.length}
-												</span>
-											</button>
-										{:else}
-											<span class="inline-block w-[2.125rem] shrink-0 sm:w-10" aria-hidden="true"
-											></span>
-										{/if}
-										{#if focusYear !== null}
-											<button
-												type="button"
-												aria-haspopup="dialog"
-												aria-expanded={labelActive}
-												aria-label={t('cashflow.compareRowAria', {
-													name: category.name,
-													year: focusYear
-												})}
-												onclick={(event) =>
-													onselect(category.name, focusYear, 'expenses', event.currentTarget)}
-												class={cn(
-													'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-8 sm:min-w-0 sm:px-1.5 sm:text-body',
-													labelActive ? 'font-medium text-brand' : 'text-ink hover:text-brand'
-												)}
-											>
-												<span class="truncate">{category.name}</span>
-											</button>
-										{:else}
-											<span
-												class="block min-w-0 truncate px-1 text-small text-ink sm:px-1.5 sm:text-body"
-											>
-												{category.name}
-											</span>
-										{/if}
-									</div>
-								</th>
-								{#each years as item (item.year)}
-									{@render valueCell(
-										category.name,
-										item,
-										cellForYear(category.years, item.year),
-										false
+				{/each}
+			{/each}
+		</tbody>
+	{:else}
+		<tbody>
+			{#each sortedSpending as category, catIndex (category.key)}
+				{@const canExpand = category.leaves.length > 1}
+				{@const isOpen = canExpand && expanded.has(category.key)}
+				{@const delta = rowDelta(category.years)}
+				{@const labelActive = focusYear !== null && isSelectedCell(category.name, focusYear)}
+				{@const sortedLeaves = isOpen
+					? sortSpendingRows(
+							category.leaves,
+							focusYear,
+							baselineYear,
+							monthsByYear,
+							unit,
+							activeSort
+						)
+					: []}
+				<tr
+					class={cn(
+						'transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40',
+						catIndex > 0 && 'border-t border-line'
+					)}
+				>
+					<th scope="row" class="sticky left-0 z-10 bg-panel py-1 pr-1.5 font-normal sm:pr-2">
+						<div class="flex min-w-0 items-center gap-0.5 sm:gap-1">
+							{#if canExpand}
+								<button
+									type="button"
+									data-sidepanel-trigger
+									aria-expanded={isOpen}
+									aria-label={t(
+										isOpen
+											? 'cashflow.compareCollapseSubcategories'
+											: 'cashflow.compareExpandSubcategories',
+										{ category: category.name, count: category.leaves.length }
 									)}
-								{/each}
-								{#if hasPair}
-									<td class="py-1.5 pl-1.5 text-right sm:pl-3">
-										{@render deltaCell(delta)}
-									</td>
-								{/if}
-							</tr>
-
-							{#if isOpen}
-								{#each sortedLeaves as leaf (leaf.key)}
-									{@const leafDelta = rowDelta(leaf.years)}
-									{@const leafActive = focusYear !== null && isSelectedCell(leaf.name, focusYear)}
-									<tr
-										class="border-t border-line bg-panel transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
-									>
-										<th
-											scope="row"
-											class="sticky left-0 z-10 bg-panel py-0.5 pr-1.5 pl-4 font-normal sm:pr-2 sm:pl-10"
-										>
-											<div class="border-l-2 border-line pl-2 sm:pl-2.5">
-												{#if focusYear !== null}
-													<button
-														type="button"
-														aria-haspopup="dialog"
-														aria-expanded={leafActive}
-														aria-label={t('cashflow.compareRowAria', {
-															name: leaf.name,
-															year: focusYear
-														})}
-														onclick={(event) =>
-															onselect(leaf.name, focusYear, 'expenses', event.currentTarget)}
-														class={cn(
-															'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-7 sm:min-w-0 sm:px-1.5',
-															leafActive
-																? 'font-medium text-brand'
-																: 'text-ink-secondary hover:text-brand'
-														)}
-													>
-														<span class="truncate">{leaf.name}</span>
-													</button>
-												{:else}
-													<span class="block truncate px-1 text-small text-ink-secondary sm:px-1.5">
-														{leaf.name}
-													</span>
-												{/if}
-											</div>
-										</th>
-										{#each years as item (item.year)}
-											{@render valueCell(leaf.name, item, cellForYear(leaf.years, item.year), true)}
-										{/each}
-										{#if hasPair}
-											<td class="py-1 pl-1.5 text-right sm:pl-3">
-												{@render deltaCell(leafDelta)}
-											</td>
-										{/if}
-									</tr>
-								{/each}
+									onclick={() => toggleExpand(category.key)}
+									class="-ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-control text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:ml-0 sm:h-7 sm:w-10 sm:justify-start sm:px-1.5 dark:hover:bg-line/70"
+								>
+									{#if isOpen}
+										<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
+									{:else}
+										<ChevronRight class="size-3.5 shrink-0" aria-hidden="true" />
+									{/if}
+									<span class="hidden text-caption tabular-nums sm:inline" aria-hidden="true">
+										{category.leaves.length}
+									</span>
+								</button>
+							{:else}
+								<span class="inline-block w-[2.125rem] shrink-0 sm:w-10" aria-hidden="true"></span>
 							{/if}
-						{/each}
-					</tbody>
-				{/if}
-			</table>
-		</div>
+							{#if focusYear !== null}
+								<button
+									type="button"
+									aria-haspopup="dialog"
+									aria-expanded={labelActive}
+									aria-label={t('cashflow.compareRowAria', {
+										name: category.name,
+										year: focusYear
+									})}
+									onclick={(event) =>
+										onselect(category.name, focusYear, 'expenses', event.currentTarget)}
+									class={cn(
+										'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-8 sm:min-w-0 sm:px-1.5 sm:text-body',
+										labelActive ? 'font-medium text-brand' : 'text-ink hover:text-brand'
+									)}
+								>
+									<span class="truncate">{category.name}</span>
+								</button>
+							{:else}
+								<span
+									class="block min-w-0 truncate px-1 text-small text-ink sm:px-1.5 sm:text-body"
+								>
+									{category.name}
+								</span>
+							{/if}
+						</div>
+					</th>
+					{#each years as item (item.year)}
+						{@render valueCell(category.name, item, cellForYear(category.years, item.year), false)}
+					{/each}
+					{#if hasPair}
+						<td class="py-1.5 pl-1.5 text-right sm:pl-3">
+							<CompareDeltaCell change={delta} />
+						</td>
+					{/if}
+				</tr>
 
-		{#if paidBackNote}
-			<p class="mt-3 border-t border-line pt-3 text-caption text-ink-muted tabular-nums">
-				{paidBackNote}
-			</p>
-		{/if}
+				{#if isOpen}
+					{#each sortedLeaves as leaf (leaf.key)}
+						{@const leafDelta = rowDelta(leaf.years)}
+						{@const leafActive = focusYear !== null && isSelectedCell(leaf.name, focusYear)}
+						<tr
+							class="border-t border-line bg-panel transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
+						>
+							<th
+								scope="row"
+								class="sticky left-0 z-10 bg-panel py-0.5 pr-1.5 pl-4 font-normal sm:pr-2 sm:pl-10"
+							>
+								<div class="border-l-2 border-line pl-2 sm:pl-2.5">
+									{#if focusYear !== null}
+										<button
+											type="button"
+											aria-haspopup="dialog"
+											aria-expanded={leafActive}
+											aria-label={t('cashflow.compareRowAria', {
+												name: leaf.name,
+												year: focusYear
+											})}
+											onclick={(event) =>
+												onselect(leaf.name, focusYear, 'expenses', event.currentTarget)}
+											class={cn(
+												'inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center rounded-control px-1 text-left text-small transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none sm:min-h-7 sm:min-w-0 sm:px-1.5',
+												leafActive
+													? 'font-medium text-brand'
+													: 'text-ink-secondary hover:text-brand'
+											)}
+										>
+											<span class="truncate">{leaf.name}</span>
+										</button>
+									{:else}
+										<span class="block truncate px-1 text-small text-ink-secondary sm:px-1.5">
+											{leaf.name}
+										</span>
+									{/if}
+								</div>
+							</th>
+							{#each years as item (item.year)}
+								{@render valueCell(leaf.name, item, cellForYear(leaf.years, item.year), true)}
+							{/each}
+							{#if hasPair}
+								<td class="py-1 pl-1.5 text-right sm:pl-3">
+									<CompareDeltaCell change={leafDelta} />
+								</td>
+							{/if}
+						</tr>
+					{/each}
+				{/if}
+			{/each}
+		</tbody>
 	{/if}
-</Panel>
+</CompareTable>

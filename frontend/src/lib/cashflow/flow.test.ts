@@ -6,6 +6,7 @@ import type { CashFlowReport } from '#lib/types.js';
 import {
 	buildFlowDetails,
 	buildFlowGraph,
+	buildFlowView,
 	fitFlowNodeLabel,
 	FLOW_DRAWN,
 	FLOW_IN,
@@ -177,6 +178,9 @@ describe('Cash Flow Sankey graph builder', () => {
 		const householdBefore = structuredClone(household);
 
 		const householdGraph = buildFlowGraph(household, partColors(household.parts));
+		const householdView = buildFlowView(household, partColors(household.parts));
+		expect(householdView.graph).toEqual(householdGraph);
+		expect(householdView.details).toEqual(buildFlowDetails(household));
 		const memberGraph = buildFlowGraph(member, partColors(member.parts));
 
 		expect(household).toEqual(householdBefore);
@@ -1281,6 +1285,9 @@ describe('Cash Flow reactive component guards', () => {
 
 	it('re-keys LayerChart Sankey on graph changes and keeps SidePanel, a11y & export contracts', () => {
 		const source = readFileSync(new URL('./Flow.svelte', import.meta.url), 'utf8');
+		expect(source).toContain('buildFlowView(report, colors)');
+		expect(source).not.toContain('buildFlowGraph(');
+		expect(source).not.toContain('buildFlowDetails(');
 		expect(source).toContain('{#key graph}');
 		expect(source).toContain('`${link.source.id}->${link.target.id}`');
 		expect(source).toContain('void report;');
