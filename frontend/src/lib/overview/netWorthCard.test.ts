@@ -125,6 +125,20 @@ describe('NetWorthCard layout stability', () => {
 		expect(pageSource).toContain("hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined");
 	});
 
+	it('wires structured missing-rate Fetch prices actions and feedback notices on Overview without read-only leaks', () => {
+		expect(pageSource).toContain('overviewErrorAlerts(data.shown, activeWorth, activeMonth)');
+		expect(pageSource).toContain(
+			'const canFetchPrices = $derived(data.session.prices && !data.session.read_only);'
+		);
+		expect(pageSource).toContain('<PriceFeedbackNotice feedback={priceFeedback}');
+		expect(pageSource).toContain('priceFetchFeedback(result)');
+		expect(pageSource).toContain('await invalidateAll()');
+		expect(pageSource).toContain('errorAction={worthMissingRates ? fetchPricesAction : undefined}');
+		expect(pageSource).toContain('errorAction={monthMissingRates ? fetchPricesAction : undefined}');
+		expect(source).toContain('action={errorAction}');
+		expect(monthSectionSource).toContain('action={errorAction}');
+	});
+
 	it('replaces the left-aligned Spending subtitle in MonthSection with a right-aligned vs usual header and clickable hint', () => {
 		expect(monthSectionSource).toContain(
 			'<Panel title={t(\'monthSection.spendingTitle\')} class="flex flex-col">'

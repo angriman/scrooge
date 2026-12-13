@@ -31,6 +31,7 @@ read as complete.
 	import type { MonthCategory, MonthRecap } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import ColumnHint from '#lib/ui/ColumnHint.svelte';
+	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -54,6 +55,8 @@ read as complete.
 		loading?: boolean;
 		/** Inline error message when a lazy recap fetch failed. */
 		error?: string | null;
+		/** Optional inline action shown alongside the lazy recap error (e.g. Fetch prices). */
+		errorAction?: NoticeAction;
 	}
 
 	let {
@@ -65,7 +68,8 @@ read as complete.
 		cashFlowHref = resolve('/cashflow'),
 		salaryMetrics = true,
 		loading = false,
-		error = null
+		error = null,
+		errorAction
 	}: Props = $props();
 
 	const SHOWN = 5; // categories listed on their own; the rest are one line
@@ -336,13 +340,9 @@ read as complete.
 	</header>
 
 	{#if error}
-		<p
-			class="mb-4 flex items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-4 py-3 text-small text-ink"
-			role="alert"
-		>
-			<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
+		<Notice tone="caution" icon={CircleAlert} role="alert" action={errorAction} class="mb-4">
 			{error}
-		</p>
+		</Notice>
 	{/if}
 
 	<div

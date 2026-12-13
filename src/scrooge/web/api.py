@@ -459,6 +459,7 @@ def _overview(request: Request) -> Response:
             "checks": [wire.check(check) for check in checks],
             "logos": found,
             "errors": errors,
+            "missing_rates": bool(errors),
         }
     )
 
@@ -471,6 +472,7 @@ def _networth(request: Request) -> Response:
         return _refused(asked.errors)
     frozen: tuple[networth.FrozenAccount, ...] = request.app.state.frozen
     errors: list[str] = []
+    rate_errors: list[str] = []
     stamp = cache.db_stamp(request.app.state.database)
     with db.reading(request.app.state.database) as conn:
         empty_owner = _owner_state(request, conn, asked.owner)
@@ -480,12 +482,13 @@ def _networth(request: Request) -> Response:
             worth: networth.NetWorth | None = networth.worth_of(conn, None, asked.currency)
         else:
             worth = wire.unless_rate_missing(
-                errors,
+                rate_errors,
                 lambda: _worth(request, conn, asked.owner, asked.currency, stamp=stamp),
                 None,
             )
+    errors += rate_errors
     series = None if worth is None else wire.series(worth, asked.by)
-    return JSONResponse({"series": series, "errors": errors})
+    return JSONResponse({"series": series, "errors": errors, "missing_rates": bool(rate_errors)})
 
 
 def _month(request: Request) -> Response:
@@ -526,10 +529,12 @@ def _month(request: Request) -> Response:
                     stamp,
                 )
             except networth.MissingRateError as exc:
-                return JSONResponse({"month": None, "errors": [wire.sentence(exc)]})
+                return JSONResponse(
+                    {"month": None, "errors": [wire.sentence(exc)], "missing_rates": True}
+                )
         label = store.category_labels(conn, language=language_of(request))
     month = None if shown is None else wire.month(shown, label)
-    return JSONResponse({"month": month, "errors": []})
+    return JSONResponse({"month": month, "errors": [], "missing_rates": False})
 
 
 @dataclass(frozen=True, slots=True)

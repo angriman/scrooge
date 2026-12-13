@@ -48,7 +48,12 @@
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
 	import { parseRange, resolveRange } from '#lib/period.js';
-	import { fetchLatestPrices } from '#lib/prices.js';
+	import {
+		fetchLatestPrices,
+		overviewErrorAlerts,
+		priceFetchFeedback,
+		type PriceFeedback
+	} from '#lib/prices.js';
 	import type {
 		HeldInstrument,
 		Holding,
@@ -60,7 +65,8 @@
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import Notice from '#lib/ui/Notice.svelte';
+	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
+	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
 	import {
 		detailOf,
 		here,
@@ -109,6 +115,7 @@
 		worth: NetWorth;
 		loading: boolean;
 		error: string | null;
+		missingRates: boolean;
 	} | null>(null);
 
 	const activeWorth = $derived(
@@ -123,6 +130,9 @@
 	const worthError = $derived(
 		worthOverride?.loader === data.worthLoader ? worthOverride.error : null
 	);
+	const worthMissingRates = $derived(
+		worthOverride?.loader === data.worthLoader ? worthOverride.missingRates : false
+	);
 	const series = $derived(activeWorth.series);
 
 	let monthOverride = $state.raw<{
@@ -130,6 +140,7 @@
 		month: Month;
 		loading: boolean;
 		error: string | null;
+		missingRates: boolean;
 	} | null>(null);
 
 	const activeMonth = $derived(
@@ -140,6 +151,9 @@
 	);
 	const monthError = $derived(
 		monthOverride?.loader === data.monthLoader ? monthOverride.error : null
+	);
+	const monthMissingRates = $derived(
+		monthOverride?.loader === data.monthLoader ? monthOverride.missingRates : false
 	);
 
 	let worthRunner: LatestRunner<Breakdown> | null = null;
@@ -154,14 +168,34 @@
 		const runner = createLatestRunner<Breakdown, NetWorth>(loader, {
 			subject: () => t('overview.worthSubject'),
 			onImmediate(chosen, sent) {
-				worthOverride = { loader, by: chosen, worth: sent, loading: false, error: null };
+				worthOverride = {
+					loader,
+					by: chosen,
+					worth: sent,
+					loading: false,
+					error: null,
+					missingRates: false
+				};
 			},
 			onLoading() {
-				worthOverride = { loader, ...currentWorth(), loading: true, error: null };
+				worthOverride = {
+					loader,
+					...currentWorth(),
+					loading: true,
+					error: null,
+					missingRates: false
+				};
 			},
 			onSuccess(chosen, sent) {
 				if (sent.series) {
-					worthOverride = { loader, by: chosen, worth: sent, loading: false, error: null };
+					worthOverride = {
+						loader,
+						by: chosen,
+						worth: sent,
+						loading: false,
+						error: null,
+						missingRates: false
+					};
 				} else {
 					worthOverride = {
 						loader,
@@ -172,12 +206,19 @@
 							t('overview.notKnownWhy', {
 								what: t('overview.worthSubject'),
 								why: t('api.unreachable')
-							})
+							}),
+						missingRates: Boolean(sent.missing_rates)
 					};
 				}
 			},
 			onError(_chosen, message) {
-				worthOverride = { loader, ...currentWorth(), loading: false, error: message };
+				worthOverride = {
+					loader,
+					...currentWorth(),
+					loading: false,
+					error: message,
+					missingRates: false
+				};
 			},
 			onRedirect(target) {
 				location.assign(target);
@@ -212,14 +253,20 @@
 			subject: () =>
 				recapMode === 'ytd' ? t('monthSection.ytdSubject') : t('monthSection.monthSubject'),
 			onImmediate(_chosen, sent) {
-				monthOverride = { loader, month: sent, loading: false, error: null };
+				monthOverride = { loader, month: sent, loading: false, error: null, missingRates: false };
 			},
 			onLoading() {
-				monthOverride = { loader, month: currentMonth(), loading: true, error: null };
+				monthOverride = {
+					loader,
+					month: currentMonth(),
+					loading: true,
+					error: null,
+					missingRates: false
+				};
 			},
 			onSuccess(chosen, sent) {
 				if (sent.month) {
-					monthOverride = { loader, month: sent, loading: false, error: null };
+					monthOverride = { loader, month: sent, loading: false, error: null, missingRates: false };
 				} else {
 					monthOverride = {
 						loader,
@@ -233,12 +280,19 @@
 										? t('monthSection.ytdSubject')
 										: t('monthSection.monthSubject'),
 								why: t('api.unreachable')
-							})
+							}),
+						missingRates: Boolean(sent.missing_rates)
 					};
 				}
 			},
 			onError(_chosen, message) {
-				monthOverride = { loader, month: currentMonth(), loading: false, error: message };
+				monthOverride = {
+					loader,
+					month: currentMonth(),
+					loading: false,
+					error: message,
+					missingRates: false
+				};
 			},
 			onRedirect(target) {
 				location.assign(target);
@@ -310,9 +364,7 @@
 		const query = pick(here(), ['owner', 'currency']).toString();
 		return `${resolve('/cashflow')}${query ? `?${query}` : ''}`;
 	});
-	const pageErrors = $derived([
-		...new Set([...data.shown.errors, ...activeWorth.errors, ...activeMonth.errors])
-	]);
+	const pageErrors = $derived(overviewErrorAlerts(data.shown, activeWorth, activeMonth));
 
 	// In-place Holding SidePanel: clicking a holding in Largest holdings opens its details right
 	// on Overview without navigating away to Investments.
@@ -470,16 +522,32 @@
 		await invalidateAll();
 	}
 
+	const canFetchPrices = $derived(data.session.prices && !data.session.read_only);
 	let fetchingPrices = $state(false);
-	let priceFetchErrors = $state<string[]>([]);
+	let priceFeedback = $state<PriceFeedback | null>(null);
+	let priceFetchScope = 0;
+
+	const priceScopeKey = $derived(
+		`${owner ?? ''}|${page.url.searchParams.get('currency') ?? data.session.currency}`
+	);
+	$effect.pre(() => {
+		void priceScopeKey;
+		untrack(() => {
+			priceFetchScope += 1;
+			fetchingPrices = false;
+			priceFeedback = null;
+		});
+	});
 
 	async function handleFetchPrices() {
-		if (fetchingPrices || !data.session.prices || data.session.read_only) return;
+		if (fetchingPrices || !canFetchPrices) return;
+		const scope = ++priceFetchScope;
 		fetchingPrices = true;
-		priceFetchErrors = [];
+		priceFeedback = null;
 		try {
 			const result = await fetchLatestPrices(data.session.token);
-			priceFetchErrors = result.errors;
+			if (scope !== priceFetchScope) return;
+			priceFeedback = priceFetchFeedback(result);
 			if (result.ok) {
 				heldState = null;
 				pensionsState = null;
@@ -488,9 +556,19 @@
 				await invalidateAll();
 			}
 		} finally {
-			fetchingPrices = false;
+			if (scope === priceFetchScope) fetchingPrices = false;
 		}
 	}
+
+	const fetchPricesAction = $derived<NoticeAction | undefined>(
+		canFetchPrices
+			? {
+					label: t(fetchingPrices ? 'prices.fetching' : 'prices.fetchLatest'),
+					onclick: handleFetchPrices,
+					busy: fetchingPrices
+				}
+			: undefined
+	);
 </script>
 
 <svelte:head>
@@ -504,19 +582,20 @@
 	onePerson={single || owner !== null}
 	readOnly={data.session.read_only}
 	priceFreshness={data.session.price_freshness}
-	canFetchPrices={data.session.prices}
+	{canFetchPrices}
 	{fetchingPrices}
 	onfetchprices={handleFetchPrices}
 />
 
-{#each priceFetchErrors as error, idx (`${idx}:${error}`)}
-	<Notice tone="loss" icon={CircleAlert} role="alert" class="mb-4">
-		<span class="[overflow-wrap:anywhere]">{error}</span>
-	</Notice>
-{/each}
+{#if priceFeedback}
+	<PriceFeedbackNotice feedback={priceFeedback} class="mb-4" />
+{/if}
 
-{#each pageErrors as error (error)}
-	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>
+{#each pageErrors as item (item.message)}
+	{@const action = item.missingRates ? fetchPricesAction : undefined}
+	<Notice tone="caution" icon={CircleAlert} role="alert" {action} class="mb-4">
+		{item.message}
+	</Notice>
 {/each}
 
 {#if !figures || !figures.day || !series}
@@ -546,6 +625,7 @@
 			onby={(chosen) => show(here(), { by: chosen === 'asset' ? null : chosen }, { shallow: true })}
 			loading={worthLoading}
 			error={worthError}
+			errorAction={worthMissingRates ? fetchPricesAction : undefined}
 			{tableOpen}
 			ontableopen={(open: boolean) => void setTableOpen(open)}
 			{months}
@@ -582,6 +662,7 @@
 				salaryMetrics={data.session.ui.cashflow_salary_metrics}
 				loading={monthLoading}
 				error={monthError}
+				errorAction={monthMissingRates ? fetchPricesAction : undefined}
 			/>
 		{/if}
 	</div>

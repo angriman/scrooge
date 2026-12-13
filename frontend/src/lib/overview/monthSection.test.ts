@@ -347,4 +347,35 @@ describe('MonthSection.svelte rendering', () => {
 		expect(monthSectionSource).toContain('overscroll-contain');
 		expect(monthSectionSource).toContain('onOpenChange=');
 	});
+
+	it('renders lazy error alert with optional inline Fetch prices action', () => {
+		const withoutAction = render(MonthSection, {
+			props: { recap: makeRecap(), error: 'No exchange rate for JPY.' }
+		}).body;
+		expect(withoutAction).toContain('role="alert"');
+		expect(withoutAction).toContain('No exchange rate for JPY.');
+		expect(withoutAction).not.toContain('Fetch latest prices');
+
+		const withAction = render(MonthSection, {
+			props: {
+				recap: makeRecap(),
+				error: 'No exchange rate for JPY.',
+				errorAction: { label: 'Fetch latest prices', onclick: () => {}, busy: false }
+			}
+		}).body;
+		expect(withAction).toContain('role="alert"');
+		expect(withAction).toContain('No exchange rate for JPY.');
+		expect(withAction).toContain('Fetch latest prices');
+		expect(withAction).toContain('min-h-11');
+
+		const busyAction = render(MonthSection, {
+			props: {
+				recap: makeRecap(),
+				error: 'No exchange rate for JPY.',
+				errorAction: { label: 'Fetching prices…', onclick: () => {}, busy: true }
+			}
+		}).body;
+		expect(busyAction).toContain('Fetching prices…');
+		expect(busyAction).toContain('aria-busy="true"');
+	});
 });

@@ -1286,6 +1286,7 @@ export const it: Messages = {
 	'import.oneCommitted': '1 estratto confermato: i dati sono stati aggiornati.',
 	'import.manyCommitted': '{count} estratti confermati: i dati sono stati aggiornati.',
 	'import.nothingStagedToCommit': 'Nessun estratto in attesa da confermare.',
+	'import.seeOverview': 'Vedi Home',
 	'import.seeTransactions': 'Vedi i movimenti',
 	'import.noneStagedFor':
 		'Nessun estratto in attesa per {owner}. Gli estratti caricati appariranno qui per essere verificati e confermati.',

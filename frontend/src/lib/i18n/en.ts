@@ -1264,6 +1264,7 @@ export const en = {
 	'import.oneCommitted': '1 statement committed: every page counts it now.',
 	'import.manyCommitted': '{count} statements committed: every page counts them now.',
 	'import.nothingStagedToCommit': 'Nothing was staged to commit.',
+	'import.seeOverview': 'See Overview',
 	'import.seeTransactions': 'See the transactions',
 	'import.noneStagedFor':
 		'Nothing is staged for {owner}. Statements show here once imported, to check and commit.',

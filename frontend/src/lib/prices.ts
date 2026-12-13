@@ -3,7 +3,8 @@
 import { errorMessage, send } from '#lib/api.js';
 import { day } from '#lib/format/date.js';
 import { getLanguage, joinList, t, type Language } from '#lib/i18n/index.svelte.js';
-import type { PriceFreshness, PricesFetched } from '#lib/types.js';
+import type { Month, NetWorth, Overview, PriceFreshness, PricesFetched } from '#lib/types.js';
+import { pick, type Address } from '#lib/view.js';
 
 export interface FetchPricesResult {
 	ok: boolean;
@@ -15,6 +16,51 @@ export interface PriceFeedback {
 	tone: 'gain' | 'caution' | 'loss';
 	message: string;
 	details?: string[];
+}
+
+export interface OverviewErrorAlert {
+	message: string;
+	missingRates: boolean;
+}
+
+/** Build a route path carrying only the non-empty query parameters listed in `keys`. */
+export function scopedPath(
+	base: string,
+	url: Address,
+	keys: readonly string[] = ['owner', 'currency']
+): string {
+	const query = pick(url, keys).toString();
+	return query ? `${base}?${query}` : base;
+}
+
+/** Deduplicate Overview page errors while preserving which alerts are caused by missing rates. */
+export function overviewErrorAlerts(
+	shown: Pick<Overview, 'errors' | 'missing_rates'>,
+	worth: Pick<NetWorth, 'errors' | 'missing_rates'>,
+	month: Pick<Month, 'errors' | 'missing_rates'>
+): OverviewErrorAlert[] {
+	const knownRateErrors = new Set<string>();
+	if (shown.missing_rates) for (const message of shown.errors) knownRateErrors.add(message);
+	if (month.missing_rates) for (const message of month.errors) knownRateErrors.add(message);
+
+	const worthRateCovered =
+		Boolean(worth.missing_rates) && worth.errors.some((message) => knownRateErrors.has(message));
+
+	const alerts = new Map<string, boolean>();
+	const add = (message: string, missingRates: boolean) => {
+		alerts.set(message, (alerts.get(message) ?? false) || missingRates);
+	};
+
+	for (const message of shown.errors) add(message, Boolean(shown.missing_rates));
+	for (const message of worth.errors) {
+		add(
+			message,
+			Boolean(worth.missing_rates) && (!worthRateCovered || knownRateErrors.has(message))
+		);
+	}
+	for (const message of month.errors) add(message, Boolean(month.missing_rates));
+
+	return [...alerts.entries()].map(([message, missingRates]) => ({ message, missingRates }));
 }
 
 /** Trigger `POST /api/prices` with an optional list of comparison baselines to include. */
