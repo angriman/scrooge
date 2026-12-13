@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { isRedirect } from '@sveltejs/kit';
+import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import { load } from '../../routes/+page.js';
 import type { NetWorth, Session } from '#lib/types.js';
+import NetWorthCard from './NetWorthCard.svelte';
 import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
 import { filterMonthEnds, monthEndsCsv } from './monthEnds.js';
@@ -45,7 +47,8 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('suffix={rangePhrase(range, series.first)}');
 		expect(source).toContain('asideText={whenText}');
 		expect(source).not.toContain('asideTitle=');
-		expect(source).toContain('{#snippet deltaExtra()}');
+		expect(source).toContain('{#snippet asideExtra()}');
+		expect(source).toContain('<PriceFreshnessControl');
 		expect(source).toContain('motion-reduce:transition-none');
 		expect(heroHeaderSource).toContain(mobileGrid);
 		expect(heroHeaderSource).toContain(desktopGrid);
@@ -87,14 +90,66 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).toContain('<MonthEnds');
 	});
 
-	it('clarifies the hero valuation date vs monthly-statement floor with an accessible popover and hover override', () => {
+	it('clarifies the hero valuation date vs monthly-statement floor with PriceFreshnessControl beside As of', () => {
 		expect(source).toContain("t('overview.onDay', { date: day(hovered.day) })");
 		expect(source).toContain("t('overview.asOf', { date: day(lastDay) })");
 		expect(source).toContain("t('overview.statementsUpTo', { date: day(through) })");
-		expect(source).toContain("t('overview.asOfInfoAria')");
 		expect(source).toContain("t('overview.asOfWithStatementsTitle'");
-		expect(source).toContain('<Popover.Root>');
+		expect(source).toContain('<PriceFreshnessControl');
 		expect(source).not.toContain('whenTitle');
+
+		const writable = render(NetWorthCard, {
+			props: {
+				series: sampleWorth().series!,
+				colors: new Map([
+					['Cash', 'var(--asset-cash)'],
+					['ETFs', 'var(--asset-etfs)']
+				]),
+				title: 'Household net worth',
+				currency: 'CHF',
+				through: '2026-08-28',
+				range: '1y',
+				onrange: () => {},
+				breakdowns: [{ value: 'asset', label: 'Asset' }],
+				by: 'asset',
+				onby: () => {},
+				tableOpen: false,
+				ontableopen: () => {},
+				months: null,
+				canFetchPrices: true,
+				refreshingPrices: true,
+				priceSettingsHref: '/app/settings/system'
+			}
+		}).body;
+		expect(writable).toContain('aria-label="Market price freshness"');
+		expect(writable).toContain('aria-label="Refreshing market prices…"');
+		expect(writable).toContain('aria-busy="true"');
+		expect(writable).toContain('animate-spin motion-reduce:animate-none');
+
+		const readOnly = render(NetWorthCard, {
+			props: {
+				series: sampleWorth().series!,
+				colors: new Map([
+					['Cash', 'var(--asset-cash)'],
+					['ETFs', 'var(--asset-etfs)']
+				]),
+				title: 'Household net worth',
+				currency: 'CHF',
+				through: null,
+				range: '1y',
+				onrange: () => {},
+				breakdowns: [{ value: 'asset', label: 'Asset' }],
+				by: 'asset',
+				onby: () => {},
+				tableOpen: false,
+				ontableopen: () => {},
+				months: null,
+				canFetchPrices: false
+			}
+		}).body;
+		expect(readOnly).toContain('aria-label="Market price freshness"');
+		expect(readOnly).not.toContain('aria-label="Refresh market prices"');
+		expect(readOnly).not.toContain('aria-label="Refreshing market prices…"');
 	});
 
 	it('uses ColumnHint popovers, overscroll-contain, and content-visibility on MonthEnds and Holdings', () => {

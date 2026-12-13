@@ -320,19 +320,24 @@ describe('Settings UX architecture invariants', () => {
 		expect(routePage).toContain("invalidate('api:settings:system')");
 		expect(routePage).toContain('invalidateAll()');
 		expect(routePage).toContain('fetchLatestPrices');
+		expect(routePage).toContain('updateMarketDataSettings');
 		expect(routePage).toContain('/api/settings/system/backup');
 
 		const systemView = read('lib/settings/SystemSettings.svelte');
 		expect(systemView).toContain('SettingsList');
 		expect(systemView).toContain('SettingsRow');
+		expect(systemView).toContain('Segmented');
 		expect(systemView).toContain('Button');
 		expect(systemView).toContain('Notice');
 		expect(systemView).toContain('EmptyState');
 		expect(systemView).toContain('aria-busy={rechecking || undefined}');
-		expect(systemView).toContain('aria-busy={fetchingPrices || undefined}');
+		expect(systemView).toContain('aria-busy={pricesBusy || undefined}');
+		expect(systemView).toContain('aria-busy={savingMarketData || undefined}');
 		expect(systemView).toContain('aria-busy={backingUp || undefined}');
 		expect(systemView).not.toMatch(/disabled=\{[^}]*rechecking/);
 		expect(systemView).not.toMatch(/disabled=\{[^}]*fetchingPrices/);
+		expect(systemView).not.toMatch(/disabled=\{[^}]*pricesBusy/);
+		expect(systemView).not.toMatch(/disabled=\{[^}]*savingMarketData/);
 		expect(systemView).not.toMatch(/disabled=\{[^}]*backingUp/);
 		expect(systemView).toContain('aria-expanded={expanded}');
 		expect(systemView).toContain('focus-visible:ring-2 focus-visible:ring-focus');

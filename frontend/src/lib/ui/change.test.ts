@@ -137,6 +137,28 @@ describe('HeroHeader.svelte rendering', () => {
 		expect(section).toContain('text-figure');
 		expect(section).not.toContain('sm:h-[7.75rem]');
 		expect(section).toContain('–');
+
+		const asideExtra = createRawSnippet(() => ({
+			render: () => '<button type="button" aria-label="Refresh market prices">R</button>'
+		}));
+		const withAsideExtra = render(HeroHeader, {
+			props: {
+				id: 'net-worth',
+				headingTag: 'h2',
+				title: 'Net worth',
+				value: '1000.00',
+				currency: 'CHF',
+				amount: '10.00',
+				percent: '1.0',
+				asideText: 'As of 2 Dec 2026',
+				asideExtra,
+				fixedHeight: true
+			}
+		}).body;
+		expect(withAsideExtra).toContain('[grid-area:when]');
+		expect(withAsideExtra).toContain('sm:flex-nowrap sm:justify-end');
+		expect(withAsideExtra).toContain('As of 2 Dec 2026');
+		expect(withAsideExtra).toContain('aria-label="Refresh market prices"');
 	});
 
 	it('renders responsive top controls bar and deltaExtra when controls snippet is passed', () => {

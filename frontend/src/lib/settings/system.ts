@@ -1,8 +1,15 @@
 // Pure helpers for Settings -> System (health checks and verified SQLite backups).
 
-import { day } from '#lib/format/date.js';
+import { day, formatRelativeAge, formatTimestamp } from '#lib/format/date.js';
 import { getLanguage, t, type Language, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { SettingsSystem, SystemBackup, SystemBackupResult, SystemCheck } from '#lib/types.js';
+import { addedPricesCount, pricesFetchedSummary } from '#lib/prices.js';
+import type {
+	PricesStatus,
+	SettingsSystem,
+	SystemBackup,
+	SystemBackupResult,
+	SystemCheck
+} from '#lib/types.js';
 
 export type SystemCheckStatus = 'ok' | 'warning' | 'error';
 
@@ -18,6 +25,13 @@ export interface MarketDataSummary {
 	badge: string;
 	primary: string;
 	secondary: string;
+}
+
+export interface MarketDataRefreshDetails {
+	lastChecked: string;
+	lastCheckedTitle?: string;
+	lastUpdated: string | null;
+	lastError: string | null;
 }
 
 const ERROR_CHECKS: ReadonlySet<string> = new Set(['database', 'schema', 'integrity', 'rules']);
@@ -181,5 +195,57 @@ export function marketDataSummary(
 		badge: t('settings.systemStatusOk'),
 		primary,
 		secondary: latest ? t('settings.systemPricesUpToDate') : t('settings.systemPricesNoneNeeded')
+	};
+}
+
+/** Format persisted market-data refresh timestamps and last background error for Settings -> System. */
+export function marketDataRefreshDetails(
+	marketData: Pick<
+		PricesStatus,
+		'last_checked_at' | 'last_succeeded_at' | 'last_error' | 'last_updated'
+	>,
+	options: { language?: Language; now?: Date | number; timeZone?: string } = {}
+): MarketDataRefreshDetails {
+	const language = options.language ?? getLanguage();
+	const lastChecked = marketData.last_checked_at
+		? t('settings.systemPricesLastChecked', {
+				time: formatRelativeAge(marketData.last_checked_at, {
+					language,
+					now: options.now,
+					timeZone: options.timeZone
+				})
+			})
+		: t('settings.systemPricesNotCheckedYet');
+	const lastCheckedTitle = marketData.last_checked_at
+		? formatTimestamp(marketData.last_checked_at, { language, timeZone: options.timeZone })
+		: undefined;
+
+	const added = addedPricesCount(marketData.last_updated);
+	let lastUpdated: string | null = null;
+	if (
+		marketData.last_succeeded_at &&
+		(marketData.last_succeeded_at !== marketData.last_checked_at || added > 0)
+	) {
+		const time = formatTimestamp(marketData.last_succeeded_at, {
+			language,
+			timeZone: options.timeZone
+		});
+		if (added > 0) {
+			const summary = pricesFetchedSummary({
+				...marketData.last_updated,
+				errors: []
+			}).replace(/\.$/, '');
+			lastUpdated = t('settings.systemPricesLastUpdatedWithCounts', { time, summary });
+		} else {
+			lastUpdated = t('settings.systemPricesLastUpdated', { time });
+		}
+	}
+
+	const trimmedError = marketData.last_error?.trim() || null;
+	return {
+		lastChecked,
+		lastCheckedTitle,
+		lastUpdated,
+		lastError: trimmedError
 	};
 }

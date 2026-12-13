@@ -2037,7 +2037,7 @@ export const it: Messages = {
 	'settings.systemPricesTitle': 'Dati di mercato',
 	'settings.systemPricesNote':
 		'Chiusure giornaliere, frazionamenti, dividendi e tassi di cambio fino a ieri.',
-	'settings.systemPricesLatestDate': 'Ultimo dato salvato: {date}',
+	'settings.systemPricesLatestDate': 'Prezzi fino al {date}',
 	'settings.systemPricesNoneStored': 'Nessun prezzo salvato',
 	'settings.systemPricesUpToDate': 'Tutti i titoli detenuti e le valute sono aggiornati.',
 	'settings.systemPricesNoneNeeded': 'Nessun titolo o valuta richiede ancora prezzi.',
@@ -2050,6 +2050,26 @@ export const it: Messages = {
 		'In modalità sola lettura non è possibile aggiornare i prezzi.',
 	'settings.systemPricesUnavailableHint':
 		'Lo scaricamento automatico dei prezzi non è attivo su questo server.',
+	'settings.systemPricesLastChecked': 'Ultimo controllo {time}',
+	'settings.systemPricesNotCheckedYet': 'Non ancora controllato',
+	'settings.systemPricesLastUpdated': 'Ultimo aggiornamento {time}',
+	'settings.systemPricesLastUpdatedWithCounts': 'Ultimo aggiornamento {time} · {summary}',
+	'settings.systemPricesLastErrorLabel': 'Ultimo aggiornamento automatico non riuscito',
+	'settings.systemPricesAutoRefreshLabel': 'Aggiorna prezzi e cambi in automatico',
+	'settings.systemPricesAutoRefreshHint':
+		'Controlla in background nuove chiusure di mercato e tassi di cambio.',
+	'settings.systemPricesIntervalLabel': 'Frequenza controllo',
+	'settings.systemPricesIntervalHint': 'Ogni quanto verificare nuovi dati di mercato.',
+	'settings.systemPricesInterval6h': 'Ogni 6 ore',
+	'settings.systemPricesInterval12h': 'Ogni 12 ore',
+	'settings.systemPricesInterval24h': 'Ogni giorno',
+	'settings.systemPricesAutoLogosLabel': 'Scarica loghi titoli all’importazione',
+	'settings.systemPricesAutoLogosHint':
+		'Cerca i loghi mancanti in background dopo la conferma degli estratti.',
+	'settings.systemPricesNoConfigHint':
+		'Nessun file di configurazione collegato: le impostazioni dei dati di mercato non possono essere salvate qui.',
+	'settings.systemPricesSettingsReadOnlyHint':
+		'In modalità sola lettura non è possibile modificare le impostazioni dei dati di mercato.',
 
 	'prices.fetchLatest': 'Aggiorna prezzi',
 	'prices.fetching': 'Aggiornamento…',
@@ -2074,6 +2094,20 @@ export const it: Messages = {
 		'I prezzi di mercato arrivano al {date}, con 1 prezzo o tasso non aggiornato.',
 	'prices.staleMixedMany':
 		'I prezzi di mercato arrivano al {date}, con {count} prezzi o tassi non aggiornati.',
+	'prices.refreshNowAria': 'Aggiorna prezzi di mercato',
+	'prices.refreshingAria': 'Aggiornamento prezzi di mercato…',
+	'prices.freshnessInfoAria': 'Aggiornamento prezzi di mercato',
+	'prices.pricesThrough': 'Prezzi fino al {date}',
+	'prices.noPricesStored': 'Nessun prezzo di mercato salvato',
+	'prices.lastChecked': 'Ultimo controllo {time}',
+	'prices.notCheckedYet': 'Non ancora controllato',
+	'prices.autoUpdates6h': 'Aggiornamento automatico ogni 6 ore',
+	'prices.autoUpdates12h': 'Aggiornamento automatico ogni 12 ore',
+	'prices.autoUpdates24h': 'Aggiornamento automatico ogni giorno',
+	'prices.manualUpdatesOnly': 'Solo aggiornamenti manuali',
+	'prices.configureInSettings': 'Modifica in Impostazioni',
+	'prices.updatedToast': 'Prezzi aggiornati',
+	'prices.dismissUpdatedAria': 'Chiudi avviso aggiornamento prezzi',
 
 	'typed.title': 'Registra saldo o posizione',
 	'typed.button': 'Registra saldo',

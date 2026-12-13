@@ -1,17 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { PriceFreshness } from '#lib/types.js';
+import type { PriceFreshness, PricesStatus, Session } from '#lib/types.js';
 import {
+	addedPricesCount,
+	checkPrices,
+	createPriceSync,
+	didBackgroundRefreshAddData,
 	fetchLatestPrices,
+	fetchPricesStatus,
 	overviewErrorAlerts,
 	priceFetchFeedback,
+	pricesAutoRefreshLabel,
 	pricesFetchedSummary,
 	scopedPath,
-	stalePricesNoticeText
+	SESSION_NUDGE_STORAGE_KEY,
+	stalePricesNoticeText,
+	updateMarketDataSettings
 } from './prices.js';
 
 afterEach(() => {
 	setLanguage('en');
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -304,5 +313,467 @@ describe('prices helpers', () => {
 				{ errors: [], missing_rates: false }
 			)
 		).toEqual([{ message: 'No exchange rate for USD.', missingRates: true }]);
+	});
+
+	it('fetches status, nudges check endpoint, updates market-data settings, and formats auto-refresh labels', async () => {
+		const statusPayload: PricesStatus = {
+			refreshing: false,
+			auto_refresh: true,
+			refresh_interval: '6h',
+			auto_logos: true,
+			editable: true,
+			can_fetch: true,
+			latest_day: '2026-10-11',
+			stale: false,
+			last_checked_at: '2026-10-12T09:00:00Z',
+			last_succeeded_at: '2026-10-12T09:00:00Z',
+			last_error: null,
+			last_updated: { closes: 4, rates: 1, splits: 0, dividends: 0 }
+		};
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ ...statusPayload, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({ ...statusPayload, started: true, refreshing: true, errors: [] }),
+					{
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					}
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({ market_data: { ...statusPayload, auto_refresh: false }, errors: [] }),
+					{
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					}
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ errors: ['No scrooge.yaml config file is configured.'] }), {
+					status: 409,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+
+		const polled = await fetchPricesStatus();
+		expect(fetchSpy).toHaveBeenNthCalledWith(1, '/api/prices/status', { cache: 'no-store' });
+		expect(polled.ok).toBe(true);
+		expect(polled.sent?.latest_day).toBe('2026-10-11');
+
+		const nudged = await checkPrices('tok-check');
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			2,
+			'/api/prices/check',
+			expect.objectContaining({
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-token': 'tok-check' },
+				body: '{}'
+			})
+		);
+		expect(nudged.ok).toBe(true);
+		expect(nudged.sent?.started).toBe(true);
+
+		const saved = await updateMarketDataSettings({ auto_refresh: false }, 'tok-save');
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			3,
+			'/api/settings/system/market-data',
+			expect.objectContaining({
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-token': 'tok-save' },
+				body: JSON.stringify({ auto_refresh: false })
+			})
+		);
+		expect(saved.ok).toBe(true);
+		expect(saved.sent?.market_data.auto_refresh).toBe(false);
+
+		const refused = await updateMarketDataSettings({ refresh_interval: '12h' }, 'tok-save');
+		expect(refused).toEqual({
+			ok: false,
+			sent: null,
+			errors: ['No scrooge.yaml config file is configured.']
+		});
+
+		setLanguage('en');
+		expect(pricesAutoRefreshLabel({ auto_refresh: true, refresh_interval: '6h' })).toBe(
+			'Auto-updates every 6h'
+		);
+		expect(pricesAutoRefreshLabel({ auto_refresh: true, refresh_interval: '12h' })).toBe(
+			'Auto-updates every 12h'
+		);
+		expect(pricesAutoRefreshLabel({ auto_refresh: true, refresh_interval: '24h' })).toBe(
+			'Auto-updates daily'
+		);
+		expect(pricesAutoRefreshLabel({ auto_refresh: false, refresh_interval: '6h' })).toBe(
+			'Manual updates only'
+		);
+
+		setLanguage('it');
+		expect(pricesAutoRefreshLabel({ auto_refresh: true, refresh_interval: '6h' })).toBe(
+			'Aggiornamento automatico ogni 6 ore'
+		);
+		expect(pricesAutoRefreshLabel({ auto_refresh: false, refresh_interval: '24h' })).toBe(
+			'Solo aggiornamenti manuali'
+		);
+	});
+
+	it('detects newly added background data across full success, partial success, no-op, and first-ever run', () => {
+		const counts = { closes: 3, rates: 1, splits: 0, dividends: 0 };
+		const zero = { closes: 0, rates: 0, splits: 0, dividends: 0 };
+
+		expect(addedPricesCount(counts)).toBe(4);
+		expect(addedPricesCount(null)).toBe(0);
+
+		// Full success advancing last_succeeded_at
+		expect(
+			didBackgroundRefreshAddData(
+				{ last_succeeded_at: '2026-10-11T09:00:00Z', last_checked_at: '2026-10-11T09:00:00Z' },
+				{
+					last_succeeded_at: '2026-10-12T09:00:00Z',
+					last_checked_at: '2026-10-12T09:00:00Z',
+					last_updated: counts
+				}
+			)
+		).toBe(true);
+
+		// Partial success: new closes stored alongside a ticker error (last_checked_at advanced, last_succeeded_at unchanged)
+		expect(
+			didBackgroundRefreshAddData(
+				{ last_succeeded_at: '2026-10-11T09:00:00Z', last_checked_at: '2026-10-11T09:00:00Z' },
+				{
+					last_succeeded_at: '2026-10-11T09:00:00Z',
+					last_checked_at: '2026-10-12T09:00:00Z',
+					last_updated: counts
+				}
+			)
+		).toBe(true);
+
+		// First-ever refresh (null -> timestamp)
+		expect(
+			didBackgroundRefreshAddData(
+				{ last_succeeded_at: null, last_checked_at: null },
+				{
+					last_succeeded_at: '2026-10-12T09:00:00Z',
+					last_checked_at: '2026-10-12T09:00:00Z',
+					last_updated: counts
+				}
+			)
+		).toBe(true);
+
+		// No-op: timestamps advanced but 0 rows added
+		expect(
+			didBackgroundRefreshAddData(
+				{ last_succeeded_at: '2026-10-11T09:00:00Z', last_checked_at: '2026-10-11T09:00:00Z' },
+				{
+					last_succeeded_at: '2026-10-12T09:00:00Z',
+					last_checked_at: '2026-10-12T09:00:00Z',
+					last_updated: zero
+				}
+			)
+		).toBe(false);
+
+		// Unchanged timestamps
+		expect(
+			didBackgroundRefreshAddData(
+				{ last_succeeded_at: '2026-10-12T09:00:00Z', last_checked_at: '2026-10-12T09:00:00Z' },
+				{
+					last_succeeded_at: '2026-10-12T09:00:00Z',
+					last_checked_at: '2026-10-12T09:00:00Z',
+					last_updated: counts
+				}
+			)
+		).toBe(false);
+	});
+});
+
+function makeSession(overrides: Partial<Session> = {}): Session {
+	return {
+		people: [],
+		has_data: true,
+		currencies: ['CHF', 'USD'],
+		currency: 'CHF',
+		table_currencies: ['CHF', 'USD'],
+		default_owner: null,
+		languages: ['en', 'it'],
+		language: 'en',
+		read_only: false,
+		signing: false,
+		rules: true,
+		prices: true,
+		price_freshness: {
+			latest_price_date: '2026-10-10',
+			stale: true,
+			missing_count: 1,
+			problems: ['ACME: stale'],
+			can_fetch: true
+		},
+		prices_status: {
+			refreshing: false,
+			auto_refresh: true,
+			refresh_interval: '24h',
+			auto_logos: true,
+			last_checked_at: '2026-10-10T09:00:00Z',
+			last_succeeded_at: '2026-10-10T09:00:00Z',
+			last_error: null
+		},
+		typing: [],
+		token: 'tok-sync',
+		build: { version: '0.1.0', sha: 'abc', date: '2026-10-12' },
+		ui: {
+			currency_display: 'symbol',
+			top_bar_selectors: false,
+			cashflow_salary_metrics: true,
+			securities_show_options: true,
+			investments_compare: [],
+			asset_palette: 'classic',
+			asset_colors: {},
+			onboarding_completed: true,
+			editable: true
+		},
+		...overrides
+	};
+}
+
+function makeStatus(overrides: Partial<PricesStatus> = {}): PricesStatus {
+	return {
+		refreshing: false,
+		auto_refresh: true,
+		refresh_interval: '24h',
+		auto_logos: true,
+		editable: true,
+		can_fetch: true,
+		latest_day: '2026-10-11',
+		stale: false,
+		last_checked_at: '2026-10-12T09:00:00Z',
+		last_succeeded_at: '2026-10-12T09:00:00Z',
+		last_error: null,
+		last_updated: { closes: 4, rates: 1, splits: 0, dividends: 0 },
+		...overrides
+	};
+}
+
+describe('createPriceSync background lifecycle', () => {
+	it('skips check nudges and polling when read_only, !prices, !auto_refresh, or !has_data', async () => {
+		const checkMock = vi.fn();
+		const fetchStatusMock = vi.fn();
+
+		for (const session of [
+			makeSession({ read_only: true }),
+			makeSession({ prices: false }),
+			makeSession({ has_data: false }),
+			makeSession({
+				prices_status: { ...makeSession().prices_status!, auto_refresh: false }
+			})
+		]) {
+			const sync = createPriceSync({
+				checkPrices: checkMock,
+				fetchStatus: fetchStatusMock,
+				storage: null,
+				isVisible: () => true
+			});
+			sync.syncFromSession(session);
+			await Promise.resolve();
+			sync.dispose();
+		}
+
+		expect(checkMock).not.toHaveBeenCalled();
+		expect(fetchStatusMock).not.toHaveBeenCalled();
+	});
+
+	it('nudges once on mount, polls while refreshing, clears caches, invalidates, and auto-clears notice', async () => {
+		vi.useFakeTimers();
+		let nowMs = 1_000_000;
+		const storeMap = new Map<string, string>();
+		const storage = {
+			getItem: (key: string) => storeMap.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				storeMap.set(key, value);
+			}
+		};
+		const clearCache = vi.fn();
+		const invalidateAll = vi.fn(async () => {});
+		const onBgData = vi.fn();
+
+		const checkMock = vi.fn().mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			sent: {
+				...makeStatus({
+					refreshing: true,
+					latest_day: '2026-10-10',
+					last_checked_at: '2026-10-10T09:00:00Z',
+					last_succeeded_at: '2026-10-10T09:00:00Z',
+					last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 }
+				}),
+				started: true,
+				errors: []
+			},
+			errors: []
+		});
+		const fetchStatusMock = vi
+			.fn()
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				sent: {
+					...makeStatus({
+						refreshing: true,
+						latest_day: '2026-10-10',
+						last_checked_at: '2026-10-10T09:00:00Z',
+						last_succeeded_at: '2026-10-10T09:00:00Z',
+						last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 }
+					}),
+					errors: []
+				},
+				errors: []
+			})
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				sent: { ...makeStatus({ refreshing: false }), errors: [] },
+				errors: []
+			});
+
+		const sync = createPriceSync({
+			checkPrices: checkMock,
+			fetchStatus: fetchStatusMock,
+			clearCache,
+			invalidateAll,
+			now: () => nowMs,
+			storage,
+			isVisible: () => true
+		});
+		sync.onBackgroundData(onBgData);
+
+		sync.syncFromSession(makeSession());
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).toHaveBeenCalledTimes(1);
+		expect(storeMap.get(SESSION_NUDGE_STORAGE_KEY)).toBe(String(nowMs));
+		expect(sync.getSnapshot().refreshing).toBe(true);
+
+		// Subsequent syncFromSession in the same session does not re-nudge.
+		sync.syncFromSession(makeSession());
+		expect(checkMock).toHaveBeenCalledTimes(1);
+
+		// First poll after 2s: still refreshing.
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(fetchStatusMock).toHaveBeenCalledTimes(1);
+		expect(sync.getSnapshot().refreshing).toBe(true);
+		expect(invalidateAll).not.toHaveBeenCalled();
+
+		// Second poll after another 2s: finished with 5 new rows.
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(fetchStatusMock).toHaveBeenCalledTimes(2);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+		expect(sync.getSnapshot().latestDay).toBe('2026-10-11');
+		expect(clearCache).toHaveBeenCalledTimes(1);
+		expect(onBgData).toHaveBeenCalledTimes(1);
+		expect(invalidateAll).toHaveBeenCalledTimes(1);
+		expect(sync.getSnapshot().updatedNotice).toBe(true);
+
+		// No further polls once finished.
+		await vi.advanceTimersByTimeAsync(4_000);
+		expect(fetchStatusMock).toHaveBeenCalledTimes(2);
+
+		// Notice auto-clears at 5s.
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(sync.getSnapshot().updatedNotice).toBe(false);
+
+		// Visibility return before 15m gap does not nudge; after >= 15m gap nudges again.
+		nowMs += 5 * 60_000;
+		sync.handleVisibilityChange(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).toHaveBeenCalledTimes(1);
+
+		checkMock.mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			sent: { ...makeStatus({ refreshing: false }), started: false, errors: [] },
+			errors: []
+		});
+		nowMs += 15 * 60_000;
+		sync.handleVisibilityChange(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).toHaveBeenCalledTimes(2);
+
+		sync.dispose();
+	});
+
+	it('does not invalidate on 0-row completion, pauses polling when hidden, stops after poll errors, and cleans up on dispose', async () => {
+		vi.useFakeTimers();
+		let visible = true;
+		const invalidateAll = vi.fn();
+		const fetchStatusMock = vi.fn().mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			sent: {
+				...makeStatus({
+					refreshing: false,
+					last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 },
+					last_error: 'Rate limit exceeded'
+				}),
+				errors: []
+			},
+			errors: []
+		});
+
+		const sync = createPriceSync({
+			checkPrices: vi.fn(),
+			fetchStatus: fetchStatusMock,
+			invalidateAll,
+			storage: null,
+			isVisible: () => visible
+		});
+
+		// Session reports refreshing already in progress (e.g., startup or post-commit refresh).
+		sync.syncFromSession(
+			makeSession({
+				prices_status: { ...makeSession().prices_status!, refreshing: true }
+			})
+		);
+		expect(sync.getSnapshot().refreshing).toBe(true);
+
+		// Tab hidden pauses polling until visible again.
+		visible = false;
+		sync.handleVisibilityChange(false);
+		await vi.advanceTimersByTimeAsync(6_000);
+		expect(fetchStatusMock).not.toHaveBeenCalled();
+
+		visible = true;
+		sync.handleVisibilityChange(true);
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(fetchStatusMock).toHaveBeenCalledTimes(1);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+		expect(sync.getSnapshot().status?.last_error).toBe('Rate limit exceeded');
+		expect(invalidateAll).not.toHaveBeenCalled();
+		expect(sync.getSnapshot().updatedNotice).toBe(false);
+
+		// Consecutive poll errors stop polling cleanly.
+		fetchStatusMock.mockResolvedValue({ ok: false, status: 500, sent: null, errors: ['Error'] });
+		sync.syncFromStatus(makeStatus({ refreshing: true }));
+		expect(sync.getSnapshot().refreshing).toBe(true);
+		await vi.advanceTimersByTimeAsync(12_000);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+		const callsAfterStop = fetchStatusMock.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(6_000);
+		expect(fetchStatusMock.mock.calls.length).toBe(callsAfterStop);
+
+		// Manual refresh sets refreshing and suppresses background polling, and dispose cancels timers.
+		sync.markManualRefresh(true);
+		expect(sync.getSnapshot().refreshing).toBe(true);
+		sync.markManualRefresh(false);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+
+		sync.syncFromStatus(makeStatus({ refreshing: false }), { checkAfterMs: 350 });
+		sync.dispose();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(fetchStatusMock.mock.calls.length).toBe(callsAfterStop);
 	});
 });

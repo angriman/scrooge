@@ -722,6 +722,24 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(normal).toContain('+25.0%');
 		expect(normal).toContain('Time-weighted return, this year');
 		expect(normal).toContain('About time-weighted return and benchmarks');
+		expect(normal).toContain('aria-label="Market price freshness"');
+		expect(normal).not.toContain('aria-label="Refresh market prices"');
+
+		// Writable mode renders hero RefreshCw icon beside As of, spinning cleanly when refreshingPrices is true.
+		const writableRefreshing = render(PerformanceHero, {
+			props: {
+				...commonProps,
+				report: baseReport,
+				canFetchPrices: true,
+				refreshingPrices: true,
+				priceSettingsHref: '/app/settings/system'
+			}
+		}).body;
+		expect(writableRefreshing).toContain('aria-label="Market price freshness"');
+		expect(writableRefreshing).toContain('aria-label="Refreshing market prices…"');
+		expect(writableRefreshing).toContain('aria-busy="true"');
+		expect(writableRefreshing).toContain('animate-spin motion-reduce:animate-none');
+		expect(writableRefreshing.match(/aria-live="polite"/g)).toHaveLength(1);
 		// Single aria-live="polite" region across all three chart modes (no HeroHeader live conflict).
 		expect(normal.match(/aria-live="polite"/g)).toHaveLength(1);
 		const absolute = render(PerformanceHero, {

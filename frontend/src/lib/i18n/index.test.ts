@@ -977,24 +977,46 @@ describe('i18n', () => {
 		const priceKeys = Object.keys(en).filter(
 			(key) => key.startsWith('prices.') || key.startsWith('settings.systemPrices')
 		) as (keyof typeof en)[];
-		expect(priceKeys.length).toBeGreaterThan(10);
+		expect(priceKeys.length).toBeGreaterThan(25);
 		for (const key of priceKeys) {
 			expect(en[key], key).not.toContain('scrooge prices');
 			expect(it[key], key).not.toContain('scrooge prices');
+			expect(en[key], key).not.toContain("'");
+			expect(it[key], key).not.toContain("'");
 		}
 
 		setLanguage('en');
 		expect(t('settings.systemPricesTitle')).toBe('Market data');
+		expect(t('settings.systemPricesLatestDate', { date: '11 Oct 2026' })).toBe(
+			'Prices through 11 Oct 2026'
+		);
+		expect(t('settings.systemPricesAutoRefreshLabel')).toBe('Auto-update daily prices & FX');
+		expect(t('settings.systemPricesInterval6h')).toBe('Every 6h');
+		expect(t('settings.systemPricesInterval12h')).toBe('Every 12h');
+		expect(t('settings.systemPricesInterval24h')).toBe('Daily');
+		expect(t('settings.systemPricesAutoLogosLabel')).toBe('Auto-fetch instrument logos on import');
 		expect(t('prices.fetchLatest')).toBe('Fetch latest prices');
 		expect(t('prices.fetching')).toBe('Fetching prices…');
 		expect(t('prices.alreadyUpToDate')).toBe('Already up to date.');
+		expect(t('prices.updatedToast')).toBe('Prices updated');
 		expect(t('settings.systemPricesReadOnlyHint')).toContain('can’t');
 
 		setLanguage('it');
 		expect(t('settings.systemPricesTitle')).toBe('Dati di mercato');
+		expect(t('settings.systemPricesLatestDate', { date: '11 Ott 2026' })).toBe(
+			'Prezzi fino al 11 Ott 2026'
+		);
+		expect(t('settings.systemPricesAutoRefreshLabel')).toBe(
+			'Aggiorna prezzi e cambi in automatico'
+		);
+		expect(t('settings.systemPricesInterval6h')).toBe('Ogni 6 ore');
+		expect(t('settings.systemPricesInterval12h')).toBe('Ogni 12 ore');
+		expect(t('settings.systemPricesInterval24h')).toBe('Ogni giorno');
+		expect(t('settings.systemPricesAutoLogosLabel')).toBe('Scarica loghi titoli all’importazione');
 		expect(t('prices.fetchLatest')).toBe('Aggiorna prezzi');
 		expect(t('prices.fetching')).toBe('Aggiornamento…');
 		expect(t('prices.alreadyUpToDate')).toBe('Già aggiornati.');
+		expect(t('prices.updatedToast')).toBe('Prezzi aggiornati');
 		expect(t('settings.systemPricesReadOnlyHint')).toContain('sola lettura');
 
 		setLanguage('en');

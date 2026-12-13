@@ -53,7 +53,13 @@
 		isCustomRangeActive,
 		splitOfferedRanges
 	} from '#lib/period.js';
-	import { fetchLatestPrices, stalePricesNoticeText } from '#lib/prices.js';
+	import {
+		fetchLatestPrices,
+		priceFetchFeedback,
+		stalePricesNoticeText,
+		type PriceFeedback
+	} from '#lib/prices.js';
+	import { getPriceSync } from '#lib/priceSync.svelte.js';
 	import type {
 		HeldInstrument,
 		InvestmentPerformance,
@@ -64,10 +70,12 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
+	import PriceUpdatedCaption from '#lib/ui/PriceUpdatedCaption.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { detailOf, here, oneOf, setDetail, show } from '#lib/view.js';
+	import { detailOf, here, oneOf, pick, setDetail, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -501,12 +509,29 @@
 		);
 	}
 
+	const priceSync = getPriceSync();
+	const canFetchPrices = $derived(!data.session.read_only && data.session.prices);
 	let fetchingPrices = $state(false);
-	let priceFetchErrors = $state<string[]>([]);
+	let priceFeedback = $state<PriceFeedback | null>(null);
+	const pricesBusy = $derived(fetchingPrices || Boolean(priceSync?.refreshing));
+	const priceStatus = $derived(priceSync?.status ?? data.session.prices_status ?? null);
+	const latestPriceDate = $derived(
+		priceSync?.latestDay ?? data.session.price_freshness?.latest_price_date ?? null
+	);
+	const settingsSystemHref = $derived.by(() => {
+		const query = pick(here(), ['currency', 'range']).toString();
+		return `${resolve('/settings/system')}${query ? `?${query}` : ''}`;
+	});
 	const stalePrices = $derived(
 		!data.session.read_only && data.session.prices && data.session.price_freshness?.stale
 			? data.session.price_freshness
 			: null
+	);
+
+	$effect(() =>
+		priceSync?.onBackgroundData(() => {
+			data.portfolioPerfLoader?.clear();
+		})
 	);
 
 	async function reloadAfterPriceFetch() {
@@ -519,16 +544,18 @@
 	}
 
 	async function handleFetchPrices() {
-		if (fetchingPrices || !data.session.prices || data.session.read_only) return;
+		if (pricesBusy || !canFetchPrices) return;
 		fetchingPrices = true;
-		priceFetchErrors = [];
+		priceFeedback = null;
+		priceSync?.markManualRefresh(true);
 		try {
 			const result = await fetchLatestPrices(data.session.token);
-			priceFetchErrors = result.errors;
+			priceFeedback = priceFetchFeedback(result);
 			if (result.ok) {
 				await reloadAfterPriceFetch();
 			}
 		} finally {
+			priceSync?.markManualRefresh(false);
 			fetchingPrices = false;
 		}
 	}
@@ -587,9 +614,9 @@
 		icon={RefreshCw}
 		role="status"
 		action={{
-			label: t(fetchingPrices ? 'prices.fetching' : 'prices.fetchLatest'),
+			label: t(pricesBusy ? 'prices.fetching' : 'prices.fetchLatest'),
 			onclick: handleFetchPrices,
-			busy: fetchingPrices
+			busy: pricesBusy
 		}}
 		class="mb-4"
 	>
@@ -597,11 +624,11 @@
 	</Notice>
 {/if}
 
-{#each priceFetchErrors as error, idx (`${idx}:${error}`)}
-	<Notice tone="loss" icon={CircleAlert} role="alert" class="mb-4">
-		<span class="[overflow-wrap:anywhere]">{error}</span>
-	</Notice>
-{/each}
+{#if priceFeedback}
+	<PriceFeedbackNotice feedback={priceFeedback} class="mb-4" />
+{:else if priceSync?.updatedNotice}
+	<PriceUpdatedCaption ondismiss={() => priceSync.dismissUpdatedNotice()} class="mb-4" />
+{/if}
 
 {#each errors as error (error)}
 	<Notice tone="caution" icon={CircleAlert} role="alert" class="mb-4">{error}</Notice>
@@ -687,6 +714,12 @@
 			oncompare={handleCompare}
 			onfetched={reloadAfterPriceFetch}
 			loading={portfolioPerfLoading}
+			{latestPriceDate}
+			{priceStatus}
+			{canFetchPrices}
+			refreshingPrices={pricesBusy}
+			priceSettingsHref={settingsSystemHref}
+			onrefreshprices={handleFetchPrices}
 		/>
 	{:else if heroPlaceholder}
 		<PerformancePending kind="hero" />

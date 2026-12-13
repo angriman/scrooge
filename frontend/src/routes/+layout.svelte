@@ -30,12 +30,30 @@
 	import { formatBuildLabel } from '#lib/build.js';
 	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
 	import { asked, stepTo } from '#lib/moved.js';
+	import { createReactivePriceSync, setPriceSync } from '#lib/priceSync.svelte.js';
 	import { renamed } from '#lib/renamed.js';
 	import { initTheme } from '#lib/theme.svelte.js';
 
 	let { data, children }: LayoutProps = $props();
 
+	const priceSync = setPriceSync(createReactivePriceSync());
+
 	$effect(() => initTheme());
+
+	$effect(() => {
+		priceSync.syncFromSession(data.session);
+	});
+
+	$effect(() => {
+		const onVisibility = () => {
+			priceSync.handleVisibilityChange(document.visibilityState === 'visible');
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibility);
+			priceSync.dispose();
+		};
+	});
 
 	$effect(() => {
 		setLanguage(data.session.language);

@@ -2003,7 +2003,7 @@ export const en = {
 	'settings.systemPricesTitle': 'Market data',
 	'settings.systemPricesNote':
 		'Daily closes, splits, dividends, and exchange rates up to yesterday.',
-	'settings.systemPricesLatestDate': 'Latest stored: {date}',
+	'settings.systemPricesLatestDate': 'Prices through {date}',
 	'settings.systemPricesNoneStored': 'No prices stored yet',
 	'settings.systemPricesUpToDate': 'All held securities and currencies are up to date.',
 	'settings.systemPricesNoneNeeded': 'Nothing requires market prices yet.',
@@ -2013,6 +2013,26 @@ export const en = {
 	'settings.systemPricesSkippedDetail': 'Database check must pass before market data can be read.',
 	'settings.systemPricesReadOnlyHint': 'Prices can’t be fetched in read-only mode.',
 	'settings.systemPricesUnavailableHint': 'Automatic price fetching isn’t enabled on this server.',
+	'settings.systemPricesLastChecked': 'Last checked {time}',
+	'settings.systemPricesNotCheckedYet': 'Not checked yet',
+	'settings.systemPricesLastUpdated': 'Last updated {time}',
+	'settings.systemPricesLastUpdatedWithCounts': 'Last updated {time} · {summary}',
+	'settings.systemPricesLastErrorLabel': 'Last background refresh failed',
+	'settings.systemPricesAutoRefreshLabel': 'Auto-update daily prices & FX',
+	'settings.systemPricesAutoRefreshHint':
+		'Checks for new market closes and exchange rates in the background.',
+	'settings.systemPricesIntervalLabel': 'Check interval',
+	'settings.systemPricesIntervalHint': 'How often Scrooge checks for updated market data.',
+	'settings.systemPricesInterval6h': 'Every 6h',
+	'settings.systemPricesInterval12h': 'Every 12h',
+	'settings.systemPricesInterval24h': 'Daily',
+	'settings.systemPricesAutoLogosLabel': 'Auto-fetch instrument logos on import',
+	'settings.systemPricesAutoLogosHint':
+		'Looks up missing logos in the background after committing statements.',
+	'settings.systemPricesNoConfigHint':
+		'No config file is attached, so market-data settings can’t be saved here.',
+	'settings.systemPricesSettingsReadOnlyHint':
+		'Market-data settings can’t be changed in read-only mode.',
 
 	'prices.fetchLatest': 'Fetch latest prices',
 	'prices.fetching': 'Fetching prices…',
@@ -2036,6 +2056,20 @@ export const en = {
 	'prices.staleMixedOne': 'Market prices go up to {date}, with 1 price or rate out of date.',
 	'prices.staleMixedMany':
 		'Market prices go up to {date}, with {count} prices or rates out of date.',
+	'prices.refreshNowAria': 'Refresh market prices',
+	'prices.refreshingAria': 'Refreshing market prices…',
+	'prices.freshnessInfoAria': 'Market price freshness',
+	'prices.pricesThrough': 'Prices through {date}',
+	'prices.noPricesStored': 'No market prices stored yet',
+	'prices.lastChecked': 'Last checked {time}',
+	'prices.notCheckedYet': 'Not checked yet',
+	'prices.autoUpdates6h': 'Auto-updates every 6h',
+	'prices.autoUpdates12h': 'Auto-updates every 12h',
+	'prices.autoUpdates24h': 'Auto-updates daily',
+	'prices.manualUpdatesOnly': 'Manual updates only',
+	'prices.configureInSettings': 'Change in Settings',
+	'prices.updatedToast': 'Prices updated',
+	'prices.dismissUpdatedAria': 'Dismiss price update notice',
 
 	'typed.title': 'Record balance or position',
 	'typed.button': 'Record balance',

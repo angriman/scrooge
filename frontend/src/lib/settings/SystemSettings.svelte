@@ -24,48 +24,81 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 		checkTitle,
 		formatBackupTimestamp,
 		formatBytes,
+		marketDataRefreshDetails,
 		marketDataSummary,
 		systemHealthSummary,
 		type SystemFeedback
 	} from '#lib/settings/system.js';
-	import type { SettingsSystem, SystemCheck } from '#lib/types.js';
+	import type {
+		MarketDataSettingsPatch,
+		RefreshInterval,
+		SettingsSystem,
+		SystemCheck
+	} from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
+	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 
 	interface Props {
 		system: SettingsSystem;
 		rechecking?: boolean;
 		fetchingPrices?: boolean;
+		savingMarketData?: boolean;
 		backingUp?: boolean;
 		recheckError?: string | null;
 		priceFeedback?: PriceFeedback | null;
+		marketDataError?: string | null;
 		backupFeedback?: SystemFeedback | null;
 		onrecheck?: () => void;
 		onfetchprices?: () => void;
+		onupdatemarketdata?: (patch: MarketDataSettingsPatch) => void;
 		onbackup?: () => void;
+		/** Deterministic clock/timeZone overrides for SSR tests. */
+		now?: Date | number;
+		timeZone?: string;
 	}
 
 	let {
 		system,
 		rechecking = false,
 		fetchingPrices = false,
+		savingMarketData = false,
 		backingUp = false,
 		recheckError = null,
 		priceFeedback = null,
+		marketDataError = null,
 		backupFeedback = null,
 		onrecheck,
 		onfetchprices,
-		onbackup
+		onupdatemarketdata,
+		onbackup,
+		now,
+		timeZone
 	}: Props = $props();
 
 	let toggledChecks = $state<Record<string, boolean>>({});
 
 	const healthSummary = $derived(systemHealthSummary(system.checks));
 	const market = $derived(marketDataSummary(system));
+	const marketData = $derived(system.market_data);
+	const pricesBusy = $derived(fetchingPrices || Boolean(marketData.refreshing));
+	const refreshDetails = $derived(marketDataRefreshDetails(marketData, { now, timeZone }));
 	const backupListSummary = $derived(backupsSummary(system.backups));
+
+	const toggleOptions = $derived([
+		{ value: 'off' as const, label: t('settings.prefOff') },
+		{ value: 'on' as const, label: t('settings.prefOn') }
+	]);
+
+	const intervalOptions = $derived([
+		{ value: '6h' as const, label: t('settings.systemPricesInterval6h') },
+		{ value: '12h' as const, label: t('settings.systemPricesInterval12h') },
+		{ value: '24h' as const, label: t('settings.systemPricesInterval24h') }
+	]);
 
 	function isExpanded(check: SystemCheck): boolean {
 		return toggledChecks[check.name] ?? check.problems.length > 0;
@@ -81,8 +114,27 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 	}
 
 	function handleFetchPrices() {
-		if (fetchingPrices || !system.prices.can_fetch) return;
+		if (pricesBusy || !system.prices.can_fetch) return;
 		onfetchprices?.();
+	}
+
+	function handleAutoRefreshChange(chosen: 'on' | 'off') {
+		if (!marketData.editable) return;
+		const next = chosen === 'on';
+		if (next === marketData.auto_refresh) return;
+		onupdatemarketdata?.({ auto_refresh: next });
+	}
+
+	function handleIntervalChange(chosen: RefreshInterval) {
+		if (!marketData.editable || chosen === marketData.refresh_interval) return;
+		onupdatemarketdata?.({ refresh_interval: chosen });
+	}
+
+	function handleAutoLogosChange(chosen: 'on' | 'off') {
+		if (!marketData.editable) return;
+		const next = chosen === 'on';
+		if (next === marketData.auto_logos) return;
+		onupdatemarketdata?.({ auto_logos: next });
 	}
 
 	function handleBackup() {
@@ -218,78 +270,152 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 			{#if system.prices.can_fetch}
 				<Button
 					variant={system.prices.stale ? 'primary' : 'secondary'}
-					aria-busy={fetchingPrices || undefined}
+					aria-busy={pricesBusy || undefined}
 					onclick={handleFetchPrices}
 				>
 					<RefreshCw
-						class={cn('size-3.5', fetchingPrices && 'animate-spin motion-reduce:animate-none')}
+						class={cn('size-3.5', pricesBusy && 'animate-spin motion-reduce:animate-none')}
 						aria-hidden="true"
 					/>
-					{fetchingPrices ? t('prices.fetching') : t('prices.fetchLatest')}
+					{pricesBusy ? t('prices.fetching') : t('prices.fetchLatest')}
 				</Button>
 			{/if}
 		{/snippet}
 
 		{#if priceFeedback}
-			<Notice
-				tone={priceFeedback.tone}
-				icon={priceFeedback.tone === 'gain'
-					? CircleCheck
-					: priceFeedback.tone === 'caution'
-						? TriangleAlert
-						: CircleAlert}
-				role={priceFeedback.tone === 'gain' ? 'status' : 'alert'}
-				class="mb-4 items-start"
-			>
-				<span class="block [overflow-wrap:anywhere]">{priceFeedback.message}</span>
-				{#if priceFeedback.details?.length}
-					<ul class="mt-1.5 space-y-1 text-caption text-ink-secondary">
-						{#each priceFeedback.details as detail, idx (`${idx}:${detail}`)}
-							<li class="[overflow-wrap:anywhere]">{detail}</li>
-						{/each}
-					</ul>
-				{/if}
+			<PriceFeedbackNotice feedback={priceFeedback} class="mb-4" />
+		{/if}
+
+		{#if marketDataError}
+			<Notice tone="loss" icon={CircleAlert} role="alert" class="mb-4">
+				<span class="[overflow-wrap:anywhere]">{marketDataError}</span>
 			</Notice>
 		{/if}
 
-		<SettingsList>
-			<SettingsRow align="center">
-				{#snippet leading()}
-					<div
-						class={cn(
-							'flex size-7 items-center justify-center rounded-full',
-							market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
-						)}
-					>
-						{#if market.status === 'ok'}
-							<CircleCheck class="size-4" aria-hidden="true" />
-						{:else}
-							<TriangleAlert class="size-4" aria-hidden="true" />
-						{/if}
-					</div>
-				{/snippet}
+		{#if !market.skipped && refreshDetails.lastError}
+			<Notice tone="caution" icon={TriangleAlert} role="status" class="mb-4 items-start">
+				<span class="block font-medium text-ink">{t('settings.systemPricesLastErrorLabel')}</span>
+				<span class="mt-0.5 block text-caption text-ink-secondary [overflow-wrap:anywhere]">
+					{refreshDetails.lastError}
+				</span>
+			</Notice>
+		{/if}
 
-				<p class="font-medium text-ink tabular-nums">{market.primary}</p>
-				<p class="text-small text-ink-secondary [overflow-wrap:anywhere]">{market.secondary}</p>
+		<div aria-busy={savingMarketData || undefined}>
+			<SettingsList>
+				<SettingsRow align="center">
+					{#snippet leading()}
+						<div
+							class={cn(
+								'flex size-7 items-center justify-center rounded-full',
+								market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
+							)}
+						>
+							{#if market.status === 'ok'}
+								<CircleCheck class="size-4" aria-hidden="true" />
+							{:else}
+								<TriangleAlert class="size-4" aria-hidden="true" />
+							{/if}
+						</div>
+					{/snippet}
 
-				{#snippet actions()}
-					<span
-						class={cn(
-							'inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
-							market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
-						)}
-					>
-						{market.badge}
-					</span>
-				{/snippet}
-			</SettingsRow>
-		</SettingsList>
+					<p class="font-medium text-ink tabular-nums">{market.primary}</p>
+					<p class="text-small text-ink-secondary [overflow-wrap:anywhere]">{market.secondary}</p>
+					{#if !market.skipped}
+						<p
+							class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-ink-muted tabular-nums"
+						>
+							<span title={refreshDetails.lastCheckedTitle}>{refreshDetails.lastChecked}</span>
+							{#if refreshDetails.lastUpdated}
+								<span aria-hidden="true">·</span>
+								<span>{refreshDetails.lastUpdated}</span>
+							{/if}
+						</p>
+					{/if}
+
+					{#snippet actions()}
+						<span
+							class={cn(
+								'inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium whitespace-nowrap tabular-nums',
+								market.status === 'ok' ? 'bg-gain-soft text-gain' : 'bg-caution-soft text-caution'
+							)}
+						>
+							{market.badge}
+						</span>
+					{/snippet}
+				</SettingsRow>
+
+				<SettingsRow align="center" stackActions>
+					<p class="text-body font-medium text-ink">
+						{t('settings.systemPricesAutoRefreshLabel')}
+					</p>
+					<p class="mt-0.5 text-caption text-ink-muted">
+						{t('settings.systemPricesAutoRefreshHint')}
+					</p>
+
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.systemPricesAutoRefreshLabel')}
+							value={marketData.auto_refresh ? 'on' : 'off'}
+							options={toggleOptions}
+							disabled={!marketData.editable}
+							onchange={handleAutoRefreshChange}
+						/>
+					{/snippet}
+				</SettingsRow>
+
+				{#if marketData.auto_refresh}
+					<SettingsRow align="center" stackActions>
+						<p class="text-body font-medium text-ink">
+							{t('settings.systemPricesIntervalLabel')}
+						</p>
+						<p class="mt-0.5 text-caption text-ink-muted">
+							{t('settings.systemPricesIntervalHint')}
+						</p>
+
+						{#snippet actions()}
+							<Segmented
+								label={t('settings.systemPricesIntervalLabel')}
+								value={marketData.refresh_interval}
+								options={intervalOptions}
+								disabled={!marketData.editable}
+								onchange={handleIntervalChange}
+							/>
+						{/snippet}
+					</SettingsRow>
+				{/if}
+
+				<SettingsRow align="center" stackActions>
+					<p class="text-body font-medium text-ink">
+						{t('settings.systemPricesAutoLogosLabel')}
+					</p>
+					<p class="mt-0.5 text-caption text-ink-muted">
+						{t('settings.systemPricesAutoLogosHint')}
+					</p>
+
+					{#snippet actions()}
+						<Segmented
+							label={t('settings.systemPricesAutoLogosLabel')}
+							value={marketData.auto_logos ? 'on' : 'off'}
+							options={toggleOptions}
+							disabled={!marketData.editable}
+							onchange={handleAutoLogosChange}
+						/>
+					{/snippet}
+				</SettingsRow>
+			</SettingsList>
+		</div>
 
 		{#if !system.prices.can_fetch && !market.skipped}
 			<p class="mt-4 text-caption text-ink-muted">
 				{system.read_only
 					? t('settings.systemPricesReadOnlyHint')
 					: t('settings.systemPricesUnavailableHint')}
+			</p>
+		{/if}
+		{#if !marketData.editable && !system.read_only}
+			<p class="mt-2 text-caption text-ink-muted">
+				{t('settings.systemPricesNoConfigHint')}
 			</p>
 		{/if}
 	</Panel>

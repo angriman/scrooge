@@ -11,6 +11,9 @@ import ColumnHint from './ColumnHint.svelte';
 import EmptyState from './EmptyState.svelte';
 import Notice from './Notice.svelte';
 import Panel from './Panel.svelte';
+import PriceFreshnessControl from './PriceFreshnessControl.svelte';
+import PriceFreshnessDetails from './PriceFreshnessDetails.svelte';
+import PriceUpdatedCaption from './PriceUpdatedCaption.svelte';
 
 const choiceSource = readFileSync(new URL('./Choice.svelte', import.meta.url), 'utf8');
 const columnHintSource = readFileSync(new URL('./ColumnHint.svelte', import.meta.url), 'utf8');
@@ -310,5 +313,97 @@ describe('Notice.svelte rendering', () => {
 		expect(buttonHtml).toContain('min-h-11 min-w-11');
 		expect(buttonHtml).toContain('focus-visible:ring-2 focus-visible:ring-focus');
 		expect(buttonHtml).toContain('motion-reduce:transition-none');
+	});
+});
+
+describe('PriceFreshnessControl.svelte and PriceUpdatedCaption.svelte rendering', () => {
+	it('renders freshness popover details, Settings link, last error, and spinning RefreshCw with 44px mobile hit targets', () => {
+		const now = new Date('2026-10-12T10:00:00Z');
+		const status = {
+			refreshing: true,
+			auto_refresh: true,
+			refresh_interval: '6h' as const,
+			auto_logos: true,
+			last_checked_at: '2026-10-12T09:50:00Z',
+			last_succeeded_at: '2026-10-11T08:00:00Z',
+			last_error: 'Rate limit exceeded'
+		};
+
+		const controlWritable = render(PriceFreshnessControl, {
+			props: {
+				latestPriceDate: '2026-10-11',
+				status,
+				canFetch: true,
+				refreshing: true,
+				statementNote: 'Statements up to 30 Sep 2026.',
+				settingsHref: '/app/settings/system?currency=CHF',
+				now,
+				timeZone: 'UTC'
+			}
+		}).body;
+		expect(controlWritable).toContain('aria-label="Market price freshness"');
+		expect(controlWritable).toContain('aria-label="Refreshing market prices…"');
+		expect(controlWritable).toContain('aria-busy="true"');
+		expect(controlWritable).not.toContain('disabled');
+		expect(controlWritable).toContain('size-11');
+		expect(controlWritable).toContain('sm:size-6');
+		expect(controlWritable).toContain('animate-spin motion-reduce:animate-none');
+
+		const detailsPopulated = render(PriceFreshnessDetails, {
+			props: {
+				latestPriceDate: '2026-10-11',
+				status,
+				statementNote: 'Statements up to 30 Sep 2026.',
+				settingsHref: '/app/settings/system?currency=CHF',
+				now,
+				timeZone: 'UTC'
+			}
+		}).body;
+		expect(detailsPopulated).toContain('Prices through 11 Oct 2026');
+		expect(detailsPopulated).toContain('Statements up to 30 Sep 2026.');
+		expect(detailsPopulated).toContain('Last checked 10 min ago');
+		expect(detailsPopulated).toContain('Auto-updates every 6h');
+		expect(detailsPopulated).toContain('href="/app/settings/system?currency=CHF"');
+		expect(detailsPopulated).toContain('Change in Settings');
+		expect(detailsPopulated).toContain('Rate limit exceeded');
+
+		const controlReadOnly = render(PriceFreshnessControl, {
+			props: {
+				latestPriceDate: null,
+				canFetch: false
+			}
+		}).body;
+		expect(controlReadOnly).toContain('aria-label="Market price freshness"');
+		expect(controlReadOnly).not.toContain('aria-label="Refresh market prices"');
+		expect(controlReadOnly).not.toContain('animate-spin');
+
+		const detailsEmptyManual = render(PriceFreshnessDetails, {
+			props: {
+				latestPriceDate: null,
+				status: {
+					refreshing: false,
+					auto_refresh: false,
+					refresh_interval: '24h',
+					auto_logos: false,
+					last_checked_at: null,
+					last_succeeded_at: null,
+					last_error: null
+				},
+				now,
+				timeZone: 'UTC'
+			}
+		}).body;
+		expect(detailsEmptyManual).toContain('No market prices stored yet');
+		expect(detailsEmptyManual).toContain('Not checked yet');
+		expect(detailsEmptyManual).toContain('Manual updates only');
+
+		const caption = render(PriceUpdatedCaption, {
+			props: { ondismiss: () => {} }
+		}).body;
+		expect(caption).toContain('role="status"');
+		expect(caption).toContain('Prices updated');
+		expect(caption).toContain('aria-label="Dismiss price update notice"');
+		expect(caption).toContain('size-11');
+		expect(caption).toContain('sm:size-6');
 	});
 });

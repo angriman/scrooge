@@ -139,3 +139,68 @@ export function daysBetween(first: string, last: string): number {
 export function todayIso(now: Date = new Date()): string {
 	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
+
+export interface TimestampOptions {
+	language?: Language;
+	timeZone?: string;
+}
+
+export interface RelativeAgeOptions extends TimestampOptions {
+	now?: Date | number;
+}
+
+/** Format an ISO-8601 instant as `12 Oct 2026, 09:30` (in local time, or `timeZone` when given). */
+export function formatTimestamp(iso: string, options: TimestampOptions = {}): string {
+	const parsed = new Date(iso);
+	if (Number.isNaN(parsed.getTime())) return iso;
+	const language = options.language ?? getLanguage();
+	if (options.timeZone) {
+		const formatter = new Intl.DateTimeFormat('en-GB', {
+			timeZone: options.timeZone,
+			year: 'numeric',
+			month: 'numeric',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23'
+		});
+		const byType = new Map(formatter.formatToParts(parsed).map((part) => [part.type, part.value]));
+		const year = Number(byType.get('year'));
+		const monthIndex = Number(byType.get('month')) - 1;
+		const date = Number(byType.get('day'));
+		const rawHour = byType.get('hour') ?? '00';
+		const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+		const minute = (byType.get('minute') ?? '00').padStart(2, '0');
+		return `${date} ${MONTHS[language][monthIndex]} ${year}, ${hour}:${minute}`;
+	}
+	const hour = String(parsed.getHours()).padStart(2, '0');
+	const minute = String(parsed.getMinutes()).padStart(2, '0');
+	return `${parsed.getDate()} ${MONTHS[language][parsed.getMonth()]} ${parsed.getFullYear()}, ${hour}:${minute}`;
+}
+
+/** Format a recent ISO-8601 instant concisely (`just now`, `5 min ago`, `2h ago`), falling back to
+ * `formatTimestamp` after 24 hours or for future instants. */
+export function formatRelativeAge(iso: string, options: RelativeAgeOptions = {}): string {
+	const parsed = new Date(iso);
+	if (Number.isNaN(parsed.getTime())) return iso;
+	const language = options.language ?? getLanguage();
+	const nowMs =
+		options.now instanceof Date
+			? options.now.getTime()
+			: typeof options.now === 'number'
+				? options.now
+				: Date.now();
+	const diffMs = nowMs - parsed.getTime();
+	if (diffMs < 0 || diffMs >= 86_400_000) {
+		return formatTimestamp(iso, { language, timeZone: options.timeZone });
+	}
+	if (diffMs < 60_000) {
+		return language === 'it' ? 'adesso' : 'just now';
+	}
+	if (diffMs < 3_600_000) {
+		const minutes = Math.floor(diffMs / 60_000);
+		return language === 'it' ? `${minutes} min fa` : `${minutes} min ago`;
+	}
+	const hours = Math.floor(diffMs / 3_600_000);
+	return language === 'it' ? `${hours}h fa` : `${hours}h ago`;
+}

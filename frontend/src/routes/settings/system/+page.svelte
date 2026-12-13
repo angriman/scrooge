@@ -2,20 +2,57 @@
 	import { invalidate, invalidateAll } from '$app/navigation';
 	import { clearGetCache, errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import { fetchLatestPrices, priceFetchFeedback, type PriceFeedback } from '#lib/prices.js';
+	import {
+		fetchLatestPrices,
+		priceFetchFeedback,
+		updateMarketDataSettings,
+		type PriceFeedback
+	} from '#lib/prices.js';
+	import { getPriceSync } from '#lib/priceSync.svelte.js';
 	import SystemSettings from '#lib/settings/SystemSettings.svelte';
 	import { backupSuccessSummary, type SystemFeedback } from '#lib/settings/system.js';
-	import type { SystemBackupResult } from '#lib/types.js';
+	import type { MarketDataSettingsPatch, PricesStatus, SystemBackupResult } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
+	const priceSync = getPriceSync();
+
 	let rechecking = $state(false);
 	let fetchingPrices = $state(false);
+	let savingMarketData = $state(false);
 	let backingUp = $state(false);
 	let recheckError = $state<string | null>(null);
 	let priceFeedback = $state<PriceFeedback | null>(null);
+	let marketDataError = $state<string | null>(null);
 	let backupFeedback = $state<SystemFeedback | null>(null);
+
+	let pendingMarketPatch = $state<MarketDataSettingsPatch>({});
+	let queuedMarketPatch: MarketDataSettingsPatch | null = null;
+
+	const effectiveMarketData = $derived.by<PricesStatus>(() => {
+		const base = data.system.market_data;
+		const live = priceSync?.status;
+		return {
+			...base,
+			refreshing: Boolean(base.refreshing || priceSync?.refreshing),
+			last_checked_at: live?.last_checked_at ?? base.last_checked_at,
+			last_succeeded_at: live?.last_succeeded_at ?? base.last_succeeded_at,
+			last_error: live ? live.last_error : base.last_error,
+			...pendingMarketPatch
+		};
+	});
+
+	const effectiveSystem = $derived({
+		...data.system,
+		market_data: effectiveMarketData
+	});
+
+	$effect(() =>
+		priceSync?.onBackgroundData(async () => {
+			await invalidate('api:settings:system');
+		})
+	);
 
 	async function handleRecheck() {
 		if (rechecking) return;
@@ -32,9 +69,10 @@
 	}
 
 	async function handleFetchPrices() {
-		if (fetchingPrices || !data.system.prices.can_fetch) return;
+		if (fetchingPrices || effectiveMarketData.refreshing || !data.system.prices.can_fetch) return;
 		fetchingPrices = true;
 		priceFeedback = null;
+		priceSync?.markManualRefresh(true);
 		try {
 			const result = await fetchLatestPrices(data.session.token);
 			priceFeedback = priceFetchFeedback(result);
@@ -42,8 +80,62 @@
 				await invalidateAll();
 			}
 		} finally {
+			priceSync?.markManualRefresh(false);
 			fetchingPrices = false;
 		}
+	}
+
+	async function flushMarketDataSettings() {
+		savingMarketData = true;
+		marketDataError = null;
+		let synced: PricesStatus = data.system.market_data;
+		let dirtyServer = false;
+		try {
+			while (queuedMarketPatch) {
+				let wokeAutoRefresh = false;
+				while (queuedMarketPatch) {
+					const batch = queuedMarketPatch;
+					queuedMarketPatch = null;
+					const wasOff = !synced.auto_refresh;
+					const result = await updateMarketDataSettings(batch, data.session.token);
+					if (!result.ok || !result.sent) {
+						queuedMarketPatch = null;
+						marketDataError = result.errors[0] ?? t('api.changeRefused');
+						if (dirtyServer) {
+							pendingMarketPatch = {
+								auto_refresh: synced.auto_refresh,
+								refresh_interval: synced.refresh_interval,
+								auto_logos: synced.auto_logos
+							};
+							await invalidateAll();
+						}
+						pendingMarketPatch = {};
+						return;
+					}
+					synced = result.sent.market_data;
+					if (wasOff && synced.auto_refresh) wokeAutoRefresh = true;
+					dirtyServer = true;
+				}
+				if (dirtyServer) {
+					priceSync?.syncFromStatus(synced, {
+						checkAfterMs: wokeAutoRefresh ? 350 : undefined
+					});
+					await invalidateAll();
+					dirtyServer = false;
+				}
+			}
+			pendingMarketPatch = {};
+		} finally {
+			savingMarketData = false;
+		}
+	}
+
+	function handleUpdateMarketData(patch: MarketDataSettingsPatch) {
+		if (!effectiveMarketData.editable) return;
+		pendingMarketPatch = { ...pendingMarketPatch, ...patch };
+		queuedMarketPatch = queuedMarketPatch ? { ...queuedMarketPatch, ...patch } : { ...patch };
+		if (savingMarketData) return;
+		void flushMarketDataSettings();
 	}
 
 	async function handleBackup() {
@@ -74,14 +166,17 @@
 </svelte:head>
 
 <SystemSettings
-	system={data.system}
+	system={effectiveSystem}
 	{rechecking}
 	{fetchingPrices}
+	{savingMarketData}
 	{backingUp}
 	{recheckError}
 	{priceFeedback}
+	{marketDataError}
 	{backupFeedback}
 	onrecheck={handleRecheck}
 	onfetchprices={handleFetchPrices}
+	onupdatemarketdata={handleUpdateMarketData}
 	onbackup={handleBackup}
 />
