@@ -949,6 +949,7 @@ _PREFERENCE_KEYS = frozenset(
         "investments_compare",
         "asset_palette",
         "asset_colors",
+        "onboarding_completed",
     }
 )
 
@@ -1027,6 +1028,7 @@ def _parse_preference_updates(sent: dict[str, object]) -> configfile.UIUpdate:
         investments_compare=compare,
         asset_palette=palette,
         asset_colors=colors,
+        onboarding_completed=_optional_bool(sent, "onboarding_completed"),
     )
 
 

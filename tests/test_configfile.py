@@ -49,9 +49,18 @@ class TestParseUI:
             asset_palette="botanical",
             # Cash: 1 matches its default slot so it is normalized out; order is canonical.
             asset_colors=(("ETFs", 3), ("Stocks", 5)),
+            onboarding_completed=False,
         )
+        assert "onboarding_completed" not in parsed.to_yaml()
         assert parsed.to_yaml()["asset_palette"] == "botanical"
         assert parsed.to_yaml()["asset_colors"] == {"ETFs": 3, "Stocks": 5}
+
+        completed = configfile.parse_ui({"ui": {"onboarding_completed": True}}, path)
+        assert completed.onboarding_completed is True
+        assert completed.to_yaml()["onboarding_completed"] is True
+        not_completed = configfile.parse_ui({"ui": {"onboarding_completed": False}}, path)
+        assert not_completed.onboarding_completed is False
+        assert "onboarding_completed" not in not_completed.to_yaml()
 
     @pytest.mark.parametrize(
         ("ui_value", "match"),
@@ -84,6 +93,9 @@ class TestParseUI:
             ({"asset_colors": {"ETFs": 9}}, "swatch number 1-8"),
             ({"asset_colors": {"ETFs": True}}, "swatch number 1-8"),
             ({"asset_colors": {"ETFs": "3"}}, "swatch number 1-8"),
+            ({"onboarding_completed": "true"}, "onboarding_completed"),
+            ({"onboarding_completed": 1}, "onboarding_completed"),
+            ({"onboarding_completed": None}, "onboarding_completed"),
         ],
     )
     def test_rejects_invalid_ui_configs(self, ui_value: object, match: str) -> None:
@@ -152,6 +164,22 @@ class TestUpdateSectionAndUI:
         assert "# ui section comment\n" in text
         assert "# trailing comment after ui\ncurrency: EUR\n" in text
         assert text.index("database:") < text.index("ui:") < text.index("currency:")
+
+    def test_update_ui_toggles_onboarding_completed_preserving_comments(
+        self, tmp_path: Path
+    ) -> None:
+        cfg = tmp_path / "scrooge.yaml"
+        cfg.write_text("# keep comment\ndatabase: scrooge.db\ncurrency: CHF\n", encoding="utf-8")
+
+        done = configfile.update_ui(cfg, configfile.UIUpdate(onboarding_completed=True))
+        assert done.onboarding_completed is True
+        assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["ui"]["onboarding_completed"] is True
+        assert "# keep comment\n" in cfg.read_text(encoding="utf-8")
+
+        reverted = configfile.update_ui(cfg, configfile.UIUpdate(onboarding_completed=False))
+        assert reverted.onboarding_completed is False
+        assert "onboarding_completed" not in yaml.safe_load(cfg.read_text(encoding="utf-8"))["ui"]
+        assert "# keep comment\n" in cfg.read_text(encoding="utf-8")
 
     @pytest.mark.parametrize(
         "before",

@@ -9,7 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from scrooge import categories, query, staging
-from scrooge.models import CashBalance, Kind
+from scrooge.models import CashBalance, Kind, TypedHolding
 from scrooge.query import Filter
 from scrooge.storage import db, store
 from tests.storage.helpers import (
@@ -353,6 +353,55 @@ def test_a_person_with_nothing_committed_is_listed_too() -> None:
     store.ensure_owner(empty, "Zoe")
     assert query.people(empty) == (query.Person("Zoe", 0, None, None, staged=0, transactions=0),)
     empty.close()
+
+
+def test_has_data_detects_committed_statements_and_manual_figures() -> None:
+    empty = db.connect(":memory:")
+    db.migrate(empty, NOW)
+    assert query.has_data(empty) is False
+
+    # Staged-only statements do not count as data until committed.
+    staging.stage(empty, certified(certificate(date(2026, 1, 1), "9400")), NOW)
+    assert query.has_data(empty) is False
+
+    staging.commit(empty, owner=OWNER, now=NOW)
+    assert query.has_data(empty) is True
+    empty.close()
+
+    # Manual balance alone counts as data and reverts to False once removed.
+    bal_conn = db.connect(":memory:")
+    db.migrate(bal_conn, NOW)
+    assert query.has_data(bal_conn) is False
+    staging.type_balance(
+        bal_conn,
+        owner=OWNER,
+        account="Cash Jar",
+        day=date(2026, 5, 1),
+        amount=Decimal(500),
+        currency="CHF",
+    )
+    assert query.has_data(bal_conn) is True
+    staging.remove_typed(bal_conn, owner=OWNER, account="Cash Jar", day=date(2026, 5, 1))
+    assert query.has_data(bal_conn) is False
+    bal_conn.close()
+
+    # Manual position alone counts as data and reverts to False once removed.
+    pos_conn = db.connect(":memory:")
+    db.migrate(pos_conn, NOW)
+    assert query.has_data(pos_conn) is False
+    staging.type_holding(
+        pos_conn,
+        owner=OWNER,
+        account="Manual Broker",
+        day=date(2026, 5, 1),
+        holding=TypedHolding(symbol="NESN.SW", quantity=Decimal(10), currency="CHF", tab="Stocks"),
+    )
+    assert query.has_data(pos_conn) is True
+    staging.remove_typed(
+        pos_conn, owner=OWNER, account="Manual Broker", day=date(2026, 5, 1), symbol="NESN.SW"
+    )
+    assert query.has_data(pos_conn) is False
+    pos_conn.close()
 
 
 def test_the_choices_are_the_accounts_in_view_and_the_whole_taxonomy(
