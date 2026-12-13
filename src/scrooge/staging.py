@@ -1369,14 +1369,24 @@ def type_holding(
         apply_typed_holding(conn, owner=owner, account=account, day=day, holding=holding)
 
 
+def _closing_balance(
+    conn: sqlite3.Connection, account: int, day: date, balances: Sequence[tuple[date, Decimal]]
+) -> Decimal:
+    anchor = next(((when, amount) for when, amount in reversed(balances) if when <= day), None)
+    if anchor is None:
+        return Decimal(0)
+    return anchor[1] + from_nano(store.own_flow(conn, account, anchor[0], day))
+
+
 def refuse_after_closing(
     conn: sqlite3.Connection,
     owner_id: int,
     advice: str = "open it again ('scrooge close --reopen') if it is in use",
 ) -> None:
     """Of each closed account of the owner, nothing is booked after the day it was closed, and
-    no balance or quantity other than none is stated or typed for a later day: a statement or
-    a figure that says otherwise is refused, until the account is opened again."""
+    no balance other than zero or the unchanged closing balance, nor any non-zero security
+    quantity, is stated or typed for a later day: a statement or a figure that says otherwise
+    is refused, until the account is opened again."""
     closed = store.closed_accounts(conn, owner_id)
     if not closed:
         return
@@ -1386,10 +1396,12 @@ def refuse_after_closing(
         found: list[str] = []
         if (last := store.booked_after(conn, account, day)) is not None:
             found.append(f"rows are booked up to {last}")
+        balances = store.balances_of(conn, account)
+        closing_balance = _closing_balance(conn, account, day, balances)
         found += [
             f"it held {amount:,.2f} on {when}"
-            for when, amount in store.balances_of(conn, account)
-            if when > day and amount
+            for when, amount in balances
+            if when > day and amount and amount != closing_balance
         ]
         found += [
             f"it held {step.quantity.normalize():f} {symbols[holding.instrument_id]} on {step.day}"

@@ -218,12 +218,13 @@ scrooge cost Broker ACME [USD] --remove                             # revert to 
 
 ### Account lifecycle (`close`, `quiet`)
 
-- **`close`**: Close an account or pension fund on a past day whose end-of-day balance is zero. Its history stays intact under closed accounts, it is never flagged as behind, and nothing non-zero may be booked after that date.
+- **`close`**: Close an account or pension fund on a past day whose end-of-day balance is zero (or pass `--allow-dust` to allow negligible cash dust worth at most 0.05 CHF with zero securities). Its history stays intact under closed accounts, it is never flagged as behind, and nothing may be booked after that date (later statements repeating the unchanged dust balance are accepted).
 - **`quiet`**: Mark an infrequently used account (e.g. a secondary currency pocket or savings pot) as quiet so it is flagged as behind only after 200 days instead of a month, and does not hold back the "statements up to" completeness date.
 
 ```sh
 scrooge balance "Pillar 2 AXA" 2026-06-30 0 CHF
 scrooge close "Pillar 2 AXA" 2026-06-30
+scrooge close "IBKR JPY" 2026-09-30 --allow-dust
 scrooge close Sparkasse --reopen
 
 scrooge quiet "Revolut USD"

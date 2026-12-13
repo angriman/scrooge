@@ -381,6 +381,7 @@ export const en = {
 	'accounts.closedOnLabel': 'Closed on',
 	'accounts.closing': 'Closing…',
 	'accounts.closeAccount': 'Close account',
+	'accounts.closeWithDust': 'Close with dust',
 	'accounts.cancel': 'Cancel',
 	'accounts.quiet': 'Used now and then, not every month',
 	'accounts.quietHelp':

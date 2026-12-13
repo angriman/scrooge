@@ -23,29 +23,83 @@ import sqlite3
 from bisect import bisect_right
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
+from typing import NamedTuple
 
 from scrooge import networth, staging, together
 from scrooge.storage import db, holdings, store
+
+DUST_CHF = Decimal("0.05")
+_CENT = Decimal("0.01")
 
 
 class ClosingError(staging.StagingError):
     """The account cannot be closed or opened again as asked."""
 
 
-def close(conn: sqlite3.Connection, *, owner: str, account: str, day: date) -> None:
-    """Close `account` of `owner` on `day`, refused unless it held nothing at the end of it and
-    nothing is booked, stated or typed for it after; closing a closed account moves the day."""
-    close_all(conn, owner=owner, accounts=[account], day=day)
+class DustBalanceError(ClosingError):
+    """The account holds only negligible cash dust on the closing day."""
 
 
-def close_all(conn: sqlite3.Connection, *, owner: str, accounts: Sequence[str], day: date) -> None:
+def is_dust(
+    amount: Decimal,
+    currency: str,
+    *,
+    rate_to_chf: Decimal | None = None,
+) -> bool:
+    """Whether `amount` in `currency` is zero or negligible cash dust (at most `DUST_CHF`)."""
+    if amount == 0:
+        return True
+    if currency == networth.BASE:
+        return abs(amount) <= DUST_CHF
+    if rate_to_chf is not None and rate_to_chf > 0:
+        return abs(amount * rate_to_chf) <= DUST_CHF
+    return abs(amount) <= DUST_CHF
+
+
+def close(
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    account: str,
+    day: date,
+    allow_dust: bool = False,
+) -> None:
+    """Close `account` of `owner` on `day`, refused unless it held nothing at the end of it
+    (or only negligible cash dust with `allow_dust=True`) and nothing is booked, stated or typed
+    for it after; closing a closed account moves the day."""
+    close_all(conn, owner=owner, accounts=[account], day=day, allow_dust=allow_dust)
+
+
+def close_all(
+    conn: sqlite3.Connection,
+    *,
+    owner: str,
+    accounts: Sequence[str],
+    day: date,
+    allow_dust: bool = False,
+) -> None:
     """`close` for each of `accounts` in one transaction: all are closed, or none is."""
     with db.transaction(conn):
+        dust_error: DustBalanceError | None = None
         for account in accounts:
-            _close(conn, owner, account, day)
+            try:
+                _close(conn, owner, account, day, allow_dust=allow_dust)
+            except DustBalanceError as exc:
+                if dust_error is None:
+                    dust_error = exc
+        if dust_error is not None:
+            raise dust_error
 
 
-def _close(conn: sqlite3.Connection, owner: str, account: str, day: date) -> None:
+def _close(
+    conn: sqlite3.Connection,
+    owner: str,
+    account: str,
+    day: date,
+    *,
+    allow_dust: bool = False,
+) -> None:
     owner_id, found = _account(conn, owner, account)
     if store.has_staged(conn, found.id):
         msg = f"{account} of {owner} has statements staged: commit or discard them first"
@@ -53,17 +107,23 @@ def _close(conn: sqlite3.Connection, owner: str, account: str, day: date) -> Non
     store.set_closed(conn, found.id, day)
     staging.refuse_after_closing(conn, owner_id, "close it on a later day")
     held = _held_on(conn, owner, owner_id, found.id, day)
-    if held:
+    if held.non_dust or (held.dust and not allow_dust):
         typed = (
             ", or type the zero its fund shows ('scrooge balance')"
             if found.kind == "manual"
             else ""
         )
+        if held.non_dust:
+            msg = (
+                f"{account} of {owner} held {held.non_dust[0]} at the end of {day}: close it on "
+                f"a day it held nothing{typed}"
+            )
+            raise ClosingError(msg)
         msg = (
-            f"{account} of {owner} held {held[0]} at the end of {day}: close it on a day it "
-            f"held nothing{typed}"
+            f"{account} of {owner} held {held.dust[0]} at the end of {day}: close it on a day it "
+            f"held nothing{typed}, or allow dust ('scrooge close --allow-dust')"
         )
-        raise ClosingError(msg)
+        raise DustBalanceError(msg)
 
 
 def reopen(conn: sqlite3.Connection, *, owner: str, account: str) -> date:
@@ -127,26 +187,40 @@ def _account(conn: sqlite3.Connection, owner: str, name: str) -> tuple[int, stor
     return owner_id, found
 
 
-def _held_on(
-    conn: sqlite3.Connection, owner: str, owner_id: int, account: int, day: date
-) -> list[str]:
-    """What the account held at the end of `day`: its cash as net worth counts it (carried
-    past the last day valued), and each instrument by its quantity."""
-    found: list[str] = []
+def _format_cash(amount: Decimal, currency: str) -> str:
+    if amount.quantize(_CENT) == 0:
+        return f"{amount.normalize():f} {currency}"
+    return f"{amount:,.2f} {currency}"
+
+
+class _Held(NamedTuple):
+    non_dust: list[str]
+    dust: list[str]
+
+
+def _held_on(conn: sqlite3.Connection, owner: str, owner_id: int, account: int, day: date) -> _Held:
+    non_dust: list[str] = []
+    dust: list[str] = []
     valued = networth.value(conn, owner)
     index = -1 if valued is None else bisect_right(valued.days, day) - 1
     if valued is not None and index >= 0:
-        found += [
-            f"{series.values[index]:,.2f} {series.currency}"
+        cash = [
+            (series.values[index], series.currency)
             for series in valued.series
             if series.account_id == account
             and series.instrument_id is None
             and series.values[index]
         ]
+        rates = networth.rates_on(conn, [day]) if cash else {}
+        for amount, currency in cash:
+            cur_rates = rates.get(currency)
+            rate = cur_rates[0] if cur_rates else None
+            bucket = dust if is_dust(amount, currency, rate_to_chf=rate) else non_dust
+            bucket.append(_format_cash(amount, currency))
     symbols = store.symbols(conn)
-    found += [
+    non_dust += [
         f"{holding.on(day).normalize():f} {symbols[holding.instrument_id]}"
         for holding in holdings.held(conn, owner_id=owner_id)
         if holding.account_id == account and holding.on(day)
     ]
-    return found
+    return _Held(non_dust, dust)

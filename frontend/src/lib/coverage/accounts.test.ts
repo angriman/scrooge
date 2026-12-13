@@ -31,7 +31,9 @@ import {
 	accountParam,
 	accountStatusText,
 	allClosedSummary,
+	applyCloseResult,
 	balancePlot,
+	closeAccount,
 	coverageRangeSpan,
 	earliestSpanDay,
 	filterBalanceMonths,
@@ -39,7 +41,8 @@ import {
 	findParentKey,
 	flattenAccounts,
 	timelinePercent,
-	timelineTicks
+	timelineTicks,
+	type CloseResult
 } from './accounts.js';
 
 function makeAccount(
@@ -686,10 +689,11 @@ describe('Account SidePanel SSR components', () => {
 
 	it('renders CloseAccount with shared Button primitives and no quiet checkbox', () => {
 		setLanguage('en');
+		const closedResult = async (): Promise<CloseResult> => ({ status: 'closed' });
 		const open = render(CloseAccount, {
 			props: {
 				account: makeAccount('Lukas', 'Migros', 'migros'),
-				onclose: async () => null,
+				onclose: closedResult,
 				onreopen: async () => null
 			}
 		});
@@ -700,7 +704,7 @@ describe('Account SidePanel SSR components', () => {
 		const closed = render(CloseAccount, {
 			props: {
 				account: { ...makeAccount('Lukas', 'Migros', 'migros'), closed: '2026-09-30' },
-				onclose: async () => null,
+				onclose: closedResult,
 				onreopen: async () => null
 			}
 		});
@@ -1348,6 +1352,99 @@ describe('TypedFigure state helpers and source contract', () => {
 		} finally {
 			vi.restoreAllMocks();
 		}
+	});
+});
+
+describe('CloseAccount dust confirmation flow', () => {
+	const closeAccountSource = readFileSync(
+		new URL('./CloseAccount.svelte', import.meta.url),
+		'utf8'
+	);
+	const enSource = readFileSync(new URL('../i18n/en.ts', import.meta.url), 'utf8');
+	const itSource = readFileSync(new URL('../i18n/it.ts', import.meta.url), 'utf8');
+
+	it('posts close without allow_dust, surfaces dust warning on 409 allow_dust, and retries with allow_dust', async () => {
+		const account = makeAccount('Lukas', 'IBKR JPY', 'ibkr');
+		const dustMsg =
+			"IBKR JPY of Lukas held 1.00 JPY at the end of 2026-09-30: close it on a day it held nothing, or allow dust ('scrooge close --allow-dust').";
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ errors: [dustMsg], allow_dust: true }), {
+					status: 409,
+					headers: { 'content-type': 'application/json' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ owner: 'Lukas', account: 'IBKR JPY', errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ errors: ['IBKR JPY of Lukas held 50.00 JPY.'] }), {
+					status: 409,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+
+		const first = await closeAccount(account, '2026-09-30', 'tok-close');
+		expect(first).toEqual({ status: 'dust', message: dustMsg });
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			1,
+			'/api/accounts/close',
+			expect.objectContaining({
+				body: JSON.stringify({ owner: 'Lukas', account: 'IBKR JPY', day: '2026-09-30' })
+			})
+		);
+
+		const confirmed = await closeAccount(account, '2026-09-30', 'tok-close', true);
+		expect(confirmed).toEqual({ status: 'closed' });
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			2,
+			'/api/accounts/close',
+			expect.objectContaining({
+				body: JSON.stringify({
+					owner: 'Lukas',
+					account: 'IBKR JPY',
+					day: '2026-09-30',
+					allow_dust: true
+				})
+			})
+		);
+
+		const nonDust = await closeAccount(account, '2026-09-30', 'tok-close');
+		expect(nonDust).toEqual({ status: 'error', message: 'IBKR JPY of Lukas held 50.00 JPY.' });
+	});
+
+	it('maps CloseResult variants into dust warning, error, and closed UI states', () => {
+		expect(applyCloseResult({ status: 'dust', message: 'Held 1.00 JPY.' })).toEqual({
+			closing: true,
+			dustWarning: 'Held 1.00 JPY.',
+			problem: null
+		});
+		expect(applyCloseResult({ status: 'error', message: 'Held 50.00 CHF.' })).toEqual({
+			closing: true,
+			dustWarning: null,
+			problem: 'Held 50.00 CHF.'
+		});
+		expect(applyCloseResult({ status: 'closed' })).toEqual({
+			closing: false,
+			dustWarning: null,
+			problem: null
+		});
+	});
+
+	it('wires dust confirmation button, date-edit reset, cancel reset, and EN/IT copy in CloseAccount', () => {
+		expect(closeAccountSource).toContain('oninput={clearFeedback}');
+		expect(closeAccountSource).toContain('onclick={cancel}');
+		expect(closeAccountSource).toContain('onclick={confirmDust}');
+		expect(closeAccountSource).toContain('await runClose(true)');
+		expect(closeAccountSource).toContain('await onclose(when, allowDust)');
+		expect(closeAccountSource).toContain("t(busy ? 'accounts.closing' : 'accounts.closeWithDust')");
+		expect(closeAccountSource).toContain('{#if dustWarning}');
+		expect(enSource).toContain("'accounts.closeWithDust': 'Close with dust'");
+		expect(itSource).toContain("'accounts.closeWithDust': 'Chiudi con saldo residuo'");
 	});
 });
 

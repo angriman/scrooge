@@ -2099,23 +2099,33 @@ async def _remove(request: Request, action: Callable[..., object]) -> Response:
 
 
 async def _closing(request: Request, day: bool) -> Response:
-    """Close an account (`day`: on the day sent, `{"owner", "account", "day"}`) or open it again
-    (`{"owner", "account"}`), each of its currencies when it is a broker's, which the accounts
-    page lists as one account (`closing.booked_as`). Closing is refused unless the account held
-    nothing on the day (`closing`): the reason is sent as it is."""
+    """Close an account (`day`: on the day sent, `{"owner", "account", "day", "allow_dust"?}`)
+    or open it again (`{"owner", "account"}`), each of its currencies when it is a broker's,
+    which the accounts page lists as one account (`closing.booked_as`). Closing is refused unless
+    the account held nothing on the day (`closing`): the reason is sent as it is, with
+    `"allow_dust": true` when only negligible cash dust remains."""
     sent = await _sent(request)
     owner, account = (None, None) if sent is None else (sent.get("owner"), sent.get("account"))
     when = None
     if day and sent is not None:
         with contextlib.suppress(ValueError):  # no day, or not one: refused below
             when = date.fromisoformat(str(sent.get("day")))
-    if not isinstance(owner, str) or not isinstance(account, str) or (day and when is None):
+    if (
+        sent is None
+        or not isinstance(owner, str)
+        or not isinstance(account, str)
+        or (day and when is None)
+    ):
         sends = (
             "the owner, the account and the day (YYYY-MM-DD)"
             if day
             else "the owner and the account"
         )
         return _refused((f"Send {sends} as JSON.",))
+    raw_allow_dust = sent.get("allow_dust", False) if day else False
+    if not isinstance(raw_allow_dust, bool):
+        return _refused(("Send allow_dust as a boolean.",))
+    allow_dust = raw_allow_dust
     state = request.app.state
 
     def act() -> None:
@@ -2125,12 +2135,16 @@ async def _closing(request: Request, day: bool) -> Response:
             if when is None:
                 closing.reopen_all(conn, owner=owner, accounts=parts)
             else:
-                closing.close_all(conn, owner=owner, accounts=parts, day=when)
+                closing.close_all(
+                    conn, owner=owner, accounts=parts, day=when, allow_dust=allow_dust
+                )
         finally:
             conn.close()
 
     try:
         await run_in_threadpool(act)
+    except closing.DustBalanceError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)], "allow_dust": True}, 409)
     except staging.StagingError as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
     return JSONResponse({"owner": owner, "account": account, "errors": []})

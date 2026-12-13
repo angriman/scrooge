@@ -8,7 +8,15 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import categories, closing, networth, portfolio_performance, query, staging
+from scrooge import (
+    categories,
+    closing,
+    networth,
+    performance,
+    portfolio_performance,
+    query,
+    staging,
+)
 from scrooge.models import CashBalance, Holding, Kind, OptionContract, SecurityTrade, Transaction
 from scrooge.networth import ETFS
 from scrooge.portfolio_performance import (
@@ -1448,3 +1456,96 @@ def test_single_remaining_open_sub_account_omits_dropdown_and_all_closed_keeps_s
     assert by_name["IBKR"].accounts == ("IBKR JPY", "IBKR USD")
     # All sub-accounts of Old are closed: keep them selectable under Old.
     assert [s.name for s in by_name["Old"].sub_accounts] == ["Old CHF", "Old EUR"]
+
+
+def test_closed_dust_sub_account_is_hidden_while_closed_non_dust_stays_visible(
+    conn: sqlite3.Connection,
+) -> None:
+    ibkr_file = "IBKR 2026-09.csv"
+    rows = (
+        spent(
+            "1000",
+            day(1),
+            account="IBKR CHF",
+            currency="CHF",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+            source_file=ibkr_file,
+        ),
+        spent(
+            "-1000", day(5), account="IBKR USD", currency="USD", kind=Kind.FX, source_file=ibkr_file
+        ),
+        spent(
+            "100001",
+            day(5),
+            account="IBKR JPY",
+            currency="JPY",
+            kind=Kind.FX,
+            source_file=ibkr_file,
+        ),
+        spent(
+            "-100000",
+            day(20),
+            account="IBKR JPY",
+            currency="JPY",
+            kind=Kind.FX,
+            source_file=ibkr_file,
+        ),
+        spent(
+            "1050", day(20), account="IBKR USD", currency="USD", kind=Kind.FX, source_file=ibkr_file
+        ),
+    )
+    balances = [
+        CashBalance("IBKR CHF", "CHF", D("1000"), D("2000")),
+        CashBalance("IBKR USD", "USD", D("5000"), D("5050")),
+        CashBalance("IBKR JPY", "JPY", D("0"), D("1")),
+        CashBalance("IBKR EUR", "EUR", D("0.04"), D("0.04")),
+    ]
+    close(conn, statement("ibkr", rows, balances, filename=ibkr_file, month=SEPTEMBER))
+    rate(conn, "USD", day(1, 8), "0.90")
+    rate(conn, "JPY", day(1, 8), "0.006")
+    rate(conn, "EUR", day(1, 8), "0.95")
+
+    before = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert [s.name for s in before.accounts[0].sub_accounts] == [
+        "IBKR CHF",
+        "IBKR EUR",
+        "IBKR JPY",
+        "IBKR USD",
+    ]
+
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=day(30), allow_dust=True)
+    closing.close(conn, owner=OWNER, account="IBKR EUR", day=day(30), allow_dust=True)
+
+    after = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert [s.name for s in after.accounts[0].sub_accounts] == ["IBKR CHF", "IBKR USD"]
+    assert after.totals == before.totals
+    assert after.values == before.values
+    assert after.returns == before.returns
+
+    explicit = portfolio_performance.run(
+        conn, currency="CHF", range_="all", selected={f"{OWNER}:IBKR JPY"}
+    )
+    assert [(s.name, s.included) for s in explicit.accounts[0].sub_accounts] == [
+        ("IBKR CHF", False),
+        ("IBKR JPY", True),
+        ("IBKR USD", False),
+    ]
+
+    valued = networth.value(conn, None)
+    assert valued is not None
+    pre_rates = networth.rates_on(conn, valued.days)
+    reused = portfolio_performance.from_valued(
+        conn,
+        performance.Prepared(valued, rates=pre_rates),
+        portfolio_performance.Spec(currency="CHF", range_="all"),
+    )
+    assert [s.name for s in reused.accounts[0].sub_accounts] == ["IBKR CHF", "IBKR USD"]
+
+    rate(conn, "EUR", day(1, 10), "1.50")
+    after_fx = portfolio_performance.run(conn, currency="CHF", range_="all")
+    assert [s.name for s in after_fx.accounts[0].sub_accounts] == [
+        "IBKR CHF",
+        "IBKR EUR",
+        "IBKR USD",
+    ]

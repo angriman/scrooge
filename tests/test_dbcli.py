@@ -533,6 +533,18 @@ def test_an_account_that_holds_nothing_is_closed_and_opened_again(run: Run) -> N
     assert "Lukas has no account 'Nowhere'" in run.output
 
 
+def test_close_cli_allow_dust_and_reopen_conflict(run: Run) -> None:
+    assert run("balance", "Kasse", "2023-01-31", "0.01", "CHF") == dbcli.OK
+    assert run("close", "Kasse", "2023-02-28") == dbcli.FAILED
+    assert "Kasse of Lukas held 0.01 CHF at the end of 2023-02-28" in run.output
+    assert "--allow-dust" in run.output
+    assert run("close", "Kasse", "2023-02-28", "--allow-dust") == dbcli.OK
+    assert "Kasse of Lukas is closed on 2023-02-28" in run.output
+    assert run("close", "Kasse", "--reopen", "--allow-dust") == dbcli.FAILED
+    assert "`close --reopen` cannot be combined with `--allow-dust`" in run.output
+    assert run("close", "Kasse", "--reopen") == dbcli.OK
+
+
 def test_an_account_is_marked_quiet_and_expected_every_month_again(run: Run) -> None:
     assert run("balance", "Kasse", "2023-01-31", "5", "EUR") == dbcli.OK
     assert run("quiet", "Kasse") == dbcli.OK

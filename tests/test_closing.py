@@ -22,6 +22,7 @@ from tests.storage.helpers import (
     statement,
     txn,
 )
+from tests.test_networth import rate
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 END = date(2026, 9, 30)  # the last day of the September statements
@@ -206,3 +207,260 @@ def test_an_account_is_marked_quiet_and_expected_every_month_again(
         closing.quiet(conn, owner=OWNER, accounts=["Migros"], on=False)
     with pytest.raises(closing.ClosingError, match="has no account 'Nowhere'"):
         closing.quiet(conn, owner=OWNER, accounts=["Nowhere"], on=True)
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency", "rate_to_chf", "expected"),
+    [
+        (Decimal(0), "CHF", None, True),
+        (Decimal(0), "JPY", None, True),
+        (Decimal("0.05"), "CHF", None, True),
+        (Decimal("-0.05"), "CHF", None, True),
+        (Decimal("0.051"), "CHF", None, False),
+        (Decimal("-0.06"), "CHF", None, False),
+        (Decimal(1), "JPY", Decimal("0.006"), True),
+        (Decimal("0.01"), "JPY", Decimal("0.006"), True),
+        (Decimal(8), "JPY", Decimal("0.006"), True),
+        (Decimal(-8), "JPY", Decimal("0.006"), True),
+        (Decimal(9), "JPY", Decimal("0.006"), False),
+        (Decimal("0.05"), "EUR", None, True),
+        (Decimal("0.06"), "EUR", None, False),
+        (Decimal(1), "JPY", None, False),
+        (Decimal(1), "JPY", Decimal(0), False),
+        (Decimal("0.05"), "EUR", Decimal(-1), True),
+    ],
+)
+def test_is_dust_threshold_and_fallbacks(
+    amount: Decimal, currency: str, rate_to_chf: Decimal | None, expected: bool
+) -> None:
+    assert closing.is_dust(amount, currency, rate_to_chf=rate_to_chf) is expected
+
+
+def test_dust_balance_refused_by_default_and_closed_with_allow_dust(
+    conn: sqlite3.Connection,
+) -> None:
+    rate(conn, "JPY", date(2026, 9, 1), "0.006")
+    sep = statement(
+        "ibkr",
+        [
+            txn(
+                "1",
+                account="IBKR JPY",
+                currency="JPY",
+                date=date(2026, 9, 10),
+                source_file="ibkr-sep.csv",
+            )
+        ],
+        [CashBalance("IBKR JPY", "JPY", Decimal(0), Decimal(1))],
+        filename="ibkr-sep.csv",
+    )
+    staging.stage(conn, batch(sep), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    with pytest.raises(
+        closing.DustBalanceError,
+        match=r"IBKR JPY of Lukas held 1\.00 JPY at the end of 2026-09-30: close it on a day it "
+        r"held nothing, or allow dust \('scrooge close --allow-dust'\)",
+    ):
+        closing.close(conn, owner=OWNER, account="IBKR JPY", day=END)
+    assert _closed(conn) == [("IBKR JPY", None)]
+
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=END, allow_dust=True)
+    assert _closed(conn) == [("IBKR JPY", END)]
+
+
+def test_negative_dust_and_sub_cent_dust_formatting(conn: sqlite3.Connection) -> None:
+    rate(conn, "JPY", date(2026, 9, 1), "0.006")
+    sep = statement(
+        "ibkr",
+        [],
+        [
+            CashBalance("IBKR JPY", "JPY", Decimal("0.004"), Decimal("0.004")),
+            CashBalance("IBKR CHF", "CHF", Decimal("-0.01"), Decimal("-0.01")),
+        ],
+        filename="ibkr-sep.csv",
+    )
+    staging.stage(conn, batch(sep), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    with pytest.raises(closing.DustBalanceError, match=r"held 0\.004 JPY at the end of 2026-09-30"):
+        closing.close(conn, owner=OWNER, account="IBKR JPY", day=END)
+    with pytest.raises(closing.DustBalanceError, match=r"held -0\.01 CHF at the end of 2026-09-30"):
+        closing.close(conn, owner=OWNER, account="IBKR CHF", day=END)
+    with pytest.raises(closing.DustBalanceError, match=r"held 0\.004 JPY at the end of 2026-09-30"):
+        closing.close_all(conn, owner=OWNER, accounts=["IBKR JPY", "IBKR CHF"], day=END)
+    assert _closed(conn) == [("IBKR CHF", None), ("IBKR JPY", None)]
+
+    closing.close_all(
+        conn, owner=OWNER, accounts=["IBKR JPY", "IBKR CHF"], day=END, allow_dust=True
+    )
+    assert _closed(conn) == [("IBKR CHF", END), ("IBKR JPY", END)]
+
+
+def test_securities_and_non_dust_cash_are_refused_even_with_allow_dust(
+    conn: sqlite3.Connection,
+) -> None:
+    _emptied(conn, "-90")
+    with pytest.raises(closing.ClosingError, match=r"held 10\.00 CHF") as exc_info:
+        closing.close(conn, owner=OWNER, account="Migros", day=END, allow_dust=True)
+    assert not isinstance(exc_info.value, closing.DustBalanceError)
+
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Broker",
+        day=date(2026, 3, 1),
+        amount=Decimal("0.01"),
+        currency="CHF",
+    )
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Broker",
+        day=date(2026, 3, 1),
+        holding=TypedHolding("ABCD", Decimal(1), "USD"),
+    )
+    for allow_dust in (False, True):
+        with pytest.raises(closing.ClosingError, match=r"held 1 ABCD") as sec_exc:
+            closing.close(
+                conn, owner=OWNER, account="Broker", day=date(2026, 3, 31), allow_dust=allow_dust
+            )
+        assert not isinstance(sec_exc.value, closing.DustBalanceError)
+
+
+def test_close_all_prefers_non_dust_error_over_dust_error_and_rolls_back(
+    conn: sqlite3.Connection,
+) -> None:
+    rate(conn, "USD", date(2026, 9, 1), "0.9")
+    sep = statement(
+        "ibkr",
+        [],
+        [
+            CashBalance("IBKR CHF", "CHF", Decimal("0.01"), Decimal("0.01")),
+            CashBalance("IBKR USD", "USD", Decimal(5), Decimal(5)),
+        ],
+        filename="ibkr-sep.csv",
+    )
+    staging.stage(conn, batch(sep), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    with pytest.raises(closing.ClosingError, match=r"IBKR USD of Lukas held 5\.00 USD") as exc:
+        closing.close_all(conn, owner=OWNER, accounts=["IBKR CHF", "IBKR USD"], day=END)
+    assert not isinstance(exc.value, closing.DustBalanceError)
+    assert _closed(conn) == [("IBKR CHF", None), ("IBKR USD", None)]
+
+
+def test_close_all_with_dust_and_later_booking_raises_closed_account_error(
+    conn: sqlite3.Connection,
+) -> None:
+    sep = statement(
+        "ibkr",
+        [
+            txn(
+                "-10",
+                account="IBKR EUR",
+                currency="EUR",
+                date=date(2026, 9, 25),
+                source_file="ibkr-sep.csv",
+            )
+        ],
+        [
+            CashBalance("IBKR CHF", "CHF", Decimal("0.01"), Decimal("0.01")),
+            CashBalance("IBKR EUR", "EUR", Decimal(10), Decimal(0)),
+        ],
+        filename="ibkr-sep.csv",
+    )
+    staging.stage(conn, batch(sep), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    with pytest.raises(
+        staging.ClosedAccountError, match=r"IBKR EUR was closed on 2026-09-20, and after it rows"
+    ) as exc:
+        closing.close_all(
+            conn, owner=OWNER, accounts=["IBKR CHF", "IBKR EUR"], day=date(2026, 9, 20)
+        )
+    assert not isinstance(exc.value, closing.DustBalanceError)
+    assert _closed(conn) == [("IBKR CHF", None), ("IBKR EUR", None)]
+
+
+def test_later_statements_repeating_unchanged_dust_are_accepted_while_changes_are_refused(
+    conn: sqlite3.Connection,
+) -> None:
+    rate(conn, "JPY", date(2026, 9, 1), "0.006")
+    sep = statement(
+        "ibkr",
+        [
+            txn(
+                "1",
+                account="IBKR JPY",
+                currency="JPY",
+                date=date(2026, 9, 10),
+                source_file="ibkr-sep.csv",
+            )
+        ],
+        [CashBalance("IBKR JPY", "JPY", Decimal(0), Decimal(1))],
+        filename="ibkr-sep.csv",
+    )
+    staging.stage(conn, batch(sep), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=date(2026, 9, 20), allow_dust=True)
+    assert _closed(conn) == [("IBKR JPY", date(2026, 9, 20))]
+
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=END, allow_dust=True)
+    oct_same = statement(
+        "ibkr",
+        [],
+        [CashBalance("IBKR JPY", "JPY", Decimal(1), Decimal(1))],
+        filename="ibkr-oct.csv",
+        month=OCTOBER,
+    )
+    staging.stage(conn, batch(oct_same, month=OCTOBER), NOW)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    assert rows(conn, "SELECT count(*) FROM statement_files") == [(2,)]
+
+    november = date(2026, 11, 1)
+    nov_txn = statement(
+        "ibkr",
+        [
+            txn(
+                "1",
+                account="IBKR JPY",
+                currency="JPY",
+                date=date(2026, 11, 5),
+                source_file="ibkr-nov.csv",
+            )
+        ],
+        [CashBalance("IBKR JPY", "JPY", Decimal(1), Decimal(2))],
+        filename="ibkr-nov.csv",
+        month=november,
+    )
+    with pytest.raises(staging.ClosedAccountError, match="rows are booked up to 2026-11-05"):
+        staging.stage(conn, batch(nov_txn, month=november), NOW)
+
+    december = date(2026, 12, 1)
+    dec_changed = statement(
+        "ibkr",
+        [],
+        [CashBalance("IBKR JPY", "JPY", Decimal(2), Decimal(2))],
+        filename="ibkr-dec-bal.csv",
+        month=december,
+    )
+    with pytest.raises(staging.ClosedAccountError, match=r"it held 2\.00 on 2026-11-30"):
+        staging.stage(conn, batch(dec_changed, month=december), NOW)
+
+
+def test_manual_account_closed_with_dust_accepts_same_dust_or_zero_and_refuses_other(
+    conn: sqlite3.Connection,
+) -> None:
+    _type(conn, date(2026, 6, 30), "0.01")
+    with pytest.raises(
+        closing.DustBalanceError,
+        match=r"type the zero its fund shows \('scrooge balance'\), or allow dust",
+    ):
+        closing.close(conn, owner=OWNER, account="Pillar 2 AXA", day=date(2026, 6, 30))
+    closing.close(conn, owner=OWNER, account="Pillar 2 AXA", day=date(2026, 6, 30), allow_dust=True)
+    _type(conn, date(2026, 7, 31), "0.01")
+    _type(conn, date(2026, 8, 31), "0")
+    with pytest.raises(staging.ClosedAccountError, match=r"it held 0\.02 on 2026-09-30"):
+        _type(conn, date(2026, 9, 30), "0.02")

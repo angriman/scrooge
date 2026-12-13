@@ -321,3 +321,47 @@ def test_finpension_reports_can_quiet_false_and_allows_unsetting_legacy_quiet_fl
     assert cleared.status_code == 200
     [after] = site.client.get("/api/statements").json()["accounts"]
     assert (after["can_quiet"], after["quiet"]) == (False, False)
+
+
+def test_dust_close_prompts_allow_dust_and_succeeds_when_confirmed(site: Site) -> None:
+    balances = [
+        CashBalance("IBKR CHF", "CHF", D("100"), D("100")),
+        CashBalance("IBKR JPY", "JPY", D("1"), D("1")),
+    ]
+    made = statement("ibkr", (), balances, filename="IBKR 2026-09.csv", month=SEPTEMBER)
+    conn = db.connect(site.database)
+    rate(conn, "JPY", date(2026, 9, 1), "0.006")
+    close(conn, made)
+    conn.close()
+
+    refused = _post(site, "close", owner=OWNER, account="IBKR JPY", day=END)
+    assert refused.status_code == 409
+    body = refused.json()
+    assert body["allow_dust"] is True
+    assert "IBKR JPY of Lukas held 1.00 JPY" in body["errors"][0]
+    assert _closed(site) == [("IBKR CHF", None), ("IBKR JPY", None)]
+
+    confirmed = _post(site, "close", owner=OWNER, account="IBKR JPY", day=END, allow_dust=True)
+    assert confirmed.status_code == 200
+    assert confirmed.json() == {"owner": OWNER, "account": "IBKR JPY", "errors": []}
+    assert _closed(site) == [("IBKR CHF", None), ("IBKR JPY", date(2026, 9, 30))]
+
+
+def test_non_dust_and_mixed_parent_refuse_without_allow_dust_flag(site: Site) -> None:
+    _broker(site, "0.01", "5")
+    refused = _post(site, "close", owner=OWNER, account="ACME", day=END)
+    assert refused.status_code == 409
+    body = refused.json()
+    assert "allow_dust" not in body
+    assert "ACME USD of Lukas held 5.00 USD" in body["errors"][0]
+    assert _closed(site) == [("ACME CHF", None), ("ACME USD", None)]
+
+
+@pytest.mark.parametrize("bad_allow_dust", ["yes", 1, None, []])
+def test_non_boolean_allow_dust_is_refused_with_400(site: Site, bad_allow_dust: object) -> None:
+    _bank(site, "100", "-100")
+    refused = _post(
+        site, "close", owner=OWNER, account="Migros", day=END, allow_dust=bad_allow_dust
+    )
+    assert refused.status_code == 400
+    assert "allow_dust" in refused.json()["errors"][0]
