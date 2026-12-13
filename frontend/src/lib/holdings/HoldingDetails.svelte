@@ -10,7 +10,7 @@ over each range, its latest committed transactions, and its logo.
 	import { isHttpError, isRedirect } from '@sveltejs/kit';
 	import { resolve } from '$app/paths';
 	import { get } from '#lib/api.js';
-	import { nearestXIndex, resolveScrubIndex } from '#lib/charts/scrub.js';
+	import { resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { assetColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { currencySymbol, exact, money } from '#lib/format/number.js';
@@ -30,7 +30,14 @@ over each range, its latest committed transactions, and its logo.
 	import HoldingReturns from './HoldingReturns.svelte';
 	import LogoControl from './LogoControl.svelte';
 	import { defaultCostTarget } from './costBasis.js';
-	import { chartGeometry, detailParams, holdingTransactionsParams } from './detail.js';
+	import {
+		CHART_HEIGHT,
+		chartGeometry,
+		chartPointIndexAt,
+		detailParams,
+		holdingTransactionsParams,
+		resolveChartWidth
+	} from './detail.js';
 	import { holdingName, optionDirection, optionMultiplier, optionPutCall } from './names.js';
 
 	interface Props {
@@ -64,8 +71,6 @@ over each range, its latest committed transactions, and its logo.
 		oneditcost = null
 	}: Props = $props();
 
-	const CHART_W = 420;
-	const CHART_H = 120;
 	const positionsTitleId = $props.id();
 
 	const color = $derived(assetColor(holding.asset));
@@ -78,6 +83,7 @@ over each range, its latest committed transactions, and its logo.
 	let loading = $state(false);
 	let loadError = $state<string | null>(null);
 	let hovered = $state<number | null>(null);
+	let svgWidth = $state(0);
 
 	$effect(() => {
 		const params = detailParams(holding, currency, owner);
@@ -122,11 +128,19 @@ over each range, its latest committed transactions, and its logo.
 		return () => controller.abort();
 	});
 
+	const chartWidth = $derived(resolveChartWidth(svgWidth));
 	const geometry = $derived(
-		detail?.series.length ? chartGeometry(detail.series, CHART_W, CHART_H) : null
+		detail?.series.length ? chartGeometry(detail.series, chartWidth, CHART_HEIGHT) : null
+	);
+	const activeIndex = $derived(
+		geometry
+			? hovered !== null && hovered < geometry.points.length
+				? hovered
+				: geometry.points.length - 1
+			: null
 	);
 	const activePoint = $derived(
-		geometry ? geometry.points[hovered ?? geometry.points.length - 1] : null
+		geometry && activeIndex !== null ? geometry.points[activeIndex] : null
 	);
 	const chartRangeDistinct = $derived(
 		geometry ? money(geometry.min, 0) !== money(geometry.max, 0) : false
@@ -139,9 +153,13 @@ over each range, its latest committed transactions, and its logo.
 		if (!geometry) return;
 		const svg = event.currentTarget as SVGSVGElement;
 		const rect = svg.getBoundingClientRect();
-		if (!rect.width) return;
-		const x = ((event.clientX - rect.left) / rect.width) * CHART_W;
-		hovered = nearestXIndex(geometry.points, x);
+		const index = chartPointIndexAt(
+			geometry.points,
+			event.clientX - rect.left,
+			rect.width,
+			chartWidth
+		);
+		if (index !== null) hovered = index;
 	}
 
 	function handleChartKey(event: KeyboardEvent) {
@@ -266,88 +284,89 @@ over each range, its latest committed transactions, and its logo.
 				<span>{money(geometry.min, 0)} {currencySymbol(currency)}</span>
 			{/if}
 		</div>
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<svg
-			viewBox="0 0 {CHART_W} {CHART_H}"
-			class="block h-28 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-			role={geometry.points.length > 1 ? 'slider' : 'img'}
-			tabindex={geometry.points.length > 1 ? 0 : undefined}
-			aria-label={t('holdings.chartAria', { name: displayName, currency })}
-			aria-valuemin={geometry.points.length > 1 ? 0 : undefined}
-			aria-valuemax={geometry.points.length > 1 ? geometry.points.length - 1 : undefined}
-			aria-valuenow={geometry.points.length > 1
-				? (hovered ?? geometry.points.length - 1)
-				: undefined}
-			aria-valuetext={activePoint
-				? `${day(activePoint.day)}, ${money(activePoint.value)} ${currency}`
-				: undefined}
-			onpointerdown={handlePointerMove}
-			onpointermove={handlePointerMove}
-			onpointerleave={() => (hovered = null)}
-			onkeydown={handleChartKey}
-			onblur={() => (hovered = null)}
-		>
-			<line x1="6" x2={CHART_W - 6} y1="10" y2="10" class="stroke-line/60" stroke-width="1" />
-			<line
-				x1="6"
-				x2={CHART_W - 6}
-				y1={geometry.baselineY}
-				y2={geometry.baselineY}
-				class="stroke-line/60"
-				stroke-width="1"
-			/>
-			{#if geometry.points.length === 1}
+		<div bind:clientWidth={svgWidth}>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<svg
+				viewBox="0 0 {chartWidth} {CHART_HEIGHT}"
+				class="block h-28 w-full touch-pan-y rounded-control select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+				role={geometry.points.length > 1 ? 'slider' : 'img'}
+				tabindex={geometry.points.length > 1 ? 0 : undefined}
+				aria-label={t('holdings.chartAria', { name: displayName, currency })}
+				aria-valuemin={geometry.points.length > 1 ? 0 : undefined}
+				aria-valuemax={geometry.points.length > 1 ? geometry.points.length - 1 : undefined}
+				aria-valuenow={geometry.points.length > 1 ? (activeIndex ?? undefined) : undefined}
+				aria-valuetext={activePoint
+					? `${day(activePoint.day)}, ${money(activePoint.value)} ${currency}`
+					: undefined}
+				onpointerdown={handlePointerMove}
+				onpointermove={handlePointerMove}
+				onpointerleave={() => (hovered = null)}
+				onpointercancel={() => (hovered = null)}
+				onkeydown={handleChartKey}
+				onblur={() => (hovered = null)}
+			>
+				<line x1="6" x2={chartWidth - 6} y1="10" y2="10" class="stroke-line/60" stroke-width="1" />
 				<line
 					x1="6"
-					x2={CHART_W - 6}
-					y1={geometry.points[0].y}
-					y2={geometry.points[0].y}
-					stroke={color}
-					stroke-width="1.5"
-					stroke-dasharray="3 3"
-					opacity="0.5"
+					x2={chartWidth - 6}
+					y1={geometry.baselineY}
+					y2={geometry.baselineY}
+					class="stroke-line/60"
+					stroke-width="1"
 				/>
-				<circle
-					cx={geometry.points[0].x}
-					cy={geometry.points[0].y}
-					r="4"
-					fill={color}
-					stroke="var(--surface-panel)"
-					stroke-width="1.5"
-				/>
-			{:else}
-				<path d={geometry.areaPath} style:fill="color-mix(in srgb, {color} 18%, transparent)" />
-				<path
-					d={geometry.linePath}
-					fill="none"
-					stroke={color}
-					stroke-width="2"
-					stroke-linejoin="round"
-					stroke-linecap="round"
-				/>
-				{#if activePoint && hovered !== null}
+				{#if geometry.points.length === 1}
 					<line
-						x1={activePoint.x}
-						x2={activePoint.x}
-						y1="10"
-						y2={geometry.baselineY}
-						class="stroke-line-strong"
-						stroke-width="1"
-						stroke-dasharray="2 2"
+						x1="6"
+						x2={chartWidth - 6}
+						y1={geometry.points[0].y}
+						y2={geometry.points[0].y}
+						stroke={color}
+						stroke-width="1.5"
+						stroke-dasharray="3 3"
+						opacity="0.5"
 					/>
-				{/if}
-				{#if activePoint}
 					<circle
-						cx={activePoint.x}
-						cy={activePoint.y}
-						r="3.5"
+						cx={geometry.points[0].x}
+						cy={geometry.points[0].y}
+						r="4"
 						fill={color}
 						stroke="var(--surface-panel)"
 						stroke-width="1.5"
 					/>
+				{:else}
+					<path d={geometry.areaPath} style:fill="color-mix(in srgb, {color} 18%, transparent)" />
+					<path
+						d={geometry.linePath}
+						fill="none"
+						stroke={color}
+						stroke-width="2"
+						stroke-linejoin="round"
+						stroke-linecap="round"
+					/>
+					{#if activePoint && hovered !== null}
+						<line
+							x1={activePoint.x}
+							x2={activePoint.x}
+							y1="10"
+							y2={geometry.baselineY}
+							class="stroke-line-strong"
+							stroke-width="1"
+							stroke-dasharray="2 2"
+						/>
+					{/if}
+					{#if activePoint}
+						<circle
+							cx={activePoint.x}
+							cy={activePoint.y}
+							r="3.5"
+							fill={color}
+							stroke="var(--surface-panel)"
+							stroke-width="1.5"
+						/>
+					{/if}
 				{/if}
-			{/if}
-		</svg>
+			</svg>
+		</div>
 		<div class="mt-1 flex justify-between text-caption text-ink-muted tabular-nums">
 			<span>{day(geometry.points[0].day)}</span>
 			{#if geometry.points.length > 1}

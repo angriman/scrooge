@@ -1,8 +1,13 @@
 // Helpers for the holding side panel: API query params, transactions drill-down link, and SVG
 // coordinate math for the inline value-over-time chart.
 
+import { nearestXIndex } from '#lib/charts/scrub.js';
 import { approximate } from '#lib/format/number.js';
 import type { Amount, HeldInstrument, HoldingValuePoint } from '#lib/types.js';
+
+export const DEFAULT_CHART_WIDTH = 420;
+export const CHART_HEIGHT = 112;
+const MIN_CHART_WIDTH = 160;
 
 export interface ChartPoint {
 	day: string;
@@ -120,4 +125,33 @@ export function chartGeometry(
 		max: series[maxIdx].value,
 		baselineY
 	};
+}
+
+/** Resolve the SVG viewBox width from the container's measured `clientWidth`. Falls back to
+ * `DEFAULT_CHART_WIDTH` before layout measurement (SSR / initial mount) and clamps narrow widths. */
+export function resolveChartWidth(clientWidth: number): number {
+	if (!Number.isFinite(clientWidth) || clientWidth <= 0) return DEFAULT_CHART_WIDTH;
+	return Math.max(MIN_CHART_WIDTH, Math.round(clientWidth));
+}
+
+/** Resolve the hovered point index from a pointer offset inside the chart's rendered bounding box.
+ * Returns `null` when `points` is empty or dimensions/offset are invalid. */
+export function chartPointIndexAt(
+	points: readonly Pick<ChartPoint, 'x'>[],
+	offsetX: number,
+	rectWidth: number,
+	chartWidth: number
+): number | null {
+	if (
+		!points.length ||
+		!Number.isFinite(offsetX) ||
+		!Number.isFinite(rectWidth) ||
+		rectWidth <= 0 ||
+		!Number.isFinite(chartWidth) ||
+		chartWidth <= 0
+	) {
+		return null;
+	}
+	const svgX = (offsetX / rectWidth) * chartWidth;
+	return nearestXIndex(points, svgX);
 }
