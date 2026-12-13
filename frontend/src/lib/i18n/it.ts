@@ -2187,7 +2187,7 @@ export const it: Messages = {
 	'welcome.pageTitle': 'Guida iniziale · scrooge',
 	'welcome.heading': 'Benvenuto in scrooge',
 	'welcome.subtitle':
-		'Verifica la configurazione, aggiungi i primi estratti o saldi e, se vuoi, scarica i prezzi di mercato.',
+		'Verifica la configurazione, aggiungi i primi estratti o saldi e scegli come aggiornare i prezzi di mercato.',
 	'welcome.skip': 'Salta',
 	'welcome.skipping': 'Chiusura…',
 	'welcome.skipForNow': 'Salta per ora',
@@ -2240,9 +2240,10 @@ export const it: Messages = {
 		'Hai scelte di categoria non salvate per {owner}. Cambiare persona senza salvarle?',
 	'welcome.switchOwnerConfirm': 'Cambia persona',
 
-	'welcome.pricesTitle': 'Scarica prezzi di mercato e cambi',
+	'welcome.pricesTitle': 'Aggiornamenti automatici',
 	'welcome.pricesNote':
-		'Scrooge resta offline per impostazione predefinita. Scarica chiusure giornaliere e tassi di cambio da Yahoo Finance solo su richiesta, o a cadenza programmata in Docker.',
+		'Scrooge aggiorna automaticamente in background le chiusure giornaliere, i tassi di cambio e i loghi dei titoli. Disattivali qui o in qualsiasi momento in Impostazioni → Sistema per un uso completamente offline.',
+	'welcome.fetchNowHint': 'Vuoi scaricare subito i prezzi prima di aprire la Home?',
 	'welcome.fetchPricesButton': 'Scarica prezzi e tassi di cambio',
 	'welcome.fetchingPrices': 'Scaricamento prezzi…',
 	'welcome.pricesUnavailable': 'Lo scaricamento dei prezzi non è disponibile su questo server.',
@@ -2259,6 +2260,11 @@ export const it: Messages = {
 	'welcome.readyPricesLabel': 'Prezzi di mercato',
 	'welcome.readyPricesFetched': 'Aggiornati ora',
 	'welcome.readyPricesStored': 'Archiviati fino al {date}',
+	'welcome.readyPricesAuto': 'Aggiornamenti automatici attivi — si allineeranno nella Home',
+	'welcome.readyPricesAutoNoData':
+		'Aggiornamenti automatici attivi — si aggiorneranno quando aggiungi dati',
+	'welcome.readyPricesManual':
+		'Solo aggiornamenti manuali — aggiorna quando vuoi da Home o Impostazioni',
 	'welcome.readyPricesEmpty': 'Non ancora scaricati — aggiorna quando vuoi da Home o Impostazioni',
 
 	'sources.ibkr': 'Rendiconto attività IBKR',

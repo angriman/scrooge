@@ -1,5 +1,11 @@
 import { errorMessage, send } from '#lib/api.js';
-import type { Session, UIPreferences } from '#lib/types.js';
+import type {
+	MarketDataSettingsPatch,
+	PricesStatusSummary,
+	RefreshInterval,
+	Session,
+	UIPreferences
+} from '#lib/types.js';
 
 export const ONBOARDING_DISMISSED_KEY = 'scrooge:onboarding_dismissed';
 
@@ -63,6 +69,27 @@ export function defaultWelcomeOwner(
 		return session.default_owner;
 	}
 	return session.typing[0] ?? null;
+}
+
+export interface WelcomeMarketData {
+	auto_refresh: boolean;
+	refresh_interval: RefreshInterval;
+	auto_logos: boolean;
+	editable: boolean;
+}
+
+export function resolveWelcomeMarketData(
+	session: Pick<Session, 'read_only' | 'prices_status' | 'ui'>,
+	liveStatus: PricesStatusSummary | null = null,
+	pendingPatch: MarketDataSettingsPatch = {}
+): WelcomeMarketData {
+	const base = liveStatus ?? session.prices_status;
+	return {
+		auto_refresh: pendingPatch.auto_refresh ?? base?.auto_refresh ?? true,
+		refresh_interval: pendingPatch.refresh_interval ?? base?.refresh_interval ?? '6h',
+		auto_logos: pendingPatch.auto_logos ?? base?.auto_logos ?? true,
+		editable: session.ui.editable && !session.read_only
+	};
 }
 
 export interface PersistOnboardingResult {

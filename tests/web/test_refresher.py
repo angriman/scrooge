@@ -698,3 +698,113 @@ def test_rapid_back_to_back_typed_saves_coalesce_reruns_for_prices_and_logos(
             )
         )
         _wait_until(lambda: _logo_count(db_path, "ACME", "WIDG") == 2)
+
+
+def test_check_prices_supports_deferred_cooldown_bypass_and_logos(tmp_path: Path) -> None:
+    db_path, setup, rules = _setup_commit_fixture(tmp_path)
+    price_src = FakeSource(
+        {
+            "KEEP": [(date(2026, 10, 11), "10")],
+            "WIDG": [(date(2026, 10, 11), "55")],
+            **_fx(date(2026, 10, 11)),
+        }
+    )
+    logo_src = FakeLogoSource({"KEEP": SVG, "WIDG": SVG})
+    app = webapp.create_app(
+        db_path,
+        clock=lambda: NOW,
+        rules=rules,
+        imports=setup,
+        price_source=price_src,
+        logo_source=logo_src,
+    )
+
+    with TestClient(app, base_url=SITE) as client:
+        token = str(client.get("/api/session").json()["token"])
+        headers = {"x-token": token}
+        time.sleep(0.05)  # cooldown prevented startup fetch
+        assert price_src.asked == []
+        assert logo_src.asked == []
+
+        # Commit in /welcome Step 2 with defer_background=True: zero fetches fire.
+        deferred = client.post(
+            "/api/import/categories",
+            json={"owner": OWNER, "choices": [], "commit": True, "defer_background": True},
+            headers=headers,
+        )
+        assert deferred.status_code == 200
+        assert deferred.json()["committed"] == 1
+        time.sleep(0.05)
+        assert price_src.asked == []
+        assert logo_src.asked == []
+
+        # Plain check respects the 4h cooldown and does not trigger logos.
+        normal = client.post("/api/prices/check", json={}, headers=headers)
+        assert normal.status_code == 200
+        assert normal.json()["started"] is False
+        assert price_src.asked == []
+        assert logo_src.asked == []
+
+        # Deferred onboarding completion check bypasses cooldown and fetches prices + missing logos.
+        catch_up = client.post(
+            "/api/prices/check",
+            json={"prices": True, "logos": True, "deferred": True},
+            headers=headers,
+        )
+        assert catch_up.status_code == 200
+        assert catch_up.json()["started"] is True
+        _wait_until(
+            lambda: (
+                any(sym == "WIDG" for sym, _, _ in price_src.asked)
+                and not app.state.refresher.refreshing
+            )
+        )
+        _wait_until(lambda: _logo_count(db_path, "WIDG") == 1)
+        with db.reading(db_path) as conn:
+            kept = store.logo(conn, "KEEP")
+            widg = store.logo(conn, "WIDG")
+        assert kept is not None
+        assert kept.image == ALT_SVG  # custom logo untouched
+        assert widg is not None
+        assert widg.image == SVG
+
+
+def test_check_prices_logo_only_and_auto_logos_opt_out(tmp_path: Path) -> None:
+    db_path = _make_stock_db(tmp_path)
+    price_src = FakeSource({"WIDG": [(date(2026, 10, 11), "55")], **_fx(date(2026, 10, 11))})
+    logo_src = FakeLogoSource({"WIDG": SVG})
+    app = webapp.create_app(
+        db_path,
+        clock=lambda: NOW,
+        price_source=price_src,
+        logo_source=logo_src,
+        prices_config=configfile.PricesConfig(auto_refresh=False, auto_logos=False),
+    )
+
+    with TestClient(app, base_url=SITE) as client:
+        token = str(client.get("/api/session").json()["token"])
+        headers = {"x-token": token}
+
+        # auto_logos=False -> logos-only check does not start.
+        skipped = client.post(
+            "/api/prices/check",
+            json={"prices": False, "logos": True},
+            headers=headers,
+        )
+        assert skipped.status_code == 200
+        assert skipped.json()["started"] is False
+        assert price_src.asked == []
+        assert logo_src.asked == []
+
+        # Enable auto_logos: logos-only check fetches missing logos without touching price_source.
+        app.state.prices_config = configfile.PricesConfig(auto_refresh=False, auto_logos=True)
+        started = client.post(
+            "/api/prices/check",
+            json={"prices": False, "logos": True},
+            headers=headers,
+        )
+        assert started.status_code == 200
+        assert started.json()["started"] is True
+        assert started.json()["refreshing"] is False
+        _wait_until(lambda: _logo_count(db_path, "WIDG") == 1)
+        assert price_src.asked == []

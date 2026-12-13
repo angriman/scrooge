@@ -1,6 +1,11 @@
 import { getContext, setContext } from 'svelte';
 import { invalidateAll } from '$app/navigation';
-import { createPriceSync, type PriceSyncController, type PriceSyncSnapshot } from '#lib/prices.js';
+import {
+	createPriceSync,
+	type PriceSyncController,
+	type PriceSyncSnapshot,
+	type PricesCheckOptions
+} from '#lib/prices.js';
 import type {
 	Day,
 	PricesStatus,
@@ -17,8 +22,10 @@ export interface ReactivePriceSync {
 	readonly lastUpdated: PricesUpdatedCounts | null;
 	readonly refreshing: boolean;
 	readonly updatedNotice: boolean;
-	syncFromSession: (session: Session) => void;
+	syncFromSession: (session: Session, options?: { suppressNudge?: boolean }) => void;
 	syncFromStatus: (status: PricesStatus, options?: { checkAfterMs?: number }) => void;
+	triggerOnboardingCheck: (options?: PricesCheckOptions) => Promise<void>;
+	markSessionNudged: () => void;
 	markManualRefresh: (active: boolean) => void;
 	handleVisibilityChange: (visible: boolean) => void;
 	onBackgroundData: (listener: () => Promise<void> | void) => () => void;
@@ -52,8 +59,10 @@ export function createReactivePriceSync(
 		get updatedNotice() {
 			return snapshot.updatedNotice;
 		},
-		syncFromSession: (session) => controller.syncFromSession(session),
+		syncFromSession: (session, options) => controller.syncFromSession(session, options),
 		syncFromStatus: (status, options) => controller.syncFromStatus(status, options),
+		triggerOnboardingCheck: (options) => controller.triggerOnboardingCheck(options),
+		markSessionNudged: () => controller.markSessionNudged(),
 		markManualRefresh: (active) => controller.markManualRefresh(active),
 		handleVisibilityChange: (visible) => controller.handleVisibilityChange(visible),
 		onBackgroundData: (listener) => controller.onBackgroundData(listener),

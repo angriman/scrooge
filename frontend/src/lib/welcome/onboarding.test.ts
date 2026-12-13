@@ -25,6 +25,7 @@ import {
 	isLocalOnboardingDismissed,
 	markLocalOnboardingDismissed,
 	persistOnboardingCompleted,
+	resolveWelcomeMarketData,
 	shouldAutoRedirectToWelcome,
 	type StorageLike
 } from './onboarding.js';
@@ -247,6 +248,56 @@ describe('onboarding helpers', () => {
 		expect(errRes).toEqual({ ok: false, error: 'Invalid YAML syntax.' });
 		expect(errStorage.data[ONBOARDING_DISMISSED_KEY]).toBeUndefined();
 	});
+
+	it('resolves welcome market-data defaults, live sync overrides, pending patches, and editability', () => {
+		const defaults = resolveWelcomeMarketData(sampleSession());
+		expect(defaults).toEqual({
+			auto_refresh: true,
+			refresh_interval: '6h',
+			auto_logos: true,
+			editable: true
+		});
+
+		const fromSession = resolveWelcomeMarketData(
+			sampleSession({
+				prices_status: {
+					refreshing: false,
+					auto_refresh: false,
+					refresh_interval: '24h',
+					auto_logos: false,
+					last_checked_at: null,
+					last_succeeded_at: null,
+					last_error: null
+				}
+			})
+		);
+		expect(fromSession).toEqual({
+			auto_refresh: false,
+			refresh_interval: '24h',
+			auto_logos: false,
+			editable: true
+		});
+
+		const withLiveAndPatch = resolveWelcomeMarketData(
+			sampleSession({ read_only: true }),
+			{
+				refreshing: false,
+				auto_refresh: true,
+				refresh_interval: '12h',
+				auto_logos: false,
+				last_checked_at: null,
+				last_succeeded_at: null,
+				last_error: null
+			},
+			{ auto_logos: true }
+		);
+		expect(withLiveAndPatch).toEqual({
+			auto_refresh: true,
+			refresh_interval: '12h',
+			auto_logos: true,
+			editable: false
+		});
+	});
 });
 
 describe('Welcome wizard SSR rendering', () => {
@@ -436,7 +487,7 @@ describe('Welcome wizard SSR rendering', () => {
 		expect(welcomePageSource).toContain("wideStep ? 'max-w-7xl' : 'max-w-4xl'");
 	});
 
-	it('renders WelcomeStepPrices with explicit fetch button, readiness summary, and read-only guard', () => {
+	it('renders WelcomeStepPrices with default-on auto-update opt-out controls, interval toggle, readiness summaries, error/editable states, and IT parity', () => {
 		const writable = render(WelcomeStepPrices, {
 			props: {
 				session: sampleSession({ prices: true }),
@@ -452,11 +503,77 @@ describe('Welcome wizard SSR rendering', () => {
 				onfinish: () => {}
 			}
 		}).body;
+		expect(writable).toContain('Automatic updates');
+		expect(writable).toContain('Auto-update daily prices &amp; FX');
+		expect(writable).toContain('Check interval');
+		expect(writable).toContain('Every 6h');
+		expect(writable).toContain('Every 12h');
+		expect(writable).toContain('Daily');
+		expect(writable).toContain('Auto-fetch instrument logos on import');
+		expect(writable).toContain('Settings → System');
 		expect(writable).toContain('Fetch market prices &amp; FX rates');
 		expect(writable).toContain('Go to Overview');
 		expect(writable).toContain('Skip for now');
 		expect(writable).toContain('Manual balance recorded');
+		expect(writable).toContain('Automatic updates on — will catch up on Overview');
+		expect(writable).not.toContain('scrooge.yaml');
 
+		// Opted out: hides interval row and reflects manual-only readiness.
+		const optedOut = render(WelcomeStepPrices, {
+			props: {
+				session: sampleSession({ prices: true }),
+				currencies: SAMPLE_CURRENCIES,
+				people: SAMPLE_PEOPLE,
+				categories: SAMPLE_CATEGORIES,
+				committedCount: 0,
+				manualAdded: false,
+				marketData: {
+					auto_refresh: false,
+					refresh_interval: '6h',
+					auto_logos: false,
+					editable: true
+				},
+				savingMarketData: true,
+				marketDataError: 'Couldn’t save config.',
+				finishing: false,
+				finishError: null,
+				onback: () => {},
+				onpricesfetched: async () => {},
+				onfinish: () => {}
+			}
+		}).body;
+		expect(optedOut).not.toContain('Check interval');
+		expect(optedOut).toContain('Manual updates only — fetch anytime from Overview or Settings');
+		expect(optedOut).toContain('aria-busy="true"');
+		expect(optedOut).not.toContain('data-disabled=""');
+		expect(optedOut).toContain('role="alert"');
+		expect(optedOut).toContain('Couldn’t save config.');
+
+		// Fetched now + no-config non-editable state: disables toggles and shows missing-config hint.
+		const fetchedNoConfig = render(WelcomeStepPrices, {
+			props: {
+				session: sampleSession({
+					prices: true,
+					ui: { ...sampleSession().ui, editable: false }
+				}),
+				currencies: SAMPLE_CURRENCIES,
+				people: SAMPLE_PEOPLE,
+				categories: SAMPLE_CATEGORIES,
+				committedCount: 1,
+				manualAdded: false,
+				pricesFetchedNow: true,
+				finishing: false,
+				finishError: null,
+				onback: () => {},
+				onpricesfetched: async () => {},
+				onfinish: () => {}
+			}
+		}).body;
+		expect(fetchedNoConfig).toContain('Updated just now');
+		expect(fetchedNoConfig).not.toContain('Skip for now');
+		expect(fetchedNoConfig).toContain('No config file is attached');
+
+		// Read-only state disables toggles, hides manual Fetch icon, and avoids duplicate hints.
 		const readOnly = render(WelcomeStepPrices, {
 			props: {
 				session: sampleSession({ read_only: true, prices: false }),
@@ -473,7 +590,62 @@ describe('Welcome wizard SSR rendering', () => {
 			}
 		}).body;
 		expect(readOnly).toContain('disabled on a read-only server');
+		expect(readOnly).not.toContain('No config file is attached');
 		expect(readOnly).not.toContain('lucide-refresh-cw');
+
+		// Italian localization renders cleanly with interval selector and auto-update summary.
+		setLanguage('it');
+		const italian = render(WelcomeStepPrices, {
+			props: {
+				session: sampleSession({ language: 'it', prices: true }),
+				currencies: { ...SAMPLE_CURRENCIES, language: 'it' },
+				people: SAMPLE_PEOPLE,
+				categories: SAMPLE_CATEGORIES,
+				committedCount: 0,
+				manualAdded: false,
+				finishing: false,
+				finishError: null,
+				onback: () => {},
+				onpricesfetched: async () => {},
+				onfinish: () => {}
+			}
+		}).body;
+		expect(italian).toContain('Aggiornamenti automatici');
+		expect(italian).toContain('Aggiorna prezzi e cambi in automatico');
+		expect(italian).toContain('Ogni 6 ore');
+		expect(italian).toContain('Scarica loghi titoli all’importazione');
+		expect(italian).toContain(
+			'Aggiornamenti automatici attivi — si aggiorneranno quando aggiungi dati'
+		);
+	});
+
+	it('wires Step 2 deferBackground, Step 3 completion catch-up/opt-out, and /welcome layout nudge suppression', () => {
+		const stepDataSource = readFileSync(
+			new URL('./WelcomeStepData.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(stepDataSource).toContain(
+			'saveOrCommitStaged(payload, token, { deferBackground: true })'
+		);
+		expect(stepDataSource).toContain('deferBackground={true}');
+
+		const welcomePageSource = readFileSync(
+			new URL('../../routes/welcome/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(welcomePageSource).toContain('while (marketDataFlushPromise)');
+		expect(welcomePageSource).toContain('triggerOnboardingCheck');
+		expect(welcomePageSource).toContain('markSessionNudged');
+		expect(welcomePageSource).toContain('pricesFetchedNow = false');
+
+		const rootLayoutSource = readFileSync(
+			new URL('../../routes/+layout.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(rootLayoutSource).toContain("isCurrentNavPath(page.url.pathname, resolve('/welcome'))");
+		expect(rootLayoutSource).toContain(
+			'priceSync.syncFromSession(data.session, { suppressNudge: onWelcome })'
+		);
 	});
 
 	it('shows Setup guide link in Settings layout only when writable', () => {

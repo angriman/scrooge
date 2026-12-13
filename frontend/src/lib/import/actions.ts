@@ -28,8 +28,13 @@ export function discardManyStatements(
 	return send<DiscardResult>('/api/import/discard', payload, token);
 }
 
-export function saveOrCommitStaged(payload: Record<string, unknown>, token: string) {
-	return send<CategorizeResult>('/api/import/categories', payload, token);
+export function saveOrCommitStaged(
+	payload: Record<string, unknown>,
+	token: string,
+	options?: { deferBackground?: boolean }
+) {
+	const body = options?.deferBackground ? { ...payload, defer_background: true } : payload;
+	return send<CategorizeResult>('/api/import/categories', body, token);
 }
 
 export function addSuggestedRule(owner: string, id: string, token: string) {

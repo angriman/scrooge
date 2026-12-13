@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
+import { saveOrCommitStaged } from '#lib/import/actions.js';
 import type { StatementsAccount } from '#lib/types.js';
 import BalanceChart from './BalanceChart.svelte';
 import CloseAccount from './CloseAccount.svelte';
@@ -1069,4 +1070,56 @@ describe('TypedFigure state helpers and source contract', () => {
 			setLanguage('en');
 		}
 	});
+
+	it('includes defer_background only when explicitly opted in for TypedFigure and saveOrCommitStaged', async () => {
+		expect(typedFigureSource).toContain('deferBackground = false');
+		expect(typedFigureSource).toContain('...(deferBackground ? { defer_background: true } : {})');
+
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ changed: 0, committed: 1, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ changed: 0, committed: 1, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+		try {
+			await saveOrCommitStaged({ owner: 'Lukas', choices: [], commit: true }, 'tok-import');
+			expect(fetchSpy).toHaveBeenNthCalledWith(
+				1,
+				'/api/import/categories',
+				expect.objectContaining({
+					body: JSON.stringify({ owner: 'Lukas', choices: [], commit: true })
+				})
+			);
+
+			await saveOrCommitStaged({ owner: 'Lukas', choices: [], commit: true }, 'tok-welcome', {
+				deferBackground: true
+			});
+			expect(fetchSpy).toHaveBeenNthCalledWith(
+				2,
+				'/api/import/categories',
+				expect.objectContaining({
+					body: JSON.stringify({
+						owner: 'Lukas',
+						choices: [],
+						commit: true,
+						defer_background: true
+					})
+				})
+			);
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });

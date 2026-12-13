@@ -211,7 +211,7 @@ class MarketRefresher:
         if self._config_changed is not None and self._loop is asyncio.get_running_loop():
             self._config_changed.set()
 
-    def _should_background_refresh(self) -> bool:
+    def _should_background_refresh(self, *, ignore_cooldown: bool = False) -> bool:
         """Cheap read-only SQLite check for emptiness, freshness through yesterday, and cooldown."""
         state = self._app.state
         now: datetime = state.clock()
@@ -225,20 +225,34 @@ class MarketRefresher:
             fresh = marketdata.freshness(conn, today, networth.CURRENCIES, unpriced=unpriced)
             if not fresh.stale and fresh.latest_day is not None and fresh.latest_day >= yesterday:
                 return False
+            if ignore_cooldown:
+                return True
             refresh_state = store.read_market_refresh_state(conn)
             return not _in_cooldown(refresh_state, now_utc)
 
-    async def check_and_schedule(self) -> bool:
+    async def check_and_schedule(
+        self,
+        *,
+        prices: bool = True,
+        logos: bool = False,
+        deferred: bool = False,
+    ) -> bool:
         """Start a non-blocking background refresh if enabled, idle, due, and past cooldown."""
-        if not self._can_background_prices() or self.refreshing:
-            return False
-        self._ensure_primitives()
-        if not await run_in_threadpool(self._should_background_refresh):
-            return False
-        if not self._can_background_prices() or self.refreshing:
-            return False
-        self._launch_background_price_refresh()
-        return True
+        started = False
+        if (
+            prices
+            and self._can_background_prices()
+            and not self.refreshing
+            and await run_in_threadpool(self._should_background_refresh, ignore_cooldown=deferred)
+            and self._can_background_prices()
+            and not self.refreshing
+        ):
+            self._ensure_primitives()
+            self._launch_background_price_refresh()
+            started = True
+        if logos and self._schedule_logo_task():
+            started = True
+        return started
 
     async def _safe_background_check(self) -> None:
         try:
@@ -277,6 +291,16 @@ class MarketRefresher:
                 self._pending_enable_check = False
                 await self._safe_background_check()
 
+    def _schedule_logo_task(self) -> bool:
+        if not self._can_background_logos():
+            return False
+        self._ensure_primitives()
+        if self._logo_task is not None and not self._logo_task.done():
+            self._logo_rerun = True
+        else:
+            self._logo_task = asyncio.create_task(self._run_logo_loop())
+        return True
+
     def schedule_post_commit(self) -> None:
         """Schedule non-blocking post-commit price refresh (bypassing cooldown) and logo fetch."""
         if not self._enabled or self._stopping or self._app.state.read_only:
@@ -287,11 +311,7 @@ class MarketRefresher:
                 self._price_rerun = True
             else:
                 self._launch_background_price_refresh()
-        if self._can_background_logos():
-            if self._logo_task is not None and not self._logo_task.done():
-                self._logo_rerun = True
-            else:
-                self._logo_task = asyncio.create_task(self._run_logo_loop())
+        self._schedule_logo_task()
 
     def _launch_background_price_refresh(self) -> None:
         task = asyncio.create_task(self._run_locked_price_refresh(()))

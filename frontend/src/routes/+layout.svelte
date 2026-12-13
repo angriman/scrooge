@@ -41,7 +41,7 @@
 	$effect(() => initTheme());
 
 	$effect(() => {
-		priceSync.syncFromSession(data.session);
+		priceSync.syncFromSession(data.session, { suppressNudge: onWelcome });
 	});
 
 	$effect(() => {
@@ -88,6 +88,7 @@
 	const currency = $derived(page.url.searchParams.get('currency') ?? data.session.currency);
 	const buildLabel = $derived(formatBuildLabel(data.session.build, __BUILD_DATE__));
 	const onSettings = $derived(page.url.pathname.startsWith(resolve('/settings')));
+	const onWelcome = $derived(isCurrentNavPath(page.url.pathname, resolve('/welcome')));
 	const showOwnerPicker = $derived(data.session.people.length > 1 && !onSettings);
 	const people = $derived([
 		{ value: EVERYONE, label: t('nav.household') },

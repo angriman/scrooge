@@ -1059,6 +1059,8 @@ describe('i18n', () => {
 		for (const key of welcomeKeys) {
 			expect(en[key], key).not.toContain('scrooge init');
 			expect(en[key], key).not.toContain('scrooge prices');
+			expect(en[key], key).not.toContain('scrooge.yaml');
+			expect(it[key], key).not.toContain('scrooge.yaml');
 			expect(en[key], key).not.toContain("'");
 			expect(it[key], key).not.toContain("'");
 		}
@@ -1067,6 +1069,10 @@ describe('i18n', () => {
 		expect(t('overview.openSetupGuide')).toBe('Open setup guide');
 		expect(t('settings.setupGuide')).toBe('Setup guide');
 		expect(t('welcome.heading')).toBe('Welcome to scrooge');
+		expect(t('welcome.pricesTitle')).toBe('Automatic updates');
+		expect(t('welcome.pricesNote')).toContain('Settings → System');
+		expect(t('welcome.readyPricesAuto')).toContain('Overview');
+		expect(t('welcome.readyPricesManual')).toContain('Manual updates only');
 		expect(t('welcome.modeNetWorthTitle')).toBe('Net worth first');
 		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
 		expect(t('welcome.modeExpensesTitle')).toBe('Track every expense');
@@ -1078,6 +1084,10 @@ describe('i18n', () => {
 		expect(t('overview.openSetupGuide')).toBe('Apri guida iniziale');
 		expect(t('settings.setupGuide')).toBe('Guida iniziale');
 		expect(t('welcome.heading')).toBe('Benvenuto in scrooge');
+		expect(t('welcome.pricesTitle')).toBe('Aggiornamenti automatici');
+		expect(t('welcome.pricesNote')).toContain('Impostazioni → Sistema');
+		expect(t('welcome.readyPricesAuto')).toContain('Home');
+		expect(t('welcome.readyPricesManual')).toContain('Solo aggiornamenti manuali');
 		expect(t('welcome.modeNetWorthTitle')).toBe('Prima il patrimonio');
 		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
 		expect(t('welcome.modeNetWorthDesc')).not.toContain('Non categorizzato');
