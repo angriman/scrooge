@@ -78,10 +78,11 @@ an optional acquisition date for FX conversion, and an optional note.
 	const allowPerShare = $derived(
 		shown ? canUsePerShare(shown.holding, shown.position, scope) : false
 	);
+	const effectiveMode = $derived<CostBasisMode>(allowPerShare ? mode : 'total');
 	const shortPos = $derived(shown ? isShortPosition(shown.position, scope) : false);
 	const maxDate = $derived(todayIso());
 	const preview = $derived(
-		shown ? impliedCostPreview(amount, mode, shown.holding, shown.position, scope) : null
+		shown ? impliedCostPreview(amount, effectiveMode, shown.holding, shown.position, scope) : null
 	);
 
 	const dialogDescription = $derived.by(() => {
@@ -96,7 +97,13 @@ an optional acquisition date for FX conversion, and an optional note.
 		event.preventDefault();
 		if (!target || !token || busy) return;
 		const effectiveScope: CostScope = allowOpening ? scope : 'position';
-		const errKey = validateCostInput(amount, mode, target.holding, target.position, effectiveScope);
+		const errKey = validateCostInput(
+			amount,
+			effectiveMode,
+			target.holding,
+			target.position,
+			effectiveScope
+		);
 		if (errKey) {
 			problem = t(errKey);
 			return;
@@ -112,7 +119,7 @@ an optional acquisition date for FX conversion, and an optional note.
 					symbol: target.holding.symbol,
 					currency: target.holding.currency,
 					cost: amount.trim(),
-					basis: allowPerShare ? mode : 'total',
+					basis: effectiveMode,
 					scope: effectiveScope,
 					date: costDate.trim() || null,
 					note: note.trim()
@@ -196,6 +203,9 @@ an optional acquisition date for FX conversion, and an optional note.
 					{busy}
 					onchange={(chosen) => {
 						chosenScope = chosen;
+						if (!canUsePerShare(shown.holding, shown.position, chosen)) {
+							mode = 'total';
+						}
 						problem = null;
 					}}
 				/>

@@ -100,6 +100,16 @@ export function canUsePerShare(
 	return Number.isFinite(qty) && qty > 0;
 }
 
+/** Resolve the effective cost entry mode for `scope`, falling back to `'total'` when per-share is disallowed. */
+export function effectiveCostMode(
+	mode: CostBasisMode,
+	holding: Pick<CostBasisHolding, 'type'>,
+	position: { quantity: Amount | null; opening_quantity?: Amount | null },
+	scope: CostScope = 'position'
+): CostBasisMode {
+	return canUsePerShare(holding, position, scope) ? mode : 'total';
+}
+
 /** Whether the targeted share count is short (`quantity < 0`). */
 export function isShortPosition(
 	position: { quantity: Amount | null; opening_quantity?: Amount | null },

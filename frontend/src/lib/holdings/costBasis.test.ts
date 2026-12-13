@@ -13,6 +13,7 @@ import {
 	canUsePerShare,
 	defaultCostScope,
 	defaultCostTarget,
+	effectiveCostMode,
 	impliedCostPreview,
 	initialCostAmount,
 	isShortPosition,
@@ -212,6 +213,33 @@ describe('costBasis helpers', () => {
 		expect(isShortPosition(shortOpt, 'opening')).toBe(true);
 		expect(canUsePerShare({ type: 'option' }, shortOpt, 'opening')).toBe(false);
 		expect(validateCostInput('-1800', 'total', { type: 'option' }, shortOpt, 'opening')).toBeNull();
+
+		// Switching from a per-share-eligible opening scope to a closed or short position scope
+		// falls back to 'total' so stale 'per_share' mode never blocks valid total/credit inputs
+		const closedWithOpening = { quantity: '0', opening_quantity: '100' };
+		expect(effectiveCostMode('per_share', stock, closedWithOpening, 'opening')).toBe('per_share');
+		expect(effectiveCostMode('per_share', stock, closedWithOpening, 'position')).toBe('total');
+		expect(
+			validateCostInput(
+				'500',
+				effectiveCostMode('per_share', stock, closedWithOpening, 'position'),
+				stock,
+				closedWithOpening,
+				'position'
+			)
+		).toBeNull();
+
+		const shortFlipped = { quantity: '-10', opening_quantity: '100' };
+		expect(effectiveCostMode('per_share', stock, shortFlipped, 'position')).toBe('total');
+		expect(
+			validateCostInput(
+				'-450',
+				effectiveCostMode('per_share', stock, shortFlipped, 'position'),
+				stock,
+				shortFlipped,
+				'position'
+			)
+		).toBeNull();
 	});
 });
 
@@ -633,11 +661,18 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		expect(pickerIt).toContain('100 iniziali');
 		expect(pickerIt).toContain('Intera posizione');
 
-		// Verify CostBasisDialog guards CostBasisScopePicker by allowOpening and sends scope in payload
+		// Verify CostBasisDialog guards CostBasisScopePicker by allowOpening, uses effectiveMode
+		// for both validation and payload basis, and resets mode on scope switch when per-share is disallowed
 		const dialogSource = readFileSync(new URL('./CostBasisDialog.svelte', import.meta.url), 'utf8');
 		expect(dialogSource).toContain('CostBasisScopePicker');
 		expect(dialogSource).toContain('allowOpening');
 		expect(dialogSource).toContain('scope: effectiveScope');
+		expect(dialogSource).toContain(
+			"const effectiveMode = $derived<CostBasisMode>(allowPerShare ? mode : 'total')"
+		);
+		expect(dialogSource).toMatch(/validateCostInput\(\s*amount,\s*effectiveMode,/);
+		expect(dialogSource).toContain('basis: effectiveMode');
+		expect(dialogSource).toContain('if (!canUsePerShare(shown.holding, shown.position, chosen))');
 		const pickerSource = readFileSync(
 			new URL('./CostBasisScopePicker.svelte', import.meta.url),
 			'utf8'
