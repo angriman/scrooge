@@ -1,14 +1,14 @@
 <script lang="ts">
-	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import { untrack } from 'svelte';
-	import { beforeNavigate, goto, invalidate } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import AddCategory from '#lib/import/AddCategory.svelte';
 	import DropZone from '#lib/import/DropZone.svelte';
+	import PostCommitNotice from '#lib/import/PostCommitNotice.svelte';
 	import RuleOffers from '#lib/import/RuleOffers.svelte';
 	import StagedFiles from '#lib/import/StagedFiles.svelte';
 	import StagedRows from '#lib/import/StagedRows.svelte';
@@ -23,6 +23,12 @@
 		syncSelection,
 		toggleAllSelection
 	} from '#lib/import/readiness.js';
+	import {
+		fetchLatestPrices,
+		priceFetchFeedback,
+		scopedPath,
+		type PriceFeedback
+	} from '#lib/prices.js';
 	import type {
 		CategorizeResult,
 		DiscardResult,
@@ -32,7 +38,6 @@
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
-	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { here, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
@@ -103,12 +108,39 @@
 	let problems = $state<string[]>([]);
 	let confirmError = $state<string | null>(null);
 	let committed = $state<number | null>(null);
+	let fetchingPrices = $state(false);
+	let priceFeedback = $state<PriceFeedback | null>(null);
+	let fetchScope = 0;
+	const canFetchPrices = $derived(data.session.prices && !data.session.read_only);
 	let offers = $state<RuleSuggestion[]>([]);
 	let unoffered = $state<string | null>(null);
 	let adding = $state<string | null>(null);
 	let added = $state<Record<string, boolean>>({});
 	let offerErrors = $state<Record<string, string>>({});
 	const busy = $derived(removing !== null || saving !== null || uploading || looking || resolving);
+
+	function resetPriceFetch() {
+		fetchScope += 1;
+		fetchingPrices = false;
+		priceFeedback = null;
+	}
+
+	async function handleFetchPrices() {
+		if (fetchingPrices || !canFetchPrices) return;
+		const scope = ++fetchScope;
+		fetchingPrices = true;
+		priceFeedback = null;
+		try {
+			const result = await fetchLatestPrices(token);
+			if (scope !== fetchScope) return;
+			priceFeedback = priceFetchFeedback(result);
+			if (result.ok) {
+				await invalidateAll();
+			}
+		} finally {
+			if (scope === fetchScope) fetchingPrices = false;
+		}
+	}
 
 	function clearOffers() {
 		offers = [];
@@ -128,6 +160,7 @@
 			lookupFailed = false;
 			resolveError = null;
 			committed = null;
+			resetPriceFetch();
 			problems = [];
 			confirmError = null;
 			clearOffers();
@@ -142,6 +175,7 @@
 		lookupFailed = false;
 		resolveError = null;
 		committed = null;
+		resetPriceFetch();
 		clearOffers();
 		try {
 			answer = (await send<Upload>('/api/import', form, token)).sent;
@@ -312,6 +346,7 @@
 		const allowUncategorized = mode === 'commit-selected' && selectedUncategorized > 0;
 		saving = mode;
 		problems = [];
+		if (commit) resetPriceFetch();
 		clearOffers();
 		const payload: Record<string, unknown> = { owner: staged.owner, choices: pending, commit };
 		if (fileIds !== undefined) payload.file_ids = fileIds;
@@ -328,7 +363,11 @@
 			} else {
 				problems = done.sent.errors ?? [];
 			}
-			await invalidate('api:import');
+			if (done.ok && committed) {
+				await invalidateAll();
+			} else {
+				await invalidate('api:import');
+			}
 		} finally {
 			saving = null;
 		}
@@ -366,10 +405,8 @@
 		return null;
 	}
 
-	const transactions = $derived(
-		resolve('/transactions') +
-			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
-	);
+	const overviewHref = $derived(scopedPath(resolve('/'), here()));
+	const transactions = $derived(scopedPath(resolve('/transactions'), here()));
 	const accountsHref = $derived(
 		resolve('/accounts') +
 			(page.url.searchParams.get('owner') ? `?owner=${encodeURIComponent(staged.owner)}` : '')
@@ -413,24 +450,16 @@
 	</section>
 {:else}
 	{#if committed !== null}
-		<Notice tone="gain" icon={CircleCheck} class="mb-4 items-center">
-			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<span class="flex-1 text-body">
-					{committed
-						? t(committed === 1 ? 'import.oneCommitted' : 'import.manyCommitted', {
-								count: committed
-							})
-						: t('import.nothingStagedToCommit')}
-				</span>
-				{#if committed}
-					<a
-						href={transactions}
-						class="-my-2.5 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
-						>{t('import.seeTransactions')}</a
-					>
-				{/if}
-			</div>
-		</Notice>
+		<PostCommitNotice
+			{committed}
+			{overviewHref}
+			transactionsHref={transactions}
+			{canFetchPrices}
+			{fetchingPrices}
+			{priceFeedback}
+			onfetchprices={handleFetchPrices}
+			class="mb-4"
+		/>
 	{/if}
 
 	{#if offers.length || unoffered}

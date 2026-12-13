@@ -1011,6 +1011,7 @@ describe('i18n', () => {
 		}
 
 		setLanguage('en');
+		expect(t('import.seeOverview')).toBe('See Overview');
 		expect(t('import.sourcesTitle')).toBe('Supported institutions & formats');
 		expect(t('import.sourcesCount', { count: 14 })).toBe('14 sources');
 		expect(t('import.sourcesOcrUnavailableBadge')).toBe('OCR unavailable');
@@ -1018,6 +1019,7 @@ describe('i18n', () => {
 		expect(t('import.sourcesAccountsLink')).toBe('Go to Accounts');
 
 		setLanguage('it');
+		expect(t('import.seeOverview')).toBe('Vedi Home');
 		expect(t('import.sourcesTitle')).toBe('Istituti e formati supportati');
 		expect(t('import.sourcesCount', { count: 14 })).toBe('14 fonti');
 		expect(t('import.sourcesOcrUnavailableBadge')).toBe('OCR non disponibile');

@@ -228,7 +228,8 @@ def test_the_overview_is_the_services_figures_as_text(client: TestClient, databa
     exact = shown.securities.value * 100 / shown.total
     assert figures["securities"]["share"] == str(exact.quantize(Decimal("0.1")))
     assert isinstance(sent["checks"], list)
-    assert set(sent) == {"overview", "checks", "logos", "errors"}
+    assert set(sent) == {"overview", "checks", "logos", "errors", "missing_rates"}
+    assert sent["missing_rates"] is False
     assert sent["logos"] == {}
     assert [holding["symbol"] for holding in figures["top"]] == [h.symbol for h in shown.top]
     assert figures["top"] == [
@@ -356,6 +357,7 @@ def test_net_worth_is_cut_into_what_is_liquid_and_what_frozen(tmp_path: Path) ->
     sent = client.get("/api/networth", params={"by": "liquidity"}).json()
     [error] = sent["errors"]
     assert error.startswith("No account is called Rent depot")
+    assert sent["missing_rates"] is False
     series = sent["series"]
     assert [part["name"] for part in series["parts"]] == ["Frozen", "Liquid"]  # frozen below
     frozen, liquid = series["parts"]
@@ -364,7 +366,15 @@ def test_net_worth_is_cut_into_what_is_liquid_and_what_frozen(tmp_path: Path) ->
     assert (frozen["arrived"], liquid["arrived"]) == ({"10": "20000.00"}, {})
     assert series["arrived"] == frozen["arrived"]
     # Only the cut by liquidity is about what is frozen: the others say nothing of it.
-    assert client.get("/api/networth", params={"by": "asset"}).json()["errors"] == []
+    asset_sent = client.get("/api/networth", params={"by": "asset"}).json()
+    assert asset_sent["errors"] == []
+    assert asset_sent["missing_rates"] is False
+    # Missing FX rate alongside a frozen note flags missing_rates=True while keeping both messages.
+    jpy_liq = client.get("/api/networth", params={"by": "liquidity", "currency": "JPY"}).json()
+    assert jpy_liq["series"] is None
+    assert jpy_liq["missing_rates"] is True
+    assert len(jpy_liq["errors"]) == 2
+    assert jpy_liq["errors"][0].startswith("No account is called Rent depot")
     # Overview forwards configured frozen accounts so Allocation Liquidity matches NetWorthCard.
     ov = client.get("/api/overview").json()["overview"]
     assert [(part["name"], part["value"]) for part in ov["liquidity"]] == [
@@ -437,7 +447,10 @@ def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
     assert figures["top"] == []
     assert figures["rest"] is None
     assert sent_empty["logos"] == {}
-    series = client.get("/api/networth").json()["series"]
+    assert sent_empty["missing_rates"] is False
+    nw_empty = client.get("/api/networth").json()
+    assert nw_empty["missing_rates"] is False
+    series = nw_empty["series"]
     assert series == {
         "currency": "EUR",
         "first": None,
@@ -446,17 +459,31 @@ def test_an_empty_database_has_nothing_to_show(tmp_path: Path) -> None:
         "parts": [],
         "notes": [],
     }
-    assert client.get("/api/month").json() == {"month": None, "errors": []}
+    assert client.get("/api/month").json() == {
+        "month": None,
+        "errors": [],
+        "missing_rates": False,
+    }
 
 
 def test_a_missing_rate_is_said_and_the_rest_is_shown(client: TestClient) -> None:
     sent = client.get("/api/overview", params={"currency": "JPY"}).json()
     assert sent["overview"] is None
     assert sent["errors"]
-    assert client.get("/api/networth", params={"currency": "JPY"}).json()["series"] is None
+    assert sent["missing_rates"] is True
+    nw = client.get("/api/networth", params={"currency": "JPY"}).json()
+    assert nw["series"] is None
+    assert nw["errors"]
+    assert nw["missing_rates"] is True
     month = client.get("/api/month", params={"currency": "JPY"}).json()
     assert month["month"] is None
     assert month["errors"]
+    assert month["missing_rates"] is True
+
+    ok = client.get("/api/overview", params={"currency": "USD"}).json()
+    assert ok["overview"] is not None
+    assert ok["errors"] == []
+    assert ok["missing_rates"] is False
 
 
 def test_a_month_is_how_net_worth_moved_and_what_was_spent_as_text(client: TestClient) -> None:
@@ -2882,6 +2909,76 @@ def test_session_price_freshness_tracks_empty_stale_refresh_unpriced_and_read_on
     )
     via_setup.app.state.instruments_path = None  # type: ignore[attr-defined]  # Starlette TestClient exposes app.state
     assert via_setup.get("/api/session").json()["price_freshness"]["stale"] is False
+
+
+def test_missing_rates_flag_clears_after_price_fetch_and_respects_read_only(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fx_gap.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    close(conn, account("revolut", "Revolut USD", "USD", "1000"))
+    conn.close()
+
+    oct_first = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    fx = {
+        rate_symbol(cur, "CHF"): [(day(1), "0.90"), (day(30), "0.92")]
+        for cur in networth.CURRENCIES
+        if cur != "CHF"
+    }
+    source = FakeSource(fx)
+    web = TestClient(
+        webapp.create_app(
+            path,
+            currency="CHF",
+            clock=lambda: oct_first,
+            price_source=source,
+            benchmarks=(),
+        ),
+        base_url=SITE,
+    )
+
+    # Before fetching prices, all three Overview endpoints report missing_rates=True.
+    ov_before = web.get("/api/overview").json()
+    nw_before = web.get("/api/networth").json()
+    month_before = web.get("/api/month").json()
+    assert (ov_before["overview"], ov_before["missing_rates"]) == (None, True)
+    assert ov_before["errors"]
+    assert (nw_before["series"], nw_before["missing_rates"]) == (None, True)
+    assert (month_before["month"], month_before["missing_rates"]) == (None, True)
+
+    # Read-only replica reports missing_rates=True, disables prices in session, and blocks POST.
+    ro = TestClient(
+        webapp.create_app(
+            path,
+            currency="CHF",
+            clock=lambda: oct_first,
+            price_source=source,
+            read_only=True,
+        ),
+        base_url=SITE,
+    )
+    ro_session = ro.get("/api/session").json()
+    assert ro_session["prices"] is False
+    assert ro.get("/api/overview").json()["missing_rates"] is True
+    assert ro.post("/api/prices", headers={"X-Token": ro_session["token"]}).status_code == 403
+
+    # Explicit POST /api/prices populates FX rates and clears missing_rates across Overview.
+    token = web.get("/api/session").json()["token"]
+    fetched = web.post("/api/prices", headers={"X-Token": token})
+    assert fetched.status_code == 200
+    assert fetched.json()["errors"] == []
+    assert fetched.json()["rates"] > 0
+
+    ov_after = web.get("/api/overview").json()
+    nw_after = web.get("/api/networth").json()
+    month_after = web.get("/api/month").json()
+    assert (ov_after["missing_rates"], ov_after["errors"]) == (False, [])
+    assert ov_after["overview"] is not None
+    assert (nw_after["missing_rates"], nw_after["errors"]) == (False, [])
+    assert nw_after["series"] is not None
+    assert (month_after["missing_rates"], month_after["errors"]) == (False, [])
+    assert month_after["month"] is not None
 
 
 _READ_ENDPOINTS_404_ON_UNKNOWN = (

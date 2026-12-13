@@ -3,8 +3,10 @@ import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { PriceFreshness } from '#lib/types.js';
 import {
 	fetchLatestPrices,
+	overviewErrorAlerts,
 	priceFetchFeedback,
 	pricesFetchedSummary,
+	scopedPath,
 	stalePricesNoticeText
 } from './prices.js';
 
@@ -241,5 +243,66 @@ describe('prices helpers', () => {
 			sent: null,
 			errors: ['Bad instruments.yaml.']
 		});
+	});
+
+	it('builds owner/currency scoped paths while dropping unrelated or empty query parameters', () => {
+		expect(
+			scopedPath('/app', new URL('http://127.0.0.1/app/import?owner=Anna&currency=CHF&range=1y'))
+		).toBe('/app?owner=Anna&currency=CHF');
+		expect(
+			scopedPath(
+				'/app/transactions',
+				new URL('http://127.0.0.1/app/import?owner=Anna&currency=EUR&by=liquidity')
+			)
+		).toBe('/app/transactions?owner=Anna&currency=EUR');
+		expect(scopedPath('/app', new URL('http://127.0.0.1/app/import?currency=USD'))).toBe(
+			'/app?currency=USD'
+		);
+		expect(scopedPath('/app', new URL('http://127.0.0.1/app/import?owner=&range=6m'))).toBe('/app');
+		expect(scopedPath('/app', new URL('http://127.0.0.1/app/import'))).toBe('/app');
+	});
+
+	it('deduplicates Overview error alerts and isolates missing-rate alerts from frozen account notes', () => {
+		// Frozen account warning alone must never be flagged as missingRates.
+		expect(
+			overviewErrorAlerts(
+				{ errors: [], missing_rates: false },
+				{ errors: ['No account is called Rent depot.'], missing_rates: false },
+				{ errors: [], missing_rates: false }
+			)
+		).toEqual([{ message: 'No account is called Rent depot.', missingRates: false }]);
+
+		// Missing rate deduplicated across overview, networth, and month.
+		expect(
+			overviewErrorAlerts(
+				{ errors: ['No exchange rate for JPY.'], missing_rates: true },
+				{ errors: ['No exchange rate for JPY.'], missing_rates: true },
+				{ errors: ['No exchange rate for JPY.'], missing_rates: true }
+			)
+		).toEqual([{ message: 'No exchange rate for JPY.', missingRates: true }]);
+
+		// Mixed: frozen_notes coexists with missing rate on worth; only the rate alert gets Fetch prices.
+		expect(
+			overviewErrorAlerts(
+				{ errors: ['No exchange rate for JPY.'], missing_rates: true },
+				{
+					errors: ['No account is called Rent depot.', 'No exchange rate for JPY.'],
+					missing_rates: true
+				},
+				{ errors: ['No exchange rate for JPY.'], missing_rates: true }
+			)
+		).toEqual([
+			{ message: 'No exchange rate for JPY.', missingRates: true },
+			{ message: 'No account is called Rent depot.', missingRates: false }
+		]);
+
+		// Worth-only missing_rates still surfaces the Fetch prices action.
+		expect(
+			overviewErrorAlerts(
+				{ errors: [], missing_rates: false },
+				{ errors: ['No exchange rate for USD.'], missing_rates: true },
+				{ errors: [], missing_rates: false }
+			)
+		).toEqual([{ message: 'No exchange rate for USD.', missingRates: true }]);
 	});
 });
