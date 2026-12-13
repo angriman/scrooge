@@ -1,7 +1,3 @@
-// Pure ISO calendar-day helpers shared by DateRangePicker and the Period filter: strict parsing,
-// compact URL bound hydration (`YYYY`, `YYYY-MM` -> `YYYY-MM-DD`), and Bits UI RangeCalendar
-// conversion.
-
 import { CalendarDate, type DateValue } from '@internationalized/date';
 import type { DateRange } from 'bits-ui';
 import { daysInIsoMonth } from '#lib/format/date.js';

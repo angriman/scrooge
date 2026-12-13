@@ -939,7 +939,6 @@ with a segmented toggle between:
 							onkeydown={handleKey}
 							onblur={() => (pointed = null)}
 						>
-							<!-- Horizontal gridlines & right Y-axis ticks -->
 							{#each singleAxisPlot.ticks as tick (tick)}
 								<line
 									x1={frame.left}
@@ -958,7 +957,6 @@ with a segmented toggle between:
 								</text>
 							{/each}
 
-							<!-- 0 reference rule when values cross zero -->
 							{#if singleAxisPlot.zeroY !== null}
 								<line
 									x1={frame.left}
@@ -994,7 +992,6 @@ with a segmented toggle between:
 									/>
 								{/if}
 							{:else}
-								<!-- Soft brand fill under Portfolio Value, dashed Net Invested, solid Portfolio Value -->
 								<path d={singleAxisPlot.abs.area} style:fill="var(--brand-soft)" />
 								<path
 									d={singleAxisPlot.abs.invested}
@@ -1009,7 +1006,6 @@ with a segmented toggle between:
 								/>
 							{/if}
 
-							<!-- Hover / keyboard scrub crosshair & synchronized dots -->
 							{#if pointed !== null}
 								<line
 									x1={singleAxisPlot.xs[pointed]}
@@ -1055,7 +1051,6 @@ with a segmented toggle between:
 								{/if}
 							{/if}
 
-							<!-- X-axis date labels -->
 							{#each singleAxisPlot.xTicks as tick (tick.day)}
 								<text
 									x={tick.x}
@@ -1068,7 +1063,6 @@ with a segmented toggle between:
 							{/each}
 						</svg>
 
-						<!-- Floating hover readout -->
 						{#if hovering && active && readoutPlacement}
 							<div
 								bind:offsetWidth={readoutWidth}

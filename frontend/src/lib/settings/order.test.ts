@@ -68,7 +68,6 @@ describe('restoreMoveFocus', () => {
 		expect(downFocus).not.toHaveBeenCalled();
 		expect(selectors).toEqual(['button[data-currency="esc(CHF)"][data-move="up"]:not(:disabled)']);
 
-		// When the preferred direction is disabled (returns null), falls back to the opposite button.
 		selectors.length = 0;
 		Object.defineProperty(globalThis, 'document', {
 			value: {

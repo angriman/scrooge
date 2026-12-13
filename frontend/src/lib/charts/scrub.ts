@@ -1,6 +1,3 @@
-// Shared chart interaction and axis ceiling helpers: keyboard scrubbing, nearest-X pointer
-// hit-testing, and clean power-of-ten Y-axis ceilings.
-
 /** Next focused index for keyboard scrubbing on a chart of `length` points. Returns `undefined`
  * for unhandled keys, `null` on Escape, or the target index. When `current` is null and `fallback`
  * is provided, ArrowLeft/ArrowRight step from `fallback`; otherwise ArrowLeft starts at the last

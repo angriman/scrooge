@@ -67,7 +67,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			active ? 'bg-brand-soft' : 'hover:bg-sunken dark:hover:bg-raised'
 		)}
 	>
-		<!-- 1. Optional swatch + name + count -->
 		<span
 			class={cn(
 				'flex min-w-0 items-center gap-2 text-body',
@@ -88,7 +87,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			</span>
 		</span>
 
-		<!-- 2. Proportional bar -->
 		<span
 			class={cn(
 				'order-3 col-span-2 self-center md:order-none md:col-span-1',
@@ -106,7 +104,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			</span>
 		</span>
 
-		<!-- 3. Total (plus mobile chevron) -->
 		<span class="order-2 flex items-center justify-end gap-1 text-right md:order-none md:block">
 			<AmountView value={total} places={0} class={cn('text-body', totalTone)} />
 			<ChevronRight
@@ -115,12 +112,10 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			/>
 		</span>
 
-		<!-- 4. Per month (desktop) -->
 		<span class="hidden text-right text-small tabular-nums md:block">
 			<AmountView value={monthly} places={0} class={monthlyTone} />
 		</span>
 
-		<!-- 5. vs usual (desktop) -->
 		<span
 			class={cn(
 				'hidden text-right text-small tabular-nums md:block',
@@ -130,7 +125,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			{vsUsual !== null ? signedPercent(vsUsual, 0) : '–'}
 		</span>
 
-		<!-- 6. vs year before (desktop) -->
 		<span
 			class={cn(
 				'hidden text-right text-small tabular-nums md:block',
@@ -140,7 +134,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			{vsBefore !== null ? signedPercent(vsBefore, 0) : '–'}
 		</span>
 
-		<!-- 7. Chevron (desktop) -->
 		<ChevronRight
 			class={cn(
 				'hidden size-3.5 justify-self-end md:block',
@@ -149,7 +142,6 @@ chevron, per-month amount, vs usual %, YoY %, desktop chevron, and stacked mobil
 			aria-hidden="true"
 		/>
 
-		<!-- Mobile insight line -->
 		<span
 			class={cn(
 				'order-4 col-span-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-muted md:hidden',

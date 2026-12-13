@@ -1,5 +1,3 @@
-// Helpers for adding and removing month-end table currencies in Settings.
-
 /** Remove `code` from `list`, refusing to remove the last remaining currency. */
 export function removeCurrency(list: readonly string[], code: string): string[] {
 	if (list.length <= 1) return [...list];

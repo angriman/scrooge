@@ -42,6 +42,20 @@ async function fetchJson<T>(
 	return sent as T;
 }
 
+function dedupedGet<T>(key: string, load: () => Promise<T>): Promise<T> {
+	const pending = inflightGets.get(key);
+	if (pending) {
+		return pending as Promise<T>;
+	}
+	const work = load().finally(() => {
+		if (inflightGets.get(key) === work) {
+			inflightGets.delete(key);
+		}
+	});
+	inflightGets.set(key, work);
+	return work;
+}
+
 /** GET `path` of the API as JSON. Not signed in, the browser goes to the password page and
  * comes back; a field the API cannot read is an error page with its sentences. */
 export async function get<T>(
@@ -78,24 +92,9 @@ export async function get<T>(
 		}
 		return value;
 	};
-	if (signal) {
-		// Keep signal-bound fetches out of shared inflightGets so aborting one caller cannot
-		// abort another caller awaiting the same URL.
-		return fetchJson<T>(fetch, url, signal).then(storeValue);
-	}
-	const pending = inflightGets.get(key);
-	if (pending) {
-		return pending as Promise<T>;
-	}
-	const work = fetchJson<T>(fetch, url)
-		.then(storeValue)
-		.finally(() => {
-			if (inflightGets.get(key) === work) {
-				inflightGets.delete(key);
-			}
-		});
-	inflightGets.set(key, work);
-	return work;
+	return signal
+		? fetchJson<T>(fetch, url, signal).then(storeValue)
+		: dedupedGet(key, () => fetchJson<T>(fetch, url).then(storeValue));
 }
 
 /** What a change answered: whether it was made, and what the API sent either way. */

@@ -1,5 +1,3 @@
-// Shared list reordering and post-move focus restoration helpers for Settings lists.
-
 import { tick } from 'svelte';
 
 /** Move the item at `index` one slot up (-1) or down (+1), returning a new array without

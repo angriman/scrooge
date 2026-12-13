@@ -442,7 +442,6 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(investmentsPageSource).toContain('years={perfYears}');
 		expect(heroSource).toContain('<SeriesChart');
 		expect(heroSource).toContain('layout="lines"');
-		// Single unified SVG slider shell shared between TWR % and Absolute modes.
 		expect(heroSource.match(/role="slider"/g)).toHaveLength(1);
 		expect(heroSource).toContain('<SeriesLegend');
 		expect(heroSource).toContain("t('investments.perfByHolding')");
@@ -500,8 +499,10 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(seriesChartSource).toContain('strokeWidth={14}');
 		expect(seriesChartSource).toContain('data-chart-slice={s.key}');
 		expect(seriesChartSource).toContain('resolveScrubIndex(event.key, scrubbedIndex, days.length)');
-		expect(seriesChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
-		expect(seriesChartSource).toContain('dx: 56');
+		expect(seriesChartSource).toContain('const LINE_AXIS_PADDING_RIGHT = 64;');
+		expect(seriesChartSource).toContain('const LINE_Y_TICK_OFFSET_X = 56;');
+		expect(seriesChartSource).toContain('right: LINE_AXIS_PADDING_RIGHT');
+		expect(seriesChartSource).toContain('dx: LINE_Y_TICK_OFFSET_X');
 	});
 
 	it('renders PerformanceHero with unified HeroHeader, TWR info trigger, and clean TWR footer across edge states', () => {
@@ -714,7 +715,6 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			'utf8'
 		);
 
-		// AccountsPicker: Trigger, expand chevron, shared checkRow checkbox + Only, Default, All = 6 interactive templates (every button gets a focus ring and every transition has motion-reduce).
 		const accountsButtons =
 			(accountsSource.match(/<button\b/g)?.length ?? 0) +
 			(accountsSource.match(/<Popover\.Trigger\b/g)?.length ?? 0);

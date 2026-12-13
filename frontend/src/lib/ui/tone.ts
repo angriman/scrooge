@@ -1,5 +1,3 @@
-// Semantic Tailwind text colour classes for signed figures and transaction rows.
-
 import { direction, type Direction } from '#lib/format/number.js';
 import type { Amount, Transaction } from '#lib/types.js';
 

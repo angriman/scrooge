@@ -120,6 +120,16 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		class: className
 	}: Props = $props();
 
+	const CHART_PADDING_LEFT = 28;
+	const CHART_PADDING_TOP = 8;
+	const CHART_PADDING_BOTTOM = 24;
+	const AXIS_PADDING_RIGHT = 60;
+	const LINE_AXIS_PADDING_RIGHT = 64;
+	const X_TICK_OFFSET_Y = 6;
+	const Y_TICK_OFFSET_X = 48;
+	const LINE_Y_TICK_OFFSET_X = 56;
+	const DAY_TICK_MAX_DAYS = 100;
+
 	const isLines = $derived(layout === 'lines');
 	const isSigned = $derived(isLines || signedTicks);
 	const showZeroLine = $derived(isLines || zeroLine);
@@ -138,7 +148,6 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 	let readoutWidth = $state(168);
 	let readoutHeight = $state(96);
 
-	// Parse decimal strings once per `series` change so legend toggles only filter already-parsed parts.
 	const total = $derived(series.total.map(approximate));
 	const parsedParts = $derived(
 		series.parts.map((part) => ({
@@ -151,7 +160,6 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 	const visibleKeys = $derived(parts.map((part) => part.name));
 	const sliceHighlightEnabled = $derived(canHighlightSlices(visibleKeys));
 
-	// The line over the parts: total, or what the visible parts add up to.
 	const line = $derived(
 		hidden.size
 			? total.map((_, index) => parts.reduce((added, part) => added + part.values[index], 0))
@@ -192,7 +200,6 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 					]
 	);
 
-	// LayerChart's state: what is under the pointer.
 	let context = $state<ChartState<Day>>();
 
 	$effect.pre(() => {
@@ -381,7 +388,6 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			});
 		}
 
-		// Render dimmed dots first and the active slice dot last so it stays visible in tight clusters.
 		const renderedPartDots = bringToFront(partItems, (item) => item.key, resolvedSlice);
 		const orderedReadout = orderHoverReadoutRows(partItems, resolvedSlice);
 		const totalRaw = hidden.size
@@ -809,7 +815,12 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			series={drawn}
 			tooltipContext={{ mode: 'bisect-x' }}
 			{yDomain}
-			padding={{ left: 28, right: 64, bottom: 24, top: 8 }}
+			padding={{
+				left: CHART_PADDING_LEFT,
+				right: LINE_AXIS_PADDING_RIGHT,
+				bottom: CHART_PADDING_BOTTOM,
+				top: CHART_PADDING_TOP
+			}}
 			motion="none"
 			grid={{ x: false, y: true }}
 			rule={false}
@@ -819,16 +830,16 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			props={{
 				svg: { 'aria-label': resolvedLabel },
 				xAxis: {
-					format: days.length <= 100 ? dayOf : monthTickOf,
+					format: days.length <= DAY_TICK_MAX_DAYS ? dayOf : monthTickOf,
 					tickLength: 0,
 					ticks: 6,
-					tickLabelProps: { dy: 6 }
+					tickLabelProps: { dy: X_TICK_OFFSET_Y }
 				},
 				yAxis: {
 					placement: 'right',
 					format: formatY,
 					tickLength: 0,
-					tickLabelProps: { textAnchor: 'end', dx: 56 }
+					tickLabelProps: { textAnchor: 'end', dx: LINE_Y_TICK_OFFSET_X }
 				},
 				grid: { class: '[&_line]:stroke-chart-grid' }
 			}}
@@ -908,7 +919,12 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			seriesLayout="stackDiverging"
 			tooltipContext={{ mode: 'bisect-x' }}
 			{yDomain}
-			padding={{ left: 28, right: 60, bottom: 24, top: 8 }}
+			padding={{
+				left: CHART_PADDING_LEFT,
+				right: AXIS_PADDING_RIGHT,
+				bottom: CHART_PADDING_BOTTOM,
+				top: CHART_PADDING_TOP
+			}}
 			motion="none"
 			grid={{ x: false, y: true }}
 			rule={false}
@@ -917,21 +933,17 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			{tooltip}
 			props={{
 				svg: { 'aria-label': resolvedLabel },
-				// A few months or less: its ticks are days, which a month's name would repeat.
 				xAxis: {
-					format: days.length <= 100 ? dayOf : monthTickOf,
+					format: days.length <= DAY_TICK_MAX_DAYS ? dayOf : monthTickOf,
 					tickLength: 0,
 					ticks: 6,
-					// With no tick marks (`tickLength: 0`), keep 12px labels clear of the plot edge.
-					tickLabelProps: { dy: 6 }
+					tickLabelProps: { dy: X_TICK_OFFSET_Y }
 				},
 				yAxis: {
 					placement: 'right',
 					format: formatY,
 					tickLength: 0,
-					// Right-aligned along one edge inside the fixed right padding, flush with the
-					// card's `px-5` margin (`60 - 48 = 12px` plus the chart's `px-2` = `20px`).
-					tickLabelProps: { textAnchor: 'end', dx: 48 }
+					tickLabelProps: { textAnchor: 'end', dx: Y_TICK_OFFSET_X }
 				},
 				grid: { class: '[&_line]:stroke-chart-grid' }
 			}}

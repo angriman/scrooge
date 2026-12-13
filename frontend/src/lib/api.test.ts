@@ -181,19 +181,16 @@ describe('API client helpers', () => {
 		);
 		expect(okFetch).toHaveBeenCalledWith('/api/detail', { signal: controller.signal });
 
-		// Cached value is served immediately without calling fetch again.
 		expect(await get<{ ok: number }>(okFetch, '/api/detail', undefined, controller.signal)).toEqual(
 			{ ok: 1 }
 		);
 		expect(okFetch).toHaveBeenCalledTimes(1);
 
-		// Pre-aborted signal rejects immediately even when cached.
 		const aborted = new AbortController();
 		aborted.abort();
 		await expect(get(okFetch, '/api/detail', undefined, aborted.signal)).rejects.toThrow();
 		expect(okFetch).toHaveBeenCalledTimes(1);
 
-		// Aborting a signal-bound call does not break an unsignaled concurrent call for the same URL.
 		clearGetCache();
 		let resolveUnsignaled!: (res: Response) => void;
 		const splitFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {

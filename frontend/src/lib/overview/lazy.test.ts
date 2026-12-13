@@ -648,7 +648,6 @@ describe('createOverrideRunner and runLazyLoad', () => {
 		await flushMicrotasks();
 		expect(state).toEqual({ loader: loader2, value: 'ready', loading: false, error: null });
 
-		// Already resolved for the same loader -> no-op.
 		const skipped = runLazyLoad(
 			loader2,
 			state,

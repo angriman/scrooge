@@ -645,7 +645,6 @@ describe('Lead.svelte contract', () => {
 		expect(cashflowPageSource).toContain('last={flow.last}');
 		expect(cashflowPageSource).toContain('through={report.through}');
 
-		// InsightRow and Spending keep valid non-nested row <button> markup.
 		for (const listSource of [insightRowSource, spendingSource]) {
 			const rowButtons = listSource.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
 			expect(rowButtons.length).toBeGreaterThan(0);

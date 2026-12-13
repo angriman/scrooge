@@ -7,6 +7,7 @@ currency badge and live implied-cost preview, optional acquisition date, and opt
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import type { CostBasisMode } from './costBasis.js';
 
 	interface Props {
@@ -45,6 +46,13 @@ currency badge and live implied-cost preview, optional acquisition date, and opt
 	}: Props = $props();
 
 	const uid = $props.id();
+	let amountInput = $state<HTMLInputElement | null>(null);
+
+	$effect(() => {
+		if (autofocus && amountInput) {
+			focusIfFinePointer(amountInput);
+		}
+	});
 
 	const modeOptions = $derived([
 		{ value: 'total' as const, label: t('holdings.costBasisModeTotal') },
@@ -116,13 +124,12 @@ currency badge and live implied-cost preview, optional acquisition date, and opt
 <label class={labelClass}>
 	<span>{amountLabel}</span>
 	<div class="relative flex items-center">
-		<!-- svelte-ignore a11y_autofocus -->
 		<input
+			bind:this={amountInput}
 			type="text"
 			inputmode="decimal"
 			autocomplete="off"
 			bind:value={amount}
-			autofocus={autofocus || undefined}
 			disabled={busy}
 			placeholder="0.00"
 			oninput={() => oninput?.()}

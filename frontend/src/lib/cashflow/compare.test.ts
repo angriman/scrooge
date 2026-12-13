@@ -330,7 +330,6 @@ describe('view and year pair resolution', () => {
 		expect(yearVisibility(2026, 2026, null)).toBeUndefined();
 		expect(shortYear(2026)).toBe('’26');
 
-		// Shared compareHeaderState across equal-month, unequal-month, single-year, and wide (>6 yrs) reports.
 		setLanguage('en');
 		const ytdHeader = compareHeaderState(ytdReport, 'total', 2026, 2025);
 		expect(ytdHeader.hasPair).toBe(true);
@@ -646,7 +645,6 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 			pageSource.indexOf("if (view !== 'overview')")
 		);
 
-		// SSR checks for CompareDeltaCell across positive, rounded-zero, null pct, and null change.
 		const pos = render(CompareDeltaCell, {
 			props: { change: { delta: '2000.00', pct: '5', tone: 'text-gain' } }
 		});

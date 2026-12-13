@@ -140,7 +140,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 	{/snippet}
 
 	<tbody class="text-small sm:text-body">
-		<!-- Money in (expandable by income group) -->
 		<tr
 			class="transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
 		>
@@ -235,7 +234,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 			{/each}
 		{/if}
 
-		<!-- Spent -->
 		<tr
 			class="border-t border-line transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
 		>
@@ -264,7 +262,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 			{/if}
 		</tr>
 
-		<!-- Paid back (only when non-zero in single-person view) -->
 		{#if hasPaidBack}
 			<tr
 				class="border-t border-line bg-panel transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
@@ -305,7 +302,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 			</tr>
 		{/if}
 
-		<!-- Saved / Deficit -->
 		<tr
 			class="border-t border-line-strong transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
 		>
@@ -335,7 +331,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 			{/if}
 		</tr>
 
-		<!-- Savings rate (% of income) -->
 		<tr
 			class="border-t border-line transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"
 		>
@@ -370,7 +365,6 @@ aligned column grid as `CompareMatrix` so all three tables align vertically down
 			{/if}
 		</tr>
 
-		<!-- % of salary (gated on cashflow_salary_metrics) -->
 		{#if hasSalaryRate}
 			<tr
 				class="border-t border-line transition-colors hover:bg-sunken/50 motion-reduce:transition-none dark:hover:bg-raised/40"

@@ -139,7 +139,6 @@ describe('shared text tokenization and MerchantPicker accessibility', () => {
 			{ name: 'Taxes', group: ['Taxes & insurance'] },
 			{ name: 'Café Crème', group: ['Alimentari'] }
 		];
-		// Exact ("Insurance") -> prefix ("Insurance broker") -> word-start ("My insurance plan", "Car insurance") -> secondary-only ("Paperwork", "Taxes")
 		expect(
 			searchSixTier(
 				items,
@@ -155,7 +154,6 @@ describe('shared text tokenization and MerchantPicker accessibility', () => {
 			'Paperwork',
 			'Taxes'
 		]);
-		// Substring ("sura") in name before secondary-only ("Paperwork", "Taxes")
 		expect(
 			searchSixTier(
 				items,
@@ -171,7 +169,6 @@ describe('shared text tokenization and MerchantPicker accessibility', () => {
 			'Paperwork',
 			'Taxes'
 		]);
-		// Cross-field ("taxes insurance"): "Insurance" (name+group) and "Taxes" (name+group) ahead of secondary-only ("Paperwork")
 		expect(
 			searchSixTier(
 				items,
@@ -180,7 +177,6 @@ describe('shared text tokenization and MerchantPicker accessibility', () => {
 				(i) => i.group
 			).map((i) => i.name)
 		).toEqual(['Insurance', 'Taxes', 'Paperwork']);
-		// Accent-insensitive matching and empty query handling
 		expect(
 			searchSixTier(
 				items,

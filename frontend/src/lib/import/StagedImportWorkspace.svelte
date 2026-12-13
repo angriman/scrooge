@@ -68,8 +68,6 @@ save/commit actions.
 
 	const rows = $derived(new Map(staged.rows.map((row) => [row.id, row])));
 
-	// What is chosen and not yet saved: kept while the draft changes under it, dropped for rows
-	// that are no longer staged.
 	let chosen = $state<Record<string, GroupChoice>>({});
 	let own = $state<Record<string, string>>({});
 	$effect.pre(() => {
@@ -90,7 +88,6 @@ save/commit actions.
 		};
 	});
 
-	// Live per-file readiness, counting unsaved categories chosen here, which the commit saves first.
 	const readiness = $derived(evaluateReadiness(staged.files, staged.rows, pending));
 	const committableIds = $derived(
 		readiness.filter((item) => item.committable).map((item) => item.id)
@@ -152,11 +149,10 @@ save/commit actions.
 		chosen = {};
 	}
 
-	// What was just done is said for the person it was done for: a name, which changes only
-	// when another person is chosen, not each time the draft is loaded again.
-	const owner = $derived(staged.owner);
+	let prevOwner = untrack(() => staged.owner);
 	$effect.pre(() => {
-		void owner;
+		if (staged.owner === prevOwner) return;
+		prevOwner = staged.owner;
 		untrack(() => {
 			answer = null;
 			lookupFailed = false;
