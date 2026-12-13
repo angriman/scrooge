@@ -37,6 +37,58 @@ export function tokenizeText(text: string): string[] {
 	return folded.split(TOKEN_SPLIT).filter(Boolean);
 }
 
+/** Whether `candidate` matches a non-empty trimmed `query` case-insensitively. */
+export function matchesCaseInsensitive(candidate: string, query: string): boolean {
+	const needle = query.trim().toLowerCase();
+	return Boolean(needle) && candidate.toLowerCase() === needle;
+}
+
+/** Accent-insensitive multi-word search ranking items across 6 relevance tiers:
+ * (0) exact name -> (1) name prefix -> (2) word-start -> (3) name substring ->
+ * (4) cross-field (name + secondary terms) -> (5) secondary-only, preserving input order within
+ * each tier. */
+export function searchSixTier<T>(
+	items: readonly T[],
+	rawQuery: string,
+	getName: (item: T) => string,
+	getSecondaryTerms: (item: T) => readonly string[]
+): T[] {
+	const foldedQuery = fold(rawQuery);
+	if (!foldedQuery) return [];
+	const queryTokens = tokenizeText(rawQuery);
+	const effectiveTokens = queryTokens.length > 0 ? queryTokens : [foldedQuery];
+
+	const tiers: T[][] = [[], [], [], [], [], []];
+	for (const item of items) {
+		const rawName = getName(item);
+		const foldedName = fold(rawName);
+		const nameTokens = tokenizeText(rawName);
+		const secondaryTerms = getSecondaryTerms(item).map(fold).filter(Boolean);
+		const matchesSecondary = (token: string) => secondaryTerms.some((term) => term.includes(token));
+		if (!effectiveTokens.every((token) => foldedName.includes(token) || matchesSecondary(token))) {
+			continue;
+		}
+		if (effectiveTokens.every((token) => foldedName.includes(token))) {
+			if (foldedName === foldedQuery) {
+				tiers[0].push(item);
+			} else if (foldedName.startsWith(foldedQuery)) {
+				tiers[1].push(item);
+			} else if (
+				queryTokens.length > 0 &&
+				queryTokens.every((token) => nameTokens.some((word) => word.startsWith(token)))
+			) {
+				tiers[2].push(item);
+			} else {
+				tiers[3].push(item);
+			}
+		} else {
+			const someInName = effectiveTokens.some((token) => foldedName.includes(token));
+			tiers[someInName ? 4 : 5].push(item);
+		}
+	}
+	return tiers.flat();
+}
+
 /** The merchants whose name holds every word typed, as many as `most`: those whose name
  * starts with what is typed first, then those with a word that starts with its first word,
  * then the others, each in the order given (the largest first). Nothing typed: the first

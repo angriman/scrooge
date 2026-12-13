@@ -1,6 +1,7 @@
 // Margin debt & interest paid helpers for `MarginDebt.svelte`: chart geometry, hover readout
 // lookup, display formatting, and `/transactions` drill-down query builders.
 
+import { niceCeiling } from '#lib/charts/scrub.js';
 import { dayOfYear, month as formatMonth } from '#lib/format/date.js';
 import { approximate, money, percent, shortTick } from '#lib/format/number.js';
 import type { DebtDailyPoint, DebtMonthlyInterest, DebtReport } from '#lib/types.js';
@@ -29,16 +30,6 @@ export function formatAxisTick(value: number, ceiling: number): string {
 	if (ceiling < 2) return money(value.toFixed(2), 2);
 	if (ceiling < 10) return money(value.toFixed(1), 1);
 	return shortTick(String(Math.round(value)));
-}
-
-/** Round `maxVal` up to a clean 1 / 2 / 2.5 / 5 / 10 multiple for chart axis ceilings. */
-export function niceCeiling(maxVal: number): number {
-	if (!Number.isFinite(maxVal) || maxVal <= 0) return 1;
-	const magnitude = 10 ** Math.floor(Math.log10(maxVal));
-	const normalized = maxVal / magnitude;
-	const step =
-		normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
-	return Number((step * magnitude).toPrecision(6));
 }
 
 /** Build `/transactions` query params for gross broker debit interest over the active range,
@@ -116,8 +107,8 @@ export function debtChartGeometry(
 	const rawInterestMax = interestValues.reduce((a, b) => Math.max(a, b), 0);
 	const hasDebt = rawDebtMax > 0;
 	const hasInterest = rawInterestMax > 0;
-	const debtMax = niceCeiling(rawDebtMax);
-	const interestMax = niceCeiling(rawInterestMax);
+	const debtMax = niceCeiling(rawDebtMax, { zeroFallback: 1 });
+	const interestMax = niceCeiling(rawInterestMax, { zeroFallback: 1 });
 
 	const plotLeft = 48;
 	const plotRight = safeWidth - (hasInterest ? 64 : 12);

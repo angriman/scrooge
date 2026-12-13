@@ -1,6 +1,15 @@
 import { send } from '#lib/api.js';
+import type { Sent } from '#lib/import/choices.js';
 import type { ResolvePayload } from '#lib/import/resolve.js';
 import type { CategorizeResult, DiscardResult, RuleSuggestion, Upload } from '#lib/types.js';
+
+export interface SaveOrCommitPayload {
+	owner: string;
+	choices: Sent[];
+	commit: boolean;
+	file_ids?: number[];
+	allow_uncategorized?: boolean;
+}
 
 export function uploadStatements(owner: string, files: File[], token: string) {
 	const form = new FormData();
@@ -29,7 +38,7 @@ export function discardManyStatements(
 }
 
 export function saveOrCommitStaged(
-	payload: Record<string, unknown>,
+	payload: SaveOrCommitPayload,
 	token: string,
 	options?: { deferBackground?: boolean }
 ) {

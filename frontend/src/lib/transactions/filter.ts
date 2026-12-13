@@ -1,6 +1,7 @@
 // The filter of the transactions page, as its address has it: the fields `/api/transactions`
 // reads, what each is called on a chip, and the periods a chip offers.
 
+import { tick } from 'svelte';
 import { addDays, day, month } from '#lib/format/date.js';
 import { difference } from '#lib/format/number.js';
 import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
@@ -126,7 +127,7 @@ export function kindName(kind: string): string {
 
 /** The kinds of account the rows can be cut to (`accounts`), as the API names them
  * (`query.ACCOUNTS`), and what each is called on its chip. */
-export const ACCOUNT_KINDS = [
+const ACCOUNT_KINDS = [
 	{ value: 'broker', label: 'Broker accounts' },
 	{ value: 'bank', label: 'Bank accounts' },
 	{ value: 'card', label: 'Cards' }
@@ -153,7 +154,7 @@ export function accountsName(value: string): string {
 }
 
 /** Money direction choices (`direction`), as `/api/transactions` reads them. */
-export const DIRECTIONS = [
+const DIRECTIONS = [
 	{ value: 'in', label: 'Money in' },
 	{ value: 'out', label: 'Money out' }
 ] as const;
@@ -177,7 +178,7 @@ export function directionName(value: string): string {
 }
 
 /** What the transactions can be cut to that a context is shown for, above the list. */
-export const DIMENSIONS = ['category', 'merchant', 'account'] as const;
+const DIMENSIONS = ['category', 'merchant', 'account'] as const;
 
 /** The one dimension the filter cuts the transactions to, with its value; null when it cuts
  * them to none of them, or to more than one. */
@@ -196,7 +197,7 @@ export function filtered(url: Address): boolean {
 	});
 }
 
-export interface Period {
+interface Period {
 	label: string;
 	from: string;
 	to: string;
@@ -269,7 +270,7 @@ export function periodName(from: string, to: string, today: string): string | nu
 
 export type AmountValidationError = 'invalidAmount' | 'invertedRange';
 
-export interface AmountDraftValidation {
+interface AmountDraftValidation {
 	ok: boolean;
 	min: string;
 	max: string;
@@ -303,20 +304,48 @@ export function validateAmountDraft(least: string, most: string): AmountDraftVal
 	return { ok: true, min, max, minInvalid: false, maxInvalid: false, error: null };
 }
 
-/** Focus `el` on non-coarse-pointer devices (desktop/trackpad) so clearing a search box lets
- * keyboard users keep typing without forcing the mobile soft keyboard back open. */
-export function focusIfFinePointer(el: HTMLElement | null): void {
-	if (!el) return;
-	if (
-		typeof window !== 'undefined' &&
-		typeof window.matchMedia === 'function' &&
-		window.matchMedia('(pointer: coarse)').matches
-	) {
-		return;
+/** Scroll the currently highlighted Bits UI `Command.Item` into view inside `list` without
+ * scrolling ancestor containers. */
+export function scrollSelectedIntoList(list: HTMLElement | null): void {
+	if (!list) return;
+	const selected = list.querySelector<HTMLElement>('[data-command-item][data-selected]');
+	if (!selected) return;
+	const listRect = list.getBoundingClientRect();
+	const itemRect = selected.getBoundingClientRect();
+	if (itemRect.top < listRect.top) {
+		list.scrollTop -= listRect.top - itemRect.top;
+	} else if (itemRect.bottom > listRect.bottom) {
+		list.scrollTop += itemRect.bottom - listRect.bottom;
 	}
-	el.focus({ preventScroll: true });
 }
 
-/** What the API sums the rows without a category as (`query.TRANSFERS`): money between one's
- * own accounts, which is neither spent nor earned. */
-export const TRANSFERS = 'Transfers';
+/** Restore the highlighted Command item and scroll it into view after Bits UI's
+ * `CommandInputState` finishes its `afterTick(() => #selectFirstItem())`. Returns a cleanup
+ * function suitable for returning directly from `$effect`. */
+export function scheduleCommandHighlightRestore(
+	target: string,
+	scrollActive: boolean,
+	applyHighlight: (value: string) => void,
+	getList: () => HTMLElement | null
+): () => void {
+	applyHighlight(target);
+	let cancelled = false;
+	let frame = 0;
+	void tick()
+		.then(() => tick())
+		.then(() => {
+			if (cancelled) return;
+			applyHighlight(target);
+			if (!scrollActive || typeof requestAnimationFrame !== 'function') return;
+			return tick().then(() => {
+				if (cancelled) return;
+				frame = requestAnimationFrame(() => {
+					if (!cancelled) scrollSelectedIntoList(getList());
+				});
+			});
+		});
+	return () => {
+		cancelled = true;
+		if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+	};
+}

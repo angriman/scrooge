@@ -16,6 +16,7 @@ import {
 import { t } from '#lib/i18n/index.svelte.js';
 import type { Amount, Saved } from '#lib/types.js';
 import { against } from './bars.js';
+import { effectiveRangeLast } from './names.js';
 
 export type DeltaTone = 'text-gain' | 'text-loss' | 'text-ink-secondary';
 
@@ -70,7 +71,15 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
 }
 
-function pointsDelta(
+/** Semantic text tone for a signed delta given whether higher or lower values are favorable. */
+export function deltaTone(value: Amount, isZero: boolean, favorable: 'up' | 'down'): DeltaTone {
+	if (isZero) return 'text-ink-secondary';
+	const negative = value.startsWith('-');
+	return (negative ? favorable === 'down' : favorable === 'up') ? 'text-gain' : 'text-loss';
+}
+
+/** Signed percentage-point delta (`now - before`), rounded to 1 decimal with polarity tone. */
+export function pointsDelta(
 	now: Amount | null,
 	before: Amount | null,
 	favorable: 'up' | 'down'
@@ -79,13 +88,7 @@ function pointsDelta(
 	const points = difference(now, before);
 	const isZero = money(points, 1) === '0.0';
 	const formatted = isZero ? '0.0' : signed(points, 1);
-	const negative = !isZero && points.startsWith('-');
-	const tone: DeltaTone = isZero
-		? 'text-ink-secondary'
-		: (negative ? favorable === 'down' : favorable === 'up')
-			? 'text-gain'
-			: 'text-loss';
-	return { points, prior: before, formatted, tone };
+	return { points, prior: before, formatted, tone: deltaTone(points, isZero, favorable) };
 }
 
 function percentDelta(
@@ -98,13 +101,7 @@ function percentDelta(
 	const delta = difference(now, before);
 	const isZero = change === '0';
 	const formatted = isZero ? '0%' : signedPercent(change, 0);
-	const negative = !isZero && change.startsWith('-');
-	const tone: DeltaTone = isZero
-		? 'text-ink-secondary'
-		: (negative ? favorable === 'down' : favorable === 'up')
-			? 'text-gain'
-			: 'text-loss';
-	return { change, prior: before, delta, formatted, tone };
+	return { change, prior: before, delta, formatted, tone: deltaTone(change, isZero, favorable) };
 }
 
 /** Concise label for the comparison period one year before `first..last` (`2025`, `2024–2025`,
@@ -114,7 +111,7 @@ export function priorPeriodLabel(
 	last?: string | null,
 	through?: string | null
 ): string {
-	const effectiveLast = last && through ? (last > through ? through : last) : (last ?? through);
+	const effectiveLast = effectiveRangeLast(last, through);
 	if (first && effectiveLast && first <= effectiveLast) {
 		const startYear = Number(first.slice(0, 4)) - 1;
 		const endYear = Number(effectiveLast.slice(0, 4)) - 1;

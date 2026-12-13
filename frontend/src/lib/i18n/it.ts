@@ -18,11 +18,7 @@ export const it: Messages = {
 	'nav.signOut': 'Esci',
 	'nav.importLabel': 'Importa estratti',
 	'nav.import': 'Importa',
-	'nav.statementsUpTo': 'Estratti fino al {date}',
 	'nav.upTo': 'Fino al {date}',
-	'nav.statementsCompleteLabel': 'Estratti fino al {date}',
-	'nav.statementsCompleteTitle':
-		'Gli estratti di tutti i conti mensili sono importati fino a questa data; le valutazioni di mercato possono riflettere prezzi o cambi più recenti.',
 	'footer.buildLabel': 'Versione dell’applicazione',
 
 	'api.unreachable': 'Impossibile raggiungere l’app: controlla che sia in esecuzione e riprova.',
@@ -241,9 +237,6 @@ export const it: Messages = {
 	'overview.allocationModeAsset': 'Tipo',
 	'overview.allocationModeLiquidity': 'Liquidità',
 	'overview.allocationModeCash': 'Cassa',
-	'overview.allocationNote': 'Del patrimonio netto, per tipo',
-	'overview.allocationNoteLiquidity': 'Del patrimonio netto, per liquidità',
-	'overview.allocationNoteCash': 'Della cassa, per valuta',
 	'overview.allocationChartAria': 'Allocazione degli attivi per tipo',
 	'overview.allocationChartWithPartsAria': 'Allocazione degli attivi per tipo: {parts}',
 	'overview.allocationLiquidityChartAria': 'Allocazione degli attivi per liquidità',
@@ -271,9 +264,7 @@ export const it: Messages = {
 	'overview.allHoldingsLink': 'Tutte le posizioni',
 	'overview.noHoldings': 'Nessun titolo detenuto.',
 	'overview.twrSpan': 'Rendimento ponderato per il tempo, {span}',
-	'overview.nothingInvested': 'Non noto: nulla era investito.',
 	'overview.gain': 'Guadagno',
-	'overview.incomeLink': 'Proventi',
 
 	'monthSection.earlierMonth': 'Mese precedente: {month}',
 	'monthSection.laterMonth': 'Mese successivo: {month}',
@@ -496,7 +487,6 @@ export const it: Messages = {
 	'cashflow.overTimeViewTransactions': 'Vedi movimenti',
 	'cashflow.overTimeCategoryAria': '{category} in {period}: apri dettagli',
 	'cashflow.customRangeBack': 'Torna a {range}',
-	'cashflow.customRangeAria': 'Periodo selezionato: {period}',
 	'cashflow.tableFocusPeriodAria': '{period}: mostra in Flussi di cassa',
 	'cashflow.tableViewTransactionsAria': 'Vedi movimenti per {period}',
 	'cashflow.inShort': 'Entrate',
@@ -640,15 +630,11 @@ export const it: Messages = {
 		'Le categorie mostrano le spese lorde prima dei rimborsi ({details}).',
 
 	'investments.pageTitle': 'Investimenti · scrooge',
-	'investments.pageTitlePerformance': 'Rendimento · scrooge',
 	'investments.pageTitleHoldings': 'Posizioni · scrooge',
 	'investments.pageTitlePayouts': 'Proventi · scrooge',
 	'investments.viewPerformance': 'Rendimento',
 	'investments.viewHoldings': 'Posizioni',
 	'investments.viewIncome': 'Proventi',
-	'investments.noAccountsHeading': 'Nessun conto d’investimento',
-	'investments.noAccountsBody':
-		'Il rendimento dei tuoi investimenti apparirà qui dopo la conferma dell’estratto di un broker o piano azionario.',
 	'investments.noRangeDataHeading': 'Nessun dato per questo periodo',
 	'investments.noRangeDataBody': 'Lo storico degli investimenti inizia dopo questo periodo.',
 	'investments.incomeEmptyBody':
@@ -666,7 +652,6 @@ export const it: Messages = {
 	'investments.householdPortfolioTitle': 'Portafoglio familiare',
 	'investments.asOfDate': 'Al {date}',
 	'investments.netFlows': 'Flussi netti',
-	'investments.investedLabel': 'Investito',
 	'investments.returnLegend': 'Rendimento (TWR)',
 	'investments.benchmarkOutperform': '{delta} sopra',
 	'investments.benchmarkUnderperform': '{delta} sotto',
@@ -712,8 +697,6 @@ export const it: Messages = {
 	'investments.twrInfoAria': 'Informazioni sul rendimento ponderato per il tempo e sui benchmark',
 	'investments.portfolioValueLegend': 'Valore portafoglio',
 	'investments.netInvestedLegend': 'Capitale investito',
-	'investments.returnAxisLabel': 'Rendimento (%)',
-	'investments.valueAxisLabel': 'Valore ({currency})',
 	'investments.twrChartAria':
 		'Rendimento cumulativo ponderato per il tempo del portafoglio e benchmark selezionati in percentuale. Usa le frecce sinistra e destra per ispezionare i singoli giorni.',
 	'investments.absoluteChartAria':
@@ -743,12 +726,6 @@ export const it: Messages = {
 	'investments.returnFrom': 'rendimento dal {date}',
 	'investments.mwrYear': 'annuo',
 	'investments.mwrPeriod': 'nel periodo',
-	'investments.benchmarksCompared': '{list} nello stesso periodo',
-	'investments.inSymbolPhrase': '{symbol}',
-	'investments.benchmarkSingle':
-		' La linea {symbol} mostra quanto varrebbe lo stesso capitale investito in {symbol} negli stessi giorni.',
-	'investments.benchmarkMulti':
-		' Le linee {first} e {last} mostrano quanto varrebbe lo stesso capitale investito in ciascun indice negli stessi giorni.',
 	'investments.notInvested': 'Non noto: nulla era investito',
 	'investments.benchmarkPriceNote':
 		'Rendimento nel periodo sopra indicato, in {currency}, con dividendi reinvestiti e portafogli modello ribilanciati annualmente.',
@@ -758,27 +735,12 @@ export const it: Messages = {
 		'{benchmarks} appariranno non appena i loro prezzi verranno scaricati.',
 	'investments.fetchPricesNow': 'Scarica i prezzi ora',
 	'investments.fetchingPrices': 'Scaricamento prezzi…',
-	'investments.moneyWeighted': 'Ponderato per il capitale (MWR)',
-	'investments.mwrFlowsNote': '{per}, in base ai conferimenti.',
-	'investments.mwrNone':
-		'Il rendimento ponderato per il capitale non è calcolabile in questo periodo.',
 	'investments.twrSinceNote':
 		'Il periodo inizia il {start}; prima del {date} non risultavano capitali investiti rilevanti.',
 	'investments.putIn': 'Versato',
 	'investments.atTheStart': 'All’inizio',
 	'investments.now': 'Ora',
-	'investments.changeBreakdownBefore': 'Della variazione di',
-	'investments.changeBreakdownMid1': 'dal {from} al {to},',
-	'investments.changeBreakdownMid2': 'corrisponde a conferimenti o prelievi e',
-	'investments.changeBreakdownAfter':
-		'è il risultato degli investimenti, inclusi gli effetti cambio.',
-	'investments.chartTitle': 'Valore rispetto al capitale versato',
-	'investments.chartAria':
-		'Andamento giornaliero del valore rispetto al capitale versato e ai benchmark',
 	'investments.worthLegend': 'Valore',
-	'investments.inBenchmarkLegend': 'In {symbol}',
-	'investments.chartNote':
-		'Versato è il valore iniziale più i conferimenti netti successivi.{instead}{weekly}',
 	'investments.weeklyNote': ' Un punto a settimana.',
 	'investments.brokersSubtitle':
 		'Broker e piani azionari, liquidità inclusa; i conti multivaluta di uno stesso broker sono aggregati.',
@@ -786,7 +748,6 @@ export const it: Messages = {
 	'investments.colTwr': 'TWR',
 	'investments.colMwr': 'MWR',
 	'investments.mobileGain': 'guadagno {amount}',
-	'investments.paidLead': 'Proventi da investimenti, {range}',
 	'investments.payoutsTitle': 'Proventi da investimenti',
 	'investments.ownerPayoutsTitle': 'Proventi di {owner}',
 	'investments.householdPayoutsTitle': 'Proventi familiari',
@@ -809,7 +770,6 @@ export const it: Messages = {
 		'{month}: dividendi {dividends}, interessi {interest}, ritenute {tax}',
 	'investments.monthColumnHint':
 		'Usa le frecce sinistra e destra per spostarti tra i mesi, Invio o Spazio per fissare.',
-	'investments.incomeLegendNote': 'Valori lordi prima delle ritenute dedotte dal totale sopra',
 	'investments.oneHoldingPaid': '1 titolo ha distribuito',
 	'investments.manyHoldingsPaid': '{count} titoli hanno distribuito',
 	'investments.holdingsPaidSubtitle':
@@ -851,20 +811,11 @@ export const it: Messages = {
 		'Commissioni e interessi passivi includono quelli addebitati sui conti broker (oltre alle spese previdenziali); spese bancarie e interessi di scoperto bancario sono esclusi. È indicata anche l’aliquota delle ritenute sui proventi lordi dell’anno. I movimenti in valute prive di tasso di cambio sono comunque visibili nei dettagli.',
 
 	'debt.title': 'Debito a margine',
-	'debt.note':
-		'Indebitamento a margine e interessi passivi sui conti broker in {currency}, al {date}',
-	'debt.currentDebt': 'Debito a margine',
-	'debt.ltv': 'LTV',
-	'debt.ltvTitle': 'Debito a margine attuale diviso per i titoli lordi sui conti broker',
-	'debt.leverage': 'Leva',
-	'debt.leverageTitle': 'Titoli lordi sui conti broker divisi per il patrimonio netto sui broker',
 	'debt.ratioLtv': '{value} LTV',
 	'debt.ratioLeverage': 'leva {value}',
 	'debt.interestPaid': 'Interessi pagati',
 	'debt.effectiveApr': 'Tasso effettivo',
 	'debt.trailing12mBadge': 'media 12m',
-	'debt.trailing12mTitle':
-		'Tasso effettivo degli ultimi 12 mesi usato perché i periodi brevi risentono dell’addebito mensile posticipato',
 	'debt.chartAria': 'Saldo giornaliero del debito a margine e interessi mensili lordi pagati',
 	'debt.legendDebt': 'Debito giornaliero',
 	'debt.legendInterest': 'Interessi mensili',
@@ -884,13 +835,10 @@ export const it: Messages = {
 	'pensions.certificateOf': 'certificato del {date}',
 	'pensions.ofItCash': 'di cui {amount} in liquidità',
 	'pensions.title': 'Previdenza',
-	'pensions.note': '2º pilastro e pilastro 3a, liquidità inclusa, al {date}',
 	'pensions.changeOverAria': 'Variazione su',
 	'pensions.colPaidIn': 'Versato',
-	'pensions.colReturn': 'Rendimento',
 	'pensions.changeNotKnown': 'variazione non nota',
 	'pensions.paidInInline': 'versato {amount}',
-	'pensions.returnInline': 'rendimento {pct}',
 	'pensions.allPensions': 'Totale previdenza',
 	'pensions.footnote3a':
 		'I conti 3a includono le quote dei fondi all’ultima chiusura e la liquidità. Il versato comprende depositi e trasferimenti da altri istituti; il rendimento è ponderato per il tempo.',
@@ -996,7 +944,6 @@ export const it: Messages = {
 	'holdings.unrealisedNote': 'ancora in portafoglio',
 	'holdings.mapTileTitle': '{name}: {value} {currency}, {share} dei titoli',
 	'holdings.spreadTitle': 'Allocazione',
-	'holdings.spreadNote': 'Dei titoli',
 	'holdings.largestBefore': 'La posizione maggiore,',
 	'holdings.largestMiddle': ', rappresenta',
 	'holdings.largestAfter': 'dei titoli.',
@@ -1281,8 +1228,6 @@ export const it: Messages = {
 	'import.oneUncategorized': '1 movimento richiede ancora una categoria',
 	'import.manyUncategorized': '{count} movimenti richiedono ancora una categoria',
 	'import.noRuleAdded': 'Nessuna regola aggiunta.',
-	'import.oneStatement': '1 estratto',
-	'import.manyStatements': '{count} estratti',
 	'import.oneCommitted': '1 estratto confermato: i dati sono stati aggiornati.',
 	'import.manyCommitted': '{count} estratti confermati: i dati sono stati aggiornati.',
 	'import.nothingStagedToCommit': 'Nessun estratto in attesa da confermare.',
@@ -1294,7 +1239,6 @@ export const it: Messages = {
 	'import.everyStagedRowNote':
 		'Puoi modificare qui la categoria assegnata da una regola; la scelta su un singolo movimento prevale su quella della controparte.',
 	'import.committing': 'Conferma in corso…',
-	'import.commitCta': 'Conferma {statements}',
 	'import.commitSelectedCta': 'Conferma selezionati ({count})',
 	'import.commitSelectedUncategorizedCta':
 		'Conferma selezionati ({count}) con {uncategorized} da categorizzare',
@@ -1379,7 +1323,6 @@ export const it: Messages = {
 	'import.waitingOnFile': 'In attesa di {filename}',
 	'import.stagedSpanMeta': '{first} – {last}, {rows}{unchecked}',
 	'import.nothingToCheckAgainst': ', nessun saldo di controllo',
-	'import.notReadyTitle': 'Non pronto per la conferma',
 	'import.needCategoryTitle': 'Da categorizzare',
 	'import.waitingLeftNote':
 		'{left} su {total} ancora da scegliere. La scelta si applica a tutti i movimenti della controparte.',
@@ -1436,7 +1379,6 @@ export const it: Messages = {
 		'Usi un altro istituto? Puoi comunque registrare saldi e posizioni manualmente.',
 	'import.sourcesAccountsLink': 'Vai a Conti',
 
-	'settings.pageTitle': 'Impostazioni · scrooge',
 	'settings.subpageTitle': '{section} · Impostazioni · scrooge',
 	'settings.title': 'Impostazioni',
 	'settings.readOnlyBanner':

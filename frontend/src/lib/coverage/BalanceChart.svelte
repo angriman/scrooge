@@ -5,13 +5,14 @@ balances with hover/touch inspection, zero reference line when crossing zero, an
 fallbacks for a single month-end.
 -->
 <script lang="ts">
+	import { nearestXIndex, resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { day, month } from '#lib/format/date.js';
 	import { currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Amount as AmountText, Day } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { balancePlot, nearestBalancePoint } from './accounts.js';
+	import { balancePlot } from './accounts.js';
 
 	interface Props {
 		/** Oldest first. */
@@ -61,28 +62,16 @@ fallbacks for a single month-end.
 		const rect = svgEl.getBoundingClientRect();
 		if (rect.width <= 0) return;
 		const x = ((event.clientX - rect.left) / rect.width) * chartWidth;
-		hovered = nearestBalancePoint(plot.points, x);
+		hovered = nearestXIndex(plot.points, x);
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
 		if (!plot || plot.points.length === 0) return;
-		const last = plot.points.length - 1;
-		const current = hovered ?? last;
-		if (event.key === 'ArrowLeft') {
-			event.preventDefault();
-			hovered = Math.max(0, current - 1);
-		} else if (event.key === 'ArrowRight') {
-			event.preventDefault();
-			hovered = Math.min(last, current + 1);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			hovered = 0;
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			hovered = last;
-		} else if (event.key === 'Escape') {
-			hovered = null;
-		}
+		const count = plot.points.length;
+		const next = resolveScrubIndex(event.key, hovered, count, count - 1);
+		if (next === undefined) return;
+		if (next !== null) event.preventDefault();
+		hovered = next;
 	}
 </script>
 

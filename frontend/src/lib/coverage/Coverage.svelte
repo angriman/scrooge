@@ -9,7 +9,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import type { Snippet } from 'svelte';
-	import { addDays, day, daysBetween } from '#lib/format/date.js';
+	import { addDays, daysBetween } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
 	import {
 		isYearRange,
@@ -25,7 +25,14 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { here, show } from '#lib/view.js';
-	import { accountKey, findParentKey, timelineTicks } from './accounts.js';
+	import {
+		accountKey,
+		accountStatusText,
+		earliestSpanDay,
+		findParentKey,
+		timelinePercent,
+		timelineTicks
+	} from './accounts.js';
 
 	interface Props {
 		accounts: StatementsAccount[];
@@ -91,11 +98,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 		return account.holds.cash[0];
 	}
 
-	const localEarliest = $derived(
-		accounts
-			.flatMap((account) => account.spans.map((span) => span.first))
-			.reduce<string | null>((first, each) => (first === null || each < first ? each : first), null)
-	);
+	const localEarliest = $derived(earliestSpanDay(accounts));
 	const earliest = $derived(scopeEarliest ?? localEarliest);
 	const ranges = $derived(standardRangeOptions(earliest, today));
 	const years = $derived(pastYears(earliest, today));
@@ -121,8 +124,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	const end = $derived(span.end);
 	const length = $derived(Math.max(1, daysBetween(start, end)));
 	/** Where `when` falls on the line, in percent, kept on it. */
-	const at = (when: string) =>
-		Math.min(100, Math.max(0, (daysBetween(start, when) / length) * 100));
+	const at = (when: string) => timelinePercent(when, start, length);
 
 	let trackWidth = $state(0);
 	const ticks = $derived(timelineTicks(start, end, trackWidth, getLanguage()));
@@ -174,19 +176,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 
 {#snippet statusLine(account: StatementsAccount)}
 	<span class={cn('block truncate text-small', account.behind ? 'text-caution' : 'text-ink-muted')}>
-		{#if !account.source}
-			{t('accounts.typedOnly')}
-		{:else if account.behind}
-			{t('accounts.behindEnd', {
-				date: account.committed ? day(account.committed) : t('accounts.noDay')
-			})}
-		{:else if account.committed}
-			{t('nav.upTo', { date: day(account.committed) })}{#if account.staged}{t('accounts.stagedTo', {
-					date: day(account.staged)
-				})}{/if}
-		{:else}
-			{t('accounts.stagedOnly')}
-		{/if}
+		{accountStatusText(account)}
 	</span>
 {/snippet}
 

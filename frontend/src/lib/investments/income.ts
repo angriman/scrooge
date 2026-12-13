@@ -1,7 +1,7 @@
 // What investments paid, as the income view of the investments page shows it: the figures the
 // API sends added up, the columns of the chart, and the transactions behind a holding.
 
-import { month as monthOf, monthTickOf, toDate } from '#lib/format/date.js';
+import { month as monthOf, monthStartBack, monthTickOf, toDate } from '#lib/format/date.js';
 import {
 	approximate,
 	difference,
@@ -17,9 +17,6 @@ import type { Amount, PayingHolding, Payout, PayoutsReport, Person } from '#lib/
  * both Night and Alpine themes so stacked segments and legend swatches stay clearly distinct). */
 export const DIVIDENDS_COLOR = 'var(--gain)';
 export const INTEREST_COLOR = 'var(--data-3)';
-
-export const PAYOUT_SERIES = ['dividends', 'interest'] as const;
-export type PayoutSeries = (typeof PAYOUT_SERIES)[number];
 
 /** Dividends and interest, before tax. */
 export function paid(payout: Payout): string {
@@ -51,7 +48,7 @@ export function change(
 
 export type PayoutChangeTone = 'gain' | 'loss' | 'neutral';
 
-export interface PayoutChange {
+interface PayoutChange {
 	/** Formatted percent change (`+28.6%`, `−17.6%`, `0.0%`). */
 	formatted: string;
 	tone: PayoutChangeTone;
@@ -140,57 +137,6 @@ export function maxGross(months: readonly Payout[], hidden?: ReadonlySet<string>
 	);
 }
 
-/** Clean rounded ceiling above `maxVal` for chart y-axis ticks and gridlines; 0 when `maxVal <= 0`. */
-export function niceCeiling(maxVal: number): number {
-	if (!Number.isFinite(maxVal) || maxVal <= 0) return 0;
-	const mag = 10 ** Math.floor(Math.log10(maxVal));
-	const norm = maxVal / mag;
-	const nice =
-		norm <= 1
-			? 1
-			: norm <= 1.2
-				? 1.2
-				: norm <= 1.5
-					? 1.5
-					: norm <= 2
-						? 2
-						: norm <= 2.5
-							? 2.5
-							: norm <= 3
-								? 3
-								: norm <= 4
-									? 4
-									: norm <= 5
-										? 5
-										: norm <= 6
-											? 6
-											: norm <= 8
-												? 8
-												: 10;
-	return Math.ceil(nice * mag);
-}
-
-/** The highest column of `months`; 1 when nothing was paid, so that nothing is divided by 0. */
-export function highest(months: readonly Payout[]): number {
-	return Math.max(1, maxGross(months));
-}
-
-/** Next focused month index for keyboard navigation on the Month-by-month chart. Returns
- * `undefined` when `key` is unhandled, `null` on Escape, or the target index. */
-export function resolveMonthIndex(
-	key: string,
-	current: number | null,
-	length: number
-): number | null | undefined {
-	if (length <= 0) return undefined;
-	if (key === 'Escape') return null;
-	if (key === 'Home') return 0;
-	if (key === 'End') return length - 1;
-	if (key === 'ArrowLeft') return Math.max(0, (current ?? length - 1) - 1);
-	if (key === 'ArrowRight') return Math.min(length - 1, (current ?? length - 1) + 1);
-	return undefined;
-}
-
 /** The kinds of rows a holding has: dividends, interest and tax withheld, those it has
  * anything of; all three when everything adds up to nothing. */
 export function kindsOf(holding: PayingHolding): ('dividend' | 'interest' | 'tax')[] {
@@ -238,13 +184,6 @@ export function transactionsOf(
 	return query;
 }
 
-/** The first day of the twelve months that end with the month of `through`. */
-export function trailingFrom(through: string): string {
-	const [year, month] = through.split('-').map(Number);
-	const index = year * 12 + month - 12;
-	return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
-}
-
 /** The first day of the earliest month with statements for `owner`, or for everyone. */
 export function firstStatementMonth(
 	people: readonly Pick<Person, 'name' | 'first'>[],
@@ -264,7 +203,7 @@ export function isTrailing(
 	firstMonth: string | null = null
 ): boolean {
 	if (income.through === null || income.last !== income.through) return false;
-	const nominal = trailingFrom(income.through);
+	const nominal = monthStartBack(income.through, 11);
 	const expected = firstMonth && firstMonth > nominal ? firstMonth : nominal;
 	return income.first === expected;
 }

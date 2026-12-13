@@ -10,9 +10,9 @@ a note under the table tells the two apart.
 <script lang="ts">
 	import { signed, signedPercent, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import { direction } from '#lib/investments/performance.js';
-	import type { Amount, HeldInstrument } from '#lib/types.js';
+	import type { HeldInstrument } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import { directionTone } from '#lib/ui/tone.js';
 	import {
 		columnsOf,
 		dashNotes,
@@ -36,10 +36,6 @@ a note under the table tells the two apart.
 	const lines = $derived(periodLines(columns));
 	const notes = $derived(dashNotes(columns, lines));
 	const unknownCost = $derived(hasUnknownCostReturn(columns));
-	const tone = (value: Amount | null, places = 0) => {
-		const way = direction(value, places);
-		return way === 'up' ? 'text-gain' : way === 'down' ? 'text-loss' : 'text-ink-secondary';
-	};
 	const totals = $derived([
 		{
 			label: t('holdings.realisedLabel'),
@@ -95,7 +91,7 @@ a note under the table tells the two apart.
 									{#if cell.percent === null || cell.amount === null}
 										<span class="text-ink-muted" title={t('holdings.notHeldThroughTitle')}>–</span>
 									{:else}
-										<span class={cn('block font-medium', tone(cell.percent, 1))}
+										<span class={cn('block font-medium', directionTone(cell.percent, 1))}
 											>{signedPercent(cell.percent)}</span
 										>
 										<span class="block text-caption text-ink-muted">{signed(cell.amount)}</span>
@@ -125,7 +121,10 @@ a note under the table tells the two apart.
 										<span class="text-ink-muted" title={t('common.notKnown')}>–</span>
 									{:else}
 										<span
-											class={cn('block', total.pick === 'dividends' ? 'text-ink' : tone(value, 2))}
+											class={cn(
+												'block',
+												total.pick === 'dividends' ? 'text-ink' : directionTone(value, 2)
+											)}
 										>
 											{total.pick === 'dividends' ? money(value) : signed(value)}
 										</span>

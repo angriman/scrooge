@@ -305,7 +305,7 @@ describe('CategoryPicker SSR and read-only boundary', () => {
 		expect(source).toContain("event.key === 'Escape'");
 		expect(source).toContain('event.stopPropagation()');
 		expect(source).toContain("event.key === 'Enter'");
-		expect(source).toContain('(pointer: coarse)');
+		expect(source).toContain('focusIfFinePointer');
 		expect(source).toContain('overscroll-contain');
 	});
 });

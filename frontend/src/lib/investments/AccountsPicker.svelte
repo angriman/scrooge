@@ -28,6 +28,15 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 		onchange: (accountsParam: string | null) => void;
 	}
 
+	interface CheckRow {
+		state: 'checked' | 'unchecked' | 'mixed';
+		name: string;
+		subtitle?: string;
+		compact?: boolean;
+		ontoggle: () => void;
+		ononly: () => void;
+	}
+
 	let { choices, multiplePeople, onchange }: Props = $props();
 
 	let open = $state(false);
@@ -37,49 +46,23 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 	const isDefault = $derived(isDefaultSelection(choices));
 	const isAll = $derived(isAllSelection(choices));
 
-	$effect(() => {
-		for (const choice of choices) {
-			if (choiceState(choice) === 'mixed' && !expanded[choice.key]) {
-				expanded[choice.key] = true;
-			}
-		}
-	});
+	const leafKeys = (target: PortfolioAccountChoice): string[] =>
+		target.sub_accounts && target.sub_accounts.length > 1
+			? target.sub_accounts.map((sub) => sub.key)
+			: [target.key];
 
-	function toggleAccount(target: PortfolioAccountChoice) {
+	function toggleKeys(keys: readonly string[]) {
 		const next = selectedLeafKeys(choices);
-		const subs = target.sub_accounts;
-		if (subs && subs.length > 1) {
-			const allSelected = subs.every((sub) => next.has(sub.key));
-			for (const sub of subs) {
-				if (allSelected) next.delete(sub.key);
-				else next.add(sub.key);
-			}
-		} else if (next.has(target.key)) {
-			next.delete(target.key);
-		} else {
-			next.add(target.key);
+		const allSelected = keys.every((key) => next.has(key));
+		for (const key of keys) {
+			if (allSelected) next.delete(key);
+			else next.add(key);
 		}
 		onchange(accountsParamFor(choices, next));
 	}
 
-	function toggleSubAccount(subKey: string) {
-		const next = selectedLeafKeys(choices);
-		if (next.has(subKey)) next.delete(subKey);
-		else next.add(subKey);
-		onchange(accountsParamFor(choices, next));
-	}
-
-	function selectOnlyAccount(target: PortfolioAccountChoice) {
-		const keys =
-			target.sub_accounts && target.sub_accounts.length > 1
-				? target.sub_accounts.map((sub) => sub.key)
-				: [target.key];
+	function selectOnly(keys: readonly string[]) {
 		onchange(accountsParamFor(choices, new Set(keys)));
-		open = false;
-	}
-
-	function selectOnlySubAccount(subKey: string) {
-		onchange(accountsParamFor(choices, new Set([subKey])));
 		open = false;
 	}
 
@@ -93,6 +76,52 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 		open = false;
 	}
 </script>
+
+{#snippet checkRow({ state, name, subtitle, compact = false, ontoggle, ononly }: CheckRow)}
+	<button
+		type="button"
+		role="checkbox"
+		aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}
+		onclick={ontoggle}
+		class={cn(
+			'flex min-h-11 min-w-0 flex-1 items-center rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0',
+			compact ? 'gap-2' : 'gap-2.5'
+		)}
+	>
+		<span
+			class={cn(
+				'grid shrink-0 place-items-center rounded-[4px] border transition-colors motion-reduce:transition-none',
+				compact ? 'size-3.5' : 'size-4',
+				state !== 'unchecked'
+					? 'border-brand bg-brand text-on-brand'
+					: 'border-line-strong bg-panel'
+			)}
+			aria-hidden="true"
+		>
+			{#if state === 'checked'}
+				<Check class={cn('stroke-[2.5]', compact ? 'size-2.5' : 'size-3')} />
+			{:else if state === 'mixed'}
+				<Minus class="size-3 stroke-[2.5]" />
+			{/if}
+		</span>
+		{#if subtitle}
+			<span class="min-w-0 flex-1">
+				<span class="block truncate text-ink">{name}</span>
+				<span class="block text-caption text-ink-muted">{subtitle}</span>
+			</span>
+		{:else}
+			<span class="truncate text-ink">{name}</span>
+		{/if}
+	</button>
+	<button
+		type="button"
+		aria-label="{t('investments.perfAccountOnly')}: {name}"
+		onclick={ononly}
+		class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
+	>
+		{t('investments.perfAccountOnly')}
+	</button>
+{/snippet}
 
 {#if choices.length > 0}
 	<Popover.Root bind:open>
@@ -121,7 +150,10 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 						{@const state = choiceState(choice)}
 						{@const subs = choice.sub_accounts ?? []}
 						{@const hasSubs = subs.length > 1}
-						{@const isExpanded = hasSubs && Boolean(expanded[choice.key])}
+						{@const isExpanded = hasSubs && (expanded[choice.key] ?? state === 'mixed')}
+						{@const subtitle = hasSubs
+							? `${accountKindLabel(choice.kind)} · ${t('accounts.currenciesCount', { count: subs.length })}`
+							: accountKindLabel(choice.kind)}
 						<li>
 							<div
 								class="flex items-center justify-between gap-1 rounded-control px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"
@@ -146,44 +178,13 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 										/>
 									</button>
 								{/if}
-								<button
-									type="button"
-									role="checkbox"
-									aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}
-									onclick={() => toggleAccount(choice)}
-									class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0"
-								>
-									<span
-										class={cn(
-											'grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors motion-reduce:transition-none',
-											state !== 'unchecked'
-												? 'border-brand bg-brand text-on-brand'
-												: 'border-line-strong bg-panel'
-										)}
-										aria-hidden="true"
-									>
-										{#if state === 'checked'}
-											<Check class="size-3 stroke-[2.5]" />
-										{:else if state === 'mixed'}
-											<Minus class="size-3 stroke-[2.5]" />
-										{/if}
-									</span>
-									<span class="min-w-0 flex-1">
-										<span class="block truncate text-ink">{displayName}</span>
-										<span class="block text-caption text-ink-muted">
-											{accountKindLabel(choice.kind)}{#if hasSubs}
-												{' · '}{t('accounts.currenciesCount', { count: subs.length })}{/if}
-										</span>
-									</span>
-								</button>
-								<button
-									type="button"
-									aria-label="{t('investments.perfAccountOnly')}: {displayName}"
-									onclick={() => selectOnlyAccount(choice)}
-									class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
-								>
-									{t('investments.perfAccountOnly')}
-								</button>
+								{@render checkRow({
+									state,
+									name: displayName,
+									subtitle,
+									ontoggle: () => toggleKeys(leafKeys(choice)),
+									ononly: () => selectOnly(leafKeys(choice))
+								})}
 							</div>
 							{#if isExpanded}
 								<ul class="mt-0.5 ml-5 grid gap-0.5 border-l border-line pl-2">
@@ -191,36 +192,13 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 										<li
 											class="flex items-center justify-between gap-2 rounded-control px-2 py-1 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"
 										>
-											<button
-												type="button"
-												role="checkbox"
-												aria-checked={sub.included}
-												onclick={() => toggleSubAccount(sub.key)}
-												class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-control text-left text-small transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0"
-											>
-												<span
-													class={cn(
-														'grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors motion-reduce:transition-none',
-														sub.included
-															? 'border-brand bg-brand text-on-brand'
-															: 'border-line-strong bg-panel'
-													)}
-													aria-hidden="true"
-												>
-													{#if sub.included}
-														<Check class="size-2.5 stroke-[2.5]" />
-													{/if}
-												</span>
-												<span class="truncate text-ink">{sub.name}</span>
-											</button>
-											<button
-												type="button"
-												aria-label="{t('investments.perfAccountOnly')}: {sub.name}"
-												onclick={() => selectOnlySubAccount(sub.key)}
-												class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 py-1 text-caption font-medium text-brand transition-colors motion-reduce:transition-none hover:bg-brand-soft hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:min-w-0"
-											>
-												{t('investments.perfAccountOnly')}
-											</button>
+											{@render checkRow({
+												state: sub.included ? 'checked' : 'unchecked',
+												name: sub.name,
+												compact: true,
+												ontoggle: () => toggleKeys([sub.key]),
+												ononly: () => selectOnly([sub.key])
+											})}
 										</li>
 									{/each}
 								</ul>

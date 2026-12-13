@@ -624,10 +624,12 @@ describe('Welcome wizard SSR rendering', () => {
 			new URL('./WelcomeStepData.svelte', import.meta.url),
 			'utf8'
 		);
-		expect(stepDataSource).toContain(
-			'saveOrCommitStaged(payload, token, { deferBackground: true })'
+		const workspaceSource = readFileSync(
+			new URL('../import/StagedImportWorkspace.svelte', import.meta.url),
+			'utf8'
 		);
-		expect(stepDataSource).toContain('deferBackground={true}');
+		expect(workspaceSource).toContain('deferBackground ? { deferBackground: true } : undefined');
+		expect(stepDataSource.match(/deferBackground=\{true\}/g)?.length).toBe(2);
 
 		const welcomePageSource = readFileSync(
 			new URL('../../routes/welcome/+page.svelte', import.meta.url),

@@ -8,13 +8,12 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Search from '@lucide/svelte/icons/search';
-	import X from '@lucide/svelte/icons/x';
 	import { Command } from 'bits-ui';
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import CommandSearchInput from './CommandSearchInput.svelte';
 	import {
 		ACCOUNT_VALUE_SEP,
 		accountParentValue,
@@ -28,7 +27,7 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 		searchAccountFilter,
 		subAccountsFor
 	} from './accountFilter.js';
-	import { focusIfFinePointer } from './filter.js';
+	import { scheduleCommandHighlightRestore } from './filter.js';
 
 	interface Props {
 		/** The account the transactions are filtered to; empty when none. */
@@ -41,7 +40,6 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 	let { current, groups, onpick }: Props = $props();
 
 	let typed = $state('');
-	let searchInputRef = $state<HTMLInputElement | null>(null);
 	let listRef = $state<HTMLDivElement | null>(null);
 
 	const entries = $derived(buildAccountFilterEntries(groups));
@@ -65,19 +63,6 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 
 	let highlighted = $state(untrack(() => activeItemValue || firstItemValue));
 
-	function scrollSelectedIntoList(list: HTMLElement | null) {
-		if (!list) return;
-		const selected = list.querySelector<HTMLElement>('[data-command-item][data-selected]');
-		if (!selected) return;
-		const listRect = list.getBoundingClientRect();
-		const itemRect = selected.getBoundingClientRect();
-		if (itemRect.top < listRect.top) {
-			list.scrollTop -= listRect.top - itemRect.top;
-		} else if (itemRect.bottom > listRect.bottom) {
-			list.scrollTop += itemRect.bottom - listRect.bottom;
-		}
-	}
-
 	$effect(() => {
 		// Track raw `typed` so clearing whitespace-only input also restores `activeItemValue`
 		// after Bits UI's `CommandInputState` runs `#selectFirstItem()`.
@@ -86,27 +71,12 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 			highlighted = hits[0]?.value ?? '';
 			return;
 		}
-		const target = activeItemValue || firstItemValue;
-		highlighted = target;
-		let cancelled = false;
-		let frame = 0;
-		void tick()
-			.then(() => tick())
-			.then(() => {
-				if (cancelled) return;
-				highlighted = target;
-				if (!activeItemValue || typeof requestAnimationFrame !== 'function') return;
-				return tick().then(() => {
-					if (cancelled) return;
-					frame = requestAnimationFrame(() => {
-						if (!cancelled) scrollSelectedIntoList(listRef);
-					});
-				});
-			});
-		return () => {
-			cancelled = true;
-			if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
-		};
+		return scheduleCommandHighlightRestore(
+			activeItemValue || firstItemValue,
+			Boolean(activeItemValue),
+			(value) => (highlighted = value),
+			() => listRef
+		);
 	});
 
 	function toggleGroup(groupName: string) {
@@ -116,11 +86,6 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 		if (!next && highlighted.startsWith(prefix)) {
 			highlighted = accountParentValue(groupName);
 		}
-	}
-
-	function clearSearch() {
-		typed = '';
-		focusIfFinePointer(searchInputRef);
 	}
 
 	const item =
@@ -134,37 +99,11 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 	label={t('transactions.accountPickerSearchAria')}
 	class="flex min-h-0 flex-1 flex-col"
 >
-	<div class="relative shrink-0">
-		<Search
-			class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-ink-muted"
-			aria-hidden="true"
-		/>
-		<Command.Input
-			bind:ref={searchInputRef}
-			bind:value={typed}
-			placeholder={t('transactions.accountPickerSearchPlaceholder')}
-			aria-label={t('transactions.accountPickerSearchAria')}
-			autocomplete="off"
-			spellcheck="false"
-			class={cn(
-				'h-11 w-full rounded-control border border-line bg-sunken pl-8 text-small text-ink transition-colors motion-reduce:transition-none placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
-				typed ? 'pr-11 sm:pr-8' : 'pr-2'
-			)}
-		/>
-		{#if typed}
-			<button
-				type="button"
-				onclick={clearSearch}
-				onkeydown={(event) => {
-					if (event.key === 'Enter') event.stopPropagation();
-				}}
-				aria-label={t('transactions.pickerClearSearch')}
-				class="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-muted transition-colors motion-reduce:transition-none hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:right-0.5 sm:size-7"
-			>
-				<X class="size-3.5" aria-hidden="true" />
-			</button>
-		{/if}
-	</div>
+	<CommandSearchInput
+		bind:value={typed}
+		placeholder={t('transactions.accountPickerSearchPlaceholder')}
+		ariaLabel={t('transactions.accountPickerSearchAria')}
+	/>
 
 	<Command.List
 		bind:ref={listRef}

@@ -6,7 +6,7 @@ import {
 	holdingMetaTokens,
 	holdingName,
 	isBill,
-	isOption,
+	isIsin,
 	mapLabel,
 	optionDirection,
 	optionExpiry,
@@ -181,8 +181,6 @@ describe('holding names and bill maturity formatting', () => {
 			positions: [{ quantity: '2' }]
 		};
 
-		expect(isOption(shortPut)).toBe(true);
-		expect(isOption(stock)).toBe(false);
 		expect(optionPutCall(shortPut.option)).toBe('Put');
 		expect(optionPutCall(longCall.option)).toBe('Call');
 		expect(optionName(shortPut)).toBe('NQ 21’500 Put');
@@ -261,5 +259,17 @@ describe('holding names and bill maturity formatting', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+
+	it('identifies 12-character uppercase ISIN codes and rejects tickers or malformed strings', () => {
+		expect(isIsin('CH0012345678')).toBe(true);
+		expect(isIsin('IE00B4L5Y983')).toBe(true);
+		expect(isIsin('US0378331005')).toBe(true);
+		expect(isIsin('VT')).toBe(false);
+		expect(isIsin('ch0012345678')).toBe(false);
+		expect(isIsin('CH001234567X')).toBe(false);
+		expect(isIsin('CH001234567')).toBe(false);
+		expect(isIsin('912797ZZ1')).toBe(false);
+		expect(isIsin('')).toBe(false);
 	});
 });

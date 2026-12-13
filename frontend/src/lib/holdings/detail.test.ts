@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartGeometry, detailParams, holdingTransactionsParams, nearestPoint } from './detail.js';
+import { chartGeometry, detailParams, holdingTransactionsParams } from './detail.js';
 
 describe('detailParams and holdingTransactionsParams', () => {
 	const holding = { symbol: 'ACME', currency: 'USD', asset: 'Stocks' };
@@ -19,10 +19,9 @@ describe('detailParams and holdingTransactionsParams', () => {
 	});
 });
 
-describe('chartGeometry and nearestPoint', () => {
+describe('chartGeometry', () => {
 	it('returns null for an empty series', () => {
 		expect(chartGeometry([], 400, 120)).toBeNull();
-		expect(nearestPoint([], 100)).toBeNull();
 	});
 
 	it('centers a single-day holding without NaN coordinates', () => {
@@ -32,7 +31,6 @@ describe('chartGeometry and nearestPoint', () => {
 		expect(Number.isFinite(geom!.points[0].x)).toBe(true);
 		expect(Number.isFinite(geom!.points[0].y)).toBe(true);
 		expect(geom!.areaPath).toBe('');
-		expect(nearestPoint(geom!.points, 12)).toBe(0);
 	});
 
 	it('handles a flat series without dividing by zero', () => {
@@ -51,7 +49,7 @@ describe('chartGeometry and nearestPoint', () => {
 		expect(geom!.areaPath).toMatch(/Z$/);
 	});
 
-	it('scales varying points monotonically and finds the nearest point by x', () => {
+	it('scales varying points monotonically', () => {
 		const geom = chartGeometry(
 			[
 				{ day: '2026-09-01', value: '100.00' },
@@ -68,9 +66,5 @@ describe('chartGeometry and nearestPoint', () => {
 		expect(geom!.points[1].y).toBeLessThan(geom!.points[0].y);
 		expect(geom!.points[2].y).toBeGreaterThan(geom!.points[1].y);
 		expect(geom!.points[2].y).toBeLessThan(geom!.points[0].y);
-
-		expect(nearestPoint(geom!.points, geom!.points[0].x - 10)).toBe(0);
-		expect(nearestPoint(geom!.points, geom!.points[1].x + 2)).toBe(1);
-		expect(nearestPoint(geom!.points, geom!.points[2].x + 50)).toBe(2);
 	});
 });

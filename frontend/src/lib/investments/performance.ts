@@ -16,24 +16,16 @@ import {
 	approximate,
 	currencySymbol,
 	difference,
-	money,
 	shortTick,
 	signedPercent
 } from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
-import { daysBack, rangeOptions, rangeYears } from '#lib/overview/range.js';
+import { daysBack } from '#lib/overview/range.js';
 import { isYearRange, parseRange, type Range } from '#lib/period.js';
-import type {
-	Amount,
-	BenchmarkReturn,
-	Day,
-	InvestedDay,
-	Measured,
-	MeasuredAccount
-} from '#lib/types.js';
+import type { Amount, Day, InvestedDay, Measured, MeasuredAccount } from '#lib/types.js';
 import { baselineLabel } from './baselines.js';
 
-export { rangeOptions, rangeYears, type Range };
+export { type Range };
 
 export type InvestmentsView = 'holdings' | 'payouts';
 
@@ -107,99 +99,14 @@ export function mwrPer(measured: Pick<Measured, 'mwr_a_year'>): string {
 	return t(measured.mwr_a_year ? 'investments.mwrYear' : 'investments.mwrPeriod');
 }
 
-/** Which way a figure went, as its rounding writes it: a change that rounds to nothing is flat. */
-export function direction(value: Amount | null, places = 0): 'up' | 'down' | 'flat' {
-	if (value === null || !/[1-9]/.test(money(value, places))) return 'flat';
-	return value.trim().startsWith('-') ? 'down' : 'up';
-}
-
 /** Where the chart draws: its size, and the room left at each side. */
-export interface Frame {
+interface Frame {
 	width: number;
 	height: number;
 	top: number;
 	right: number;
 	bottom: number;
 	left: number;
-}
-
-export interface Plot {
-	/** The paths of the two lines, in the frame's coordinates. */
-	value: string;
-	invested: string;
-	/** The path of each benchmark's line, in the order of the series' `benchmarks`. */
-	benchmarks: string[];
-	/** The value line closed down to the bottom of the plot, to fill under it. */
-	area: string;
-	/** The lowest and highest amounts the plot spans. */
-	low: number;
-	high: number;
-	/** Where each day of the series is across. */
-	xs: number[];
-	y: (amount: number) => number;
-}
-
-/** The lines of `series` in `frame`, across by day (the first, the day before the range, at
- * the left edge) and up by amount, every line on one scale with a little room above and below.
- * Null without two days to draw between. */
-export function plot(series: readonly InvestedDay[], frame: Frame): Plot | null {
-	if (series.length < 2) return null;
-	const values = series.map((point) => approximate(point.value));
-	const invested = series.map((point) => approximate(point.invested));
-	const benchmarks = series[0].benchmarks.map((_, index) =>
-		series.map((point) => approximate(point.benchmarks[index]))
-	);
-	const every = [...values, ...invested, ...benchmarks.flat()];
-	let [low, high] = [Math.min(...every), Math.max(...every)];
-	const room = (high - low) * 0.08 || Math.abs(high) * 0.08 || 1;
-	[low, high] = [low - room, high + room];
-	if (Math.min(...every) >= 0) low = Math.max(0, low);
-	const span = daysBetween(series[0].day, series.at(-1)!.day) || 1;
-	const across = frame.width - frame.left - frame.right;
-	const down = frame.height - frame.top - frame.bottom;
-	const xs = series.map(
-		(point) => frame.left + (daysBetween(series[0].day, point.day) / span) * across
-	);
-	const y = (amount: number) => frame.top + ((high - amount) / (high - low)) * down;
-	const line = (amounts: number[]) =>
-		amounts
-			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(y(amount))}`)
-			.join('');
-	const bottom = round(frame.top + down);
-	const value = line(values);
-	return {
-		value,
-		invested: line(invested),
-		benchmarks: benchmarks.map(line),
-		area: `${value}L${round(xs.at(-1)!)},${bottom}L${round(xs[0])},${bottom}Z`,
-		low,
-		high,
-		xs,
-		y
-	};
-}
-
-export function compared(
-	twr: Amount | null,
-	benchmarks: readonly BenchmarkReturn[]
-): string | null {
-	if (twr === null || !benchmarks.length) return null;
-	const each = benchmarks.map(
-		(benchmark) => `${baselineLabel(benchmark.symbol)} ${signedPercent(benchmark.return)}`
-	);
-	return t('investments.benchmarksCompared', { list: each.join(', ') });
-}
-
-export function instead(benchmarks: readonly BenchmarkReturn[]): string {
-	const symbols = benchmarks.map((benchmark) => baselineLabel(benchmark.symbol));
-	if (!symbols.length) return '';
-	if (symbols.length === 1) return t('investments.benchmarkSingle', { symbol: symbols[0] });
-	const rest = symbols.slice(1).map((symbol) => t('investments.inSymbolPhrase', { symbol }));
-	const items = [symbols[0], ...rest];
-	return t('investments.benchmarkMulti', {
-		first: items.slice(0, -1).join(', '),
-		last: items[items.length - 1]
-	});
 }
 
 export function missingBenchmarksNote(missing: readonly string[]): string | null {
@@ -382,94 +289,142 @@ function buildXTicks(
 	});
 }
 
-/** Single-axis TWR % plot geometry: cumulative portfolio TWR % (with area closed to 0%) and
- * selected benchmark % returns on one percentage Y-axis. Null without at least two days or
- * positive drawable area. */
-export function twrPlot(series: readonly InvestedDay[], frame: Frame): TwrPlot | null {
+interface PlotGeometry {
+	down: number;
+	xs: number[];
+	xTicks: XTick[];
+	yScale: (value: number) => number;
+	zeroY: number | null;
+}
+
+function plotSetup<T extends { low: number; high: number; includeZero?: boolean }>(
+	series: readonly InvestedDay[],
+	frame: Frame,
+	resolveDomain: () => T
+): (T & PlotGeometry) | null {
 	const across = frame.width - frame.left - frame.right;
 	const down = frame.height - frame.top - frame.bottom;
 	if (series.length < 2 || across <= 0 || down <= 0) return null;
 
-	const twrValues = series.map((point) => (point.twr === null ? null : approximate(point.twr)));
-	const benchCount = Math.max(0, ...series.map((point) => point.benchmark_returns.length));
-	const benchReturnValues = Array.from({ length: benchCount }, (_, index) =>
-		series.map((point) => {
-			const raw = point.benchmark_returns[index] ?? null;
-			return raw === null ? null : approximate(raw);
-		})
-	);
-	const allReturns = [...twrValues, ...benchReturnValues.flat()].filter(
-		(value): value is number => value !== null
-	);
-	const hasReturns = allReturns.length > 0;
-	let returnTicks: number[] = [];
-	let returnLow = -1;
-	let returnHigh = 1;
-	if (hasReturns) {
-		const rawRetLow = Math.min(0, ...allReturns);
-		const rawRetHigh = Math.max(0, ...allReturns);
-		if (Math.abs(rawRetHigh - rawRetLow) < 1e-6) {
-			returnTicks = [-1, 0, 1];
-		} else {
-			returnTicks = niceTicks(rawRetLow, rawRetHigh, 4);
-		}
-		returnLow = returnTicks[0];
-		returnHigh = returnTicks[returnTicks.length - 1];
-	}
-	const returnSpan = returnHigh - returnLow || 1;
-	const yReturn = (pct: number) => frame.top + ((returnHigh - pct) / returnSpan) * down;
-	const zeroReturnY = hasReturns && returnLow < 0 && returnHigh > 0 ? yReturn(0) : null;
+	const domain = resolveDomain();
+	const span = domain.high - domain.low || 1;
+	const yScale = (value: number) => frame.top + ((domain.high - value) / span) * down;
+	const zeroY =
+		(domain.includeZero ?? true) && domain.low < 0 && domain.high > 0 ? yScale(0) : null;
 	const xs = buildXs(series, frame, across);
 
 	return {
+		...domain,
+		down,
+		xs,
+		xTicks: buildXTicks(series, xs, frame.width),
+		yScale,
+		zeroY
+	};
+}
+
+/** Single-axis TWR % plot geometry: cumulative portfolio TWR % (with area closed to 0%) and
+ * selected benchmark % returns on one percentage Y-axis. Null without at least two days or
+ * positive drawable area. */
+export function twrPlot(series: readonly InvestedDay[], frame: Frame): TwrPlot | null {
+	const setup = plotSetup(series, frame, () => {
+		const twrValues = series.map((point) => (point.twr === null ? null : approximate(point.twr)));
+		const benchCount = Math.max(0, ...series.map((point) => point.benchmark_returns.length));
+		const benchReturnValues = Array.from({ length: benchCount }, (_, index) =>
+			series.map((point) => {
+				const raw = point.benchmark_returns[index] ?? null;
+				return raw === null ? null : approximate(raw);
+			})
+		);
+		const allReturns = [...twrValues, ...benchReturnValues.flat()].filter(
+			(value): value is number => value !== null
+		);
+		const hasReturns = allReturns.length > 0;
+		let returnTicks: number[] = [];
+		let low = -1;
+		let high = 1;
+		if (hasReturns) {
+			const rawRetLow = Math.min(0, ...allReturns);
+			const rawRetHigh = Math.max(0, ...allReturns);
+			returnTicks =
+				Math.abs(rawRetHigh - rawRetLow) < 1e-6 ? [-1, 0, 1] : niceTicks(rawRetLow, rawRetHigh, 4);
+			low = returnTicks[0];
+			high = returnTicks[returnTicks.length - 1];
+		}
+		return {
+			twrValues,
+			benchReturnValues,
+			hasReturns,
+			returnTicks,
+			low,
+			high,
+			includeZero: hasReturns
+		};
+	});
+	if (!setup) return null;
+
+	const {
+		twrValues,
+		benchReturnValues,
 		hasReturns,
-		twr: hasReturns ? nullableLine(xs, twrValues, yReturn) : '',
-		twrArea: hasReturns ? nullableArea(xs, twrValues, yReturn, yReturn(0)) : '',
-		benchmarkReturns: benchReturnValues.map((line) =>
-			hasReturns ? nullableLine(xs, line, yReturn) : ''
-		),
-		returnLow,
-		returnHigh,
 		returnTicks,
-		zeroReturnY,
-		yReturn,
-		twrYs: twrValues.map((value) => (value === null ? null : yReturn(value))),
+		low,
+		high,
+		xs,
+		xTicks,
+		yScale,
+		zeroY
+	} = setup;
+	return {
+		hasReturns,
+		twr: hasReturns ? nullableLine(xs, twrValues, yScale) : '',
+		twrArea: hasReturns ? nullableArea(xs, twrValues, yScale, yScale(0)) : '',
+		benchmarkReturns: benchReturnValues.map((line) =>
+			hasReturns ? nullableLine(xs, line, yScale) : ''
+		),
+		returnLow: low,
+		returnHigh: high,
+		returnTicks,
+		zeroReturnY: zeroY,
+		yReturn: yScale,
+		twrYs: twrValues.map((value) => (value === null ? null : yScale(value))),
 		benchmarkReturnYs: benchReturnValues.map((line) =>
-			line.map((value) => (value === null ? null : yReturn(value)))
+			line.map((value) => (value === null ? null : yScale(value)))
 		),
 		xs,
-		xTicks: buildXTicks(series, xs, frame.width)
+		xTicks
 	};
 }
 
 /** Single-axis Absolute currency plot geometry: portfolio value (with area fill) and net invested
  * capital on one currency Y-axis. Null without at least two days or positive drawable area. */
 export function absolutePlot(series: readonly InvestedDay[], frame: Frame): AbsolutePlot | null {
-	const across = frame.width - frame.left - frame.right;
-	const down = frame.height - frame.top - frame.bottom;
-	if (series.length < 2 || across <= 0 || down <= 0) return null;
+	const setup = plotSetup(series, frame, () => {
+		const values = series.map((point) => approximate(point.value));
+		const invested = series.map((point) => approximate(point.invested));
+		const everyCurrency = [...values, ...invested];
+		let rawValLow = Math.min(...everyCurrency);
+		let rawValHigh = Math.max(...everyCurrency);
+		if (Math.abs(rawValHigh - rawValLow) < 1e-6) {
+			const pad = Math.abs(rawValHigh) * 0.1 || 100;
+			rawValLow = rawValLow >= 0 ? Math.max(0, rawValLow - pad) : rawValLow - pad;
+			rawValHigh += pad;
+		}
+		const valueTicks = niceTicks(rawValLow, rawValHigh, 4);
+		return {
+			values,
+			invested,
+			valueTicks,
+			low: valueTicks[0],
+			high: valueTicks[valueTicks.length - 1]
+		};
+	});
+	if (!setup) return null;
 
-	const values = series.map((point) => approximate(point.value));
-	const invested = series.map((point) => approximate(point.invested));
-	const everyCurrency = [...values, ...invested];
-	let rawValLow = Math.min(...everyCurrency);
-	let rawValHigh = Math.max(...everyCurrency);
-	if (Math.abs(rawValHigh - rawValLow) < 1e-6) {
-		const pad = Math.abs(rawValHigh) * 0.1 || 100;
-		rawValLow = rawValLow >= 0 ? Math.max(0, rawValLow - pad) : rawValLow - pad;
-		rawValHigh += pad;
-	}
-	const valueTicks = niceTicks(rawValLow, rawValHigh, 4);
-	const valueLow = valueTicks[0];
-	const valueHigh = valueTicks[valueTicks.length - 1];
-	const valueSpan = valueHigh - valueLow || 1;
-	const yValue = (amount: number) => frame.top + ((valueHigh - amount) / valueSpan) * down;
-	const zeroValueY = valueLow < 0 && valueHigh > 0 ? yValue(0) : null;
-
-	const xs = buildXs(series, frame, across);
+	const { values, invested, valueTicks, low, high, down, xs, xTicks, yScale, zeroY } = setup;
 	const lineValue = (amounts: readonly number[]) =>
 		amounts
-			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(yValue(amount))}`)
+			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(yScale(amount))}`)
 			.join('');
 	const bottom = round(frame.top + down);
 	const valuePath = lineValue(values);
@@ -478,15 +433,15 @@ export function absolutePlot(series: readonly InvestedDay[], frame: Frame): Abso
 		value: valuePath,
 		invested: lineValue(invested),
 		area: `${valuePath}L${round(xs.at(-1)!)},${bottom}L${round(xs[0])},${bottom}Z`,
-		valueLow,
-		valueHigh,
+		valueLow: low,
+		valueHigh: high,
 		valueTicks,
-		zeroValueY,
-		yValue,
-		valueYs: values.map(yValue),
-		investedYs: invested.map(yValue),
+		zeroValueY: zeroY,
+		yValue: yScale,
+		valueYs: values.map(yScale),
+		investedYs: invested.map(yScale),
 		xs,
-		xTicks: buildXTicks(series, xs, frame.width)
+		xTicks
 	};
 }
 
@@ -512,48 +467,10 @@ export function cumulativeGain(point: Pick<InvestedDay, 'value' | 'invested'>): 
 	return difference(point.value, point.invested);
 }
 
-/** Exact net flows from range start through a point: invested minus `start`. */
-export function netFlowsToDate(point: Pick<InvestedDay, 'invested'>, start: Amount): Amount {
-	return difference(point.invested, start);
-}
-
 /** Exact portfolio TWR minus benchmark return in percentage points; null if either is missing. */
 export function benchmarkDelta(twr: Amount | null, benchmarkReturn: Amount | null): Amount | null {
 	if (twr === null || benchmarkReturn === null) return null;
 	return difference(twr, benchmarkReturn);
-}
-
-/** Next focused point index for keyboard scrubbing on the portfolio chart. Returns `undefined`
- * for keys the chart does not handle. */
-export function resolvePointIndex(
-	key: string,
-	current: number | null,
-	length: number
-): number | null | undefined {
-	if (length === 0) return undefined;
-	switch (key) {
-		case 'ArrowLeft':
-			return current === null ? length - 1 : Math.max(0, current - 1);
-		case 'ArrowRight':
-			return current === null ? 0 : Math.min(length - 1, current + 1);
-		case 'Home':
-			return 0;
-		case 'End':
-			return length - 1;
-		case 'Escape':
-			return null;
-		default:
-			return undefined;
-	}
-}
-
-/** The day of `xs` nearest `x`: what the pointer is over. */
-export function nearest(xs: readonly number[], x: number): number {
-	let found = 0;
-	for (let index = 1; index < xs.length; index++) {
-		if (Math.abs(xs[index] - x) < Math.abs(xs[found] - x)) found = index;
-	}
-	return found;
 }
 
 function round(value: number): number {

@@ -9,17 +9,22 @@ dialog.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
+	import SeriesChart, { type Day } from '#lib/charts/SeriesChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
-	import { pruneHidden } from '#lib/charts/seriesFilter.js';
+	import {
+		formatFilteredTitle,
+		includesBreakdownTitle,
+		pruneHidden
+	} from '#lib/charts/seriesFilter.js';
 	import { downloadCsv } from '#lib/format/csv.js';
 	import { addDays, day } from '#lib/format/date.js';
 	import { short, sum } from '#lib/format/number.js';
-	import { joinList, t } from '#lib/i18n/index.svelte.js';
+	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Day as IsoDay, NetWorthMonths, PricesStatusSummary, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
+	import { pastYears, standardRangeOptions } from '#lib/period.js';
 	import PriceFreshnessControl from '#lib/ui/PriceFreshnessControl.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -32,10 +37,8 @@ dialog.
 		arrivedBetween,
 		change as moveOf,
 		rangeLabel,
-		rangeOptions,
 		rangePhrase,
 		rangeWindow,
-		rangeYears,
 		type Range
 	} from './range.js';
 
@@ -163,14 +166,9 @@ dialog.
 				}`
 	);
 
+	const visiblePartKeys = $derived(parts.map((part) => part.name));
 	// What the headline adds up: the fewer names, whether those left out or those kept.
-	const shownTitle = $derived(
-		hidden.size === 0
-			? title
-			: hidden.size <= parts.length
-				? t('overview.without', { title, excluded: joinList([...hidden].map(nameOf)) })
-				: joinList(parts.map((part) => nameOf(part.name)))
-	);
+	const shownTitle = $derived(formatFilteredTitle(title, visiblePartKeys, hidden, nameOf));
 	const firstShownDay = $derived(
 		series.first && activeWindow ? addDays(series.first, activeWindow.start) : null
 	);
@@ -181,14 +179,14 @@ dialog.
 		netWorthChartLabel(
 			shownTitle,
 			activeSeriesBy,
-			parts.length > 0 && hidden.size <= parts.length,
+			includesBreakdownTitle(visiblePartKeys.length, hidden.size),
 			firstShownDay,
 			lastShownDay
 		)
 	);
 
-	const ranges = $derived(rangeOptions(series.first, lastDay));
-	const years = $derived(rangeYears(series.first, lastDay));
+	const ranges = $derived(standardRangeOptions(series.first, lastDay));
+	const years = $derived(pastYears(series.first, lastDay));
 	const selectedRange = $derived<Range | ''>(
 		ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)
 			? range
@@ -320,7 +318,8 @@ dialog.
 						</Notice>
 					</div>
 				{:else}
-					<NetWorthChart
+					<SeriesChart
+						layout="stacked"
 						{series}
 						{colors}
 						{nameOf}

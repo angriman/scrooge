@@ -6,7 +6,7 @@ export function frozenKey(entry: FrozenAccountEntry): string {
 	return `${entry.owner ?? '*'}::${entry.account}`;
 }
 
-export function sameFrozen(a: FrozenAccountEntry, b: FrozenAccountEntry): boolean {
+function sameFrozen(a: FrozenAccountEntry, b: FrozenAccountEntry): boolean {
 	return a.account === b.account && (a.owner ?? null) === (b.owner ?? null);
 }
 

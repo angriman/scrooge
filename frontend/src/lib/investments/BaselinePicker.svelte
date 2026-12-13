@@ -24,9 +24,6 @@
 	let { options, selected, disabled = false, disabledTitle, onchange }: Props = $props();
 
 	let open = $state(false);
-	$effect(() => {
-		if (disabled && open) open = false;
-	});
 	const selectedSet = $derived(new Set(selected));
 	const groups = $derived(groupBaselines(options, selected));
 	const buttonLabel = $derived(compareButtonLabel(selected));
@@ -56,7 +53,12 @@
 </script>
 
 {#if groups.length > 0}
-	<Popover.Root bind:open>
+	<Popover.Root
+		open={!disabled && open}
+		onOpenChange={(next) => {
+			open = !disabled && next;
+		}}
+	>
 		<Popover.Trigger
 			{disabled}
 			aria-label={triggerAria}

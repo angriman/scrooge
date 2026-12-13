@@ -46,9 +46,9 @@ export function toCsv(headers: readonly string[], rows: readonly (readonly CsvCe
 	return `${lines.join('\r\n')}\r\n`;
 }
 
-/** Trigger a client-side UTF-8 CSV download in the browser. */
-export function downloadCsv(filename: string, content: string): void {
-	const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+/** Trigger a client-side file download from a `Blob` (works under `default-src 'self'` CSP and in
+ * read-only mode without any server round-trip). */
+export function downloadBlob(blob: Blob, filename: string): void {
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement('a');
 	link.href = url;
@@ -57,5 +57,10 @@ export function downloadCsv(filename: string, content: string): void {
 	document.body.append(link);
 	link.click();
 	link.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 0);
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Trigger a client-side UTF-8 CSV download in the browser. */
+export function downloadCsv(filename: string, content: string): void {
+	downloadBlob(new Blob([content], { type: 'text/csv;charset=utf-8' }), filename);
 }

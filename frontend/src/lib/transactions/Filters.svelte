@@ -11,6 +11,7 @@ for each other field. Every change goes in the address, so a filter can be kept 
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup, Headed, KnownMerchants } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import AccountFilterPicker from './AccountFilterPicker.svelte';
 	import CategoryFilterPicker from './CategoryFilterPicker.svelte';
 	import FilterChip from './FilterChip.svelte';
@@ -22,7 +23,6 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		accountsName,
 		directionName,
 		directionOptions,
-		focusIfFinePointer,
 		isFlagEnabled,
 		kindName,
 		periodName,

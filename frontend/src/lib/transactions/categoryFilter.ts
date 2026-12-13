@@ -4,7 +4,7 @@
 
 import type { CategorySide, Headed } from '#lib/types.js';
 import { groupIdFor, inferSide, type SideLabels } from './categoryPicker.js';
-import { fold, tokenizeText } from './merchants.js';
+import { fold, matchesCaseInsensitive, searchSixTier } from './merchants.js';
 
 /** Separator used to build unique `Command.Item` values (`${heading}^@${name}`). Avoids `\u0000`,
  * which `CSS.escape()` replaces with `\uFFFD` during Bits UI selector lookup. */
@@ -48,9 +48,6 @@ export interface CategoryFilterGroup {
 export function categoryItemValue(heading: string, name: string): string {
 	return `${heading}${CATEGORY_VALUE_SEP}${name}`;
 }
-
-/** Split `text` into accent-folded tokens across whitespace and `/`, `&`, `-` separators. */
-export const tokenizeCategoryText = tokenizeText;
 
 function groupSearchTerms(side: CategorySide, heading: string, label: string): string[] {
 	const candidates = [label, heading];
@@ -103,8 +100,7 @@ export function buildCategoryFilterGroups(
 
 /** Whether `entryName` matches the active filter category (case-insensitive). */
 export function isActiveCategory(entryName: string, current: string): boolean {
-	const needle = current.trim().toLowerCase();
-	return Boolean(needle) && entryName.toLowerCase() === needle;
+	return matchesCaseInsensitive(entryName, current);
 }
 
 /** Composite value of the first category matching `current` (case-insensitive), or `''`. */
@@ -112,11 +108,10 @@ export function findActiveCategoryValue(
 	groups: readonly CategoryFilterGroup[],
 	current: string
 ): string {
-	const needle = current.trim().toLowerCase();
-	if (!needle) return '';
+	if (!current.trim()) return '';
 	for (const group of groups) {
 		for (const entry of group.entries) {
-			if (entry.name.toLowerCase() === needle) return entry.value;
+			if (matchesCaseInsensitive(entry.name, current)) return entry.value;
 		}
 	}
 	return '';
@@ -127,34 +122,6 @@ export function firstCategoryValue(groups: readonly CategoryFilterGroup[]): stri
 	return groups[0]?.entries[0]?.value ?? '';
 }
 
-function rankCategoryHit(
-	foldedName: string,
-	nameTokens: readonly string[],
-	groupTerms: readonly string[],
-	foldedQuery: string,
-	queryTokens: readonly string[],
-	effectiveTokens: readonly string[]
-): number {
-	const matchesTokenInGroup = (token: string) => groupTerms.some((term) => term.includes(token));
-	if (!effectiveTokens.every((token) => foldedName.includes(token) || matchesTokenInGroup(token))) {
-		return -1;
-	}
-	const allInName = effectiveTokens.every((token) => foldedName.includes(token));
-	if (allInName) {
-		if (foldedName === foldedQuery) return 0;
-		if (foldedName.startsWith(foldedQuery)) return 1;
-		if (
-			queryTokens.length > 0 &&
-			queryTokens.every((token) => nameTokens.some((word) => word.startsWith(token)))
-		) {
-			return 2;
-		}
-		return 3;
-	}
-	const someInName = effectiveTokens.some((token) => foldedName.includes(token));
-	return someInName ? 4 : 5;
-}
-
 /** Search normalized category groups with accent-insensitive multi-word matching across 6 tiers:
  * (0) exact name -> (1) name prefix -> (2) word-start -> (3) name substring ->
  * (4) cross-field (name + group) -> (5) group-only, preserving taxonomy order within each tier. */
@@ -162,26 +129,13 @@ export function searchCategoryFilter(
 	groups: readonly CategoryFilterGroup[],
 	rawQuery: string
 ): CategoryFilterEntry[] {
-	const foldedQuery = fold(rawQuery);
-	if (!foldedQuery) return [];
-	const queryTokens = tokenizeCategoryText(rawQuery);
-	const effectiveTokens = queryTokens.length > 0 ? queryTokens : [foldedQuery];
-
-	const tiers: CategoryFilterEntry[][] = [[], [], [], [], [], []];
-	for (const group of groups) {
-		for (const entry of group.entries) {
-			const foldedName = fold(entry.name);
-			const nameTokens = tokenizeCategoryText(entry.name);
-			const tier = rankCategoryHit(
-				foldedName,
-				nameTokens,
-				group.searchTerms,
-				foldedQuery,
-				queryTokens,
-				effectiveTokens
-			);
-			if (tier >= 0) tiers[tier].push(entry);
-		}
-	}
-	return tiers.flat();
+	const items = groups.flatMap((group) =>
+		group.entries.map((entry) => ({ entry, terms: group.searchTerms }))
+	);
+	return searchSixTier(
+		items,
+		rawQuery,
+		(item) => item.entry.name,
+		(item) => item.terms
+	).map((item) => item.entry);
 }

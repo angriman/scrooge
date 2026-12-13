@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { InvestedDay, MeasuredAccount, PortfolioPerformanceReport } from '#lib/types.js';
-import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
+import SeriesChart from '#lib/charts/SeriesChart.svelte';
 import AccountsPicker from './AccountsPicker.svelte';
 import BaselinePicker from './BaselinePicker.svelte';
 import PerformanceHero from './PerformanceHero.svelte';
@@ -12,24 +12,15 @@ import PerformancePending from './PerformancePending.svelte';
 import {
 	absolutePlot,
 	benchmarkDelta,
-	compared,
 	cumulativeGain,
 	described,
-	direction,
 	formatCurrencyTick,
 	formatReturnTick,
-	instead,
 	missingBenchmarksNote,
 	mwrPer,
-	nearest,
-	netFlowsToDate,
 	niceTicks,
 	over,
-	plot,
 	rangeOf,
-	rangeOptions,
-	rangeYears,
-	resolvePointIndex,
 	resolveView,
 	twrPlot,
 	twrSinceNote
@@ -43,24 +34,6 @@ describe('the range', () => {
 		expect(rangeOf(null)).toBe('ytd');
 		expect(rangeOf('3y')).toBe('ytd');
 		expect(rangeOf('5y')).toBe('ytd');
-	});
-
-	it('offers 1M, 6M, YTD, 1Y (plus All on multi-year history) without past calendar years', () => {
-		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y'
-		]);
-		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y',
-			'all'
-		]);
-		expect(rangeYears('2026-01-01', '2026-09-30')).toEqual([]);
-		expect(rangeYears('2022-03-01', '2026-09-30')).toEqual(['2025', '2024', '2023', '2022']);
 	});
 
 	it('is named after the figure it is of', () => {
@@ -101,84 +74,6 @@ describe('the range', () => {
 	});
 });
 
-describe('which way a figure went', () => {
-	it('is as its rounding writes it', () => {
-		expect(direction('12.40')).toBe('up');
-		expect(direction('-0.4')).toBe('flat');
-		expect(direction('-0.4', 1)).toBe('down');
-		expect(direction(null)).toBe('flat');
-	});
-});
-
-describe('the chart', () => {
-	const frame = {
-		width: 110,
-		height: 120,
-		top: 10,
-		right: 0,
-		bottom: 10,
-		left: 10
-	};
-	const series: InvestedDay[] = [
-		{
-			day: '2026-09-01',
-			value: '0.00',
-			invested: '0.00',
-			benchmarks: [],
-			twr: '0.00',
-			benchmark_returns: []
-		},
-		{
-			day: '2026-09-02',
-			value: '1000.00',
-			invested: '1000.00',
-			benchmarks: [],
-			twr: '0.00',
-			benchmark_returns: []
-		},
-		{
-			day: '2026-09-11',
-			value: '1100.00',
-			invested: '1000.00',
-			benchmarks: [],
-			twr: '10.00',
-			benchmark_returns: []
-		}
-	];
-
-	it('runs across by day and up by amount, both lines on one scale', () => {
-		const drawn = plot(series, frame)!;
-		expect(drawn.xs).toEqual([10, 20, 110]);
-		// From nothing: the plot starts at zero and leaves a little room above the highest.
-		expect([drawn.low, drawn.high]).toEqual([0, 1188]);
-		expect(drawn.y(0)).toBe(110);
-		expect(drawn.y(1188)).toBe(10);
-		expect(drawn.value).toBe('M10,110L20,25.8L110,17.4');
-		expect(drawn.invested).toBe('M10,110L20,25.8L110,25.8');
-		expect(drawn.area).toBe('M10,110L20,25.8L110,17.4L110,110L10,110Z');
-	});
-
-	it('draws each benchmark on the same scale, higher than the rest if it went higher', () => {
-		const beside = series.map((point, index) => ({
-			...point,
-			benchmarks: [['0.00', '1000.00', '1250.00'][index]]
-		}));
-		const drawn = plot(beside, frame)!;
-		expect([drawn.low, drawn.high]).toEqual([0, 1350]);
-		expect(drawn.benchmarks).toEqual(['M10,110L20,35.9L110,17.4']);
-		expect(plot(series, frame)!.benchmarks).toEqual([]);
-	});
-
-	it('draws nothing without two days', () => {
-		expect(plot(series.slice(0, 1), frame)).toBeNull();
-	});
-
-	it('finds the day nearest the pointer', () => {
-		expect(nearest([10, 20, 110], 14)).toBe(0);
-		expect(nearest([10, 20, 110], 70)).toBe(2);
-	});
-});
-
 describe('an account', () => {
 	const ibkr: MeasuredAccount = {
 		owner: 'Lukas',
@@ -216,34 +111,6 @@ describe('the money-weighted return', () => {
 });
 
 describe('the benchmarks', () => {
-	const vt = { symbol: 'VT', return: '12.34' };
-	const voo = { symbol: 'VOO', return: '-3.05' };
-
-	it('are set beside the time-weighted return over the same days', () => {
-		expect(compared('10.00', [vt, voo])).toBe('VT +12.3%, VOO −3.1% over the same period');
-		expect(compared('10.00', [vt])).toBe('VT +12.3% over the same period');
-		expect(
-			compared('10.00', [
-				{ symbol: 'sp500', return: '14.20' },
-				{ symbol: '60_40', return: '8.50' }
-			])
-		).toBe('S&P 500 +14.2%, 60/40 Global +8.5% over the same period');
-	});
-
-	it('are not set beside a return there is not, nor said when there are none', () => {
-		expect(compared(null, [vt])).toBeNull();
-		expect(compared('10.00', [])).toBeNull();
-	});
-
-	it('are named in the caption of the chart', () => {
-		const worth = 'what that money would be worth had it gone into';
-		expect(instead([])).toBe('');
-		expect(instead([vt])).toBe(` In VT is ${worth} VT instead, on the same days.`);
-		expect(instead([vt, voo, { symbol: 'ACWI', return: '1' }])).toBe(
-			` In VT, in VOO and in ACWI are ${worth} each instead, on the same days.`
-		);
-	});
-
 	it('names missing benchmarks in one quiet note without terminal commands', () => {
 		expect(missingBenchmarksNote([])).toBeNull();
 		expect(missingBenchmarksNote(['VT'])).toBe('VT will show once its prices are fetched.');
@@ -267,10 +134,6 @@ describe('the benchmarks', () => {
 				'Il periodo inizia il 5 Lug 2026; prima del 31 Ago 2026 non risultavano capitali investiti rilevanti.'
 			);
 			expect(mwrPer({ mwr_a_year: true })).toBe('annuo');
-			expect(compared('10.00', [vt])).toBe('VT +12.3% nello stesso periodo');
-			expect(instead([vt, voo, { symbol: 'ACWI', return: '1' }])).toBe(
-				' Le linee VT, VOO e ACWI mostrano quanto varrebbe lo stesso capitale investito in ciascun indice negli stessi giorni.'
-			);
 			expect(missingBenchmarksNote([])).toBeNull();
 			expect(missingBenchmarksNote(['VT'])).toBe(
 				'VT apparirà non appena i suoi prezzi verranno scaricati.'
@@ -457,6 +320,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 
 		expect(twrPlot(flat.slice(0, 1), frame)).toBeNull();
 		expect(twrPlot(flat, { ...frame, width: 60 })).toBeNull();
+		expect(twrPlot(flat, { ...frame, height: 30 })).toBeNull();
 	});
 
 	it('absolutePlot scales value and invested on a single currency Y-axis ignoring benchmarks', () => {
@@ -519,6 +383,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(Number.isFinite(drawnFlat.yValue(5000))).toBe(true);
 		expect(absolutePlot(flat.slice(0, 1), frame)).toBeNull();
 		expect(absolutePlot(flat, { ...frame, width: 60 })).toBeNull();
+		expect(absolutePlot(flat, { ...frame, height: 30 })).toBeNull();
 	});
 
 	it('formats ticks with currency symbols and exact percentage signs', () => {
@@ -541,29 +406,13 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		}
 	});
 
-	it('computes exact cumulative gain, net flows to date, and benchmark deltas', () => {
+	it('computes exact cumulative gain and benchmark deltas', () => {
 		expect(cumulativeGain({ value: '15070.00', invested: '15000.00' })).toBe('70.00');
 		expect(cumulativeGain({ value: '9500.25', invested: '10000.00' })).toBe('-499.75');
-		expect(netFlowsToDate({ invested: '17500.00' }, '12500.00')).toBe('5000.00');
-		expect(netFlowsToDate({ invested: '8000.00' }, '10000.00')).toBe('-2000.00');
 		expect(benchmarkDelta('12.50', '10.00')).toBe('2.50');
 		expect(benchmarkDelta('8.00', '10.25')).toBe('-2.25');
 		expect(benchmarkDelta(null, '10.00')).toBeNull();
 		expect(benchmarkDelta('10.00', null)).toBeNull();
-	});
-
-	it('handles keyboard scrubbing navigation cleanly', () => {
-		expect(resolvePointIndex('ArrowLeft', null, 5)).toBe(4);
-		expect(resolvePointIndex('ArrowLeft', 2, 5)).toBe(1);
-		expect(resolvePointIndex('ArrowLeft', 0, 5)).toBe(0);
-		expect(resolvePointIndex('ArrowRight', null, 5)).toBe(0);
-		expect(resolvePointIndex('ArrowRight', 2, 5)).toBe(3);
-		expect(resolvePointIndex('ArrowRight', 4, 5)).toBe(4);
-		expect(resolvePointIndex('Home', 3, 5)).toBe(0);
-		expect(resolvePointIndex('End', 1, 5)).toBe(4);
-		expect(resolvePointIndex('Escape', 2, 5)).toBeNull();
-		expect(resolvePointIndex('Enter', 2, 5)).toBeUndefined();
-		expect(resolvePointIndex('ArrowLeft', null, 0)).toBeUndefined();
 	});
 
 	it('wires PerformanceHero with TWR % / Absolute / Attribution modes, AccountsPicker, and fixed layout boxes', () => {
@@ -577,8 +426,8 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			new URL('./AccountsPicker.svelte', import.meta.url),
 			'utf8'
 		);
-		const perfChartSource = readFileSync(
-			new URL('../charts/PerformanceChart.svelte', import.meta.url),
+		const seriesChartSource = readFileSync(
+			new URL('../charts/SeriesChart.svelte', import.meta.url),
 			'utf8'
 		);
 
@@ -589,11 +438,11 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain('<RangePicker');
 		expect(investmentsPageSource).toContain('<RangePicker');
 		expect(investmentsPageSource).toContain('splitOfferedRanges(ranges)');
-		expect(investmentsPageSource).toContain(
-			'returns.rangeYears(perfHistoryFirst, perfHistoryLast)'
-		);
+		expect(investmentsPageSource).toContain('pastYears(perfHistoryFirst, perfHistoryLast)');
 		expect(investmentsPageSource).toContain('years={perfYears}');
-		expect(heroSource).toContain('<PerformanceChart');
+		expect(heroSource).toContain('<SeriesChart');
+		expect(heroSource).toContain('layout="lines"');
+		expect(heroSource.match(/role="slider"/g)).toHaveLength(1);
 		expect(heroSource).toContain('<SeriesLegend');
 		expect(heroSource).toContain("t('investments.perfByHolding')");
 		expect(heroSource).toContain("t('investments.perfByAccount')");
@@ -630,7 +479,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(legendBox).not.toContain('benchmarkPriceNote');
 		expect(heroSource).toContain("t('investments.portfolioValueLegend')");
 		expect(heroSource).toContain("t('investments.netInvestedLegend')");
-		expect(pickerSource).toContain('if (disabled && open) open = false;');
+		expect(pickerSource).toContain('open={!disabled && open}');
 		expect(pickerSource).toContain('baselines.rebalanceNote');
 		expect(accountsPickerSource).toContain(
 			"aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}"
@@ -638,19 +487,22 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(accountsPickerSource).toContain("t('investments.perfAccountOnly')");
 		expect(accountsPickerSource).toContain('min-h-11 min-w-11');
 		expect(pickerSource).toContain('min-h-11 min-w-11');
-		expect(perfChartSource).toContain("t('investments.viewPerformance')");
-		expect(perfChartSource).not.toContain("t('overview.viewPerformance')");
-		expect(perfChartSource).toContain('<LineChart');
-		expect(perfChartSource).not.toContain('stackDiverging');
-		expect(perfChartSource).toContain('stroke-panel stroke-[5]');
-		expect(perfChartSource).toContain('stroke-ink stroke-[2.5]');
-		expect(perfChartSource).toContain('<Rule y={0}');
-		expect(perfChartSource).toContain('y0={() => 0}');
-		expect(perfChartSource).toContain('strokeWidth={14}');
-		expect(perfChartSource).toContain('data-chart-slice={s.key}');
-		expect(perfChartSource).toContain('resolvePointIndex(event.key, scrubbedIndex, days.length)');
-		expect(perfChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
-		expect(perfChartSource).toContain('dx: 56');
+		expect(seriesChartSource).toContain("t('investments.viewPerformance')");
+		expect(seriesChartSource).not.toContain("t('overview.viewPerformance')");
+		const lineChartTag = seriesChartSource.match(/<LineChart\b[\s\S]*?>/)?.[0];
+		expect(lineChartTag).toBeDefined();
+		expect(lineChartTag).not.toContain('stackDiverging');
+		expect(seriesChartSource).toContain('stroke-panel stroke-[5]');
+		expect(seriesChartSource).toContain('stroke-ink stroke-[2.5]');
+		expect(seriesChartSource).toContain('<Rule y={0}');
+		expect(seriesChartSource).toContain('y0={() => 0}');
+		expect(seriesChartSource).toContain('strokeWidth={14}');
+		expect(seriesChartSource).toContain('data-chart-slice={s.key}');
+		expect(seriesChartSource).toContain('resolveScrubIndex(event.key, scrubbedIndex, days.length)');
+		expect(seriesChartSource).toContain('const LINE_AXIS_PADDING_RIGHT = 64;');
+		expect(seriesChartSource).toContain('const LINE_Y_TICK_OFFSET_X = 56;');
+		expect(seriesChartSource).toContain('right: LINE_AXIS_PADDING_RIGHT');
+		expect(seriesChartSource).toContain('dx: LINE_Y_TICK_OFFSET_X');
 	});
 
 	it('renders PerformanceHero with unified HeroHeader, TWR info trigger, and clean TWR footer across edge states', () => {
@@ -822,7 +674,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(beforeBroker).not.toContain('border-brand/40 bg-brand-soft');
 	});
 
-	it('renders PerformancePending hero skeleton matching HeroHeader and PerformanceChart keyboard scrubber', () => {
+	it('renders PerformancePending hero skeleton matching HeroHeader and SeriesChart keyboard scrubber', () => {
 		const skeleton = render(PerformancePending, { props: { kind: 'hero' } }).body;
 		expect(skeleton).toContain('sm:h-[7.75rem]');
 		expect(skeleton).toContain('[grid-area:title]');
@@ -830,8 +682,9 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(skeleton).toContain('[grid-area:when]');
 		expect(skeleton).not.toContain('grid-cols-3');
 
-		const chartHtml = render(PerformanceChart, {
+		const chartHtml = render(SeriesChart, {
 			props: {
+				layout: 'lines',
 				series: {
 					currency: 'CHF',
 					first: '2026-01-01',
@@ -862,14 +715,20 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 			'utf8'
 		);
 
-		// AccountsPicker: Trigger, expand chevron, parent checkbox, parent Only, sub checkbox, sub Only, Default, All = 8 focusable buttons.
+		const accountsButtons =
+			(accountsSource.match(/<button\b/g)?.length ?? 0) +
+			(accountsSource.match(/<Popover\.Trigger\b/g)?.length ?? 0);
+		expect(accountsButtons).toBe(6);
 		expect(
 			accountsSource.match(
 				/focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/g
 			)?.length
-		).toBe(8);
-		expect(accountsSource.match(/motion-reduce:transition-none/g)?.length).toBeGreaterThanOrEqual(
-			10
+		).toBe(accountsButtons);
+		const accountsTransitions = accountsSource.match(
+			/\btransition-(?:colors|transform)\b/g
+		)?.length;
+		expect(accountsSource.match(/motion-reduce:transition-none/g)?.length).toBe(
+			accountsTransitions
 		);
 		expect(accountsSource).toContain('min-h-11 min-w-11');
 

@@ -96,37 +96,30 @@ year. Choosing a row opens its details in the side panel.
 	class={embedded ? 'mt-5 border-t border-line pt-4' : 'mt-10'}
 	aria-labelledby="holdings-title"
 >
-	{#if embedded}
-		<header class="mb-3 flex flex-wrap items-center justify-between gap-3">
-			<h3 id="holdings-title" class="text-small font-medium text-ink-secondary">
-				{holdings.length === 1
-					? t('holdings.countOne')
-					: t('holdings.countMany', { count: holdings.length })}
-			</h3>
-			<Segmented
-				label={t('holdings.sortByAria')}
-				value={sort}
-				options={sorts}
-				onchange={(chosen) => (sort = chosen)}
-			/>
-		</header>
-	{:else}
-		<header
-			class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"
+	<header
+		class={cn(
+			'flex flex-wrap items-center justify-between gap-3',
+			embedded ? 'mb-3' : 'mb-4 border-b border-line pb-3'
+		)}
+	>
+		<svelte:element
+			this={embedded ? 'h3' : 'h2'}
+			id="holdings-title"
+			class={embedded
+				? 'text-small font-medium text-ink-secondary'
+				: 'text-heading font-medium text-ink'}
 		>
-			<h2 id="holdings-title" class="text-heading font-medium text-ink">
-				{holdings.length === 1
-					? t('holdings.countOne')
-					: t('holdings.countMany', { count: holdings.length })}
-			</h2>
-			<Segmented
-				label={t('holdings.sortByAria')}
-				value={sort}
-				options={sorts}
-				onchange={(chosen) => (sort = chosen)}
-			/>
-		</header>
-	{/if}
+			{holdings.length === 1
+				? t('holdings.countOne')
+				: t('holdings.countMany', { count: holdings.length })}
+		</svelte:element>
+		<Segmented
+			label={t('holdings.sortByAria')}
+			value={sort}
+			options={sorts}
+			onchange={(chosen) => (sort = chosen)}
+		/>
+	</header>
 
 	<div
 		class={cn(

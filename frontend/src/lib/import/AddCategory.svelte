@@ -5,6 +5,7 @@ group, or a group of its own; income; or a move between accounts. Every import f
 -->
 <script lang="ts">
 	import { t } from '#lib/i18n/index.svelte.js';
+	import ExpenseGroupFields from '#lib/settings/ExpenseGroupFields.svelte';
 	import { NEW_GROUP_OPTION, OWN_GROUP_OPTION } from '#lib/settings/categories.js';
 	import type { ListedCategory } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -75,28 +76,7 @@ group, or a group of its own; income; or a move between accounts. Every import f
 			</select>
 		</label>
 		{#if side === 'expenses'}
-			<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
-				{t('import.categoryGroupLabel')}
-				<select bind:value={group} class={controlClass({ className: 'w-full sm:w-auto' })}>
-					<option value={OWN_GROUP_OPTION}>{t('import.ownGroupOption')}</option>
-					{#each under as each (each)}
-						<option value={each}>{each}</option>
-					{/each}
-					<option value={NEW_GROUP_OPTION}>{t('settings.newGroupOption')}</option>
-				</select>
-			</label>
-			{#if group === NEW_GROUP_OPTION}
-				<label class="flex w-full flex-col gap-1 text-caption text-ink-secondary sm:w-auto">
-					{t('settings.newGroupNameLabel')}
-					<input
-						bind:value={newGroup}
-						required
-						maxlength="60"
-						placeholder={t('settings.newGroupPlaceholder')}
-						class={controlClass({ className: 'w-full sm:w-48' })}
-					/>
-				</label>
-			{/if}
+			<ExpenseGroupFields bind:group bind:newGroup groups={under} layout="inline" />
 		{/if}
 		<Button type="submit" variant="secondary" aria-busy={adding || undefined}>
 			{t(adding ? 'import.adding' : 'import.addCategoryButton')}

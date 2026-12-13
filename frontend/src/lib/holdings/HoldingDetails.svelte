@@ -7,7 +7,10 @@ over each range, its latest committed transactions, and its logo.
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import FileText from '@lucide/svelte/icons/file-text';
+	import { isHttpError, isRedirect } from '@sveltejs/kit';
 	import { resolve } from '$app/paths';
+	import { get } from '#lib/api.js';
+	import { nearestXIndex, resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { assetColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { currencySymbol, exact, money } from '#lib/format/number.js';
@@ -17,22 +20,17 @@ over each range, its latest committed transactions, and its logo.
 		HeldInstrument,
 		HoldingDetail,
 		HoldingDetailResponse,
-		Position,
-		Transaction
+		Position
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Change from '#lib/ui/Change.svelte';
 	import Share from '#lib/ui/Share.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { amountTone } from '#lib/ui/tone.js';
 	import HoldingReturns from './HoldingReturns.svelte';
 	import LogoControl from './LogoControl.svelte';
 	import { defaultCostTarget } from './costBasis.js';
-	import {
-		chartGeometry,
-		detailParams,
-		holdingTransactionsParams,
-		nearestPoint
-	} from './detail.js';
+	import { chartGeometry, detailParams, holdingTransactionsParams } from './detail.js';
 	import { holdingName, optionDirection, optionMultiplier, optionPutCall } from './names.js';
 
 	interface Props {
@@ -92,18 +90,14 @@ over each range, its latest committed transactions, and its logo.
 
 		void (async () => {
 			try {
-				const response = await fetch(`/api/holdings/detail?${params}`, {
-					signal: controller.signal
-				});
+				const sent = await get<HoldingDetailResponse>(
+					fetch,
+					'/api/holdings/detail',
+					params,
+					controller.signal
+				);
 				if (controller.signal.aborted) return;
-				if (response.status === 401) {
-					location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-					return;
-				}
-				const sent = (await response.json().catch(() => null)) as
-					(Partial<HoldingDetailResponse> & { errors?: string[] }) | null;
-				if (controller.signal.aborted) return;
-				if (!response.ok || !sent?.detail) {
+				if (!sent?.detail) {
 					loadError = (sent?.errors ?? []).join(' ') || t('holdings.chartUnavailable');
 				} else {
 					detail = sent.detail;
@@ -111,7 +105,13 @@ over each range, its latest committed transactions, and its logo.
 				}
 			} catch (err) {
 				if (controller.signal.aborted) return;
-				if (!(err instanceof Error && err.name === 'AbortError')) {
+				if (isRedirect(err)) {
+					location.assign(err.location);
+					return;
+				}
+				if (isHttpError(err)) {
+					loadError = err.body.message || t('holdings.chartUnavailable');
+				} else if (!(err instanceof Error && err.name === 'AbortError')) {
 					loadError = t('holdings.chartUnavailable');
 				}
 			} finally {
@@ -141,28 +141,16 @@ over each range, its latest committed transactions, and its logo.
 		const rect = svg.getBoundingClientRect();
 		if (!rect.width) return;
 		const x = ((event.clientX - rect.left) / rect.width) * CHART_W;
-		hovered = nearestPoint(geometry.points, x);
+		hovered = nearestXIndex(geometry.points, x);
 	}
 
 	function handleChartKey(event: KeyboardEvent) {
 		if (!geometry || geometry.points.length <= 1) return;
-		const last = geometry.points.length - 1;
-		const current = hovered ?? last;
-		if (event.key === 'ArrowLeft') {
-			event.preventDefault();
-			hovered = Math.max(0, current - 1);
-		} else if (event.key === 'ArrowRight') {
-			event.preventDefault();
-			hovered = Math.min(last, current + 1);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			hovered = 0;
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			hovered = last;
-		} else if (event.key === 'Escape') {
-			hovered = null;
-		}
+		const count = geometry.points.length;
+		const next = resolveScrubIndex(event.key, hovered, count, count - 1);
+		if (next === undefined) return;
+		if (next !== null) event.preventDefault();
+		hovered = next;
 	}
 
 	const priced = (position: Position) => {
@@ -175,13 +163,6 @@ over each range, its latest committed transactions, and its logo.
 			: position.price_day && position.price_day !== lastDay
 				? t('holdings.closeOf', { date: day(position.price_day) })
 				: '';
-
-	const amountTone = (row: Transaction) =>
-		row.kind === 'internal' || row.kind === 'transfer'
-			? 'text-ink-secondary'
-			: row.amount.startsWith('-')
-				? 'text-ink'
-				: 'text-gain';
 </script>
 
 <div
@@ -379,6 +360,66 @@ over each range, its latest committed transactions, and its logo.
 </section>
 
 <!-- Positions account by account -->
+{#snippet positionPrice(position: Position, desktop: boolean)}
+	<span class={desktop ? 'block whitespace-nowrap' : undefined}>
+		{priced(position)}{#if position.price !== null}{' '}<span class="text-caption text-ink-muted"
+				>{currencySymbol(holding.currency)}</span
+			>{/if}
+	</span>
+	{#if priceNote(position)}
+		<span class={cn('block text-caption text-ink-muted', desktop && 'whitespace-normal')}
+			>{priceNote(position)}</span
+		>
+	{/if}
+{/snippet}
+
+{#snippet positionCost(position: Position, desktop: boolean)}
+	<span class={desktop ? 'block whitespace-nowrap' : undefined}>
+		{#if position.cost_native === null}
+			<span class="text-ink-muted">{t('common.notKnown')}</span>
+		{:else}
+			{money(position.cost_native)}
+			<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
+		{/if}
+	</span>
+	{#if position.cost_source === 'manual'}
+		<span class={cn('block text-caption text-ink-muted', desktop && 'whitespace-nowrap')}>
+			{t('holdings.manualCostBadge')}{#if position.cost_date}
+				· {day(position.cost_date)}{/if}
+		</span>
+		{#if position.cost_note}
+			<span
+				class={cn('block text-caption text-ink-secondary', desktop && 'max-w-48 whitespace-normal')}
+				>{position.cost_note}</span
+			>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet costBasisButton(position: Position, extraClass: string)}
+	{#if oneditcost}
+		<button
+			type="button"
+			onclick={() => oneditcost(holding, position)}
+			aria-label={t(
+				position.cost_source === 'unknown'
+					? 'holdings.setCostBasisAria'
+					: 'holdings.editCostBasisAria',
+				{ symbol: holding.symbol, account: position.account }
+			)}
+			class={cn(
+				'inline-flex min-h-11 items-center text-caption font-medium',
+				extraClass,
+				position.cost_source === 'unknown'
+					? 'text-brand hover:text-brand-hover'
+					: 'text-ink-secondary hover:text-brand'
+			)}
+		>
+			{t(position.cost_source === 'unknown' ? 'holdings.setCostBasis' : 'holdings.editCostBasis')}
+		</button>
+	{/if}
+{/snippet}
+
 <section aria-labelledby={positionsTitleId}>
 	<h3 id={positionsTitleId} class="mb-2 text-small font-medium text-ink-secondary">
 		{t('holdings.positionsTitle', { currency: holding.currency })}
@@ -421,12 +462,7 @@ over each range, its latest committed transactions, and its logo.
 					<div class="text-right">
 						<dt class="text-caption text-ink-muted">{t('holdings.colPrice')}</dt>
 						<dd class="mt-0.5 text-ink tabular-nums">
-							{priced(position)}{#if position.price !== null}{' '}<span
-									class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
-								>{/if}
-							{#if priceNote(position)}<span class="block text-caption text-ink-muted"
-									>{priceNote(position)}</span
-								>{/if}
+							{@render positionPrice(position, false)}
 						</dd>
 					</div>
 					<div
@@ -435,48 +471,10 @@ over each range, its latest committed transactions, and its logo.
 						<div class="min-w-0">
 							<dt class="text-caption text-ink-muted">{t('holdings.colCost')}</dt>
 							<dd class="mt-0.5 text-ink tabular-nums">
-								{#if position.cost_native === null}
-									<span class="text-ink-muted">{t('common.notKnown')}</span>
-								{:else}
-									{money(position.cost_native)}
-									<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
-									>
-								{/if}
-								{#if position.cost_source === 'manual'}
-									<span class="block text-caption text-ink-muted">
-										{t('holdings.manualCostBadge')}{#if position.cost_date}
-											· {day(position.cost_date)}{/if}
-									</span>
-									{#if position.cost_note}
-										<span class="block text-caption text-ink-secondary">{position.cost_note}</span>
-									{/if}
-								{/if}
+								{@render positionCost(position, false)}
 							</dd>
 						</div>
-						{#if oneditcost}
-							<button
-								type="button"
-								onclick={() => oneditcost(holding, position)}
-								aria-label={t(
-									position.cost_source === 'unknown'
-										? 'holdings.setCostBasisAria'
-										: 'holdings.editCostBasisAria',
-									{ symbol: holding.symbol, account: position.account }
-								)}
-								class={cn(
-									'inline-flex min-h-11 shrink-0 items-center text-caption font-medium',
-									position.cost_source === 'unknown'
-										? 'text-brand hover:text-brand-hover'
-										: 'text-ink-secondary hover:text-brand'
-								)}
-							>
-								{t(
-									position.cost_source === 'unknown'
-										? 'holdings.setCostBasis'
-										: 'holdings.editCostBasis'
-								)}
-							</button>
-						{/if}
+						{@render costBasisButton(position, 'shrink-0')}
 					</div>
 				</dl>
 			</li>
@@ -511,65 +509,15 @@ over each range, its latest committed transactions, and its logo.
 								>{/if}
 						</td>
 						<td class="py-2 pl-2 text-right align-top tabular-nums">
-							<div class="whitespace-nowrap">
-								{priced(position)}{#if position.price !== null}{' '}<span
-										class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
-									>{/if}
-							</div>
-							{#if priceNote(position)}<span
-									class="block text-caption whitespace-normal text-ink-muted"
-									>{priceNote(position)}</span
-								>{/if}
+							{@render positionPrice(position, true)}
 						</td>
 						<td class="py-2 pl-2 text-right align-top whitespace-nowrap tabular-nums">
 							{money(position.value_native)}
 							<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span>
 						</td>
 						<td class="py-2 pl-2 text-right align-top tabular-nums">
-							<div class="whitespace-nowrap">
-								{#if position.cost_native === null}
-									<span class="text-ink-muted">{t('common.notKnown')}</span>
-								{:else}
-									{money(position.cost_native)}
-									<span class="text-caption text-ink-muted">{currencySymbol(holding.currency)}</span
-									>
-								{/if}
-							</div>
-							{#if position.cost_source === 'manual'}
-								<span class="block whitespace-nowrap text-caption text-ink-muted">
-									{t('holdings.manualCostBadge')}{#if position.cost_date}
-										· {day(position.cost_date)}{/if}
-								</span>
-								{#if position.cost_note}
-									<span class="block max-w-48 whitespace-normal text-caption text-ink-secondary"
-										>{position.cost_note}</span
-									>
-								{/if}
-							{/if}
-							{#if oneditcost}
-								<button
-									type="button"
-									onclick={() => oneditcost(holding, position)}
-									aria-label={t(
-										position.cost_source === 'unknown'
-											? 'holdings.setCostBasisAria'
-											: 'holdings.editCostBasisAria',
-										{ symbol: holding.symbol, account: position.account }
-									)}
-									class={cn(
-										'mt-0.5 inline-flex min-h-11 items-center text-caption font-medium sm:min-h-0',
-										position.cost_source === 'unknown'
-											? 'text-brand hover:text-brand-hover'
-											: 'text-ink-secondary hover:text-brand'
-									)}
-								>
-									{t(
-										position.cost_source === 'unknown'
-											? 'holdings.setCostBasis'
-											: 'holdings.editCostBasis'
-									)}
-								</button>
-							{/if}
+							{@render positionCost(position, true)}
+							{@render costBasisButton(position, 'mt-0.5 sm:min-h-0')}
 						</td>
 						<td class="py-2 pl-2 text-right align-top whitespace-nowrap">
 							<Change amount={position.gain_native} percent={position.gain_percent} />

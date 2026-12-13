@@ -18,6 +18,7 @@ closing/reopening.
 	import { cn } from '#lib/ui/cn.js';
 	import BalanceChart from './BalanceChart.svelte';
 	import CloseAccount from './CloseAccount.svelte';
+	import { accountStatusText } from './accounts.js';
 	import { heldLines, securitiesQuery } from './holds.js';
 	import { bookedAs } from './parts.js';
 	import TypedFigure from './TypedFigure.svelte';
@@ -132,19 +133,7 @@ closing/reopening.
 		{/if}
 	</p>
 	<p class={cn('mt-1 text-small', account.behind ? 'text-caution' : 'text-ink-muted')}>
-		{#if !account.source}
-			{t('accounts.typedOnly')}
-		{:else if account.behind}
-			{t('accounts.behindEnd', {
-				date: account.committed ? day(account.committed) : t('accounts.noDay')
-			})}
-		{:else if account.committed}
-			{t('nav.upTo', { date: day(account.committed) })}{#if account.staged}{t('accounts.stagedTo', {
-					date: day(account.staged)
-				})}{/if}
-		{:else}
-			{t('accounts.stagedOnly')}
-		{/if}
+		{accountStatusText(account)}
 	</p>
 
 	{#if lines.length}

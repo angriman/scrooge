@@ -5,6 +5,7 @@ import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CashFlowCompareReport, CompareYear } from '#lib/types.js';
 import CompareChart from './CompareChart.svelte';
 import CompareControls from './CompareControls.svelte';
+import CompareDeltaCell from './CompareDeltaCell.svelte';
 import CompareMatrix from './CompareMatrix.svelte';
 import CompareSummary from './CompareSummary.svelte';
 import {
@@ -13,12 +14,12 @@ import {
 	compareAlignmentSubtitle,
 	compareCsv,
 	compareDelta,
+	compareHeaderState,
 	compareMonthHeading,
 	comparePointsDelta,
 	compareYearContextLabel,
 	compareYearSpanNote,
 	displayAmount,
-	divideExact,
 	groupCompareIncome,
 	hasUnequalPairMonths,
 	isMobileVisibleYear,
@@ -33,9 +34,9 @@ import {
 	shortYear,
 	shouldShowMonthSublabel,
 	showAlignSwitcher,
-	sortSpendingCategories,
 	sortSpendingRows,
-	yearColorMap
+	yearColorMap,
+	yearVisibility
 } from './compare.js';
 
 const pageSource = readFileSync(
@@ -46,6 +47,8 @@ const controlsSource = readFileSync(new URL('./CompareControls.svelte', import.m
 const summarySource = readFileSync(new URL('./CompareSummary.svelte', import.meta.url), 'utf8');
 const chartSource = readFileSync(new URL('./CompareChart.svelte', import.meta.url), 'utf8');
 const matrixSource = readFileSync(new URL('./CompareMatrix.svelte', import.meta.url), 'utf8');
+const tableSource = readFileSync(new URL('./CompareTable.svelte', import.meta.url), 'utf8');
+const deltaCellSource = readFileSync(new URL('./CompareDeltaCell.svelte', import.meta.url), 'utf8');
 
 function makeYear(year: number, overrides: Partial<CompareYear> = {}): CompareYear {
 	return {
@@ -322,22 +325,48 @@ describe('view and year pair resolution', () => {
 		expect(isMobileVisibleYear(2025, 2026, 2025)).toBe(true);
 		expect(isMobileVisibleYear(2026, 2026, 2025)).toBe(true);
 		expect(isMobileVisibleYear(2026, 2026, null)).toBe(true);
+		expect(yearVisibility(2024, 2026, 2025)).toBe('hidden sm:table-cell');
+		expect(yearVisibility(2025, 2026, 2025)).toBeUndefined();
+		expect(yearVisibility(2026, 2026, null)).toBeUndefined();
 		expect(shortYear(2026)).toBe('’26');
+
+		setLanguage('en');
+		const ytdHeader = compareHeaderState(ytdReport, 'total', 2026, 2025);
+		expect(ytdHeader.hasPair).toBe(true);
+		expect(ytdHeader.unequalMonths).toBe(false);
+		expect(ytdHeader.unitLabel).toBe('Totals');
+		expect(ytdHeader.changeHint).toContain('2026');
+		expect(ytdHeader.changeHint).toContain('2025');
+		expect(ytdHeader.tableMinWidth).toBeUndefined();
+
+		const unequalHeader = compareHeaderState(fullReport, 'total', 2026, 2025);
+		expect(unequalHeader.unequalMonths).toBe(true);
+		expect(unequalHeader.changeHint).toContain('7');
+		expect(unequalHeader.changeHint).toContain('12');
+
+		const singleHeader = compareHeaderState(
+			makeReport({ years: [makeYear(2026)] }),
+			'monthly',
+			2026,
+			null
+		);
+		expect(singleHeader.hasPair).toBe(false);
+		expect(singleHeader.unitLabel).toBe('Per month');
+		expect(singleHeader.changeHint).toBe('');
+
+		const wideReport = makeReport({
+			years: [2020, 2021, 2022, 2023, 2024, 2025, 2026].map((y) => makeYear(y))
+		});
+		expect(compareHeaderState(wideReport, 'total', 2026, 2025).tableMinWidth).toBe('79rem');
+		expect(compareHeaderState(wideReport, 'total', 2026, null).tableMinWidth).toBe('70rem');
 	});
 });
 
-describe('exact BigInt division, unit normalization, and deltas', () => {
-	it('divides exact decimals with half-even rounding and handles negatives', () => {
-		expect(divideExact('1000.00', 4, 2)).toBe('250.00');
-		expect(divideExact('10.00', 3, 2)).toBe('3.33');
-		expect(divideExact('0.05', 2, 2)).toBe('0.02'); // 0.025 -> ties to even 0.02
-		expect(divideExact('0.07', 2, 2)).toBe('0.04'); // 0.035 -> ties to even 0.04
-		expect(divideExact('-500.00', 4, 2)).toBe('-125.00');
-		expect(divideExact('-0.00', 7, 2)).toBe('0.00');
+describe('unit normalization and deltas', () => {
+	it('normalizes annual amounts per covered month only in monthly mode', () => {
 		expect(displayAmount('12000.00', 12, 'monthly')).toBe('1000.00');
+		expect(displayAmount('10.00', 3, 'monthly')).toBe('3.33');
 		expect(displayAmount('12000.00', 12, 'total')).toBe('12000.00');
-		expect(() => divideExact('bad', 2)).toThrow(RangeError);
-		expect(() => divideExact('10', 0)).toThrow(RangeError);
 	});
 
 	it('computes signed amount/percent and percentage-point deltas with proper polarity', () => {
@@ -419,37 +448,22 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 		// Travel: 2500 vs 5000 (-2500, -50%)
 		// Food: 5000 vs 4000 (+1000, +25%)
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'largest'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'largest').map(
+				(c) => c.key
+			)
 		).toEqual(['home', 'food', 'travel']);
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'increase'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'increase').map(
+				(c) => c.key
+			)
 		).toEqual(['food', 'home', 'travel']);
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'decrease'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'decrease').map(
+				(c) => c.key
+			)
 		).toEqual(['travel', 'home', 'food']);
 		expect(
-			sortSpendingCategories(report.spending_categories, 2026, 2025, months, 'total', 'pct').map(
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'pct').map(
 				(c) => c.key
 			)
 		).toEqual(['travel', 'food', 'home']);
@@ -598,7 +612,14 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 
 describe('Compare UI components SSR & Scrooge UI contract', () => {
 	it('enforces open-canvas chart, clickable ColumnHint, captions, shared grid, non-nested buttons, and safe direct-load init order', () => {
-		for (const src of [controlsSource, summarySource, chartSource, matrixSource]) {
+		for (const src of [
+			controlsSource,
+			summarySource,
+			chartSource,
+			matrixSource,
+			tableSource,
+			deltaCellSource
+		]) {
 			expect(src).not.toContain('cursor-help');
 			expect(src).not.toContain('text-[0.7rem]');
 			const buttons = src.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
@@ -607,14 +628,14 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 				expect(chunk).not.toContain('<ColumnHint');
 			}
 		}
-		expect(summarySource).toContain('<ColumnHint');
-		expect(summarySource).toContain('overflow-x-auto');
-		expect(summarySource).toContain('<caption class="sr-only">');
-		expect(summarySource).toContain('COMPARE_YEAR_COL_WIDTH');
-		expect(matrixSource).toContain('<ColumnHint');
-		expect(matrixSource).toContain('overflow-x-auto');
-		expect(matrixSource).toContain('<caption class="sr-only">');
-		expect(matrixSource).toContain('COMPARE_YEAR_COL_WIDTH');
+		expect(summarySource).toContain('<CompareTable');
+		expect(summarySource).toContain('<CompareDeltaCell');
+		expect(matrixSource).toContain('<CompareTable');
+		expect(matrixSource).toContain('<CompareDeltaCell');
+		expect(tableSource).toContain('<ColumnHint');
+		expect(tableSource).toContain('overflow-x-auto');
+		expect(tableSource).toContain('<caption class="sr-only">');
+		expect(tableSource).toContain('COMPARE_YEAR_COL_WIDTH');
 		expect(chartSource).toContain('aria-live="polite"');
 		expect(chartSource).toContain('role="slider"');
 		expect(chartSource).toContain('SeriesLegend');
@@ -623,6 +644,23 @@ describe('Compare UI components SSR & Scrooge UI contract', () => {
 		expect(pageSource.indexOf('let returnTarget')).toBeLessThan(
 			pageSource.indexOf("if (view !== 'overview')")
 		);
+
+		const pos = render(CompareDeltaCell, {
+			props: { change: { delta: '2000.00', pct: '5', tone: 'text-gain' } }
+		});
+		expect(pos.body).toContain('text-gain');
+		expect(pos.body).toContain('+5%');
+		const zero = render(CompareDeltaCell, {
+			props: { change: { delta: '0.20', pct: '0', tone: 'text-ink-secondary' } }
+		});
+		expect(zero.body).toContain('0%');
+		expect(zero.body).not.toContain('+0');
+		const noPct = render(CompareDeltaCell, {
+			props: { change: { delta: '500.00', pct: null, tone: 'text-gain' } }
+		});
+		expect(noPct.body).toContain('–');
+		const empty = render(CompareDeltaCell, { props: { change: null } });
+		expect(empty.body).toContain('–');
 	});
 
 	it('renders multi-year summary, chart, and matrices with Change pair header and controls', () => {

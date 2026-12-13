@@ -12,9 +12,9 @@ import {
 	findActiveCategoryValue,
 	firstCategoryValue,
 	isActiveCategory,
-	searchCategoryFilter,
-	tokenizeCategoryText
+	searchCategoryFilter
 } from './categoryFilter.js';
+import { tokenizeText } from './merchants.js';
 
 afterEach(() => {
 	setLanguage('en');
@@ -154,13 +154,13 @@ describe('categoryFilter taxonomy normalization and helpers', () => {
 	});
 
 	it('tokenizes text across spaces and /, &, - punctuation while folding diacritics', () => {
-		expect(tokenizeCategoryText('Doctor/Pharmacy')).toEqual(['doctor', 'pharmacy']);
-		expect(tokenizeCategoryText('Leisure & sport')).toEqual(['leisure', 'sport']);
-		expect(tokenizeCategoryText('Revolut top-up')).toEqual(['revolut', 'top', 'up']);
-		expect(tokenizeCategoryText('Attività/Svago')).toEqual(['attivita', 'svago']);
-		expect(tokenizeCategoryText('   ')).toEqual([]);
-		expect(tokenizeCategoryText('/')).toEqual([]);
-		expect(tokenizeCategoryText('& - /')).toEqual([]);
+		expect(tokenizeText('Doctor/Pharmacy')).toEqual(['doctor', 'pharmacy']);
+		expect(tokenizeText('Leisure & sport')).toEqual(['leisure', 'sport']);
+		expect(tokenizeText('Revolut top-up')).toEqual(['revolut', 'top', 'up']);
+		expect(tokenizeText('Attività/Svago')).toEqual(['attivita', 'svago']);
+		expect(tokenizeText('   ')).toEqual([]);
+		expect(tokenizeText('/')).toEqual([]);
+		expect(tokenizeText('& - /')).toEqual([]);
 	});
 });
 
@@ -347,23 +347,29 @@ describe('CategoryFilterPicker.svelte SSR and design invariants', () => {
 
 	it('enforces scrooge-ui touch targets, focus rings, viewport clamping, and keyboard/pointer hygiene', () => {
 		const source = readFileSync(new URL('./CategoryFilterPicker.svelte', import.meta.url), 'utf8');
+		const inputSource = readFileSync(
+			new URL('./CommandSearchInput.svelte', import.meta.url),
+			'utf8'
+		);
 		const markup = source.slice(source.indexOf('</script>'));
 
+		expect(source).toContain('<CommandSearchInput');
+		expect(source).toContain('scheduleCommandHighlightRestore');
 		expect(source).toContain('shouldFilter={false}');
 		expect(source).toContain('loop');
 		expect(source).toContain('--bits-popover-content-available-height');
 		expect(source).toContain('overscroll-contain');
 		expect(source).toContain('min-h-11');
-		expect(source).toContain('size-11');
-		expect(source).toContain('sm:size-7');
-		expect(source).toContain('focus-visible:ring-2');
-		expect(source).toContain('focus-visible:ring-focus');
 		expect(source).toContain('motion-reduce:transition-none');
-		expect(source).toContain('(pointer: coarse)');
 		expect(source).toContain('role="status"');
 		expect(source).toContain("t('transactions.pickerNoMatches')");
-		expect(source).toContain("event.key === 'Enter'");
-		expect(source).toContain('event.stopPropagation()');
+		expect(inputSource).toContain('size-11');
+		expect(inputSource).toContain('sm:size-7');
+		expect(inputSource).toContain('focus-visible:ring-2');
+		expect(inputSource).toContain('focus-visible:ring-focus');
+		expect(inputSource).toContain('focusIfFinePointer');
+		expect(inputSource).toContain("event.key === 'Enter'");
+		expect(inputSource).toContain('event.stopPropagation()');
 		// Never wraps input and clear button inside one <label>.
 		expect(markup).not.toMatch(/<label[\s>]/);
 	});

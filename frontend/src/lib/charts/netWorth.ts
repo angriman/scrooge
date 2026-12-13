@@ -3,8 +3,8 @@
 import { day, month } from '#lib/format/date.js';
 import { t } from '#lib/i18n/index.svelte.js';
 
-export const MAX_HOVER_READOUT_ROWS = 7;
-export const DEFAULT_READOUT_GAP = 12;
+const MAX_HOVER_READOUT_ROWS = 7;
+const DEFAULT_READOUT_GAP = 12;
 
 export interface HoverReadoutItem {
 	key: string;
@@ -16,12 +16,12 @@ export interface HoverReadoutItem {
 	plotY: number;
 }
 
-export interface OrderedHoverReadout {
+interface OrderedHoverReadout {
 	rows: HoverReadoutItem[];
 	hiddenCount: number;
 }
 
-export interface HoverReadoutPlacementInput {
+interface HoverReadoutPlacementInput {
 	/** X coordinate of the hovered day relative to the container (`xScale(date) + padding.left`). */
 	anchorX: number;
 	/** Y coordinate to center the readout around relative to the container. */
@@ -41,18 +41,18 @@ export interface HoverReadoutPlacementInput {
 	gap?: number;
 }
 
-export interface HoverReadoutPlacement {
+interface HoverReadoutPlacement {
 	left: number;
 	top: number;
 	side: 'right' | 'left';
 }
 
-export interface DivergingSeriesInput {
+interface DivergingSeriesInput {
 	key: string;
 	values: readonly number[];
 }
 
-export interface DivergingSeriesPath {
+interface DivergingSeriesPath {
 	area: string;
 	line: string;
 }
@@ -194,30 +194,6 @@ export function divergingSeriesPaths(
 	}
 
 	return result;
-}
-
-/** Next focused day index for keyboard scrubbing on the net worth chart. Returns `undefined` for
- * keys the chart does not handle. */
-export function resolveScrubIndex(
-	key: string,
-	current: number | null,
-	length: number
-): number | null | undefined {
-	if (length <= 0) return undefined;
-	switch (key) {
-		case 'ArrowLeft':
-			return current === null ? length - 1 : Math.max(0, current - 1);
-		case 'ArrowRight':
-			return current === null ? 0 : Math.min(length - 1, current + 1);
-		case 'Home':
-			return 0;
-		case 'End':
-			return length - 1;
-		case 'Escape':
-			return null;
-		default:
-			return undefined;
-	}
 }
 
 /** Screen-reader label for the net worth area chart over `first`..`last`. */
@@ -384,4 +360,20 @@ export function pruneSliceKey(
 	if (current === null) return null;
 	if (!canHighlightSlices(visibleKeys) || !visibleKeys.includes(current)) return null;
 	return current;
+}
+
+/** Return `items` with entries matching `activeKey` moved to the end so they render on top. */
+export function bringToFront<T>(
+	items: readonly T[],
+	keyOf: (item: T) => string,
+	activeKey: string | null
+): readonly T[] {
+	if (activeKey === null) return items;
+	const rest: T[] = [];
+	const front: T[] = [];
+	for (const item of items) {
+		if (keyOf(item) === activeKey) front.push(item);
+		else rest.push(item);
+	}
+	return front.length > 0 ? [...rest, ...front] : items;
 }

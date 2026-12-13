@@ -2,14 +2,16 @@
 // Single click (or Enter/Space) toggles one series; double click (or Shift+Click /
 // Shift+Enter / Shift+Space) isolates a series, or restores all when already isolated.
 
-export const DEFAULT_DOUBLE_CLICK_MS = 600;
+import { joinList, t } from '#lib/i18n/index.svelte.js';
 
-export interface LegendClickEvent {
+const DEFAULT_DOUBLE_CLICK_MS = 600;
+
+interface LegendClickEvent {
 	detail: number;
 	shiftKey: boolean;
 }
 
-export interface LegendKeyEvent {
+interface LegendKeyEvent {
 	key: string;
 	shiftKey: boolean;
 	ctrlKey?: boolean;
@@ -18,7 +20,7 @@ export interface LegendKeyEvent {
 	preventDefault(): void;
 }
 
-export interface LegendInteractionOptions {
+interface LegendInteractionOptions {
 	getKeys: () => readonly string[];
 	getHidden: () => ReadonlySet<string>;
 	onchange: (hidden: ReadonlySet<string>) => void;
@@ -26,7 +28,7 @@ export interface LegendInteractionOptions {
 	now?: () => number;
 }
 
-export interface LegendInteraction {
+interface LegendInteraction {
 	onclick: (key: string, event: LegendClickEvent) => void;
 	ondblclick: (key: string) => void;
 	onkeydown: (key: string, event: LegendKeyEvent) => void;
@@ -104,6 +106,29 @@ export function isolateSeries(
 		if (other !== key) next.add(other);
 	}
 	return next;
+}
+
+/**
+ * Format a filtered series title using whichever name list is shorter:
+ * all visible -> `title`; fewer or equal hidden than visible -> `"{title} without {hidden}"`;
+ * fewer visible than hidden -> `"{visible}"`.
+ */
+export function formatFilteredTitle(
+	title: string,
+	visibleKeys: readonly string[],
+	hidden: ReadonlySet<string>,
+	nameOf: (key: string) => string = (key) => key
+): string {
+	if (hidden.size === 0) return title;
+	if (hidden.size <= visibleKeys.length) {
+		return t('overview.without', { title, excluded: joinList([...hidden].map(nameOf)) });
+	}
+	return joinList(visibleKeys.map(nameOf));
+}
+
+/** Whether a breakdown suffix (e.g. "by asset", "by holding") still applies to a filtered title. */
+export function includesBreakdownTitle(visibleCount: number, hiddenCount: number): boolean {
+	return visibleCount > 0 && hiddenCount <= visibleCount;
 }
 
 /**

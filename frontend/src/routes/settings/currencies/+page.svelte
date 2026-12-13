@@ -3,18 +3,19 @@
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
-	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
+	import {
+		getLanguage,
+		languageOptions as buildLanguageOptions,
+		setLanguage,
+		t,
+		type Language
+	} from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
-	import {
-		addCurrency,
-		availableCurrencies,
-		moveCurrency,
-		removeCurrency
-	} from '#lib/settings/currencies.js';
+	import { addCurrency, availableCurrencies, removeCurrency } from '#lib/settings/currencies.js';
+	import { moveListItem, restoreMoveFocus } from '#lib/settings/order.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -42,17 +43,7 @@
 
 	const returnFocus = () => triggerRef;
 
-	const languageNames: Record<Language, () => string> = {
-		en: () => t('settings.languageEn'),
-		it: () => t('settings.languageIt')
-	};
-
-	const languageOptions = $derived(
-		settings.languages.map((lang) => ({
-			value: lang,
-			label: `${lang.toUpperCase()} · ${languageNames[lang]()}`
-		}))
-	);
+	const languageOptions = $derived(buildLanguageOptions(settings.languages));
 
 	const currencyOptions = $derived(
 		settings.currencies.map((code) => ({
@@ -62,12 +53,7 @@
 	);
 
 	const remaining = $derived(availableCurrencies(settings.currencies, settings.table_currencies));
-
-	$effect(() => {
-		if (!remaining.includes(toAdd)) {
-			toAdd = remaining[0] ?? '';
-		}
-	});
+	const effectiveToAdd = $derived(remaining.includes(toAdd) ? toAdd : (remaining[0] ?? ''));
 
 	function openAdd() {
 		if (!remaining.length || savingCurrency || busy) return;
@@ -140,28 +126,17 @@
 		const code = settings.table_currencies[index];
 		if (!code) return;
 		const wasFocused = trigger !== null && document.activeElement === trigger;
-		const next = moveCurrency(settings.table_currencies, index, delta);
+		const next = moveListItem(settings.table_currencies, index, delta);
 		const ok = await updateCurrencies({ table_currencies: next }, false);
 		if (ok && wasFocused) {
-			await tick();
-			const preferred = delta === -1 ? 'up' : 'down';
-			const fallback = delta === -1 ? 'down' : 'up';
-			const escaped = CSS.escape(code);
-			const nextBtn =
-				document.querySelector<HTMLButtonElement>(
-					`button[data-currency="${escaped}"][data-move="${preferred}"]:not(:disabled)`
-				) ??
-				document.querySelector<HTMLButtonElement>(
-					`button[data-currency="${escaped}"][data-move="${fallback}"]:not(:disabled)`
-				);
-			nextBtn?.focus();
+			await restoreMoveFocus('data-currency', code, delta);
 		}
 	}
 
 	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
-		if (!toAdd || busy) return;
-		const next = addCurrency(settings.table_currencies, toAdd);
+		if (!effectiveToAdd || busy) return;
+		const next = addCurrency(settings.table_currencies, effectiveToAdd);
 		const ok = await updateCurrencies({ table_currencies: next }, true);
 		if (ok) modal = null;
 	}
@@ -318,7 +293,12 @@
 	{#if modal?.kind === 'add'}
 		<form onsubmit={submitAdd} class="flex flex-col gap-4">
 			<Field label={t('settings.currencyAddLabel')}>
-				<select bind:value={toAdd} disabled={busy} class={controlClass({ className: 'w-full' })}>
+				<select
+					value={effectiveToAdd}
+					onchange={(event) => (toAdd = event.currentTarget.value)}
+					disabled={busy}
+					class={controlClass({ className: 'w-full' })}
+				>
 					{#each remaining as code (code)}
 						<option value={code}>{code}</option>
 					{/each}
@@ -333,7 +313,7 @@
 				<Button variant="secondary" disabled={busy} onclick={closeModal}>
 					{t('accounts.cancel')}
 				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !toAdd}>
+				<Button type="submit" variant="primary" disabled={busy || !effectiveToAdd}>
 					{busy ? t('settings.saving') : t('settings.currencyAddButton')}
 				</Button>
 			</div>

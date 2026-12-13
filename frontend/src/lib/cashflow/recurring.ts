@@ -1,3 +1,4 @@
+import { daysInIsoMonth } from '#lib/format/date.js';
 import { difference } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type { Amount, Recurring, RecurringPayment } from '#lib/types.js';
@@ -34,7 +35,7 @@ export function monthsBefore(day: string, months: number): string {
 	const [year, month, date] = day.split('-').map(Number);
 	const index = year * 12 + month - 1 - months;
 	const [y, m] = [Math.floor(index / 12), (index % 12) + 1];
-	const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+	const last = daysInIsoMonth(y, m);
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${y}-${pad(m)}-${pad(Math.min(date, last))}`;
 }

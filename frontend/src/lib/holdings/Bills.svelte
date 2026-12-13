@@ -9,10 +9,10 @@ repayment, the money that comes back first.
 	import { day, dayOfYear, daysBetween } from '#lib/format/date.js';
 	import { approximate, currencySymbol, money, short, signed, sum } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import { direction } from '#lib/investments/performance.js';
 	import type { Rung } from '#lib/types.js';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { directionTone } from '#lib/ui/tone.js';
 
 	interface Props {
 		ladder: Rung[];
@@ -50,11 +50,8 @@ repayment, the money that comes back first.
 					? t('bills.today')
 					: t('bills.inDays', { days: rung.days });
 
-	const interestTone = (interest: Rung['interest']) => {
-		if (interest === null) return 'text-ink-muted';
-		const way = direction(interest, 2);
-		return way === 'up' ? 'text-gain' : way === 'down' ? 'text-loss' : 'text-ink-secondary';
-	};
+	const interestTone = (interest: Rung['interest']) =>
+		interest === null ? 'text-ink-muted' : directionTone(interest, 2);
 </script>
 
 <Panel title={t('bills.title')}>

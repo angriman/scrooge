@@ -1,6 +1,7 @@
 // Deterministic fallback monograms and asset-class mapping for holdings without a stored logo.
 
-const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
+import { isIsin } from './names.js';
+
 const CUSIP = /^[0-9][A-Z0-9]{7}[0-9]$/;
 
 const ASSET_BY_TYPE: Readonly<Record<string, string>> = {
@@ -44,7 +45,7 @@ function fromWords(text: string): string {
 export function logoMonogram(symbol: string, name?: string): string {
 	const sym = symbol.trim().toUpperCase();
 	const label = (name ?? '').trim();
-	if (label && (!sym || ISIN.test(sym) || CUSIP.test(sym))) {
+	if (label && (!sym || isIsin(sym) || CUSIP.test(sym))) {
 		const initials = fromWords(label);
 		if (initials) return initials;
 	}

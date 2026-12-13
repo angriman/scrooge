@@ -172,6 +172,21 @@ export function negate(value: string): string {
 	return trimmed.startsWith('-') ? trimmed.slice(1) : `-${trimmed.replace(/^\+/, '')}`;
 }
 
+function divideHalfEven(
+	numerator: bigint,
+	denominator: bigint,
+	negative: boolean,
+	places: number
+): string {
+	let units = numerator / denominator;
+	const twice = (numerator % denominator) * 2n;
+	if (twice > denominator || (twice === denominator && units % 2n === 1n)) units += 1n;
+	const digits = units.toString().padStart(places + 1, '0');
+	const point = digits.length - places;
+	const sign = negative && units !== 0n ? '-' : '';
+	return `${sign}${digits.slice(0, point)}${places ? `.${digits.slice(point)}` : ''}`;
+}
+
 /** `part` in percent of `whole`, exactly, to `places` decimals with a tie to the even
  * neighbour, as decimal text; null unless `whole` is above zero, when a percent says nothing. */
 export function percentOf(part: string, whole: string, places = 2): string | null {
@@ -180,13 +195,29 @@ export function percentOf(part: string, whole: string, places = 2): string | nul
 	// part / whole * 100, with `places` decimals: both made whole numbers of the same scale.
 	const numerator = top.units * 10n ** BigInt(bottom.scale + places + 2);
 	const denominator = bottom.units * 10n ** BigInt(top.scale);
-	let units = numerator / denominator;
-	const twice = (numerator % denominator) * 2n;
-	if (twice > denominator || (twice === denominator && units % 2n === 1n)) units += 1n;
-	const digits = units.toString().padStart(places + 1, '0');
-	const point = digits.length - places;
-	const sign = top.negative && units !== 0n ? '-' : '';
-	return `${sign}${digits.slice(0, point)}${places ? `.${digits.slice(point)}` : ''}`;
+	return divideHalfEven(numerator, denominator, top.negative, places);
+}
+
+/** Divide exact decimal `text` by positive integer `divisor`, rounded half-even to `places`
+ * decimals using BigInt arithmetic (never floating point). */
+export function divideExact(text: string, divisor: number, places = 2): string {
+	const value = read(text);
+	if (!Number.isInteger(divisor) || divisor <= 0) {
+		throw new RangeError(`Divisor must be a positive integer: ${divisor}`);
+	}
+	const [numerator, denominator] =
+		places >= value.scale
+			? [value.units * 10n ** BigInt(places - value.scale), BigInt(divisor)]
+			: [value.units, BigInt(divisor) * 10n ** BigInt(value.scale - places)];
+	return divideHalfEven(numerator, denominator, value.negative, places);
+}
+
+export type Direction = 'up' | 'down' | 'flat';
+
+/** Which way a figure went, as its rounding writes it: a change that rounds to nothing is flat. */
+export function direction(value: string | null, places = 0): Direction {
+	if (value === null || !/[1-9]/.test(money(value, places))) return 'flat';
+	return value.trim().startsWith('-') ? 'down' : 'up';
 }
 
 /** The nearest float, for what is only drawn (the height of a bar, a point on a line), never

@@ -20,14 +20,14 @@ export interface HoldingMetaToken {
 
 const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
+/** Whether `value` matches the 12-character uppercase ISIN format (`XX` + 9 alnum + check digit). */
+export function isIsin(value: string): boolean {
+	return ISIN.test(value);
+}
+
 /** Whether `holding` is a bill or bond whose symbol is a CUSIP/bond id rather than a ticker. */
 export function isBill(holding: Pick<NamedHolding, 'asset' | 'type'>): boolean {
 	return holding.asset === 'Bills' || holding.type === 'bill' || holding.type === 'bond';
-}
-
-/** Whether `holding` is an option contract. */
-export function isOption(holding: Pick<NamedHolding, 'asset' | 'type' | 'option'>): boolean {
-	return holding.asset === 'Options' || holding.type === 'option' || Boolean(holding.option);
 }
 
 /** Localized Put/Call label for an option contract. */
@@ -98,7 +98,7 @@ export function mapLabel(holding: NamedHolding): string {
 		const letter = holding.option.put_call === 'call' ? 'C' : 'P';
 		return `${holding.option.underlying} ${exact(holding.option.strike)}${letter}`;
 	}
-	return holding.name && ISIN.test(holding.symbol) ? holding.name : holding.symbol;
+	return holding.name && isIsin(holding.symbol) ? holding.name : holding.symbol;
 }
 
 /** Primary display name of a paying holding on Investments -> Payouts. */

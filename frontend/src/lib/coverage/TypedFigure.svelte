@@ -9,6 +9,7 @@ brand-new or unlisted accounts.
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { tick } from 'svelte';
 	import { errorMessage, send } from '#lib/api.js';
+	import CostBasisFields from '#lib/holdings/CostBasisFields.svelte';
 	import {
 		canUsePerShare,
 		impliedCostPreview,
@@ -16,7 +17,6 @@ brand-new or unlisted accounts.
 	} from '#lib/holdings/costBasis.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
 	import {
@@ -161,19 +161,6 @@ brand-new or unlisted accounts.
 			? impliedCostPreview(costAmount, effectiveCostMode, positionHolding, positionLike)
 			: null
 	);
-	const costModeOptions = $derived([
-		{ value: 'total' as const, label: t('holdings.costBasisModeTotal') },
-		{ value: 'per_share' as const, label: t('holdings.costBasisModePerShare') }
-	]);
-	const costAmountLabel = $derived.by(() => {
-		const perShare = showPerShareToggle && costMode === 'per_share';
-		if (currency) {
-			return t(perShare ? 'holdings.costBasisPerShareLabel' : 'holdings.costBasisAmountLabel', {
-				currency
-			});
-		}
-		return t(perShare ? 'typed.costBasisPerShareLabel' : 'typed.costBasisTotalLabel');
-	});
 
 	function resetCostFields() {
 		costOpen = false;
@@ -289,10 +276,6 @@ brand-new or unlisted accounts.
 	});
 	const numericField = controlClass({
 		className: 'w-full border-line-strong/50 bg-panel tabular-nums motion-reduce:transition-none'
-	});
-	const costAmountField = controlClass({
-		className:
-			'w-full border-line-strong/50 bg-panel pr-14 tabular-nums motion-reduce:transition-none'
 	});
 	const uppercaseField = controlClass({
 		className: 'w-full border-line-strong/50 bg-panel uppercase motion-reduce:transition-none'
@@ -473,88 +456,19 @@ brand-new or unlisted accounts.
 			</button>
 			{#if costOpen}
 				<div id="typed-cost-{uid}" class="mt-2 flex flex-col gap-2.5">
-					{#if showPerShareToggle}
-						<div>
-							<Segmented
-								label={t('holdings.costBasisModeAria')}
-								value={costMode}
-								options={costModeOptions}
-								onchange={(chosen) => {
-									costMode = chosen;
-									problem = null;
-								}}
-							/>
-						</div>
-					{/if}
-
-					<label class={label}>
-						<span>{costAmountLabel}</span>
-						<div class="relative flex items-center">
-							<input
-								type="text"
-								inputmode="decimal"
-								autocomplete="off"
-								bind:value={costAmount}
-								disabled={busy}
-								placeholder="0.00"
-								oninput={() => (problem = null)}
-								class={currency ? costAmountField : numericField}
-							/>
-							{#if currency}
-								<span
-									class="pointer-events-none absolute right-3 text-small text-ink-muted"
-									aria-hidden="true"
-								>
-									{currency}
-								</span>
-							{/if}
-						</div>
-						{#if costPreview}
-							<p class="text-caption text-ink-muted tabular-nums">
-								{t(
-									costPreview.kind === 'total'
-										? 'holdings.costBasisImpliedTotal'
-										: 'holdings.costBasisImpliedPerShare',
-									{ amount: costPreview.amount, currency }
-								)}
-							</p>
-						{/if}
-					</label>
-
-					<div class="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-2">
-						<label class="{label} order-1">
-							<span>{t('holdings.costBasisDateLabel')}</span>
-							<input
-								type="date"
-								bind:value={costDate}
-								max={today}
-								disabled={busy}
-								aria-describedby="typed-cost-date-hint-{uid}"
-								oninput={() => (problem = null)}
-								class={numericField}
-							/>
-						</label>
-
-						<p
-							id="typed-cost-date-hint-{uid}"
-							class="order-2 text-caption text-ink-muted sm:order-3 sm:col-span-2"
-						>
-							{t('holdings.costBasisDateHint')}
-						</p>
-
-						<label class="{label} order-3 sm:order-2">
-							<span>{t('holdings.costBasisNoteLabel')}</span>
-							<input
-								type="text"
-								maxlength={500}
-								bind:value={costNote}
-								disabled={busy}
-								placeholder={t('holdings.costBasisNotePlaceholder')}
-								oninput={() => (problem = null)}
-								class={field}
-							/>
-						</label>
-					</div>
+					<CostBasisFields
+						bind:mode={costMode}
+						bind:amount={costAmount}
+						bind:costDate
+						bind:note={costNote}
+						{currency}
+						maxDate={today}
+						showPerShare={showPerShareToggle}
+						preview={costPreview}
+						{busy}
+						layout="compact"
+						oninput={() => (problem = null)}
+					/>
 				</div>
 			{/if}
 		</div>

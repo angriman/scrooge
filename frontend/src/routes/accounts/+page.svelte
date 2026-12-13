@@ -10,6 +10,7 @@
 		accountKey,
 		accountParam,
 		allClosedSummary,
+		earliestSpanDay,
 		findAccount
 	} from '#lib/coverage/accounts.js';
 	import Checks from '#lib/coverage/Checks.svelte';
@@ -49,11 +50,7 @@
 	const opened = $derived(listed.accounts.filter((account) => !account.closed));
 	const closed = $derived(listed.accounts.filter((account) => account.closed));
 	const staged = $derived(opened.filter((account) => account.staged).length);
-	const earliest = $derived(
-		listed.accounts
-			.flatMap((account) => account.spans.map((span) => span.first))
-			.reduce<string | null>((first, each) => (first === null || each < first ? each : first), null)
-	);
+	const earliest = $derived(earliestSpanDay(listed.accounts));
 
 	const accountQuery = $derived(detailOf(here(), 'account'));
 	const chosenAccount = $derived(findAccount(listed.accounts, accountQuery));

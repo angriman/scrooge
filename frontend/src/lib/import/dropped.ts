@@ -39,7 +39,7 @@ async function children(folder: FileSystemDirectoryEntry): Promise<FileSystemEnt
 }
 
 /** The files of an entry: itself, or what its folder holds. */
-export async function filesOf(entry: FileSystemEntry): Promise<File[]> {
+async function filesOf(entry: FileSystemEntry): Promise<File[]> {
 	if (hidden(entry.name)) return [];
 	if (entry.isFile) {
 		const file = entry as FileSystemFileEntry;

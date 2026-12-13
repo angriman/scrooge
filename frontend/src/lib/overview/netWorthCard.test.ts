@@ -2,28 +2,28 @@ import { readFileSync } from 'node:fs';
 import { isRedirect } from '@sveltejs/kit';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
+import SeriesChart from '#lib/charts/SeriesChart.svelte';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import { load } from '../../routes/+page.js';
-import type { NetWorth, Session } from '#lib/types.js';
+import type { NetWorth, Pension, Session } from '#lib/types.js';
 import NetWorthCard from './NetWorthCard.svelte';
+import Pillar3aHoldingDetails from './Pillar3aHoldingDetails.svelte';
 import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
 import { filterMonthEnds, monthEndsCsv } from './monthEnds.js';
 
 const source = readFileSync(new URL('./NetWorthCard.svelte', import.meta.url), 'utf8');
 const heroHeaderSource = readFileSync(new URL('../ui/HeroHeader.svelte', import.meta.url), 'utf8');
-const chartSource = readFileSync(
-	new URL('../charts/NetWorthChart.svelte', import.meta.url),
-	'utf8'
-);
-const perfChartSource = readFileSync(
-	new URL('../charts/PerformanceChart.svelte', import.meta.url),
-	'utf8'
-);
+const chartSource = readFileSync(new URL('../charts/SeriesChart.svelte', import.meta.url), 'utf8');
 const legendSource = readFileSync(
 	new URL('../charts/SeriesLegend.svelte', import.meta.url),
 	'utf8'
 );
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
+const pillar3aDetailsSource = readFileSync(
+	new URL('./Pillar3aHoldingDetails.svelte', import.meta.url),
+	'utf8'
+);
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
 const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
 const monthEndsSource = readFileSync(new URL('./MonthEnds.svelte', import.meta.url), 'utf8');
@@ -60,7 +60,9 @@ describe('NetWorthCard layout stability', () => {
 		expect(source).not.toContain('[grid-area:arrived]');
 	});
 
-	it('renders NetWorthChart directly on the panel canvas (no nested box) with a clean divider legend', () => {
+	it('renders SeriesChart directly on the panel canvas (no nested box) with a clean divider legend', () => {
+		expect(source).toContain('<SeriesChart');
+		expect(source).toContain('layout="stacked"');
 		expect(source).toContain('data-chart-box');
 		expect(source).toContain('h-[clamp(220px,38vh,360px)]');
 		expect(source).not.toContain('bg-sunken/25');
@@ -73,13 +75,10 @@ describe('NetWorthCard layout stability', () => {
 		);
 	});
 
-	it('disables SVG path morphing in NetWorthChart and PerformanceChart while keeping hover opacity transitions', () => {
-		expect(chartSource).toContain('motion="none"');
+	it('disables SVG path morphing in SeriesChart while keeping hover opacity transitions', () => {
+		expect(chartSource.match(/motion="none"/g)).toHaveLength(2);
 		expect(chartSource).not.toContain("type: 'tween'");
 		expect(chartSource).toContain('transition-opacity duration-150');
-		expect(perfChartSource).toContain('motion="none"');
-		expect(perfChartSource).not.toContain("type: 'tween'");
-		expect(perfChartSource).toContain('transition-opacity duration-150');
 	});
 
 	it('tucks the month-ends table and CSV export behind TableButton and TableDialog', () => {
@@ -164,20 +163,79 @@ describe('NetWorthCard layout stability', () => {
 	it('formats Pillar 3a drawer share, currency units, YTD tones/timeframe, shared HoldingSidePanel, fallback layout, and dialog focus on Overview', () => {
 		expect(pageSource).toContain('<Notice tone="caution" icon={CircleAlert} role="alert"');
 		expect(pageSource).toContain('<HoldingSidePanel');
-		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
-		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
-		expect(pageSource).toContain("t('investments.thisYear')");
-		expect(pageSource).toContain('text-gain');
-		expect(pageSource).toContain('text-loss');
-		expect(pageSource).toContain('describedPension(pension, showPeople, pensionCurrency)');
-		expect(pageSource).toContain('{signed(change, 0)} {currencySymbol(pensionCurrency)}');
-		expect(pageSource).toContain(
+		expect(pageSource).toContain('<Pillar3aHoldingDetails');
+		expect(pillar3aDetailsSource).toContain("t('overview.shareOfNetWorth'");
+		expect(pillar3aDetailsSource).not.toContain("t('overview.ofNetWorth')");
+		expect(pillar3aDetailsSource).toContain("t('investments.thisYear')");
+		expect(pillar3aDetailsSource).toContain('directionTone(change, 0)');
+		expect(pillar3aDetailsSource).toContain('directionTone(measured.twr, 1)');
+		expect(pillar3aDetailsSource).toContain(
+			'describedPension(pension, showPeople, pensionCurrency)'
+		);
+		expect(pillar3aDetailsSource).toContain(
+			'{signed(change, 0)} {currencySymbol(pensionCurrency)}'
+		);
+		expect(pillar3aDetailsSource).toContain(
 			'<h3 class="mb-2 text-small font-medium text-ink-secondary">{t(\'pensions.title\')}</h3>'
 		);
-		expect(pageSource).toContain('class="text-figure font-medium tracking-tight text-ink"');
+		expect(pillar3aDetailsSource).toContain(
+			'class="text-figure font-medium tracking-tight text-ink"'
+		);
 		expect(pageSource).toContain('<p class="text-figure font-medium tracking-tight text-ink">');
 		expect(pageSource).toContain('returnFocus={returnCostFocus}');
-		expect(pageSource).toContain("hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined");
+		expect(pillar3aDetailsSource).toContain(
+			"hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined"
+		);
+
+		setLanguage('en');
+		const samplePension: Pension = {
+			owner: 'Lukas',
+			account: 'Finpension 3a',
+			pillar: 'Pillar 3a',
+			value: '42000',
+			cash: '500',
+			stated: null,
+			typed: false,
+			changes: {
+				ytd: {
+					since: '2025-12-31',
+					until: '2026-08-31',
+					start: '38000',
+					end: '42000',
+					paid_in: '3000',
+					twr: '2.6',
+					twr_since: '2025-12-31',
+					mwr: '2.6',
+					mwr_a_year: false
+				}
+			}
+		};
+		const rendered = render(Pillar3aHoldingDetails, {
+			props: {
+				holding: {
+					symbol: 'PILLAR_3A',
+					name: 'Pillar 3a',
+					asset: 'Pillar 3a',
+					type: 'pension',
+					currency: 'CHF',
+					maturity: null,
+					value: '42000',
+					share: '18.5'
+				},
+				currency: 'CHF',
+				pensionCurrency: 'CHF',
+				accounts: [samplePension],
+				showPeople: true,
+				loading: false,
+				error: null,
+				investmentsHref: '/app/investments'
+			}
+		}).body;
+		expect(rendered).toContain('Finpension 3a');
+		expect(rendered).toContain('18.5%');
+		expect(rendered).toContain('Pensions');
+		expect(rendered).toContain('+2.6%');
+		expect(rendered).toContain('href="/app/investments"');
 	});
 
 	it('wires structured missing-rate Fetch prices actions and feedback notices on Overview without read-only leaks', () => {
@@ -208,10 +266,10 @@ describe('NetWorthCard layout stability', () => {
 	});
 });
 
-describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
+describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 	it('uses bisect-x and a custom non-animated pointer-events-none highlight layer', () => {
-		expect(chartSource).toContain("tooltipContext={{ mode: 'bisect-x' }}");
-		expect(chartSource).toContain('{#snippet highlight({ context: chart })}');
+		expect(chartSource.match(/tooltipContext=\{\{ mode: 'bisect-x' \}\}/g)).toHaveLength(2);
+		expect(chartSource).toContain('{#snippet highlight(');
 		expect(chartSource).toContain('<g class="pointer-events-none">');
 		expect(chartSource).toContain('data-chart-readout');
 		expect(chartSource).toContain('pointer-events-none absolute');
@@ -234,6 +292,13 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain("event.key === 'Escape'");
 	});
 
+	it('parses series values independently of legend hidden state', () => {
+		expect(chartSource).toContain('const parsedParts = $derived(');
+		expect(chartSource).toContain(
+			'const parts = $derived(parsedParts.filter((part) => !hidden.has(part.name)));'
+		);
+	});
+
 	it('synchronizes slice hover and pinning with SeriesLegend without clipping top chip rings', () => {
 		expect(source).toContain('bind:pinned={pinnedSlice}');
 		expect(source).toContain('bind:activeSlice');
@@ -245,8 +310,43 @@ describe('NetWorthChart hover, readout, and slice highlight contracts', () => {
 	});
 
 	it('constrains tooltip lists to minmax(0,1fr) so long names truncate without horizontal overflow', () => {
-		expect(perfChartSource).toContain('grid-cols-[minmax(0,1fr)]');
 		expect(chartSource).toContain('grid-cols-[minmax(0,1fr)]');
+	});
+
+	it('SSR-renders SeriesChart in both stacked and lines layouts with keyboard scrubber and live status', () => {
+		const series = sampleWorth().series;
+		if (!series) throw new Error('expected sample series');
+		const totalOnlySeries = { ...series, parts: [] };
+		const colors = new Map([
+			['Cash', 'var(--data-1)'],
+			['ETFs', 'var(--data-2)']
+		]);
+
+		for (const [label, layout, targetSeries] of [
+			['Net worth by type', 'stacked', series],
+			['Net worth total', 'stacked', totalOnlySeries],
+			['Portfolio attribution', 'lines', series],
+			['Portfolio total', 'lines', totalOnlySeries]
+		] as const) {
+			const html = render(SeriesChart, {
+				props: {
+					layout,
+					series: targetSeries,
+					colors,
+					currency: 'CHF',
+					totalReturns: layout === 'lines' ? ['0.00', '1.00', '2.50'] : undefined,
+					sliceReturns:
+						layout === 'lines' ? new Map([['ETFs', ['0.00', '0.83', '2.50']]]) : undefined,
+					label
+				}
+			}).body;
+			expect(html).toContain('role="slider"');
+			expect(html).toContain('data-chart-scrub');
+			expect(html).toContain(`aria-label="${label}"`);
+			expect(html).toContain('aria-valuemin="0"');
+			expect(html).toContain('aria-valuemax="2"');
+			expect(html.match(/aria-live="polite"/g)).toHaveLength(1);
+		}
 	});
 });
 
@@ -529,7 +629,7 @@ describe('Overview range isolation & legacy performance redirect', () => {
 			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'
 		);
 		expect(source).toContain("import RangePicker from '#lib/ui/RangePicker.svelte';");
-		expect(source).toContain('const years = $derived(rangeYears(series.first, lastDay));');
+		expect(source).toContain('const years = $derived(pastYears(series.first, lastDay));');
 		expect(source).toContain(
 			'ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)'
 		);

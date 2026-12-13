@@ -12,6 +12,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 	import { approximate, currencySymbol, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { DebtReport } from '#lib/types.js';
+	import { resolveScrubIndex } from '#lib/charts/scrub.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -29,7 +30,6 @@ debit interest transactions. Omitted completely when `report.active` is false.
 		monthInterestForDay,
 		nearestDayIndex
 	} from './debt.js';
-	import { resolvePointIndex } from './performance.js';
 
 	interface Props {
 		report: DebtReport;
@@ -138,7 +138,7 @@ debit interest transactions. Omitted completely when `report.active` is false.
 
 	function handleKeyDown(event: KeyboardEvent) {
 		if (!chart.points.length) return;
-		const next = resolvePointIndex(event.key, activeIndex, chart.points.length);
+		const next = resolveScrubIndex(event.key, activeIndex, chart.points.length);
 		if (next === undefined) return;
 		event.preventDefault();
 		activeIndex = next;
@@ -248,7 +248,6 @@ debit interest transactions. Omitted completely when `report.active` is false.
 						onkeydown={handleKeyDown}
 						onblur={() => (activeIndex = null)}
 					>
-						<!-- Solid hairline gridlines matching PerformanceHero & NetWorthChart -->
 						<line
 							x1={chart.plotLeft}
 							x2={chart.plotRight}

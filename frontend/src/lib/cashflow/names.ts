@@ -1,9 +1,8 @@
 // The names the cash flow is cut by, as the API sends them and as the page says them.
 
 import { stableColorMap } from '#lib/design/data.js';
-import { day, dayOfYear } from '#lib/format/date.js';
-import { t } from '#lib/i18n/index.svelte.js';
-import { trailingFrom } from '#lib/investments/income.js';
+import { day, dayOfYear, monthStartBack } from '#lib/format/date.js';
+import { t, type MessageKey } from '#lib/i18n/index.svelte.js';
 
 /** The income groups of `income.GROUPS`, in the order they are stacked. */
 export const GROUPS = ['Work', 'Investments', 'Other'] as const;
@@ -41,21 +40,82 @@ export function spendingPartName(name: string): string {
 	return name;
 }
 
-/** Label for an API-offered range pill (`{ key, label }`). */
-export function rangePillLabel(range: { key?: string; label: string }): string {
-	const id = range.key ?? range.label;
-	if (id === '1m') return t('range.1m');
-	if (id === '6m') return t('range.6m');
-	if (id === '1y' || id === '12m' || id === 'Last 12 months') return t('range.1y');
-	if (id === 'ytd' || id === 'Year to date') return t('range.ytd');
-	if (id === 'all' || id === 'All') return t('range.all');
-	return range.label;
+type PresetKey = '1m' | '6m' | '1y' | 'ytd' | 'all';
+
+interface RangePreset {
+	readonly pillKey: MessageKey;
+	readonly sentenceKey: MessageKey;
+	readonly leadKey: MessageKey;
+	readonly nominalStart: (first: string | null, through: string | null) => string | null;
 }
 
-function monthsBackFrom(through: string, back: number): string {
-	const [year, month] = through.split('-').map(Number);
-	const index = year * 12 + (month - 1) - back;
-	return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+const RANGE_PRESET_ALIASES: Readonly<Record<string, PresetKey>> = {
+	'1m': '1m',
+	'6m': '6m',
+	'1y': '1y',
+	'12m': '1y',
+	'Last 12 months': '1y',
+	ytd: 'ytd',
+	'Year to date': 'ytd',
+	all: 'all',
+	All: 'all'
+};
+
+const RANGE_PRESETS: Readonly<Record<PresetKey, RangePreset>> = {
+	'1m': {
+		pillKey: 'range.1m',
+		sentenceKey: 'cashflow.inLastMonth',
+		leadKey: 'range.pastMonth',
+		nominalStart: (_first, through) => (through ? monthStartBack(through, 0) : null)
+	},
+	'6m': {
+		pillKey: 'range.6m',
+		sentenceKey: 'cashflow.inLast6m',
+		leadKey: 'range.past6Months',
+		nominalStart: (_first, through) => (through ? monthStartBack(through, 5) : null)
+	},
+	'1y': {
+		pillKey: 'range.1y',
+		sentenceKey: 'cashflow.inLast12m',
+		leadKey: 'range.pastYear',
+		nominalStart: (_first, through) => (through ? monthStartBack(through, 11) : null)
+	},
+	ytd: {
+		pillKey: 'range.ytd',
+		sentenceKey: 'cashflow.inThisYear',
+		leadKey: 'range.yearToDate',
+		nominalStart: (first, through) => {
+			const year = (through ?? first)?.slice(0, 4);
+			return year ? `${year}-01-01` : null;
+		}
+	},
+	all: {
+		pillKey: 'range.all',
+		sentenceKey: 'cashflow.inAll',
+		leadKey: 'range.all',
+		nominalStart: () => null
+	}
+};
+
+function matchRangePreset(id: string | null | undefined): RangePreset | null {
+	if (!id) return null;
+	const key = Object.hasOwn(RANGE_PRESET_ALIASES, id) ? RANGE_PRESET_ALIASES[id] : undefined;
+	return key ? RANGE_PRESETS[key] : null;
+}
+
+/** Clamp an optional `last` ISO date against the report's `through` watermark. */
+export function effectiveRangeLast(
+	last: string | null | undefined,
+	through: string | null | undefined
+): string | null {
+	if (last && through) return last > through ? through : last;
+	return last ?? through ?? null;
+}
+
+/** Label for an API-offered range pill (`{ key, label }`). */
+export function rangePillLabel(range: { key?: string; label: string }): string {
+	const preset = matchRangePreset(range.key ?? range.label);
+	return preset ? t(preset.pillKey) : range.label;
 }
 
 /** The range as the lead says it: `this year so far`, `over the last 12 months`, `in 2025`; falls
@@ -67,17 +127,9 @@ export function rangeName(
 	through: string | null = null
 ): string {
 	const clamped = (nominal: string | null) => Boolean(first && nominal && first > nominal);
-	if (label === '1m') {
-		if (!clamped(through ? monthsBackFrom(through, 0) : null)) return t('cashflow.inLastMonth');
-	} else if (label === '6m') {
-		if (!clamped(through ? monthsBackFrom(through, 5) : null)) return t('cashflow.inLast6m');
-	} else if (label === '1y' || label === '12m' || label === 'Last 12 months') {
-		if (!clamped(through ? trailingFrom(through) : null)) return t('cashflow.inLast12m');
-	} else if (label === 'ytd' || label === 'Year to date') {
-		const year = (through ?? first)?.slice(0, 4);
-		if (!clamped(year ? `${year}-01-01` : null)) return t('cashflow.inThisYear');
-	} else if (label === 'all' || label === 'All') {
-		return t('cashflow.inAll');
+	const preset = matchRangePreset(label);
+	if (preset) {
+		if (!clamped(preset.nominalStart(first, through))) return t(preset.sentenceKey);
 	} else if (label) {
 		if (!clamped(/^\d{4}$/.test(label) ? `${label}-01-01` : null)) {
 			return t('cashflow.inYear', { label });
@@ -95,30 +147,6 @@ function formatDateSpan(first: string, last: string): string {
 	return t('cashflow.dateSpan', { from, to: day(last) });
 }
 
-function presetForLead(
-	label: string | null,
-	first: string | null,
-	through: string | null
-): { nominal: string | null; period: string } | null {
-	if (label === '1m') {
-		return { nominal: through ? monthsBackFrom(through, 0) : null, period: t('range.pastMonth') };
-	}
-	if (label === '6m') {
-		return { nominal: through ? monthsBackFrom(through, 5) : null, period: t('range.past6Months') };
-	}
-	if (label === '1y' || label === '12m' || label === 'Last 12 months') {
-		return { nominal: through ? trailingFrom(through) : null, period: t('range.pastYear') };
-	}
-	if (label === 'ytd' || label === 'Year to date') {
-		const year = (through ?? first)?.slice(0, 4);
-		return { nominal: year ? `${year}-01-01` : null, period: t('range.yearToDate') };
-	}
-	if (label === 'all' || label === 'All') {
-		return { nominal: null, period: t('range.all') };
-	}
-	return null;
-}
-
 /** Right-aligned period and concrete date span for the Cash Flow Lead card header.
  * Makes overlapping spans (such as `YTD` and `1Y` in December) self-evident while avoiding
  * redundant date repetition on full calendar years or clamped/custom spans. */
@@ -128,7 +156,7 @@ export function leadRangeLabel(
 	last: string | null,
 	through: string | null = null
 ): string {
-	const effectiveLast = last && through ? (last > through ? through : last) : (last ?? through);
+	const effectiveLast = effectiveRangeLast(last, through);
 	const span =
 		first && effectiveLast && first <= effectiveLast ? formatDateSpan(first, effectiveLast) : null;
 
@@ -137,16 +165,16 @@ export function leadRangeLabel(
 		return span ?? label;
 	}
 
-	const preset = presetForLead(label, first, through);
+	const preset = matchRangePreset(label);
 	if (preset) {
-		const clamped = Boolean(first && preset.nominal && first > preset.nominal);
+		const period = t(preset.leadKey);
+		const nominal = preset.nominalStart(first, through);
+		const clamped = Boolean(first && nominal && first > nominal);
 		if (!clamped) {
-			return span
-				? t('cashflow.rangeWithDates', { period: preset.period, dates: span })
-				: preset.period;
+			return span ? t('cashflow.rangeWithDates', { period, dates: span }) : period;
 		}
 		if (span) return span;
-		return first ? t('range.sinceDay', { date: day(first) }) : preset.period;
+		return first ? t('range.sinceDay', { date: day(first) }) : period;
 	}
 
 	if (span) return span;

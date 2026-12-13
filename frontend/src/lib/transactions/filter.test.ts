@@ -27,7 +27,6 @@ import {
 	directionName,
 	directionOptions,
 	filtered,
-	focusIfFinePointer,
 	hydratePeriodBounds,
 	isFlagEnabled,
 	kindName,
@@ -715,37 +714,6 @@ describe('the filter of the transactions page', () => {
 		expect(searchAccountFilter(entries, 'zzzz')).toEqual([]);
 	});
 
-	it('focusIfFinePointer focuses on fine pointers and skips on coarse pointers or null', () => {
-		const focus = vi.fn();
-		const el = { focus } as unknown as HTMLElement;
-		const originalWindow = globalThis.window;
-
-		try {
-			focusIfFinePointer(null);
-			expect(focus).not.toHaveBeenCalled();
-
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: { matchMedia: () => ({ matches: true }) }
-			});
-			focusIfFinePointer(el);
-			expect(focus).not.toHaveBeenCalled();
-
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: { matchMedia: () => ({ matches: false }) }
-			});
-			focusIfFinePointer(el);
-			expect(focus).toHaveBeenCalledTimes(1);
-			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-		} finally {
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: originalWindow
-			});
-		}
-	});
-
 	it('renders AccountFilterPicker collapsible tree, active sub-account expansion, and a11y invariants in EN and IT', () => {
 		const groups: AccountGroup[] = [
 			{ name: 'IBKR', parts: ['IBKR CHF', 'IBKR EUR', 'IBKR USD'] },
@@ -792,14 +760,20 @@ describe('the filter of the transactions page', () => {
 			new URL('./AccountFilterPicker.svelte', import.meta.url),
 			'utf8'
 		);
+		const inputSource = readFileSync(
+			new URL('./CommandSearchInput.svelte', import.meta.url),
+			'utf8'
+		);
 		const pickerMarkup = pickerSource.slice(pickerSource.indexOf('</script>'));
+		expect(pickerSource).toContain('<CommandSearchInput');
+		expect(pickerSource).toContain('scheduleCommandHighlightRestore');
 		expect(pickerSource).toContain('shouldFilter={false}');
 		expect(pickerSource).toContain('loop');
 		expect(pickerSource).toContain('--bits-popover-content-available-height');
 		expect(pickerSource).toContain('overscroll-contain');
 		expect(pickerSource).toContain('min-h-11');
-		expect(pickerSource).toContain('size-11');
-		expect(pickerSource).toContain('sm:size-7');
+		expect(inputSource).toContain('size-11');
+		expect(inputSource).toContain('sm:size-7');
 		expect(pickerSource).toContain('focus-visible:ring-2');
 		expect(pickerSource).toContain('focus-visible:ring-focus');
 		expect(pickerSource).toContain('motion-reduce:transition-none');

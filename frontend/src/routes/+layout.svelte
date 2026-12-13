@@ -10,8 +10,6 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import { navigating, page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { applyAssetPalette } from '#lib/design/palettes.js';
-	import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 	import BrandMark from '#lib/ui/BrandMark.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -53,12 +51,6 @@
 			document.removeEventListener('visibilitychange', onVisibility);
 			priceSync.dispose();
 		};
-	});
-
-	$effect(() => {
-		setLanguage(data.session.language);
-		setCurrencyDisplay(data.session.ui.currency_display);
-		applyAssetPalette(data.session.ui.asset_palette, data.session.ui.asset_colors);
 	});
 
 	async function chooseLanguage(chosen: string) {

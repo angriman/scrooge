@@ -16,6 +16,7 @@ with optional inline category creation via `/api/settings/categories/add`.
 	import Button from '#lib/ui/Button.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import {
 		buildPickerTree,
 		createCategory,
@@ -122,18 +123,6 @@ with optional inline category creation via `/api/settings/categories/add`.
 	const isSearching = $derived(trimmedQuery.length > 0);
 	const searchHits = $derived(isSearching ? searchPickerTree(tree, trimmedQuery) : []);
 	const exactSearchMatch = $derived(hasExactMatch(searchHits, trimmedQuery));
-
-	function focusIfFinePointer(el: HTMLElement | null) {
-		if (!el) return;
-		if (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		) {
-			return;
-		}
-		el.focus({ preventScroll: true });
-	}
 
 	function selectLeaf(name: string, groupId: string) {
 		if (disabled) return;
@@ -252,6 +241,36 @@ with optional inline category creation via `/api/settings/categories/add`.
 		}
 	}
 </script>
+
+{#snippet groupButton(group: PickerGroup)}
+	{@const isActive = activeGroup?.id === group.id}
+	{@const hasSelected = selectedGroupId === group.id}
+	<button
+		type="button"
+		{disabled}
+		aria-current={isActive ? 'true' : undefined}
+		onclick={() => selectGroup(group)}
+		class={cn(
+			'flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-small transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-8',
+			isActive
+				? 'sm:bg-brand-soft sm:font-medium sm:text-brand'
+				: 'text-ink hover:bg-sunken dark:hover:bg-raised'
+		)}
+	>
+		<span class="flex min-w-0 flex-1 items-center gap-2">
+			{#if hasSelected}
+				<span class="size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true"></span>
+			{/if}
+			<span class="min-w-0 truncate">{group.label}</span>
+		</span>
+		<span class="flex shrink-0 items-center gap-1">
+			<span class={cn('text-micro tabular-nums', isActive ? 'sm:text-brand/80' : 'text-ink-muted')}>
+				{group.names.length}
+			</span>
+			<ChevronRight class="size-3.5 text-ink-muted sm:hidden" aria-hidden="true" />
+		</span>
+	</button>
+{/snippet}
 
 <div class={cn('space-y-2', className)}>
 	<div class="relative">
@@ -462,39 +481,7 @@ with optional inline category creation via `/api/settings/categories/add`.
 						</p>
 						<div class="space-y-0.5">
 							{#each tree.expenseGroups as group (group.id)}
-								{@const isActive = activeGroup?.id === group.id}
-								{@const hasSelected = selectedGroupId === group.id}
-								<button
-									type="button"
-									{disabled}
-									aria-current={isActive ? 'true' : undefined}
-									onclick={() => selectGroup(group)}
-									class={cn(
-										'flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-small transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-8',
-										isActive
-											? 'sm:bg-brand-soft sm:font-medium sm:text-brand'
-											: 'text-ink hover:bg-sunken dark:hover:bg-raised'
-									)}
-								>
-									<span class="flex min-w-0 flex-1 items-center gap-2">
-										{#if hasSelected}
-											<span class="size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true"
-											></span>
-										{/if}
-										<span class="min-w-0 truncate">{group.label}</span>
-									</span>
-									<span class="flex shrink-0 items-center gap-1">
-										<span
-											class={cn(
-												'text-micro tabular-nums',
-												isActive ? 'sm:text-brand/80' : 'text-ink-muted'
-											)}
-										>
-											{group.names.length}
-										</span>
-										<ChevronRight class="size-3.5 text-ink-muted sm:hidden" aria-hidden="true" />
-									</span>
-								</button>
+								{@render groupButton(group)}
 							{/each}
 
 							{#if editable}
@@ -515,39 +502,7 @@ with optional inline category creation via `/api/settings/categories/add`.
 						<div class="my-1.5 border-t border-line"></div>
 						<div class="space-y-0.5">
 							{#each [tree.incomeGroup, tree.transferGroup].filter( (g): g is PickerGroup => Boolean(g) ) as group (group.id)}
-								{@const isActive = activeGroup?.id === group.id}
-								{@const hasSelected = selectedGroupId === group.id}
-								<button
-									type="button"
-									{disabled}
-									aria-current={isActive ? 'true' : undefined}
-									onclick={() => selectGroup(group)}
-									class={cn(
-										'flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-small transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-8',
-										isActive
-											? 'sm:bg-brand-soft sm:font-medium sm:text-brand'
-											: 'text-ink hover:bg-sunken dark:hover:bg-raised'
-									)}
-								>
-									<span class="flex min-w-0 flex-1 items-center gap-2">
-										{#if hasSelected}
-											<span class="size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true"
-											></span>
-										{/if}
-										<span class="min-w-0 truncate">{group.label}</span>
-									</span>
-									<span class="flex shrink-0 items-center gap-1">
-										<span
-											class={cn(
-												'text-micro tabular-nums',
-												isActive ? 'sm:text-brand/80' : 'text-ink-muted'
-											)}
-										>
-											{group.names.length}
-										</span>
-										<ChevronRight class="size-3.5 text-ink-muted sm:hidden" aria-hidden="true" />
-									</span>
-								</button>
+								{@render groupButton(group)}
 							{/each}
 						</div>
 					{/if}

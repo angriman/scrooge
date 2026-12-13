@@ -66,6 +66,28 @@
 	const frozenDisplayName = (entry: FrozenAccountEntry) =>
 		entry.owner ? `${entry.owner} · ${entry.account}` : entry.account;
 
+	const confirmSpec = $derived.by(() => {
+		if (modal?.kind === 'confirm-unfreeze') {
+			const name = frozenDisplayName(modal.entry);
+			return {
+				title: t('settings.frozenConfirmRemoveTitle', { name }),
+				message: t('settings.frozenConfirmRemove', { name }),
+				confirmLabel: t('settings.frozenUnfreezeButton')
+			};
+		}
+		if (modal?.kind === 'confirm-remove-label') {
+			return {
+				title: t('settings.labelsConfirmRemoveTitle'),
+				message: t('settings.labelsConfirmRemove', {
+					id: modal.entry.account_id,
+					label: modal.entry.label
+				}),
+				confirmLabel: t('accounts.remove')
+			};
+		}
+		return null;
+	});
+
 	function openFreeze() {
 		triggerRef = freezeButtonRef;
 		frozenAccount = '';
@@ -136,13 +158,6 @@
 		}
 	}
 
-	async function confirmUnfreeze() {
-		if (modal?.kind !== 'confirm-unfreeze' || busy) return;
-		const next = removeFrozenEntry(settings.frozen, modal.entry);
-		const ok = await saveFrozen(next);
-		if (ok) modal = null;
-	}
-
 	function toggleQuickAccount(owner: string, name: string) {
 		const next = toggleBookedFrozen(settings.frozen, owner, name);
 		void saveFrozen(next);
@@ -180,10 +195,16 @@
 		await saveLabels(next);
 	}
 
-	async function confirmRemoveLabel() {
-		if (modal?.kind !== 'confirm-remove-label' || busy) return;
-		const next = removeAccountLabel(settings.labels, modal.entry.account_id);
-		await saveLabels(next);
+	async function runConfirm() {
+		if (!modal || busy) return;
+		if (modal.kind === 'confirm-unfreeze') {
+			const next = removeFrozenEntry(settings.frozen, modal.entry);
+			const ok = await saveFrozen(next);
+			if (ok) modal = null;
+		} else if (modal.kind === 'confirm-remove-label') {
+			const next = removeAccountLabel(settings.labels, modal.entry.account_id);
+			await saveLabels(next);
+		}
 	}
 </script>
 
@@ -477,36 +498,14 @@
 </Dialog>
 
 <ConfirmDialog
-	open={modal?.kind === 'confirm-unfreeze'}
-	title={modal?.kind === 'confirm-unfreeze'
-		? t('settings.frozenConfirmRemoveTitle', { name: frozenDisplayName(modal.entry) })
-		: ''}
-	message={modal?.kind === 'confirm-unfreeze'
-		? t('settings.frozenConfirmRemove', { name: frozenDisplayName(modal.entry) })
-		: ''}
-	confirmLabel={t('settings.frozenUnfreezeButton')}
+	open={confirmSpec !== null}
+	title={confirmSpec?.title ?? ''}
+	message={confirmSpec?.message ?? ''}
+	confirmLabel={confirmSpec?.confirmLabel ?? t('accounts.remove')}
 	tone="danger"
 	{busy}
 	error={problem}
 	{returnFocus}
-	onconfirm={confirmUnfreeze}
-	oncancel={closeModal}
-/>
-
-<ConfirmDialog
-	open={modal?.kind === 'confirm-remove-label'}
-	title={t('settings.labelsConfirmRemoveTitle')}
-	message={modal?.kind === 'confirm-remove-label'
-		? t('settings.labelsConfirmRemove', {
-				id: modal.entry.account_id,
-				label: modal.entry.label
-			})
-		: ''}
-	confirmLabel={t('accounts.remove')}
-	tone="danger"
-	{busy}
-	error={problem}
-	{returnFocus}
-	onconfirm={confirmRemoveLabel}
+	onconfirm={runConfirm}
 	oncancel={closeModal}
 />

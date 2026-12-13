@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import {
-	daysBack,
-	moved,
-	movedBetween,
-	rangeLabel,
-	rangeOptions,
-	rangePhrase,
-	rangeWindow,
-	rangeYears
-} from './range.js';
+import { daysBack, moved, movedBetween, rangeLabel, rangePhrase, rangeWindow } from './range.js';
 
 describe('ranges', () => {
 	it('start a month, 6 months, a year or the year to date before the last day', () => {
@@ -62,33 +53,9 @@ describe('ranges', () => {
 		}
 	});
 
-	it('orders range options chronologically without calendar year pills', () => {
-		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y'
-		]);
-		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y',
-			'all'
-		]);
-		expect(rangeYears('2026-01-01', '2026-09-30')).toEqual([]);
-		expect(rangeYears('2022-03-01', '2026-09-30')).toEqual(['2025', '2024', '2023', '2022']);
-	});
-	it('localizes range labels and pills in Italian', () => {
+	it('localizes range labels in Italian', () => {
 		setLanguage('it');
 		try {
-			expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.label)).toEqual([
-				'1M',
-				'6M',
-				'YTD',
-				'1A',
-				'Tutto'
-			]);
 			expect(rangeLabel('6m', null)).toBe('Ultimi 6 mesi');
 			expect(rangeLabel('1y', null)).toBe('Ultimo anno');
 			expect(rangeLabel('2025', '2024-01-01')).toBe('2025');

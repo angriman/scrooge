@@ -11,10 +11,10 @@ navigation (Arrows, PageUp/PageDown, Shift+PageUp/PageDown), and semantic Night/
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { RangeCalendar, type DateRange } from 'bits-ui';
 	import { tick, untrack } from 'svelte';
+	import { fullMonth } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
 	import { cn } from './cn.js';
 	import {
-		calendarMonthName,
 		calendarYears,
 		formatIsoDay,
 		fromCalendarRange,
@@ -164,7 +164,7 @@ navigation (Arrows, PageUp/PageDown, Shift+PageUp/PageDown), and semantic Night/
 				<div class="relative min-w-0 flex-1">
 					<RangeCalendar.MonthSelect
 						aria-label={t('calendar.selectMonth')}
-						monthFormat={(month) => calendarMonthName(month, language)}
+						monthFormat={(month) => fullMonth(month, language)}
 						class={cn(selectControl, 'w-full')}
 					/>
 					<ChevronDown

@@ -322,13 +322,8 @@ function flowModel(report: CashFlowReport, colors: ReadonlyMap<string, string>):
 	return { ins, outs, flow, income, spent };
 }
 
-/** Build the Sankey graph for a cash flow report without mutating the input report. Both sides
- * of the hub carry the same total. */
-export function buildFlowGraph(
-	report: CashFlowReport,
-	colors: ReadonlyMap<string, string>
-): FlowGraph {
-	const { ins, outs } = flowModel(report, colors);
+function graphFromModel(model: FlowModel): FlowGraph {
+	const { ins, outs } = model;
 	const nodes: FlowNode[] = [
 		...ins.map(({ id, label, fill }) => ({ id, label, fill })),
 		{ id: FLOW_IN, label: t('cashflow.flowIn'), fill: 'var(--ink-muted)' },
@@ -341,11 +336,12 @@ export function buildFlowGraph(
 	return { nodes, links };
 }
 
-/** Exact per-node amounts and percentage shares for interactive hover/pin readouts, from the
- * same bands as the graph. */
-export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, FlowNodeDetail> {
+function detailsFromModel(
+	model: FlowModel,
+	report: CashFlowReport
+): ReadonlyMap<string, FlowNodeDetail> {
 	const details = new Map<string, FlowNodeDetail>();
-	const { ins, outs, flow, income, spent } = flowModel(report, new Map());
+	const { ins, outs, flow, income, spent } = model;
 	const share = (amount: Amount, whole: Amount) =>
 		isPositive(whole) ? percentOf(amount, whole, 1) : null;
 	// For Saved and expense shares of money in, follow Lead.svelte's `totals.income` when positive.
@@ -382,6 +378,30 @@ export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, Fl
 	});
 	for (const p of outs) details.set(p.id, detail(p));
 	return details;
+}
+
+/** Build both the Sankey graph and exact per-node hover details from a single `flowModel` pass. */
+export function buildFlowView(
+	report: CashFlowReport,
+	colors: ReadonlyMap<string, string>
+): { graph: FlowGraph; details: ReadonlyMap<string, FlowNodeDetail> } {
+	const model = flowModel(report, colors);
+	return { graph: graphFromModel(model), details: detailsFromModel(model, report) };
+}
+
+/** Build the Sankey graph for a cash flow report without mutating the input report. Both sides
+ * of the hub carry the same total. */
+export function buildFlowGraph(
+	report: CashFlowReport,
+	colors: ReadonlyMap<string, string>
+): FlowGraph {
+	return graphFromModel(flowModel(report, colors));
+}
+
+/** Exact per-node amounts and percentage shares for interactive hover/pin readouts, from the
+ * same bands as the graph. */
+export function buildFlowDetails(report: CashFlowReport): ReadonlyMap<string, FlowNodeDetail> {
+	return detailsFromModel(flowModel(report, new Map()), report);
 }
 
 /** The categories a merged band stands for, as its hover says them: `Includes A, B and C`, or

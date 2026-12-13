@@ -6,8 +6,6 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
-	import Search from '@lucide/svelte/icons/search';
-	import X from '@lucide/svelte/icons/x';
 	import { Command } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import { month } from '#lib/format/date.js';
@@ -15,9 +13,8 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { KnownMerchants } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
-	import { cn } from '#lib/ui/cn.js';
-	import { focusIfFinePointer } from './filter.js';
-	import { narrow, offered, typedName } from './merchants.js';
+	import CommandSearchInput from './CommandSearchInput.svelte';
+	import { matchesCaseInsensitive, narrow, offered, typedName } from './merchants.js';
 
 	interface Props {
 		/** The merchant the transactions are cut to; empty when none. */
@@ -30,7 +27,6 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	let { current, load, onpick }: Props = $props();
 
 	let typed = $state('');
-	let searchInputRef = $state<HTMLInputElement | null>(null);
 	let known = $state<KnownMerchants | null>(null);
 	let unloaded = $state(false);
 	// Loaded as the chip opens, once: what the address changes to while it is open is not.
@@ -58,11 +54,6 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 		highlighted = shown[0]?.name ?? (own === null ? '' : OWN);
 	});
 
-	function clearSearch() {
-		typed = '';
-		focusIfFinePointer(searchInputRef);
-	}
-
 	const item =
 		'flex min-h-11 w-full cursor-default items-center gap-3 rounded-control px-2 py-2.5 text-left text-small text-ink transition-colors motion-reduce:transition-none data-selected:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:items-baseline sm:py-1.5';
 </script>
@@ -74,37 +65,11 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	label={t('transactions.merchantsListAria')}
 	class="flex min-h-0 flex-1 flex-col"
 >
-	<div class="relative shrink-0">
-		<Search
-			class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-ink-muted"
-			aria-hidden="true"
-		/>
-		<Command.Input
-			bind:ref={searchInputRef}
-			bind:value={typed}
-			placeholder={t('transactions.merchantsSearchPlaceholder')}
-			aria-label={t('transactions.merchantsSearchSr')}
-			autocomplete="off"
-			spellcheck="false"
-			class={cn(
-				'h-11 w-full rounded-control border border-line bg-sunken pl-8 text-small text-ink transition-colors motion-reduce:transition-none placeholder:text-ink-muted hover:border-line-strong focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8',
-				typed ? 'pr-11 sm:pr-8' : 'pr-2'
-			)}
-		/>
-		{#if typed}
-			<button
-				type="button"
-				onclick={clearSearch}
-				onkeydown={(event) => {
-					if (event.key === 'Enter') event.stopPropagation();
-				}}
-				aria-label={t('transactions.pickerClearSearch')}
-				class="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-muted transition-colors motion-reduce:transition-none hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:right-0.5 sm:size-7"
-			>
-				<X class="size-3.5" aria-hidden="true" />
-			</button>
-		{/if}
-	</div>
+	<CommandSearchInput
+		bind:value={typed}
+		placeholder={t('transactions.merchantsSearchPlaceholder')}
+		ariaLabel={t('transactions.merchantsSearchSr')}
+	/>
 	{#if known?.since}
 		<p class="mt-2 flex shrink-0 justify-between px-2 text-caption text-ink-muted">
 			<span>{t('transactions.merchantsSpentSince', { month: month(known.since) })}</span>
@@ -126,7 +91,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 							>{t('transactions.merchantLastMonth', { month: month(merchant.last) })}</span
 						>
 					{/if}
-					{#if merchant.name.toLowerCase() === current.toLowerCase()}
+					{#if matchesCaseInsensitive(merchant.name, current)}
 						<Check class="size-3.5 shrink-0 self-center text-brand" aria-hidden="true" />
 						<span class="sr-only">{t('transactions.chosenSr')}</span>
 					{/if}

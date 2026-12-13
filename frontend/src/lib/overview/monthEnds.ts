@@ -10,7 +10,7 @@ import { isYearRange } from '#lib/period.js';
 import type { Day, MonthEndFigure, NetWorthMonths } from '#lib/types.js';
 import { daysBack, type Range } from './range.js';
 
-export interface Column {
+interface Column {
 	key: keyof MonthEndFigure;
 	label: string;
 }
@@ -31,7 +31,7 @@ export const SPLIT = [
 
 /** What accounts held when they were first counted in a month, left out of its change: after
  * the change of the header's currency alone, and only when some month has any. */
-export const ARRIVED = { key: 'arrived', label: 'Came into view' } as const satisfies Column;
+const ARRIVED = { key: 'arrived', label: 'Came into view' } as const satisfies Column;
 
 /** What a change leaves out, said under the table and on its change columns: a user taking
  * one month's total from the next's would otherwise think the table wrong. */
@@ -67,12 +67,12 @@ export function noteOf(key: Column['key']): string | undefined {
 /** Which way a figure went: its colour, `gain` or `loss`; `flat` and `none` stay plain. */
 export type Way = 'gain' | 'loss' | 'flat' | 'none';
 
-export interface Cell {
+interface Cell {
 	text: string;
 	way: Way;
 }
 
-export interface Row {
+interface Row {
 	/** `2026-10`, to key the row. */
 	month: string;
 	/** `October 2026`, and `Oct 2026` for a phone. */

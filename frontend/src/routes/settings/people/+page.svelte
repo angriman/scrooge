@@ -7,20 +7,19 @@
 	import { day } from '#lib/format/date.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import PatternTest from '#lib/settings/PatternTest.svelte';
-	import PersonPatternsEditor from '#lib/settings/PersonPatternsEditor.svelte';
+	import PersonFormDialogs from '#lib/settings/PersonFormDialogs.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
-		cleanPatterns,
 		configuredNames,
 		removeBlockReason,
+		type PersonFormModal,
 		type RemoveBlockReason
 	} from '#lib/settings/people.js';
 	import type { ListedPerson } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
-	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { controlClass } from '#lib/ui/field.js';
@@ -38,10 +37,7 @@
 	let defaultSelectRef = $state<HTMLSelectElement | null>(null);
 
 	type PeopleModal =
-		| { kind: 'add' }
-		| { kind: 'edit-patterns'; person: ListedPerson }
-		| { kind: 'test' }
-		| { kind: 'confirm-remove'; person: ListedPerson };
+		PersonFormModal | { kind: 'test' } | { kind: 'confirm-remove'; person: ListedPerson };
 
 	let modal = $state<PeopleModal | null>(null);
 	let triggerRef = $state<HTMLElement | null>(null);
@@ -49,12 +45,12 @@
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 
-	let newName = $state('');
-	let newPatterns = $state<string[]>(['']);
-	let editPatterns = $state<string[]>(['']);
 	let testMatch = $state('');
 	let testSample = $state('');
 
+	const formModal = $derived<PersonFormModal | null>(
+		modal?.kind === 'add' || modal?.kind === 'edit-patterns' ? modal : null
+	);
 	const returnFocus = () => triggerRef;
 
 	function blockReasonText(reason: RemoveBlockReason): string {
@@ -93,15 +89,12 @@
 
 	function openAdd() {
 		triggerRef = addButtonRef;
-		newName = '';
-		newPatterns = [''];
 		problem = null;
 		modal = { kind: 'add' };
 	}
 
 	function openEditPatterns(person: ListedPerson, trigger: HTMLElement | null) {
 		triggerRef = trigger;
-		editPatterns = person.patterns.length ? [...person.patterns] : [''];
 		problem = null;
 		modal = { kind: 'edit-patterns', person };
 	}
@@ -124,50 +117,6 @@
 		if (busy) return;
 		modal = null;
 		problem = null;
-	}
-
-	async function submitAdd(event: SubmitEvent) {
-		event.preventDefault();
-		if (!listed.editable || busy || !newName.trim()) return;
-		busy = true;
-		problem = null;
-		try {
-			const done = await send(
-				'/api/settings/people/add',
-				{ name: newName.trim(), patterns: cleanPatterns(newPatterns) },
-				token
-			);
-			if (!done.ok) {
-				problem = errorMessage(done);
-				return;
-			}
-			modal = null;
-			await invalidateAll();
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function submitEditPatterns(event: SubmitEvent) {
-		event.preventDefault();
-		if (modal?.kind !== 'edit-patterns' || busy) return;
-		busy = true;
-		problem = null;
-		try {
-			const done = await send(
-				'/api/settings/people/update',
-				{ name: modal.person.name, patterns: cleanPatterns(editPatterns) },
-				token
-			);
-			if (!done.ok) {
-				problem = errorMessage(done);
-				return;
-			}
-			modal = null;
-			await invalidateAll();
-		} finally {
-			busy = false;
-		}
 	}
 
 	async function confirmRemove() {
@@ -394,74 +343,14 @@
 	</Panel>
 </div>
 
-<Dialog
-	open={modal?.kind === 'add'}
-	title={t('settings.peopleAddDialogTitle')}
-	dismissible={!busy}
-	onclose={closeModal}
+<PersonFormDialogs
+	modal={formModal}
+	editable={listed.editable}
+	{token}
 	{returnFocus}
-	class="sm:max-w-lg"
->
-	{#if modal?.kind === 'add'}
-		<form onsubmit={submitAdd} class="flex flex-col gap-4">
-			<Field label={t('settings.peopleNameLabel')}>
-				<input
-					bind:value={newName}
-					required
-					maxlength="60"
-					disabled={busy}
-					placeholder={t('settings.peopleNamePlaceholder')}
-					class={controlClass({ className: 'w-full' })}
-				/>
-			</Field>
-
-			<PersonPatternsEditor bind:patterns={newPatterns} {token} disabled={busy} />
-
-			{#if problem}
-				<p class="text-small text-loss" role="alert">{problem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !newName.trim()}>
-					{busy ? t('settings.peopleAdding') : t('settings.peopleAddButton')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
-
-<Dialog
-	open={modal?.kind === 'edit-patterns'}
-	title={modal?.kind === 'edit-patterns'
-		? t('settings.peopleEditPatternsTitle', { name: modal.person.name })
-		: ''}
-	dismissible={!busy}
 	onclose={closeModal}
-	{returnFocus}
-	class="sm:max-w-lg"
->
-	{#if modal?.kind === 'edit-patterns'}
-		<form onsubmit={submitEditPatterns} class="flex flex-col gap-4">
-			<PersonPatternsEditor bind:patterns={editPatterns} {token} disabled={busy} />
-
-			{#if problem}
-				<p class="text-small text-loss" role="alert">{problem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={busy}>
-					{busy ? t('settings.saving') : t('settings.save')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
+	onsaved={() => invalidateAll()}
+/>
 
 <Dialog
 	open={modal?.kind === 'test'}

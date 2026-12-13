@@ -16,6 +16,7 @@ theme.
 	import Download from '@lucide/svelte/icons/download';
 	import { Chart, Svg } from 'layerchart';
 	import { Sankey } from 'layerchart/graph';
+	import { downloadBlob } from '#lib/format/csv.js';
 	import { currencySymbol, money, percent, short } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { DetailSide } from '#lib/transactions/detail.js';
@@ -23,8 +24,7 @@ theme.
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import {
-		buildFlowDetails,
-		buildFlowGraph,
+		buildFlowView,
 		fitFlowNodeLabel,
 		FLOW_IN,
 		flowIncludesLine,
@@ -39,7 +39,7 @@ theme.
 		type FlowNodeTarget,
 		type FlowScrollState
 	} from './flow.js';
-	import { downloadBlob, flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
+	import { flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
 
 	interface Props {
 		report: CashFlowReport;
@@ -74,8 +74,9 @@ theme.
 
 	let { report, colors, rangeSlug, selected = null, onselect, class: className }: Props = $props();
 
-	const graph = $derived(buildFlowGraph(report, colors));
-	const details = $derived(buildFlowDetails(report));
+	const flowView = $derived(buildFlowView(report, colors));
+	const graph = $derived(flowView.graph);
+	const details = $derived(flowView.details);
 	const fill = (id: string) =>
 		graph.nodes.find((node) => node.id === id)?.fill ?? 'var(--data-other)';
 
@@ -181,15 +182,20 @@ theme.
 	}
 
 	function shareLines(detail: FlowNodeDetail): string[] {
+		const ofIncome =
+			detail.pctOfIncome !== null
+				? [t('cashflow.flowOfMoneyIn', { pct: percent(detail.pctOfIncome) })]
+				: [];
+		const ofFlow =
+			detail.pctOfFlow !== null
+				? [t('cashflow.flowOfTotalFlow', { pct: percent(detail.pctOfFlow) })]
+				: [];
 		if (detail.role === 'expense') {
-			const lines: string[] = [];
-			if (detail.pctOfSpent !== null) {
-				lines.push(t('cashflow.flowOfSpending', { pct: percent(detail.pctOfSpent) }));
-			}
-			if (detail.pctOfIncome !== null) {
-				lines.push(t('cashflow.flowOfMoneyIn', { pct: percent(detail.pctOfIncome) }));
-			}
-			return lines;
+			const ofSpent =
+				detail.pctOfSpent !== null
+					? [t('cashflow.flowOfSpending', { pct: percent(detail.pctOfSpent) })]
+					: [];
+			return [...ofSpent, ...ofIncome];
 		}
 		if (
 			detail.role === 'drawn' ||
@@ -197,26 +203,12 @@ theme.
 			detail.role === 'refunds' ||
 			detail.role === 'loss'
 		) {
-			return detail.pctOfFlow !== null
-				? [t('cashflow.flowOfTotalFlow', { pct: percent(detail.pctOfFlow) })]
-				: [];
+			return ofFlow;
 		}
 		if (detail.role === 'hub') {
-			if (detail.pctOfIncome !== null) {
-				return [t('cashflow.flowOfMoneyIn', { pct: percent(detail.pctOfIncome) })];
-			}
-			return detail.pctOfFlow !== null
-				? [t('cashflow.flowOfTotalFlow', { pct: percent(detail.pctOfFlow) })]
-				: [];
+			return ofIncome.length ? ofIncome : ofFlow;
 		}
-		if (detail.role === 'saved') {
-			return detail.pctOfIncome !== null
-				? [t('cashflow.flowOfMoneyIn', { pct: percent(detail.pctOfIncome) })]
-				: [];
-		}
-		return detail.pctOfIncome !== null
-			? [t('cashflow.flowOfMoneyIn', { pct: percent(detail.pctOfIncome) })]
-			: [];
+		return ofIncome;
 	}
 
 	function nodeAnnouncement(detail: FlowNodeDetail): string {
@@ -252,9 +244,7 @@ theme.
 		onselect(target.category, target.side, nodeRefs.get(id) ?? null);
 	}
 
-	function activate(event: MouseEvent, id: string) {
-		event.preventDefault();
-		event.stopPropagation();
+	function activateBand(id: string) {
 		if (targetOf(id) !== null && opensNow(id)) {
 			openTarget(id);
 		} else {
@@ -262,12 +252,10 @@ theme.
 		}
 	}
 
-	function activateBand(id: string) {
-		if (targetOf(id) !== null && opensNow(id)) {
-			openTarget(id);
-		} else {
-			togglePin(id);
-		}
+	function activate(event: MouseEvent, id: string) {
+		event.preventDefault();
+		event.stopPropagation();
+		activateBand(id);
 	}
 
 	const activeLines = $derived(activeDetail ? detailLines(activeDetail) : []);
@@ -314,7 +302,7 @@ theme.
 		exporting = true;
 		try {
 			const blob = await renderSvgToPngBlob(svgRef);
-			downloadBlob(flowPngFilename(rangeSlug), blob);
+			downloadBlob(blob, flowPngFilename(rangeSlug));
 		} finally {
 			exporting = false;
 		}

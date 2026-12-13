@@ -115,15 +115,6 @@ export function incomeGroupName(name: string): string {
 	return name in INCOME_GROUP_KEYS ? t(INCOME_GROUP_KEYS[name]) : name;
 }
 
-/** The colour of each of `names` in the order they come: the first eight get a slot of their
- * own, in order, and the rest share the colour of the rest. For series with no fixed slot,
- * like the categories of spending, largest first. */
-export function inOrder(names: readonly string[]): Map<string, string> {
-	return new Map(
-		names.map((name, index) => [name, color(index < 8 ? ((index + 1) as Slot) : null)])
-	);
-}
-
 /** Canonical colour map for household members, anchored to the app's configured `everyone`
  * order so each person wears the same colour on Overview, Investments, and Cash Flow regardless
  * of who has figures in a given view or period. */

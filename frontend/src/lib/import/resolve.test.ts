@@ -1,34 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Upload } from '#lib/types.js';
 import {
-	isIsoDate,
 	showManualMaturities,
 	syncResolveDraft,
 	validateResolution,
 	type ResolveDraft
 } from './resolve.js';
-
-describe('isIsoDate', () => {
-	it('accepts valid YYYY-MM-DD calendar dates including leap days', () => {
-		expect(isIsoDate('2026-12-24')).toBe(true);
-		expect(isIsoDate(' 2028-02-29 ')).toBe(true);
-		expect(isIsoDate('2026-01-01')).toBe(true);
-	});
-
-	it('rejects malformed strings and impossible calendar dates', () => {
-		for (const bad of [
-			'',
-			'   ',
-			'20261224',
-			'2026-2-5',
-			'2026-02-29',
-			'2026-02-30',
-			'2026-13-01'
-		]) {
-			expect(isIsoDate(bad)).toBe(false);
-		}
-	});
-});
 
 describe('syncResolveDraft', () => {
 	const empty: ResolveDraft = { held: null, tabs: {}, maturities: {} };

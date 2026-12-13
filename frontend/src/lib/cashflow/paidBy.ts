@@ -1,17 +1,7 @@
 // Who paid: how what the household spent is split between the people in it.
 
-import { personColorMap } from '#lib/design/data.js';
 import { approximate } from '#lib/format/number.js';
 import type { Amount } from '#lib/types.js';
-
-/** Canonical colour of each person, matching Overview and Investments regardless of who has
- * spending in the selected period. */
-export function personColors(
-	everyone: readonly string[],
-	names: readonly string[]
-): Map<string, string> {
-	return personColorMap(everyone, names);
-}
 
 /** One person's part of a bar: what they spent, and how long their part is, in percent. */
 export interface Part {

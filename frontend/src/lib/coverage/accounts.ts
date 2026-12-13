@@ -1,7 +1,15 @@
 // Pure helpers for the accounts page: stable account identity for the side-panel URL query
 // parameter, collision-free timeline axis ticks, and balance-over-time SVG plot geometry.
 
-import { addDays, dayOf, daysBetween, monthOf, shortMonthOf, toDate } from '#lib/format/date.js';
+import {
+	addDays,
+	day,
+	dayOf,
+	daysBetween,
+	monthOf,
+	shortMonthOf,
+	toDate
+} from '#lib/format/date.js';
 import { approximate } from '#lib/format/number.js';
 import { getLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
 import type { Amount, Day, StatementsAccount } from '#lib/types.js';
@@ -64,6 +72,44 @@ export function findParentKey(
 		}
 	}
 	return null;
+}
+
+/** Earliest statement span start day across `accounts`, or `null` when none have spans. */
+export function earliestSpanDay(accounts: readonly Pick<StatementsAccount, 'spans'>[]): Day | null {
+	let earliest: Day | null = null;
+	for (const account of accounts) {
+		for (const span of account.spans) {
+			if (earliest === null || span.first < earliest) {
+				earliest = span.first;
+			}
+		}
+	}
+	return earliest;
+}
+
+/** Localized one-line statement coverage status for an account row or side-panel header. */
+export function accountStatusText(
+	account: Pick<StatementsAccount, 'source' | 'behind' | 'committed' | 'staged'>
+): string {
+	if (!account.source) return t('accounts.typedOnly');
+	if (account.behind) {
+		return t('accounts.behindEnd', {
+			date: account.committed ? day(account.committed) : t('accounts.noDay')
+		});
+	}
+	if (account.committed) {
+		const base = t('nav.upTo', { date: day(account.committed) });
+		return account.staged
+			? `${base}${t('accounts.stagedTo', { date: day(account.staged) })}`
+			: base;
+	}
+	return t('accounts.stagedOnly');
+}
+
+/** Where `when` falls along a timeline starting at `start` of `length` days, clamped to 0..100%. */
+export function timelinePercent(when: Day, start: Day, length: number): number {
+	const safeLength = Math.max(1, length);
+	return Math.min(100, Math.max(0, (daysBetween(start, when) / safeLength) * 100));
 }
 
 /** Lead summary sentence when listed accounts exist but every one is closed, or `null` when
@@ -131,7 +177,7 @@ export function timelineTicks(
 ): TimelineTick[] {
 	const spanDays = daysBetween(start, today);
 	const length = Math.max(1, spanDays);
-	const at = (iso: string) => Math.min(100, Math.max(0, (daysBetween(start, iso) / length) * 100));
+	const at = (iso: Day) => timelinePercent(iso, start, length);
 	const long = length > 800;
 
 	const raw: { left: number; text: string; anchor: boolean }[] = [];
@@ -274,19 +320,4 @@ export function balancePlot(
 		` L ${last.x} ${baseY} Z`;
 
 	return { width, height, pad, points, line, area, zeroY, baseY, low, high };
-}
-
-/** Index of the point closest horizontally to `x`, or -1 when `points` is empty. */
-export function nearestBalancePoint(points: readonly BalancePoint[], x: number): number {
-	if (!points.length) return -1;
-	let best = 0;
-	let distance = Math.abs(points[0].x - x);
-	for (let i = 1; i < points.length; i++) {
-		const next = Math.abs(points[i].x - x);
-		if (next < distance) {
-			distance = next;
-			best = i;
-		}
-	}
-	return best;
 }

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
 	createLegendInteraction,
+	formatFilteredTitle,
 	hasHiddenSeries,
+	includesBreakdownTitle,
 	isSeriesIsolated,
 	isolateSeries,
 	pruneHidden,
@@ -209,5 +212,55 @@ describe('createLegendInteraction', () => {
 		const ctx = setup(['a', 'b', 'c'], ['a']);
 		ctx.interaction.reset();
 		expect(ctx.getHidden()).toEqual([]);
+	});
+});
+
+describe('formatFilteredTitle & includesBreakdownTitle', () => {
+	const labels: Record<string, string> = {
+		cash: 'Cash',
+		etfs: 'ETFs',
+		stocks: 'Stocks',
+		bonds: 'Bonds'
+	};
+	const nameOf = (key: string) => labels[key] ?? key;
+
+	it('returns the base title when nothing is hidden', () => {
+		expect(formatFilteredTitle('Net worth', ['cash', 'etfs'], new Set(), nameOf)).toBe('Net worth');
+	});
+
+	it('uses "without ..." when hidden count is less than or equal to visible count', () => {
+		expect(
+			formatFilteredTitle('Net worth', ['cash', 'etfs', 'stocks'], new Set(['bonds']), nameOf)
+		).toBe('Net worth without Bonds');
+		expect(
+			formatFilteredTitle('Net worth', ['cash', 'etfs'], new Set(['stocks', 'bonds']), nameOf)
+		).toBe('Net worth without Stocks and Bonds');
+	});
+
+	it('lists the kept names when fewer series stay visible than are hidden', () => {
+		expect(
+			formatFilteredTitle('Net worth', ['etfs'], new Set(['cash', 'stocks', 'bonds']), nameOf)
+		).toBe('ETFs');
+		expect(
+			formatFilteredTitle('Portfolio', ['cash', 'etfs'], new Set(['stocks', 'bonds', 'gold']))
+		).toBe('cash and etfs');
+	});
+
+	it('localizes the excluded title in Italian', () => {
+		setLanguage('it');
+		try {
+			expect(
+				formatFilteredTitle('Patrimonio netto', ['cash', 'etfs'], new Set(['stocks']), nameOf)
+			).toBe('Patrimonio netto senza Stocks');
+		} finally {
+			setLanguage('en');
+		}
+	});
+
+	it('enables the breakdown suffix only when at least one series is visible and hidden <= visible', () => {
+		expect(includesBreakdownTitle(3, 0)).toBe(true);
+		expect(includesBreakdownTitle(2, 2)).toBe(true);
+		expect(includesBreakdownTitle(1, 2)).toBe(false);
+		expect(includesBreakdownTitle(0, 0)).toBe(false);
 	});
 });

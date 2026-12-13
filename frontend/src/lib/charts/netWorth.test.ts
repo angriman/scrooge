@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import {
+	bringToFront,
 	canHighlightSlices,
 	divergingSeriesPaths,
 	netWorthChartLabel,
@@ -8,7 +9,6 @@ import {
 	placeHoverReadout,
 	pruneSliceKey,
 	resolveActiveSlice,
-	resolveScrubIndex,
 	stackEdgeValue,
 	togglePinnedSlice,
 	type HoverReadoutItem
@@ -320,20 +320,31 @@ describe('divergingSeriesPaths', () => {
 	});
 });
 
-describe('resolveScrubIndex', () => {
-	it('steps with arrows, jumps with Home/End, clears with Escape, and ignores other keys', () => {
-		expect(resolveScrubIndex('ArrowLeft', null, 5)).toBe(4);
-		expect(resolveScrubIndex('ArrowLeft', 4, 5)).toBe(3);
-		expect(resolveScrubIndex('ArrowLeft', 0, 5)).toBe(0);
+describe('bringToFront', () => {
+	const items = [{ key: 'a' }, { key: 'b' }, { key: 'c' }] as const;
 
-		expect(resolveScrubIndex('ArrowRight', null, 5)).toBe(0);
-		expect(resolveScrubIndex('ArrowRight', 0, 5)).toBe(1);
-		expect(resolveScrubIndex('ArrowRight', 4, 5)).toBe(4);
+	it('returns the original array untouched when activeKey is null or absent', () => {
+		expect(bringToFront(items, (item) => item.key, null)).toBe(items);
+		expect(bringToFront(items, (item) => item.key, 'missing')).toBe(items);
+		const empty: readonly { key: string }[] = [];
+		expect(bringToFront(empty, (item) => item.key, 'a')).toBe(empty);
+	});
 
-		expect(resolveScrubIndex('Home', 3, 5)).toBe(0);
-		expect(resolveScrubIndex('End', 1, 5)).toBe(4);
-		expect(resolveScrubIndex('Escape', 2, 5)).toBeNull();
-		expect(resolveScrubIndex('Enter', 2, 5)).toBeUndefined();
-		expect(resolveScrubIndex('ArrowLeft', null, 0)).toBeUndefined();
+	it('moves matching items to the end while preserving relative order of the rest', () => {
+		expect(bringToFront(items, (item) => item.key, 'a').map((item) => item.key)).toEqual([
+			'b',
+			'c',
+			'a'
+		]);
+		expect(bringToFront(items, (item) => item.key, 'b').map((item) => item.key)).toEqual([
+			'a',
+			'c',
+			'b'
+		]);
+		expect(bringToFront(items, (item) => item.key, 'c').map((item) => item.key)).toEqual([
+			'a',
+			'b',
+			'c'
+		]);
 	});
 });
