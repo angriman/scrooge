@@ -132,6 +132,11 @@ dialog.
 	});
 
 	$effect.pre(() => {
+		void range;
+		hovered = null;
+	});
+
+	$effect.pre(() => {
 		const current = untrack(() => hidden);
 		const next = pruneHidden(partKeys, current);
 		if (next !== current) hidden = next;
@@ -140,13 +145,17 @@ dialog.
 	const last = $derived(series.total.length - 1);
 	const lastDay = $derived(addDays(series.first!, last));
 	const activeWindow = $derived(rangeWindow(range, series.first!, series.total.length));
+	const windowEnd = $derived(activeWindow?.end ?? last);
+	const lastShownDay = $derived(
+		series.first && activeWindow ? addDays(series.first, activeWindow.end) : lastDay
+	);
 	const parts = $derived(series.parts.filter((part) => !hidden.has(part.name)));
 
 	/** What is shown adds up to this on the `index`th day: net worth, or the parts left in. */
 	const shownOn = (index: number) =>
 		hidden.size ? sum(parts.map((part) => part.values[index])) : series.total[index];
 
-	const at = $derived(hovered?.index ?? last);
+	const at = $derived(hovered?.index ?? windowEnd);
 	const headline = $derived(shownOn(at));
 	// What moved over the range, leaving out what accounts brought when they came into view.
 	const change = $derived.by(() => {
@@ -158,11 +167,12 @@ dialog.
 			arrivedBetween(arrivals, activeWindow.base, activeWindow.end)
 		);
 	});
+	const shownThrough = $derived(through && lastShownDay > through ? through : null);
 	const whenText = $derived(
 		hovered
 			? t('overview.onDay', { date: day(hovered.day) })
-			: `${t('overview.asOf', { date: day(lastDay) })}${
-					through ? t('overview.statementsUpTo', { date: day(through) }) : ''
+			: `${t('overview.asOf', { date: day(lastShownDay) })}${
+					shownThrough ? t('overview.statementsUpTo', { date: day(shownThrough) }) : ''
 				}`
 	);
 
@@ -171,9 +181,6 @@ dialog.
 	const shownTitle = $derived(formatFilteredTitle(title, visiblePartKeys, hidden, nameOf));
 	const firstShownDay = $derived(
 		series.first && activeWindow ? addDays(series.first, activeWindow.start) : null
-	);
-	const lastShownDay = $derived(
-		series.first && activeWindow ? addDays(series.first, activeWindow.end) : lastDay
 	);
 	const chartLabel = $derived(
 		netWorthChartLabel(
