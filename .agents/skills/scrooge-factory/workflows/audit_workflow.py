@@ -14,6 +14,13 @@ from pathlib import Path
 packet = json.loads(Path(args["packet_path"]).read_text(encoding="utf-8"))
 skill_dir = Path(packet.get("runtime_dir") or args["skill_dir"])
 config = json.loads((skill_dir / "config.json").read_text(encoding="utf-8"))
+_skills_path = skill_dir / "stage_skills.json"
+stage_skills = json.loads(_skills_path.read_text(encoding="utf-8")) if _skills_path.is_file() else {}
+
+
+def skill_block(stage_key):
+    block = stage_skills.get(stage_key, "")
+    return f"\n{block}\n" if block else ""
 clone_dir = packet["clone_dir"]
 run_dir = Path(packet["run_dir"])
 focus = packet.get("focus", "all")
@@ -85,7 +92,7 @@ Instructions:
 1. Read `{clone_dir}/GEMINI.md` first.
 2. Inspect real code in `{clone_dir}` and verify every finding directly against the source (no speculation).
 3. Return up to 3 high-signal, concrete candidate issues worth filing on GitHub, each with exact file paths and a crisp `proposed_body` including acceptance criteria.
-""",
+{skill_block("auditor")}""",
             schema=FINDINGS_SCHEMA,
             role=f"Auditor ({lens_name})",
             model=auditor_model,
@@ -110,7 +117,7 @@ Drop vague or low-value nits. Ensure none duplicate these open issues:
 
 Raw candidates:
 {json.dumps(all_candidates, indent=2)}
-""",
+{skill_block("plan_reviewer")}""",
     schema=RANKED_SCHEMA,
     role="Audit Ranker",
     model=config["stages"]["plan_reviewer"]["model"],

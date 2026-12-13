@@ -1255,6 +1255,17 @@ def cmd_preflight(args: argparse.Namespace, config: dict[str, Any]) -> dict[str,
     existing = {item["name"] for item in (labels_data or [])}
     required = {spec["name"] for spec in config["labels"].values()}
     checks["missing_labels"] = sorted(required - existing)
+    base_dir = Path(args.config).resolve().parent
+    all_loaded: set[str] = set()
+    all_missing: set[str] = set()
+    for stage_name in (config.get("stages") or {}):
+        stage_info = load_stage_skills(config, stage_name, base_dir=base_dir)
+        all_loaded.update(stage_info["loaded"])
+        all_missing.update(stage_info["missing"])
+    checks["stage_skills"] = {
+        "loaded": sorted(all_loaded),
+        "missing": sorted(all_missing),
+    }
     checks["ok"] = bool(checks["gh_auth"] and checks["uv_available"] and not checks["missing_labels"])
     return checks
 
@@ -1596,6 +1607,11 @@ def _stage_runtime(run_dir: Path, config_path: Path) -> Path:
     if capture_src.exists():
         shutil.copy2(capture_src, runtime_dir / "scripts" / "capture_media.mjs")
     shutil.copy2(config_path, runtime_dir / "config.json")
+    staged_config = load_config(config_path)
+    stage_skills = resolve_all_stage_skills(staged_config, base_dir=config_path.resolve().parent)
+    (runtime_dir / "stage_skills.json").write_text(
+        json.dumps(stage_skills, indent=2), encoding="utf-8"
+    )
     refs_src = SKILL_DIR / "references"
     if refs_src.exists():
         shutil.copytree(refs_src, runtime_dir / "references")
@@ -2567,6 +2583,123 @@ def cmd_cleanup_run(args: argparse.Namespace, config: dict[str, Any]) -> dict[st
     return {"ok": True, "removed": str(run_dir), "archived": archived}
 
 
+_SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_PORT_NOTE_PREFIX = "**Antigravity port.**"
+
+
+def _strip_skill_preamble(raw: str) -> str:
+    text = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if text.startswith("---\n"):
+        lines = text.splitlines()
+        end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1)
+        if end_idx != -1:
+            lines = lines[end_idx + 1 :]
+    else:
+        lines = text.splitlines()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and lines[0].startswith(_PORT_NOTE_PREFIX):
+        lines.pop(0)
+        while lines and not lines[0].strip():
+            lines.pop(0)
+    return "\n".join(lines).strip()
+
+
+def load_stage_skills(
+    config: dict[str, Any],
+    stage: str,
+    *,
+    base_dir: Path | None = None,
+) -> dict[str, Any]:
+    stages = config.get("stages") or {}
+    stage_cfg = stages.get(stage) or {}
+    raw_skills = stage_cfg.get("skills") or []
+    raw_sources = config.get("skill_sources") or []
+
+    requested: list[str] = []
+    seen: set[str] = set()
+    for item in raw_skills:
+        name = str(item).strip()
+        if name and name not in seen:
+            seen.add(name)
+            requested.append(name)
+
+    sources: list[Path] = []
+    for src in raw_sources:
+        raw_path = str(src).strip()
+        if not raw_path:
+            continue
+        p = Path(raw_path).expanduser()
+        if not p.is_absolute() and base_dir is not None:
+            p = (base_dir / p).resolve()
+        sources.append(p)
+
+    loaded: list[str] = []
+    missing: list[str] = []
+    sections: list[str] = []
+
+    for name in requested:
+        if not _SKILL_NAME_RE.match(name):
+            missing.append(name)
+            continue
+        found_path: Path | None = None
+        for root in sources:
+            candidate = root / name / "SKILL.md"
+            if candidate.is_file():
+                found_path = candidate
+                break
+        if found_path is None:
+            missing.append(name)
+            continue
+        try:
+            raw_text = found_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            missing.append(name)
+            continue
+        body = _strip_skill_preamble(raw_text)
+        if body:
+            loaded.append(name)
+            sections.append(body)
+        else:
+            missing.append(name)
+
+    prompt_block = ""
+    if sections:
+        joined = "\n\n---\n\n".join(sections)
+        prompt_block = (
+            "Additional engineering discipline (loaded from installed skills — apply the "
+            "substance alongside Scrooge's hard rules while keeping this stage's required "
+            "output schema, clone boundary, and read-only rules; read-only stages must "
+            "never write, edit, or commit files):\n\n"
+            f"{joined}"
+        )
+
+    return {
+        "ok": True,
+        "stage": stage,
+        "loaded": loaded,
+        "missing": missing,
+        "prompt_block": prompt_block,
+    }
+
+
+def resolve_all_stage_skills(
+    config: dict[str, Any],
+    *,
+    base_dir: Path | None = None,
+) -> dict[str, str]:
+    resolved: dict[str, str] = {}
+    for stage_name in (config.get("stages") or {}):
+        block = load_stage_skills(config, stage_name, base_dir=base_dir)["prompt_block"]
+        if block:
+            resolved[stage_name] = block
+    return resolved
+
+
+def cmd_load_stage_skills(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    return load_stage_skills(config, args.stage, base_dir=Path(args.config).resolve().parent)
+
+
 def cmd_run_external(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     prompt = Path(args.prompt_file).read_text(encoding="utf-8")
     return run_external_stage(args.adapter, prompt, Path(args.cwd).resolve(), config)
@@ -2673,6 +2806,9 @@ def build_parser() -> argparse.ArgumentParser:
     pubw.add_argument("issues", nargs="+", type=int)
     pubw.add_argument("--no-auto-merge", action="store_true", help="Leave wave PRs open for manual merge")
 
+    lss = sub.add_parser("load-stage-skills", help="Resolve configured external skills for a stage")
+    lss.add_argument("--stage", required=True)
+
     ext = sub.add_parser("run-external-stage", help="Run a stage through an external CLI adapter")
     ext.add_argument("--adapter", required=True)
     ext.add_argument("--prompt-file", required=True)
@@ -2710,6 +2846,7 @@ def main(argv: list[str] | None = None) -> int:
         "prepare-wave": cmd_prepare_wave,
         "publish-wave": cmd_publish_wave,
         "cleanup-run": cmd_cleanup_run,
+        "load-stage-skills": cmd_load_stage_skills,
         "run-external-stage": cmd_run_external,
     }
     try:

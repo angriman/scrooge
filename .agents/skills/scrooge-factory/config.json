@@ -43,11 +43,41 @@
       "description": "Factory blocked or retry budget exhausted"
     }
   },
+  "skill_sources": [
+    "~/.gemini/config/plugins/pstack/skills"
+  ],
   "stages": {
-    "planner": { "engine": "antigravity", "model": "pro" },
-    "plan_reviewer": { "engine": "antigravity", "model": "flash" },
-    "implementer": { "engine": "antigravity", "model": "inherit" },
-    "spec_reviewer": { "engine": "antigravity", "model": "flash" },
+    "planner": {
+      "engine": "antigravity",
+      "model": "pro",
+      "skills": [
+        "principle-foundational-thinking",
+        "principle-boundary-discipline",
+        "principle-model-the-domain"
+      ]
+    },
+    "plan_reviewer": {
+      "engine": "antigravity",
+      "model": "flash",
+      "skills": ["unslop"]
+    },
+    "implementer": {
+      "engine": "antigravity",
+      "model": "inherit",
+      "skills": [
+        "principle-laziness-protocol",
+        "principle-fix-root-causes",
+        "principle-test-behavior-not-implementation"
+      ]
+    },
+    "spec_reviewer": {
+      "engine": "antigravity",
+      "model": "flash",
+      "skills": [
+        "principle-minimize-reader-load",
+        "principle-prove-it-works"
+      ]
+    },
     "invariant_reviewer": { "engine": "antigravity", "model": "pro" },
     "privacy_reviewer": { "engine": "antigravity", "model": "flash" },
     "ui_reviewer": { "engine": "antigravity", "model": "pro" },
