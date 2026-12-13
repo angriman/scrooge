@@ -12,7 +12,39 @@ import {
 } from '#lib/format/date.js';
 import { approximate } from '#lib/format/number.js';
 import { getLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
+import { isYearRange, type Range } from '#lib/period.js';
 import type { Amount, Day, StatementsAccount } from '#lib/types.js';
+
+/** Inclusive `[start, end]` date span for a coverage timeline or balance history range. */
+export interface DateSpan {
+	start: Day;
+	end: Day;
+}
+
+/** Inclusive `[start, end]` date span for `range` ending at `today` (or the calendar year end). */
+export function coverageRangeSpan(range: Range, today: Day, earliest: Day | null): DateSpan {
+	if (range === 'all') return { start: earliest ?? today, end: today };
+	if (range === 'ytd') return { start: `${today.slice(0, 4)}-01-01`, end: today };
+	if (isYearRange(range)) {
+		const yearEnd = `${range}-12-31`;
+		return { start: `${range}-01-01`, end: yearEnd > today ? today : yearEnd };
+	}
+	const days = range === '1m' ? 30 : range === '6m' ? 183 : 365;
+	return { start: addDays(today, -days), end: today };
+}
+
+/** Filter account month-end balances to those falling within `range`. On `'all'`, keeps every
+ * recorded month-end untouched so opening-eve and typed-only history before statement spans stay
+ * visible. */
+export function filterBalanceMonths<T extends { day: Day }>(
+	months: readonly T[],
+	range: Range,
+	today: Day
+): T[] {
+	if (range === 'all') return [...months];
+	const { start, end } = coverageRangeSpan(range, today, null);
+	return months.filter((entry) => entry.day >= start && entry.day <= end);
+}
 
 /** Unique key for one listed account across owner and source. */
 export function accountKey(

@@ -1,6 +1,6 @@
 """What each account holds now, set out as a spreadsheet of accounts has it: its cash in each
-currency it is kept in, and its securities apart, in one figure; and what it held at the end
-of each of the last twelve months, for a small line of its own.
+currency it is kept in, and its securities apart, in one figure; and what it held at each
+month-end, for a small line of its own.
 
 Everything comes from what `networth.value` worked out, as the account's balance does
 (`networth.balances`): a page values everything once and reads this from it. The parts are
@@ -20,7 +20,6 @@ from decimal import Decimal
 from scrooge import networth
 from scrooge.storage import store
 
-MONTHS = 12  # month-ends kept for the line of an account's balance
 _CENT = Decimal("0.01")
 
 
@@ -48,12 +47,12 @@ class MonthEnd:
 
 @dataclass(frozen=True, slots=True)
 class Holds:
-    """What one account holds now, by part, and its balance at the last month-ends."""
+    """What one account holds now, by part, and its balance at each month-end."""
 
     balance: Decimal  # all of it in the currency asked for, to the cent: `networth.balances`
     cash: tuple[Cash, ...]  # the largest first, in the currency asked for
     securities: Decimal | None  # what its securities are worth together; None: it holds none
-    months: tuple[MonthEnd, ...]  # oldest first, from the first it held anything; at most MONTHS
+    months: tuple[MonthEnd, ...]  # oldest first, from the first month-end it held anything
     # `balance` before rounding to the cent, so combined accounts and totals round once.
     exact: Decimal | None = field(default=None, repr=False, compare=False)
 
@@ -91,7 +90,7 @@ def of(
     if valued is None:
         return {}
     names = store.account_names(conn)
-    kept = ends(valued.days)[-MONTHS:]
+    kept = ends(valued.days)
     days = [valued.days[index] for index in kept]
     rates = networth.rates_on(conn, days, market=market)
     cash: dict[tuple[str, str], dict[tuple[str, str], list[Decimal]]] = defaultdict(dict)

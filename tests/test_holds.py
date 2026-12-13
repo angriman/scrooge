@@ -1,4 +1,4 @@
-"""What each account holds now by part, and its balance at the last month-ends (`holds.of`)."""
+"""What each account holds now by part, and its balance at each month-end (`holds.of`)."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -115,19 +115,19 @@ def test_nothing_valued_holds_nothing_and_a_missing_rate_is_raised(
         holds.of(conn, networth.value(conn, None), "CHF")
 
 
-def test_a_broker_lists_its_cash_by_currency_and_the_last_twelve_month_ends(
+def test_a_broker_lists_its_cash_by_currency_and_all_active_month_ends(
     conn: sqlite3.Connection,
 ) -> None:
     # An invented broker that keeps francs and dollars in one account, beside a share, over
-    # fourteen months; it holds nothing in the first two.
+    # sixteen months; it holds nothing in the first two, so all fourteen active month-ends stay.
     owner = store.ensure_owner(conn, OWNER)
     acme = store.ensure_account(
         conn, owner, name="ACME", kind="broker_cash", currency="CHF", source="ibkr"
     )
-    rate(conn, "USD", date(2025, 8, 1), "0.8")
-    first = date(2025, 8, 1)
+    rate(conn, "USD", date(2025, 6, 1), "0.8")
+    first = date(2025, 6, 1)
     days = tuple(first + timedelta(days=n) for n in range((date(2026, 9, 30) - first).days + 1))
-    late = date(2025, 10, 1)
+    late = date(2025, 8, 1)
 
     def flat(amount: str) -> list[Decimal]:
         return [D(0) if day < late else D(amount) for day in days]
@@ -146,16 +146,28 @@ def test_a_broker_lists_its_cash_by_currency_and_the_last_twelve_month_ends(
         Cash(CASH, "CHF", D("100.00"), D("100.00")),
     )
     assert held.securities == D("400.00")
-    assert len(held.months) == holds.MONTHS
-    assert (held.months[0], held.months[-1]) == (
-        MonthEnd(date(2025, 10, 31), D("1500.00")),
-        MonthEnd(date(2026, 9, 30), D("1500.00")),
-    )
+    expected_days = [
+        date(2025, 8, 31),
+        date(2025, 9, 30),
+        date(2025, 10, 31),
+        date(2025, 11, 30),
+        date(2025, 12, 31),
+        date(2026, 1, 31),
+        date(2026, 2, 28),
+        date(2026, 3, 31),
+        date(2026, 4, 30),
+        date(2026, 5, 31),
+        date(2026, 6, 30),
+        date(2026, 7, 31),
+        date(2026, 8, 31),
+        date(2026, 9, 30),
+    ]
+    assert held.months == tuple(MonthEnd(end, D("1500.00")) for end in expected_days)
     # From the first month-end it holds anything: two months fewer than kept.
     early = networth.Valued(days[:120], tuple(_cut(s, 120) for s in series), (), (), {})
     assert [m.day for m in holds.of(conn, early, "CHF")[OWNER, "ACME"].months] == [
-        date(2025, 10, 31),
-        date(2025, 11, 28),
+        date(2025, 8, 31),
+        date(2025, 9, 28),
     ]
 
 

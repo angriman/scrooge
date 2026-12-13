@@ -18,9 +18,11 @@ fallbacks for a single month-end.
 		/** Oldest first. */
 		months: { day: Day; balance: AmountText }[];
 		currency: string;
+		/** Shown under the section heading when `months` is empty. */
+		emptyMessage?: string;
 	}
 
-	let { months, currency }: Props = $props();
+	let { months, currency, emptyMessage }: Props = $props();
 
 	const WIDTH = 440;
 	const HEIGHT = 128;
@@ -31,7 +33,19 @@ fallbacks for a single month-end.
 	let hovered = $state<number | null>(null);
 	let svgEl = $state<SVGSVGElement | null>(null);
 
-	const active = $derived(plot ? plot.points[hovered ?? plot.points.length - 1] : null);
+	$effect.pre(() => {
+		void months;
+		hovered = null;
+	});
+
+	const activeIndex = $derived(
+		plot
+			? hovered !== null && hovered < plot.points.length
+				? hovered
+				: plot.points.length - 1
+			: null
+	);
+	const active = $derived(plot && activeIndex !== null ? plot.points[activeIndex] : null);
 
 	const extremes = $derived.by(() => {
 		if (!plot) return null;
@@ -188,5 +202,10 @@ fallbacks for a single month-end.
 		<p class="text-small text-ink-muted">
 			{t('accounts.balanceSingleMonth', { date: day(months[0].day) })}
 		</p>
+	</section>
+{:else if emptyMessage}
+	<section class="mb-5 border-b border-line pb-4 last:mb-0 last:border-b-0 last:pb-0">
+		<h3 class="mb-1 text-small font-medium text-ink-secondary">{t('accounts.balanceOverTime')}</h3>
+		<p class="text-small text-ink-muted">{emptyMessage}</p>
 	</section>
 {/if}
