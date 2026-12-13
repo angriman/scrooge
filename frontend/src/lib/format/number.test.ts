@@ -4,6 +4,8 @@ import {
 	approximate,
 	currencySymbol,
 	difference,
+	direction,
+	divideExact,
 	exact,
 	negate,
 	percentOf,
@@ -168,6 +170,40 @@ describe('percentOf', () => {
 	it('has no percent of what is not above zero', () => {
 		expect(percentOf('10', '0')).toBeNull();
 		expect(percentOf('10', '-5')).toBeNull();
+	});
+});
+
+describe('divideExact', () => {
+	it('divides exact decimals with half-even rounding and handles negatives', () => {
+		expect(divideExact('1000.00', 4, 2)).toBe('250.00');
+		expect(divideExact('10.00', 3, 2)).toBe('3.33');
+		expect(divideExact('0.05', 2, 2)).toBe('0.02');
+		expect(divideExact('0.07', 2, 2)).toBe('0.04');
+		expect(divideExact('-500.00', 4, 2)).toBe('-125.00');
+		expect(divideExact('-0.00', 7, 2)).toBe('0.00');
+		expect(divideExact('10.500', 3, 1)).toBe('3.5');
+		expect(divideExact('5', 2, 0)).toBe('2');
+		expect(divideExact('7', 2, 0)).toBe('4');
+	});
+
+	it('rejects non-decimals and non-positive or non-integer divisors', () => {
+		expect(() => divideExact('bad', 2)).toThrow(RangeError);
+		expect(() => divideExact('10', 0)).toThrow(RangeError);
+		expect(() => divideExact('10', -2)).toThrow(RangeError);
+		expect(() => divideExact('10', 1.5)).toThrow(RangeError);
+	});
+});
+
+describe('direction', () => {
+	it('classifies figures by their sign after rounding to display precision', () => {
+		expect(direction('12.40')).toBe('up');
+		expect(direction('-12.40')).toBe('down');
+		expect(direction('0')).toBe('flat');
+		expect(direction('-0.4')).toBe('flat');
+		expect(direction('-0.4', 1)).toBe('down');
+		expect(direction('0.004', 2)).toBe('flat');
+		expect(direction('0.006', 2)).toBe('up');
+		expect(direction(null)).toBe('flat');
 	});
 });
 

@@ -7,6 +7,7 @@ import {
 	type Slot
 } from '#lib/design/data.js';
 import { signed, sum } from '#lib/format/number.js';
+import { isIsin } from '#lib/holdings/names.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import { createLazyCache, type LazyResult } from '#lib/overview/lazy.js';
 import type { Range } from '#lib/period.js';
@@ -30,8 +31,6 @@ const DEFAULT_TOP = 5;
 export const MIN_TOP = 1;
 export const MAX_TOP = 50;
 export const TOP_PRESETS = [3, 5, 8, 10] as const;
-
-const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
 export function clampTop(value: number): number {
 	if (!Number.isFinite(value)) return DEFAULT_TOP;
@@ -229,7 +228,7 @@ function baseHoldingLabel(slice: PortfolioSlice): string {
 	if (slice.asset === 'Options' && slice.symbol) {
 		return t('investments.perfOptionsOf', { symbol: slice.symbol });
 	}
-	if (slice.symbol && ISIN.test(slice.symbol) && slice.name) return slice.name;
+	if (slice.symbol && isIsin(slice.symbol) && slice.name) return slice.name;
 	return slice.symbol ?? slice.name;
 }
 
@@ -267,14 +266,14 @@ export function sliceLabel(
 			if (sameBase.length > 1) {
 				const sameCurrency = sameBase.filter((other) => other.currency === slice.currency);
 				if (sameCurrency.length === 1 && slice.currency) return `${base} (${slice.currency})`;
-				if (slice.symbol && ISIN.test(slice.symbol)) {
+				if (slice.symbol && isIsin(slice.symbol)) {
 					return compactIsinLabel(base, slice.symbol);
 				}
 				return slice.currency ? `${base} (${slice.currency})` : base;
 			}
 			// Two long fund names sharing the same 20+ character prefix truncate identically in
 			// compact legends; shorten the prefix before appending the distinguishing ISIN tail.
-			if (base.length > 26 && slice.symbol && ISIN.test(slice.symbol)) {
+			if (base.length > 26 && slice.symbol && isIsin(slice.symbol)) {
 				const prefix = base.slice(0, 22);
 				const colliding = allSlices.some(
 					(other) =>

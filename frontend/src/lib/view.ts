@@ -113,7 +113,10 @@ export function setTableOpen(open: boolean, url: Address = here()): Promise<void
 }
 
 /** The fields of `url`'s query that `names` lists, for an API that takes them. */
-export function pick(url: Address, names: readonly string[]): URLSearchParams {
+export function pick(
+	url: Pick<Address, 'searchParams'>,
+	names: readonly string[]
+): URLSearchParams {
 	const picked = new URLSearchParams();
 	for (const name of names) {
 		const value = url.searchParams.get(name);

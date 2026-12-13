@@ -13,12 +13,9 @@ import {
 	monthLabel,
 	monthTickLabel,
 	net,
-	niceCeiling,
 	paid,
-	resolveMonthIndex,
 	stack,
 	summarizePayoutChange,
-	trailingFrom,
 	transactionsOf,
 	visibleTickIndices,
 	withheld
@@ -145,8 +142,6 @@ describe('what investments paid', () => {
 	});
 
 	it('knows when the range is the last twelve months', () => {
-		expect(trailingFrom('2026-08-31')).toBe('2025-09-01');
-		expect(trailingFrom('2026-12-31')).toBe('2026-01-01');
 		const through = '2026-08-31';
 		expect(isTrailing({ first: '2025-09-01', last: through, through })).toBe(true);
 		expect(isTrailing({ first: '2026-01-01', last: through, through })).toBe(false);
@@ -235,13 +230,7 @@ describe('what investments paid', () => {
 		expect(maxGross([{ dividends: '0', interest: '0', tax: '0' }])).toBe(0);
 	});
 
-	it('computes clean rounded y-axis ceilings and non-overlapping year-labeled x-axis ticks', () => {
-		expect(niceCeiling(0)).toBe(0);
-		expect(niceCeiling(-5)).toBe(0);
-		expect(niceCeiling(76)).toBe(80);
-		expect(niceCeiling(235)).toBe(250);
-		expect(niceCeiling(1000)).toBe(1000);
-
+	it('computes non-overlapping year-labeled x-axis ticks', () => {
 		expect(monthTickLabel('2026-01', false)).toBe('Jan');
 		expect(monthTickLabel('2026-01', true)).toBe('Jan 2026');
 		expect(monthTickLabel('2026-03', true)).toBe('Mar');
@@ -260,18 +249,6 @@ describe('what investments paid', () => {
 		expect(narrow.has(1)).toBe(true); // Jan 2025 prioritized
 		expect(narrow.has(13)).toBe(true); // Jan 2026 prioritized
 		expect(visibleTickIndices([], 20, false).size).toBe(0);
-	});
-
-	it('navigates chart months with keyboard keys', () => {
-		expect(resolveMonthIndex('ArrowLeft', 3, 12)).toBe(2);
-		expect(resolveMonthIndex('ArrowLeft', 0, 12)).toBe(0);
-		expect(resolveMonthIndex('ArrowRight', 11, 12)).toBe(11);
-		expect(resolveMonthIndex('ArrowRight', null, 12)).toBe(11);
-		expect(resolveMonthIndex('Home', 5, 12)).toBe(0);
-		expect(resolveMonthIndex('End', 5, 12)).toBe(11);
-		expect(resolveMonthIndex('Escape', 5, 12)).toBeNull();
-		expect(resolveMonthIndex('a', 5, 12)).toBeUndefined();
-		expect(resolveMonthIndex('ArrowLeft', 0, 0)).toBeUndefined();
 	});
 });
 

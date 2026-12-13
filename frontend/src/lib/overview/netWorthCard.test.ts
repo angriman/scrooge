@@ -167,8 +167,8 @@ describe('NetWorthCard layout stability', () => {
 		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
 		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
 		expect(pageSource).toContain("t('investments.thisYear')");
-		expect(pageSource).toContain('text-gain');
-		expect(pageSource).toContain('text-loss');
+		expect(pageSource).toContain('directionTone(change, 0)');
+		expect(pageSource).toContain('directionTone(measured.twr, 1)');
 		expect(pageSource).toContain('describedPension(pension, showPeople, pensionCurrency)');
 		expect(pageSource).toContain('{signed(change, 0)} {currencySymbol(pensionCurrency)}');
 		expect(pageSource).toContain(
@@ -529,7 +529,7 @@ describe('Overview range isolation & legacy performance redirect', () => {
 			'resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)'
 		);
 		expect(source).toContain("import RangePicker from '#lib/ui/RangePicker.svelte';");
-		expect(source).toContain('const years = $derived(rangeYears(series.first, lastDay));');
+		expect(source).toContain('const years = $derived(pastYears(series.first, lastDay));');
 		expect(source).toContain(
 			'ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)'
 		);

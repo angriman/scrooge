@@ -18,7 +18,6 @@ import {
 	compareYearContextLabel,
 	compareYearSpanNote,
 	displayAmount,
-	divideExact,
 	groupCompareIncome,
 	hasUnequalPairMonths,
 	isMobileVisibleYear,
@@ -325,18 +324,11 @@ describe('view and year pair resolution', () => {
 	});
 });
 
-describe('exact BigInt division, unit normalization, and deltas', () => {
-	it('divides exact decimals with half-even rounding and handles negatives', () => {
-		expect(divideExact('1000.00', 4, 2)).toBe('250.00');
-		expect(divideExact('10.00', 3, 2)).toBe('3.33');
-		expect(divideExact('0.05', 2, 2)).toBe('0.02'); // 0.025 -> ties to even 0.02
-		expect(divideExact('0.07', 2, 2)).toBe('0.04'); // 0.035 -> ties to even 0.04
-		expect(divideExact('-500.00', 4, 2)).toBe('-125.00');
-		expect(divideExact('-0.00', 7, 2)).toBe('0.00');
+describe('unit normalization and deltas', () => {
+	it('normalizes annual amounts per covered month only in monthly mode', () => {
 		expect(displayAmount('12000.00', 12, 'monthly')).toBe('1000.00');
+		expect(displayAmount('10.00', 3, 'monthly')).toBe('3.33');
 		expect(displayAmount('12000.00', 12, 'total')).toBe('12000.00');
-		expect(() => divideExact('bad', 2)).toThrow(RangeError);
-		expect(() => divideExact('10', 0)).toThrow(RangeError);
 	});
 
 	it('computes signed amount/percent and percentage-point deltas with proper polarity', () => {

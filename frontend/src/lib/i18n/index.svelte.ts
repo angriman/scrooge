@@ -38,4 +38,19 @@ export function joinList(names: readonly string[]): string {
 	});
 }
 
+const LANGUAGE_LABEL_KEYS: Readonly<Record<Language, MessageKey>> = {
+	en: 'settings.languageEn',
+	it: 'settings.languageIt'
+};
+
+/** Localized `{ value, label }` options for language pickers (`EN · English`, `IT · Italiano`). */
+export function languageOptions(
+	languages: readonly Language[] = LANGUAGES
+): { value: Language; label: string }[] {
+	return languages.map((lang) => ({
+		value: lang,
+		label: `${lang.toUpperCase()} · ${t(LANGUAGE_LABEL_KEYS[lang])}`
+	}));
+}
+
 export type { MessageKey, Messages };

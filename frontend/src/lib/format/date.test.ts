@@ -5,16 +5,21 @@ import {
 	dayOf,
 	dayOfYear,
 	daysBetween,
+	daysInIsoMonth,
 	formatRelativeAge,
 	formatTimestamp,
 	fullMonth,
+	isIsoDate,
+	isLeapYear,
 	month,
 	monthName,
 	monthOf,
+	monthStartBack,
 	monthTickOf,
 	shortMonth,
 	shortMonthOf,
 	toDate,
+	todayIso,
 	weekday
 } from './date.js';
 
@@ -83,8 +88,12 @@ describe('a day in a list of days', () => {
 		expect(shortMonthOf(toDate('2026-01-01'), 'it')).toBe('Gen');
 		expect(shortMonth(1, 'en')).toBe('Jan');
 		expect(shortMonth(7, 'it')).toBe('Lug');
+		expect(fullMonth(1, 'en')).toBe('January');
 		expect(fullMonth(5, 'en')).toBe('May');
+		expect(fullMonth(9, 'en')).toBe('September');
+		expect(fullMonth(1, 'it')).toBe('Gennaio');
 		expect(fullMonth(5, 'it')).toBe('Maggio');
+		expect(fullMonth(9, 'it')).toBe('Settembre');
 		expect(weekday('2026-09-15', 2026, 'it')).toBe('Mar 15 Set');
 	});
 });
@@ -137,5 +146,61 @@ describe('timestamps and relative ages', () => {
 			formatRelativeAge('2026-10-11T09:30:00Z', { language: 'it', now, timeZone: 'UTC' })
 		).toBe('11 Ott 2026, 09:30');
 		expect(formatRelativeAge('invalid')).toBe('invalid');
+	});
+});
+
+describe('calendar helpers', () => {
+	it('formats local dates with zero-padded month and day via todayIso', () => {
+		expect(todayIso(new Date(2026, 0, 5))).toBe('2026-01-05');
+		expect(todayIso(new Date(2026, 9, 5))).toBe('2026-10-05');
+		expect(todayIso(new Date(2026, 11, 31))).toBe('2026-12-31');
+	});
+
+	it('computes leap years and month lengths accurately', () => {
+		expect(isLeapYear(2024)).toBe(true);
+		expect(isLeapYear(2026)).toBe(false);
+		expect(isLeapYear(1900)).toBe(false);
+		expect(isLeapYear(2000)).toBe(true);
+
+		expect(daysInIsoMonth(2024, 2)).toBe(29);
+		expect(daysInIsoMonth(2026, 2)).toBe(28);
+		expect(daysInIsoMonth(2026, 4)).toBe(30);
+		expect(daysInIsoMonth(2026, 10)).toBe(31);
+		expect(daysInIsoMonth(2026, 0)).toBe(0);
+		expect(daysInIsoMonth(2026, 13)).toBe(0);
+	});
+
+	it('validates strict YYYY-MM-DD calendar dates including leap days', () => {
+		expect(isIsoDate('2026-12-24')).toBe(true);
+		expect(isIsoDate(' 2028-02-29 ')).toBe(true);
+		expect(isIsoDate('2026-01-01')).toBe(true);
+
+		for (const bad of [
+			'',
+			'   ',
+			'20261224',
+			'2026-2-5',
+			'2026-02-29',
+			'2026-02-30',
+			'2026-04-31',
+			'2026-13-01',
+			'0000-01-01'
+		]) {
+			expect(isIsoDate(bad)).toBe(false);
+		}
+	});
+
+	it('steps back whole calendar months to the first of the target month', () => {
+		expect(monthStartBack('2026-08-31', 0)).toBe('2026-08-01');
+		expect(monthStartBack('2026-08-31', 5)).toBe('2026-03-01');
+		expect(monthStartBack('2026-03-15', 5)).toBe('2025-10-01');
+		expect(monthStartBack('2026-08-31', 11)).toBe('2025-09-01');
+		expect(monthStartBack('2026-12-31', 11)).toBe('2026-01-01');
+		expect(monthStartBack('2026-01-15', 1)).toBe('2025-12-01');
+		expect(monthStartBack('2026-01-15', 24)).toBe('2024-01-01');
+
+		expect(() => monthStartBack('not-a-day', 0)).toThrow(RangeError);
+		expect(() => monthStartBack('2026-13-01', 1)).toThrow(RangeError);
+		expect(() => monthStartBack('2026-08-31', 1.5)).toThrow(RangeError);
 	});
 });

@@ -14,18 +14,13 @@ import {
 	benchmarkDelta,
 	cumulativeGain,
 	described,
-	direction,
 	formatCurrencyTick,
 	formatReturnTick,
 	missingBenchmarksNote,
 	mwrPer,
-	nearest,
 	niceTicks,
 	over,
 	rangeOf,
-	rangeOptions,
-	rangeYears,
-	resolvePointIndex,
 	resolveView,
 	twrPlot,
 	twrSinceNote
@@ -39,24 +34,6 @@ describe('the range', () => {
 		expect(rangeOf(null)).toBe('ytd');
 		expect(rangeOf('3y')).toBe('ytd');
 		expect(rangeOf('5y')).toBe('ytd');
-	});
-
-	it('offers 1M, 6M, YTD, 1Y (plus All on multi-year history) without past calendar years', () => {
-		expect(rangeOptions('2026-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y'
-		]);
-		expect(rangeOptions('2024-01-01', '2026-09-30').map((o) => o.value)).toEqual([
-			'1m',
-			'6m',
-			'ytd',
-			'1y',
-			'all'
-		]);
-		expect(rangeYears('2026-01-01', '2026-09-30')).toEqual([]);
-		expect(rangeYears('2022-03-01', '2026-09-30')).toEqual(['2025', '2024', '2023', '2022']);
 	});
 
 	it('is named after the figure it is of', () => {
@@ -94,22 +71,6 @@ describe('the range', () => {
 		expect(twrSinceNote('2026-07-05', '2026-07-05')).toBeNull();
 		expect(twrSinceNote('2026-07-05', null)).toBeNull();
 		expect(twrSinceNote(null, '2026-08-31')).toBeNull();
-	});
-});
-
-describe('which way a figure went', () => {
-	it('is as its rounding writes it', () => {
-		expect(direction('12.40')).toBe('up');
-		expect(direction('-0.4')).toBe('flat');
-		expect(direction('-0.4', 1)).toBe('down');
-		expect(direction(null)).toBe('flat');
-	});
-});
-
-describe('the chart', () => {
-	it('finds the day nearest the pointer', () => {
-		expect(nearest([10, 20, 110], 14)).toBe(0);
-		expect(nearest([10, 20, 110], 70)).toBe(2);
 	});
 });
 
@@ -452,20 +413,6 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(benchmarkDelta('10.00', null)).toBeNull();
 	});
 
-	it('handles keyboard scrubbing navigation cleanly', () => {
-		expect(resolvePointIndex('ArrowLeft', null, 5)).toBe(4);
-		expect(resolvePointIndex('ArrowLeft', 2, 5)).toBe(1);
-		expect(resolvePointIndex('ArrowLeft', 0, 5)).toBe(0);
-		expect(resolvePointIndex('ArrowRight', null, 5)).toBe(0);
-		expect(resolvePointIndex('ArrowRight', 2, 5)).toBe(3);
-		expect(resolvePointIndex('ArrowRight', 4, 5)).toBe(4);
-		expect(resolvePointIndex('Home', 3, 5)).toBe(0);
-		expect(resolvePointIndex('End', 1, 5)).toBe(4);
-		expect(resolvePointIndex('Escape', 2, 5)).toBeNull();
-		expect(resolvePointIndex('Enter', 2, 5)).toBeUndefined();
-		expect(resolvePointIndex('ArrowLeft', null, 0)).toBeUndefined();
-	});
-
 	it('wires PerformanceHero with TWR % / Absolute / Attribution modes, AccountsPicker, and fixed layout boxes', () => {
 		const heroSource = readFileSync(new URL('./PerformanceHero.svelte', import.meta.url), 'utf8');
 		const investmentsPageSource = readFileSync(
@@ -489,9 +436,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain('<RangePicker');
 		expect(investmentsPageSource).toContain('<RangePicker');
 		expect(investmentsPageSource).toContain('splitOfferedRanges(ranges)');
-		expect(investmentsPageSource).toContain(
-			'returns.rangeYears(perfHistoryFirst, perfHistoryLast)'
-		);
+		expect(investmentsPageSource).toContain('pastYears(perfHistoryFirst, perfHistoryLast)');
 		expect(investmentsPageSource).toContain('years={perfYears}');
 		expect(heroSource).toContain('<PerformanceChart');
 		expect(heroSource).toContain('<SeriesLegend');
@@ -548,7 +493,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(perfChartSource).toContain('y0={() => 0}');
 		expect(perfChartSource).toContain('strokeWidth={14}');
 		expect(perfChartSource).toContain('data-chart-slice={s.key}');
-		expect(perfChartSource).toContain('resolvePointIndex(event.key, scrubbedIndex, days.length)');
+		expect(perfChartSource).toContain('resolveScrubIndex(event.key, scrubbedIndex, days.length)');
 		expect(perfChartSource).toContain('padding={{ left: 28, right: 64, bottom: 24, top: 8 }}');
 		expect(perfChartSource).toContain('dx: 56');
 	});

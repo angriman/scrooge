@@ -359,7 +359,7 @@ describe('CategoryFilterPicker.svelte SSR and design invariants', () => {
 		expect(source).toContain('focus-visible:ring-2');
 		expect(source).toContain('focus-visible:ring-focus');
 		expect(source).toContain('motion-reduce:transition-none');
-		expect(source).toContain('(pointer: coarse)');
+		expect(source).toContain('focusIfFinePointer');
 		expect(source).toContain('role="status"');
 		expect(source).toContain("t('transactions.pickerNoMatches')");
 		expect(source).toContain("event.key === 'Enter'");

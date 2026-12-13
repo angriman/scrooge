@@ -14,6 +14,7 @@ conditional rules-list filter, match summary, and clear/reorder-paused status st
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import {
 		fileTitle,
 		filterCategoryOptions,
@@ -65,19 +66,6 @@ conditional rules-list filter, match summary, and clear/reorder-paused status st
 	$effect(() => {
 		if (!categoryOpen) categoryQuery = '';
 	});
-
-	function isCoarsePointer(): boolean {
-		return (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		);
-	}
-
-	function focusIfFinePointer(el: HTMLElement | null) {
-		if (!el || isCoarsePointer()) return;
-		el.focus({ preventScroll: true });
-	}
 
 	function clearSearch() {
 		filters = { ...filters, query: '' };

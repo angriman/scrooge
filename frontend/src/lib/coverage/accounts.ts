@@ -275,18 +275,3 @@ export function balancePlot(
 
 	return { width, height, pad, points, line, area, zeroY, baseY, low, high };
 }
-
-/** Index of the point closest horizontally to `x`, or -1 when `points` is empty. */
-export function nearestBalancePoint(points: readonly BalancePoint[], x: number): number {
-	if (!points.length) return -1;
-	let best = 0;
-	let distance = Math.abs(points[0].x - x);
-	for (let i = 1; i < points.length; i++) {
-		const next = Math.abs(points[i].x - x);
-		if (next < distance) {
-			distance = next;
-			best = i;
-		}
-	}
-	return best;
-}

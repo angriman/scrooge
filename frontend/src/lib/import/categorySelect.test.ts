@@ -103,7 +103,7 @@ describe('CategorySelect.svelte trigger rendering and accessibility', () => {
 		expect(source).toContain('--bits-popover-anchor-width');
 		expect(source).toContain('max-w-[calc(100vw-1.5rem)]');
 		expect(source).toContain('markParentGroups={false}');
-		expect(source).toContain('(pointer: coarse)');
+		expect(source).toContain('isCoarsePointer');
 		expect(source).toContain('onOpenAutoFocus');
 		expect(source).toContain('onCloseAutoFocus');
 		expect(source).toContain('onEscapeKeydown');

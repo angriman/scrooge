@@ -28,7 +28,6 @@ import {
 	findAccount,
 	findParentKey,
 	flattenAccounts,
-	nearestBalancePoint,
 	timelineTicks
 } from './accounts.js';
 
@@ -221,7 +220,7 @@ describe('timelineTicks', () => {
 	});
 });
 
-describe('balancePlot and nearestBalancePoint', () => {
+describe('balancePlot', () => {
 	it('returns null for fewer than two month-ends', () => {
 		expect(balancePlot([], 400, 120)).toBeNull();
 		expect(balancePlot([{ day: '2026-09-30', balance: '500.00' }], 400, 120)).toBeNull();
@@ -245,9 +244,6 @@ describe('balancePlot and nearestBalancePoint', () => {
 			[210, 10],
 			[410, 60]
 		]);
-		expect(nearestBalancePoint(plot!.points, 195)).toBe(1);
-		expect(nearestBalancePoint(plot!.points, 0)).toBe(0);
-		expect(nearestBalancePoint(plot!.points, 500)).toBe(2);
 	});
 
 	it('plots negative (credit card) balances cleanly without clamping low to zero', () => {
@@ -281,7 +277,7 @@ describe('balancePlot and nearestBalancePoint', () => {
 		expect(plot!.baseY).toBe(60);
 	});
 
-	it('centers flat series vertically and handles empty nearest lookup', () => {
+	it('centers flat series vertically', () => {
 		const plot = balancePlot(
 			[
 				{ day: '2026-08-31', balance: '50.00' },
@@ -292,7 +288,6 @@ describe('balancePlot and nearestBalancePoint', () => {
 			{ top: 10, right: 10, bottom: 10, left: 10 }
 		);
 		expect(plot!.points.map((p) => p.y)).toEqual([60, 60]);
-		expect(nearestBalancePoint([], 50)).toBe(-1);
 	});
 });
 

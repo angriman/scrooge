@@ -16,7 +16,7 @@ them, Enter picks one. What is typed can be picked as it is, for a name not list
 	import type { KnownMerchants } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { focusIfFinePointer } from './filter.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import { narrow, offered, typedName } from './merchants.js';
 
 	interface Props {

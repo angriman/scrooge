@@ -12,6 +12,7 @@ scroll containers and modal dialogs.
 	import type { Headed } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
+	import { isCoarsePointer } from '#lib/ui/focus.js';
 
 	interface Props {
 		id?: string;
@@ -57,14 +58,6 @@ scroll containers and modal dialogs.
 	$effect(() => {
 		if (disabled && open) open = false;
 	});
-
-	function isCoarsePointer(): boolean {
-		return (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		);
-	}
 
 	function handleTriggerKeydown(event: KeyboardEvent) {
 		if (disabled || open) return;

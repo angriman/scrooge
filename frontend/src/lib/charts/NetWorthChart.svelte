@@ -30,11 +30,11 @@ together with its legend item.
 		placeHoverReadout,
 		pruneSliceKey,
 		resolveActiveSlice,
-		resolveScrubIndex,
 		stackEdgeValue,
 		togglePinnedSlice,
 		type HoverReadoutItem
 	} from './netWorth.js';
+	import { resolveScrubIndex } from './scrub.js';
 
 	/** One day of the chart: its index in the series, and when it is. */
 	export interface Day {

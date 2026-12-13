@@ -6,8 +6,13 @@ import { assetName } from '#lib/design/data.js';
 import { addDays, day } from '#lib/format/date.js';
 import { currencySymbol, difference, money, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import { rangeOptions } from '#lib/overview/range.js';
-import { pastYears, type Range, type RangeOption, type YearRange } from '#lib/period.js';
+import {
+	pastYears,
+	standardRangeOptions,
+	type Range,
+	type RangeOption,
+	type YearRange
+} from '#lib/period.js';
 import type { Amount, Pension, PensionChange } from '#lib/types.js';
 import { DEFAULT_RANGE, over } from './performance.js';
 
@@ -40,7 +45,7 @@ export function overLabel(pension: Pension, range: Range): string {
  * those of the time picker, `all` when the history reaches before this year. */
 export function rangeChoices(pensions: readonly Pension[]): RangeOption[] {
 	const all = pensions[0]?.changes.all;
-	return all ? rangeOptions(addDays(all.since, 1), all.until) : rangeOptions();
+	return all ? standardRangeOptions(addDays(all.since, 1), all.until) : standardRangeOptions();
 }
 
 /** Past calendar years every pension has measured changes for, newest first. */

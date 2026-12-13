@@ -5,14 +5,11 @@ import { setLanguage } from '#lib/i18n/index.svelte.js';
 import DateRangeForm from './DateRangeForm.svelte';
 import DateRangePicker from './DateRangePicker.svelte';
 import {
-	calendarMonthName,
 	calendarYears,
-	daysInIsoMonth,
 	expandBound,
 	formatIsoDay,
 	fromCalendarRange,
 	hydratePeriodBounds,
-	isLeapYear,
 	parseIsoDay,
 	toCalendarRange,
 	validatePeriodDraft
@@ -23,20 +20,6 @@ afterEach(() => {
 });
 
 describe('dateRange pure helpers', () => {
-	it('computes leap years and month lengths accurately', () => {
-		expect(isLeapYear(2024)).toBe(true);
-		expect(isLeapYear(2026)).toBe(false);
-		expect(isLeapYear(1900)).toBe(false);
-		expect(isLeapYear(2000)).toBe(true);
-
-		expect(daysInIsoMonth(2024, 2)).toBe(29);
-		expect(daysInIsoMonth(2026, 2)).toBe(28);
-		expect(daysInIsoMonth(2026, 4)).toBe(30);
-		expect(daysInIsoMonth(2026, 10)).toBe(31);
-		expect(daysInIsoMonth(2026, 0)).toBe(0);
-		expect(daysInIsoMonth(2026, 13)).toBe(0);
-	});
-
 	it('parses and formats strict ISO calendar days and rejects impossible dates', () => {
 		const parsed = parseIsoDay('2026-09-15');
 		expect(parsed).toEqual(new CalendarDate(2026, 9, 15));
@@ -98,13 +81,6 @@ describe('dateRange pure helpers', () => {
 		const expanded = calendarYears(2026, 1998, 2031, null, undefined);
 		expect(expanded[0]).toBe(1998);
 		expect(expanded[expanded.length - 1]).toBe(2031);
-	});
-
-	it('formats capitalized month names in EN and IT', () => {
-		expect(calendarMonthName(1, 'en')).toBe('January');
-		expect(calendarMonthName(9, 'en')).toBe('September');
-		expect(calendarMonthName(1, 'it')).toBe('Gennaio');
-		expect(calendarMonthName(9, 'it')).toBe('Settembre');
 	});
 
 	it('hydrates compact bounds and validates ISO-day drafts cleanly', () => {

@@ -500,17 +500,3 @@ export async function renderSvgToPngBlob(
 		}, 'image/png');
 	});
 }
-
-/** Trigger a client-side file download from a `Blob` (works under `default-src 'self'` CSP and in
- * read-only mode without any server round-trip). */
-export function downloadBlob(filename: string, blob: Blob): void {
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = filename;
-	link.style.display = 'none';
-	document.body.append(link);
-	link.click();
-	link.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
-}

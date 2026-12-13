@@ -26,7 +26,6 @@
 		measuredOver,
 		shownRange
 	} from '#lib/investments/pensions.js';
-	import { direction } from '#lib/investments/performance.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Holdings from '#lib/overview/Holdings.svelte';
 	import { holdingHref } from '#lib/overview/holdings.js';
@@ -46,8 +45,8 @@
 	import NetWorthCard from '#lib/overview/NetWorthCard.svelte';
 	import Notices from '#lib/overview/Notices.svelte';
 	import { statementsUpTo } from '#lib/overview/through.js';
-	import { DEFAULT_RANGE, rangeOptions, type Range } from '#lib/overview/range.js';
-	import { parseRange, resolveRange } from '#lib/period.js';
+	import { DEFAULT_RANGE, type Range } from '#lib/overview/range.js';
+	import { parseRange, resolveRange, standardRangeOptions } from '#lib/period.js';
 	import {
 		fetchLatestPrices,
 		overviewErrorAlerts,
@@ -69,6 +68,7 @@
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
 	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
 	import PriceUpdatedCaption from '#lib/ui/PriceUpdatedCaption.svelte';
+	import { directionTone } from '#lib/ui/tone.js';
 	import {
 		detailOf,
 		here,
@@ -335,7 +335,7 @@
 
 	// The range only changes the address: the page has every day already.
 	const lastDay = $derived(series?.first ? addDays(series.first, series.total.length - 1) : null);
-	const availableRanges = $derived(rangeOptions(series?.first ?? null, lastDay));
+	const availableRanges = $derived(standardRangeOptions(series?.first ?? null, lastDay));
 	const askedRange = $derived(parseRange(here().searchParams.get('range'), DEFAULT_RANGE));
 	const range = $derived<Range>(
 		resolveRange(askedRange, availableRanges, DEFAULT_RANGE, series?.first ?? null, lastDay)
@@ -473,8 +473,6 @@
 	const panelLogoUrl = $derived(panelHolding ? heldLogos[panelHolding.symbol] : undefined);
 	const editToken = $derived(data.session.read_only ? null : data.session.token);
 	const showPeople = $derived(!single && !owner);
-	const tone = (value: string | null, places = 0) =>
-		({ up: 'text-gain', down: 'text-loss', flat: 'text-ink-secondary' })[direction(value, places)];
 
 	let costTarget = $state<CostBasisTarget | null>(null);
 	let costReturnTarget: HTMLElement | null = null;
@@ -766,11 +764,12 @@
 										/>
 										{#if measured.twr !== null || change !== null}
 											<span class="block text-caption">
-												{#if change !== null}<span class={tone(change, 0)}
+												{#if change !== null}<span class={directionTone(change, 0)}
 														>{signed(change, 0)} {currencySymbol(pensionCurrency)}</span
 													>{/if}{#if change !== null && measured.twr !== null}<span
 														class="text-ink-muted">{' · '}</span
-													>{/if}{#if measured.twr !== null}<span class={tone(measured.twr, 1)}
+													>{/if}{#if measured.twr !== null}<span
+														class={directionTone(measured.twr, 1)}
 														>{signedPercent(measured.twr)}</span
 													>{/if}
 												<span class="text-ink-muted">{t('investments.thisYear')}</span>

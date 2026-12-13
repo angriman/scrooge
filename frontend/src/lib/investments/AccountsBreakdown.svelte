@@ -10,11 +10,12 @@ direct scroll anchor.
 	import { signed, signedPercent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Range } from '#lib/period.js';
-	import type { Amount as Figure, Day, MeasuredAccount, PensionsReport } from '#lib/types.js';
+	import type { Day, MeasuredAccount, PensionsReport } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { directionTone } from '#lib/ui/tone.js';
 	import {
 		changeOf,
 		described as describedPension,
@@ -25,7 +26,7 @@ direct scroll anchor.
 		shownRange,
 		totals as pensionTotals
 	} from './pensions.js';
-	import { DEFAULT_RANGE, described, direction } from './performance.js';
+	import { DEFAULT_RANGE, described } from './performance.js';
 
 	interface Props {
 		accounts: readonly MeasuredAccount[];
@@ -105,9 +106,6 @@ direct scroll anchor.
 		return parts.length ? parts.join(' ') : undefined;
 	});
 
-	const tone = (value: Figure | null, places = 1) =>
-		({ up: 'text-gain', down: 'text-loss', flat: 'text-ink-secondary' })[direction(value, places)];
-
 	const COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_8rem_7rem_7rem_6rem]';
 </script>
 
@@ -179,7 +177,7 @@ direct scroll anchor.
 								</span>
 							</span>
 							<span class="text-right sm:hidden">
-								<span class={cn('block font-medium tabular-nums', tone(row.twr))}>
+								<span class={cn('block font-medium tabular-nums', directionTone(row.twr, 1))}>
 									<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{row.twr === null
 										? '–'
 										: signedPercent(row.twr)}
@@ -203,10 +201,14 @@ direct scroll anchor.
 							<span class="hidden text-right text-ink-secondary tabular-nums sm:block">
 								<span class="sr-only">{putInHeading}:{' '}</span>{signed(row.net_flows, 0)}
 							</span>
-							<span class={cn('hidden text-right tabular-nums sm:block', tone(row.gain))}>
+							<span
+								class={cn('hidden text-right tabular-nums sm:block', directionTone(row.gain, 1))}
+							>
 								<span class="sr-only">{gainHeading}:{' '}</span>{signed(row.gain, 0)}
 							</span>
-							<span class={cn('hidden text-right tabular-nums sm:block', tone(row.twr))}>
+							<span
+								class={cn('hidden text-right tabular-nums sm:block', directionTone(row.twr, 1))}
+							>
 								<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{row.twr === null
 									? '–'
 									: signedPercent(row.twr)}
@@ -251,7 +253,7 @@ direct scroll anchor.
 								</span>
 							</span>
 							<span class="text-right sm:hidden">
-								<span class={cn('block font-medium tabular-nums', tone(measured.twr, 1))}>
+								<span class={cn('block font-medium tabular-nums', directionTone(measured.twr, 1))}>
 									<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{measured.twr === null
 										? '–'
 										: signedPercent(measured.twr)}
@@ -277,12 +279,17 @@ direct scroll anchor.
 									? '–'
 									: signed(measured.paid_in, 0)}
 							</span>
-							<span class={cn('hidden text-right tabular-nums sm:block', tone(change, 0))}>
+							<span class={cn('hidden text-right tabular-nums sm:block', directionTone(change, 0))}>
 								<span class="sr-only">{gainHeading}:{' '}</span>{change === null
 									? '–'
 									: signed(change, 0)}
 							</span>
-							<span class={cn('hidden text-right tabular-nums sm:block', tone(measured.twr, 1))}>
+							<span
+								class={cn(
+									'hidden text-right tabular-nums sm:block',
+									directionTone(measured.twr, 1)
+								)}
+							>
 								<span class="sr-only">{t('investments.colTwr')}:{' '}</span>{measured.twr === null
 									? '–'
 									: signedPercent(measured.twr)}
@@ -320,7 +327,10 @@ direct scroll anchor.
 									: signed(allPensions.paidIn, 0)}{allPensions.paidInPartly ? ' *' : ''}
 							</span>
 							<span
-								class={cn('hidden text-right tabular-nums sm:block', tone(allPensions.change, 0))}
+								class={cn(
+									'hidden text-right tabular-nums sm:block',
+									directionTone(allPensions.change, 0)
+								)}
 							>
 								<span class="sr-only">{gainHeading}:{' '}</span>{allPensions.change === null
 									? '–'

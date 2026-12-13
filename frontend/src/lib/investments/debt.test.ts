@@ -12,8 +12,7 @@ import {
 	formatLtv,
 	interestTransactions,
 	monthInterestForDay,
-	nearestDayIndex,
-	niceCeiling
+	nearestDayIndex
 } from './debt.js';
 
 afterEach(() => {
@@ -44,11 +43,7 @@ describe('margin debt helpers', () => {
 		expect(formatLtv(null)).toBe('–');
 	});
 
-	it('picks clean axis ceilings and formats small and large ticks', () => {
-		expect(niceCeiling(0)).toBe(1);
-		expect(niceCeiling(0.14)).toBe(0.2);
-		expect(niceCeiling(22.5)).toBe(25);
-		expect(niceCeiling(5060)).toBe(10000);
+	it('formats small and large axis ticks', () => {
 		expect(formatAxisTick(0, 100)).toBe('0');
 		expect(formatAxisTick(0.2, 0.2)).toBe('0.20');
 		expect(formatAxisTick(5, 5)).toBe('5.0');

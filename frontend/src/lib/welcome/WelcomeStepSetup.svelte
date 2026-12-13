@@ -10,7 +10,13 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 	import Plus from '@lucide/svelte/icons/plus';
 	import { RadioGroup } from 'bits-ui';
 	import { errorMessage, send } from '#lib/api.js';
-	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
+	import {
+		getLanguage,
+		languageOptions as buildLanguageOptions,
+		setLanguage,
+		t,
+		type Language
+	} from '#lib/i18n/index.svelte.js';
 	import PersonPatternsEditor from '#lib/settings/PersonPatternsEditor.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
@@ -66,17 +72,7 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 
 	const returnFocus = () => triggerRef;
 
-	const languageNames: Record<Language, () => string> = {
-		en: () => t('settings.languageEn'),
-		it: () => t('settings.languageIt')
-	};
-
-	const languageOptions = $derived(
-		currencies.languages.map((lang) => ({
-			value: lang,
-			label: `${lang.toUpperCase()} · ${languageNames[lang]()}`
-		}))
-	);
+	const languageOptions = $derived(buildLanguageOptions(currencies.languages));
 
 	const currencyOptions = $derived(
 		currencies.currencies.map((code) => ({

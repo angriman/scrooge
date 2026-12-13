@@ -1,7 +1,7 @@
 import { describe, expect, it as test } from 'vitest';
 import { en } from './en.js';
 import { it } from './it.js';
-import { getLanguage, setLanguage, t } from './index.svelte.js';
+import { getLanguage, languageOptions, setLanguage, t } from './index.svelte.js';
 
 describe('i18n', () => {
 	test('switches between English and Italian and formats placeholders', () => {
@@ -1086,6 +1086,22 @@ describe('i18n', () => {
 		expect(t('welcome.fetchPricesButton')).toBe('Scarica prezzi e tassi di cambio');
 		expect(t('welcome.goToOverview')).toBe('Vai alla Home');
 
+		setLanguage('en');
+	});
+
+	test('builds localized languageOptions for default and custom language lists', () => {
+		setLanguage('en');
+		expect(languageOptions()).toEqual([
+			{ value: 'en', label: 'EN · English' },
+			{ value: 'it', label: 'IT · Italian' }
+		]);
+		expect(languageOptions(['it'])).toEqual([{ value: 'it', label: 'IT · Italian' }]);
+
+		setLanguage('it');
+		expect(languageOptions()).toEqual([
+			{ value: 'en', label: 'EN · Inglese' },
+			{ value: 'it', label: 'IT · Italiano' }
+		]);
 		setLanguage('en');
 	});
 

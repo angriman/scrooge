@@ -14,6 +14,7 @@ what paid the most first, opening its transactions.
 	import { resolve } from '$app/paths';
 	import SeriesLegend, { type SeriesLegendItem } from '#lib/charts/SeriesLegend.svelte';
 	import { placeHoverReadout } from '#lib/charts/netWorth.js';
+	import { FINE_CEILING_STEPS, niceCeiling, resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day, month as formatMonth } from '#lib/format/date.js';
 	import { approximate, currencySymbol, money, shortTick } from '#lib/format/number.js';
@@ -34,9 +35,7 @@ what paid the most first, opening its transactions.
 		maxGross,
 		monthTickLabel,
 		net,
-		niceCeiling,
 		paid,
-		resolveMonthIndex,
 		stack,
 		summarizePayoutChange,
 		transactionsOf,
@@ -117,7 +116,10 @@ what paid the most first, opening its transactions.
 
 	const hasAnyPayouts = $derived(income.months.length > 0 && maxGross(income.months) > 0);
 	const rawMax = $derived(maxGross(income.months, hiddenSeries));
-	const top = $derived(niceCeiling(rawMax) || niceCeiling(maxGross(income.months)) || 1);
+	const ceilingOptions = { steps: FINE_CEILING_STEPS, integer: true };
+	const top = $derived(
+		niceCeiling(rawMax, ceilingOptions) || niceCeiling(maxGross(income.months), ceilingOptions) || 1
+	);
 	const mid = $derived(top / 2);
 	const step = $derived(Math.max(0, width - LEFT - RIGHT) / Math.max(1, income.months.length));
 	const bar = $derived(Math.max(4, Math.min(34, step * 0.58)));
@@ -200,7 +202,7 @@ what paid the most first, opening its transactions.
 			tappedMonth = tappedMonth === index ? null : index;
 			return;
 		}
-		const next = resolveMonthIndex(event.key, index, columns.length);
+		const next = resolveScrubIndex(event.key, index, columns.length, columns.length - 1);
 		if (next === undefined) return;
 		event.preventDefault();
 		if (next === null) {

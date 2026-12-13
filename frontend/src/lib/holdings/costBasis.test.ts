@@ -13,7 +13,6 @@ import {
 	isShortPosition,
 	missingCostPositions,
 	parseCostInput,
-	todayIso,
 	validateCostInput
 } from './costBasis.js';
 
@@ -143,7 +142,6 @@ describe('costBasis helpers', () => {
 		]);
 		expect(defaultCostTarget(hMixed).position).toBe(unknown);
 		expect(defaultCostTarget(hManual).position).toBe(manual);
-		expect(todayIso(new Date(2026, 9, 5))).toBe('2026-10-05');
 	});
 });
 

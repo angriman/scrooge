@@ -15,6 +15,7 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { AccountGroup } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import {
 		ACCOUNT_VALUE_SEP,
 		accountParentValue,
@@ -28,7 +29,6 @@ sub-accounts while typing. Arrow keys move through items, Enter picks the highli
 		searchAccountFilter,
 		subAccountsFor
 	} from './accountFilter.js';
-	import { focusIfFinePointer } from './filter.js';
 
 	interface Props {
 		/** The account the transactions are filtered to; empty when none. */

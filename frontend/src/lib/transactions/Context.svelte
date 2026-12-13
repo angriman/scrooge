@@ -14,13 +14,15 @@ period-scoped transactions with a Largest | Latest switcher.
 	import FileText from '@lucide/svelte/icons/file-text';
 	import { against, barWidth, changeTone } from '#lib/cashflow/bars.js';
 	import { priorPeriodLabel } from '#lib/cashflow/lead.js';
+	import { resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { day, month, monthName } from '#lib/format/date.js';
 	import { approximate, signedPercent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { ContextSort, Transaction, TransactionsContext } from '#lib/types.js';
+	import type { ContextSort, TransactionsContext } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { amountTone } from '#lib/ui/tone.js';
 	import {
 		barIndexAt,
 		contextValueText,
@@ -180,33 +182,13 @@ period-scoped transactions with a Largest | Latest switcher.
 		shown = barIndexAt(event.clientX - rect.left, rect.width, drawn.bars.length);
 	}
 
-	const amountTone = (row: Transaction) =>
-		row.kind === 'internal' || row.kind === 'transfer'
-			? 'text-ink-secondary'
-			: row.amount.startsWith('-')
-				? 'text-ink'
-				: 'text-gain';
-
 	function handleChartKey(event: KeyboardEvent) {
 		const count = drawn.bars.length;
 		if (count <= 1) return;
-		const lastIdx = count - 1;
-		const current = shown ?? defaultIndex;
-		if (event.key === 'ArrowLeft') {
-			event.preventDefault();
-			shown = Math.max(0, current - 1);
-		} else if (event.key === 'ArrowRight') {
-			event.preventDefault();
-			shown = Math.min(lastIdx, current + 1);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			shown = 0;
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			shown = lastIdx;
-		} else if (event.key === 'Escape') {
-			shown = null;
-		}
+		const next = resolveScrubIndex(event.key, shown, count, defaultIndex);
+		if (next === undefined) return;
+		if (next !== null) event.preventDefault();
+		shown = next;
 	}
 </script>
 

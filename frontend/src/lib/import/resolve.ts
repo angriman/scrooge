@@ -1,6 +1,7 @@
 // Pure draft and validation helpers for inline import resolution of missing instrument tabs
 // and T-bill maturities.
 
+import { isIsoDate } from '#lib/format/date.js';
 import type { InstrumentTab, Upload } from '#lib/types.js';
 
 export const RESOLUTION_TABS: readonly InstrumentTab[] = ['Stocks', 'ETFs', 'Bonds'];
@@ -20,25 +21,6 @@ export interface ResolvePayload {
 export type ResolutionValidation =
 	| { ok: true; payload: ResolvePayload }
 	| { ok: false; missingTabs: string[]; invalidMaturities: string[] };
-
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** True when `value` is a real calendar date formatted as `YYYY-MM-DD`. */
-export function isIsoDate(value: string): boolean {
-	const trimmed = value.trim();
-	const match = ISO_DATE.exec(trimmed);
-	if (!match) return false;
-	const year = Number(match[1]);
-	const month = Number(match[2]);
-	const day = Number(match[3]);
-	if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-	const parsed = new Date(Date.UTC(year, month - 1, day));
-	return (
-		parsed.getUTCFullYear() === year &&
-		parsed.getUTCMonth() === month - 1 &&
-		parsed.getUTCDate() === day
-	);
-}
 
 /** Synchronize inline form draft with the latest upload/lookup/resolve response.
  * Preserves user-entered values when the same held token remains active, and resets

@@ -20,7 +20,6 @@ pins it together with its legend item.
 	} from '#lib/format/number.js';
 	import { addDays, day, dayOf, monthTickOf, toDate } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import { resolvePointIndex } from '#lib/investments/performance.js';
 	import type { Series } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
 	import type { Day, Overlay } from './NetWorthChart.svelte';
@@ -34,6 +33,7 @@ pins it together with its legend item.
 		type HoverReadoutItem
 	} from './netWorth.js';
 	import { performanceYDomain } from './performanceChart.js';
+	import { resolveScrubIndex } from './scrub.js';
 
 	interface Props {
 		series: Series;
@@ -363,7 +363,7 @@ pins it together with its legend item.
 
 	function handleScrubKeydown(event: KeyboardEvent) {
 		if (days.length <= 1) return;
-		const next = resolvePointIndex(event.key, scrubbedIndex, days.length);
+		const next = resolveScrubIndex(event.key, scrubbedIndex, days.length);
 		if (next === undefined) return;
 		event.preventDefault();
 		statusAnnouncement = '';

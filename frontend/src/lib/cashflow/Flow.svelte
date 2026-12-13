@@ -16,6 +16,7 @@ theme.
 	import Download from '@lucide/svelte/icons/download';
 	import { Chart, Svg } from 'layerchart';
 	import { Sankey } from 'layerchart/graph';
+	import { downloadBlob } from '#lib/format/csv.js';
 	import { currencySymbol, money, percent, short } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { DetailSide } from '#lib/transactions/detail.js';
@@ -39,7 +40,7 @@ theme.
 		type FlowNodeTarget,
 		type FlowScrollState
 	} from './flow.js';
-	import { downloadBlob, flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
+	import { flowPngFilename, renderSvgToPngBlob } from './flowExport.js';
 
 	interface Props {
 		report: CashFlowReport;
@@ -314,7 +315,7 @@ theme.
 		exporting = true;
 		try {
 			const blob = await renderSvgToPngBlob(svgRef);
-			downloadBlob(flowPngFilename(rangeSlug), blob);
+			downloadBlob(blob, flowPngFilename(rangeSlug));
 		} finally {
 			exporting = false;
 		}

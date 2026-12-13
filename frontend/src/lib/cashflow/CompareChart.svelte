@@ -8,7 +8,8 @@ outside-tap dismissal, and a hairline-divided `SeriesLegend` for toggling/isolat
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import SeriesLegend, { type SeriesLegendItem } from '#lib/charts/SeriesLegend.svelte';
-	import { placeHoverReadout, resolveScrubIndex } from '#lib/charts/netWorth.js';
+	import { placeHoverReadout } from '#lib/charts/netWorth.js';
+	import { resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { pruneHidden } from '#lib/charts/seriesFilter.js';
 	import { shortMonth } from '#lib/format/date.js';
 	import {

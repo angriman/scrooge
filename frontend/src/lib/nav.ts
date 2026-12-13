@@ -1,7 +1,7 @@
 // Main header navigation pages, in the order both desktop and mobile headers render them.
 
 import type { MessageKey } from '#lib/i18n/index.svelte.js';
-import type { Address } from '#lib/view.js';
+import { pick, type Address } from '#lib/view.js';
 
 export type NavPageKey = 'overview' | 'investments' | 'cashflow' | 'transactions' | 'accounts';
 
@@ -45,12 +45,7 @@ export const PRESERVED_NAV_PARAMS = ['owner', 'currency', 'range'] as const;
 /** Query string (`?owner=...&currency=...&range=...`) carried across header navigation links,
  * or `''` when none of the preserved parameters are set. */
 export function preservedNavQuery(url: Pick<Address, 'searchParams'>): string {
-	const picked = new URLSearchParams();
-	for (const name of PRESERVED_NAV_PARAMS) {
-		const value = url.searchParams.get(name);
-		if (value) picked.set(name, value);
-	}
-	const query = picked.toString();
+	const query = pick(url, PRESERVED_NAV_PARAMS).toString();
 	return query ? `?${query}` : '';
 }
 

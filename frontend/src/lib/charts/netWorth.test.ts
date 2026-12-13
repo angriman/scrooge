@@ -8,7 +8,6 @@ import {
 	placeHoverReadout,
 	pruneSliceKey,
 	resolveActiveSlice,
-	resolveScrubIndex,
 	stackEdgeValue,
 	togglePinnedSlice,
 	type HoverReadoutItem
@@ -317,23 +316,5 @@ describe('divergingSeriesPaths', () => {
 			yOf
 		);
 		expect(nonFinite.get('Cash')).toEqual({ area: '', line: '' });
-	});
-});
-
-describe('resolveScrubIndex', () => {
-	it('steps with arrows, jumps with Home/End, clears with Escape, and ignores other keys', () => {
-		expect(resolveScrubIndex('ArrowLeft', null, 5)).toBe(4);
-		expect(resolveScrubIndex('ArrowLeft', 4, 5)).toBe(3);
-		expect(resolveScrubIndex('ArrowLeft', 0, 5)).toBe(0);
-
-		expect(resolveScrubIndex('ArrowRight', null, 5)).toBe(0);
-		expect(resolveScrubIndex('ArrowRight', 0, 5)).toBe(1);
-		expect(resolveScrubIndex('ArrowRight', 4, 5)).toBe(4);
-
-		expect(resolveScrubIndex('Home', 3, 5)).toBe(0);
-		expect(resolveScrubIndex('End', 1, 5)).toBe(4);
-		expect(resolveScrubIndex('Escape', 2, 5)).toBeNull();
-		expect(resolveScrubIndex('Enter', 2, 5)).toBeUndefined();
-		expect(resolveScrubIndex('ArrowLeft', null, 0)).toBeUndefined();
 	});
 });

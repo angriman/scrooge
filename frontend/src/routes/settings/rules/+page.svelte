@@ -50,6 +50,7 @@
 	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -91,16 +92,7 @@
 
 	function clearFilters() {
 		filters = { ...DEFAULT_RULE_FILTERS };
-		void tick().then(() => {
-			if (
-				typeof window !== 'undefined' &&
-				typeof window.matchMedia === 'function' &&
-				window.matchMedia('(pointer: coarse)').matches
-			) {
-				return;
-			}
-			searchInputRef?.focus({ preventScroll: true });
-		});
+		void tick().then(() => focusIfFinePointer(searchInputRef));
 	}
 
 	// Reorder and consolidation state

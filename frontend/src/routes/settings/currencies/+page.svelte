@@ -6,7 +6,13 @@
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
-	import { getLanguage, setLanguage, t, type Language } from '#lib/i18n/index.svelte.js';
+	import {
+		getLanguage,
+		languageOptions as buildLanguageOptions,
+		setLanguage,
+		t,
+		type Language
+	} from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
 	import {
@@ -42,17 +48,7 @@
 
 	const returnFocus = () => triggerRef;
 
-	const languageNames: Record<Language, () => string> = {
-		en: () => t('settings.languageEn'),
-		it: () => t('settings.languageIt')
-	};
-
-	const languageOptions = $derived(
-		settings.languages.map((lang) => ({
-			value: lang,
-			label: `${lang.toUpperCase()} · ${languageNames[lang]()}`
-		}))
-	);
+	const languageOptions = $derived(buildLanguageOptions(settings.languages));
 
 	const currencyOptions = $derived(
 		settings.currencies.map((code) => ({

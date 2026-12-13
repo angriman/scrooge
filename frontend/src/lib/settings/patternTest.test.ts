@@ -74,7 +74,7 @@ describe('RuleAccountSelect rendering and design invariants', () => {
 		expect(source).toContain('z-[60]');
 		expect(source).toContain('max-w-[calc(100vw-1.5rem)]');
 		expect(source).toContain('overscroll-contain');
-		expect(source).toContain('(pointer: coarse)');
+		expect(source).toContain('isCoarsePointer');
 		expect(source).toContain('onOpenAutoFocus');
 		expect(source).toContain('onCloseAutoFocus');
 		expect(source).toContain('onEscapeKeydown');

@@ -1,6 +1,6 @@
 // Pure series-filtering, axis-scaling, breakdown, opacity, and detail-readout derivations for Cash Flow OverTime.
 
-import { day } from '#lib/format/date.js';
+import { day, daysInIsoMonth } from '#lib/format/date.js';
 import {
 	approximate,
 	currencySymbol,
@@ -473,7 +473,7 @@ function calendarBoundsOfPeriod(name: string): PeriodBounds | null {
 	if (month) {
 		const monthNumber = Number(month[2]);
 		if (monthNumber < 1 || monthNumber > 12) return null;
-		const lastDay = new Date(Date.UTC(Number(month[1]), monthNumber, 0)).getUTCDate();
+		const lastDay = daysInIsoMonth(Number(month[1]), monthNumber);
 		return {
 			first: `${month[1]}-${month[2]}-01`,
 			last: `${month[1]}-${month[2]}-${String(lastDay).padStart(2, '0')}`

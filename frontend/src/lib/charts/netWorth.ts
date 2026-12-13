@@ -196,30 +196,6 @@ export function divergingSeriesPaths(
 	return result;
 }
 
-/** Next focused day index for keyboard scrubbing on the net worth chart. Returns `undefined` for
- * keys the chart does not handle. */
-export function resolveScrubIndex(
-	key: string,
-	current: number | null,
-	length: number
-): number | null | undefined {
-	if (length <= 0) return undefined;
-	switch (key) {
-		case 'ArrowLeft':
-			return current === null ? length - 1 : Math.max(0, current - 1);
-		case 'ArrowRight':
-			return current === null ? 0 : Math.min(length - 1, current + 1);
-		case 'Home':
-			return 0;
-		case 'End':
-			return length - 1;
-		case 'Escape':
-			return null;
-		default:
-			return undefined;
-	}
-}
-
 /** Screen-reader label for the net worth area chart over `first`..`last`. */
 export function netWorthChartLabel(
 	title: string,

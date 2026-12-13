@@ -20,6 +20,7 @@ dialog.
 	import type { Day as IsoDay, NetWorthMonths, PricesStatusSummary, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
+	import { pastYears, standardRangeOptions } from '#lib/period.js';
 	import PriceFreshnessControl from '#lib/ui/PriceFreshnessControl.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -32,10 +33,8 @@ dialog.
 		arrivedBetween,
 		change as moveOf,
 		rangeLabel,
-		rangeOptions,
 		rangePhrase,
 		rangeWindow,
-		rangeYears,
 		type Range
 	} from './range.js';
 
@@ -187,8 +186,8 @@ dialog.
 		)
 	);
 
-	const ranges = $derived(rangeOptions(series.first, lastDay));
-	const years = $derived(rangeYears(series.first, lastDay));
+	const ranges = $derived(standardRangeOptions(series.first, lastDay));
+	const years = $derived(pastYears(series.first, lastDay));
 	const selectedRange = $derived<Range | ''>(
 		ranges.some((option) => option.value === range) || (years as readonly string[]).includes(range)
 			? range

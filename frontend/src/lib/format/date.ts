@@ -204,3 +204,40 @@ export function formatRelativeAge(iso: string, options: RelativeAgeOptions = {})
 	const hours = Math.floor(diffMs / 3_600_000);
 	return language === 'it' ? `${hours}h fa` : `${hours}h ago`;
 }
+
+/** Whether Gregorian `year` has 29 days in February. */
+export function isLeapYear(year: number): boolean {
+	return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** Number of days in Gregorian `month` (`1..12`) of `year`, or `0` for an invalid month. */
+export function daysInIsoMonth(year: number, month: number): number {
+	if (month < 1 || month > 12) return 0;
+	if (month === 2) return isLeapYear(year) ? 29 : 28;
+	return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+}
+
+/** True when `text` (ignoring surrounding whitespace) is a real calendar date `YYYY-MM-DD`. */
+export function isIsoDate(text: string): boolean {
+	const found = ISO_DAY.exec(text.trim());
+	if (!found) return false;
+	const year = Number(found[1]);
+	const month = Number(found[2]);
+	const date = Number(found[3]);
+	return year >= 1 && date >= 1 && date <= daysInIsoMonth(year, month);
+}
+
+/** First day (`YYYY-MM-01`) of the month `back` calendar months before `through`. */
+export function monthStartBack(through: string, back: number): string {
+	if (!Number.isInteger(back)) {
+		throw new RangeError(`Months back must be an integer: ${back}`);
+	}
+	const [year, month] = parts(through);
+	if (month < 1 || month > 12) {
+		throw new RangeError(`Not a day: ${JSON.stringify(through)}`);
+	}
+	const index = year * 12 + (month - 1) - back;
+	const targetYear = Math.floor(index / 12);
+	const targetMonth = (((index % 12) + 12) % 12) + 1;
+	return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-01`;
+}

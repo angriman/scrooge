@@ -16,6 +16,7 @@ with optional inline category creation via `/api/settings/categories/add`.
 	import Button from '#lib/ui/Button.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import {
 		buildPickerTree,
 		createCategory,
@@ -122,18 +123,6 @@ with optional inline category creation via `/api/settings/categories/add`.
 	const isSearching = $derived(trimmedQuery.length > 0);
 	const searchHits = $derived(isSearching ? searchPickerTree(tree, trimmedQuery) : []);
 	const exactSearchMatch = $derived(hasExactMatch(searchHits, trimmedQuery));
-
-	function focusIfFinePointer(el: HTMLElement | null) {
-		if (!el) return;
-		if (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		) {
-			return;
-		}
-		el.focus({ preventScroll: true });
-	}
 
 	function selectLeaf(name: string, groupId: string) {
 		if (disabled) return;

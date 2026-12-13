@@ -5,28 +5,11 @@
 import { addDays, day, daysBetween } from '#lib/format/date.js';
 import { difference, percentOf, sum } from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import {
-	isYearRange,
-	pastYears,
-	standardRangeOptions,
-	type Range,
-	type RangeOption,
-	type YearRange
-} from '#lib/period.js';
+import { isYearRange, type Range, type RangeOption, type YearRange } from '#lib/period.js';
 import type { Amount, Arrived, Day } from '#lib/types.js';
 
 export { type Range, type RangeOption, type YearRange };
 export const DEFAULT_RANGE: Range = '1y';
-
-/** The range choices in the current language for history `earliest..last`. */
-export function rangeOptions(earliest: Day | null = null, last: Day | null = null): RangeOption[] {
-	return standardRangeOptions(earliest, last);
-}
-
-/** Past calendar years in reverse chronological order for history `earliest..last`. */
-export function rangeYears(earliest: Day | null = null, last: Day | null = null): YearRange[] {
-	return pastYears(earliest, last);
-}
 
 const BACK: Record<'1m' | '6m' | '1y', number> = {
 	'1m': 30,

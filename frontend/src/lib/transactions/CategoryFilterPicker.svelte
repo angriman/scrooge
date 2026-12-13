@@ -14,6 +14,7 @@ through items, Enter picks the highlighted item.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { Headed } from '#lib/types.js';
 	import { cn } from '#lib/ui/cn.js';
+	import { focusIfFinePointer } from '#lib/ui/focus.js';
 	import {
 		EMPTY_CATEGORY_VALUE,
 		buildCategoryFilterGroups,
@@ -126,18 +127,6 @@ through items, Enter picks the highlighted item.
 			if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
 		};
 	});
-
-	function focusIfFinePointer(el: HTMLElement | null) {
-		if (!el) return;
-		if (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		) {
-			return;
-		}
-		el.focus({ preventScroll: true });
-	}
 
 	function clearSearch() {
 		typed = '';

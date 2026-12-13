@@ -9,6 +9,7 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 	import type { Snippet } from 'svelte';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { cn } from './cn.js';
+	import { isCoarsePointer } from './focus.js';
 
 	interface Props {
 		/** Whether the dialog is open; bindable or controlled with `onclose`. */
@@ -46,11 +47,7 @@ renaming a category, a typed balance). Centered on desktop, a bottom sheet on a 
 	function handleOpenAutoFocus(event: Event) {
 		if (!contentRef) return;
 		// Avoid popping the virtual keyboard immediately on touch bottom sheets.
-		if (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		) {
+		if (isCoarsePointer()) {
 			event.preventDefault();
 			contentRef.focus({ preventScroll: true });
 			return;

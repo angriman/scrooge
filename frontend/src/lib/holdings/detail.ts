@@ -121,18 +121,3 @@ export function chartGeometry(
 		baselineY
 	};
 }
-
-/** Index of the chart point nearest to SVG horizontal position `x`, or `null` when empty. */
-export function nearestPoint(points: readonly ChartPoint[], x: number): number | null {
-	if (!points.length) return null;
-	let best = 0;
-	let distance = Math.abs(points[0].x - x);
-	for (let i = 1; i < points.length; i++) {
-		const candidate = Math.abs(points[i].x - x);
-		if (candidate < distance) {
-			best = i;
-			distance = candidate;
-		}
-	}
-	return best;
-}

@@ -5,6 +5,7 @@
 
 import { t } from './i18n/index.svelte.js';
 import type { Day, OfferedRange } from './types.js';
+import type { Address } from './view.js';
 
 export const BASE_RANGES = ['1m', '6m', 'ytd', '1y', 'all'] as const;
 type BaseRange = (typeof BASE_RANGES)[number];
@@ -52,7 +53,10 @@ function rangePillText(range: Range): string {
 
 /** Standardized ordered range presets for a scope whose history spans `earliest..last`:
  * `1M`, `6M`, `YTD`, `1Y`, and `All` when history starts before `last`'s calendar year. */
-export function standardRangeOptions(earliest: Day | null, last: Day | null): RangeOption[] {
+export function standardRangeOptions(
+	earliest: Day | null = null,
+	last: Day | null = null
+): RangeOption[] {
 	const options: RangeOption[] = [
 		{ value: '1m', label: t('range.1m') },
 		{ value: '6m', label: t('range.6m') },
@@ -71,7 +75,7 @@ export function standardRangeOptions(earliest: Day | null, last: Day | null): Ra
 /** Past calendar years covered by `earliest..last` in reverse chronological order
  * (`lastYear - 1` down to `startYear`); empty when history fits inside a single year or
  * bounds are missing. */
-export function pastYears(earliest: Day | null, last: Day | null): YearRange[] {
+export function pastYears(earliest: Day | null = null, last: Day | null = null): YearRange[] {
 	if (!earliest || !last) return [];
 	const startYear = Number(earliest.slice(0, 4));
 	const lastYear = Number(last.slice(0, 4));
@@ -132,11 +136,6 @@ export function resolveRange(
 	return fallback;
 }
 
-/** What of an address is read: SvelteKit's `page.url` as much as a `URL`. */
-export interface Address {
-	searchParams: { get(name: string): string | null };
-}
-
 /** A range a page offers, as the API sends it, by its key. */
 export type Preset = Pick<OfferedRange, 'key' | 'from' | 'to' | 'range'>;
 
@@ -145,7 +144,7 @@ export type Preset = Pick<OfferedRange, 'key' | 'from' | 'to' | 'range'>;
  * unless said). Empty when nothing is offered or the address asks for something none of them is. */
 export function chosen(
 	offered: readonly Preset[],
-	url: Address,
+	url: Pick<Address, 'searchParams'>,
 	byDefault: string = offered[0]?.key ?? ''
 ): string {
 	if (!offered.length) return '';
@@ -178,7 +177,7 @@ const FULL_YEAR_START = /^(\d{4})-01-01$/;
  * offered preset or calendar year (distinct from unrecognized `?range=` values). */
 export function isCustomRangeActive(
 	offered: readonly Preset[],
-	url: Address,
+	url: Pick<Address, 'searchParams'>,
 	byDefault: string = offered[0]?.key ?? ''
 ): boolean {
 	const from = (url.searchParams.get('from') ?? '').trim();

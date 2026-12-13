@@ -11,9 +11,9 @@ reset row, accent-insensitive search over known accounts, and custom pre-import 
 	import { Command, Popover } from 'bits-ui';
 	import { tick } from 'svelte';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import { focusIfFinePointer } from '#lib/transactions/filter.js';
 	import { cn } from '#lib/ui/cn.js';
 	import { controlClass } from '#lib/ui/field.js';
+	import { focusIfFinePointer, isCoarsePointer } from '#lib/ui/focus.js';
 	import { customAccountOption, filterAccountOptions } from './rules.js';
 
 	interface Props {
@@ -95,14 +95,6 @@ reset row, accent-insensitive search over known accounts, and custom pre-import 
 			cancelled = true;
 		};
 	});
-
-	function isCoarsePointer(): boolean {
-		return (
-			typeof window !== 'undefined' &&
-			typeof window.matchMedia === 'function' &&
-			window.matchMedia('(pointer: coarse)').matches
-		);
-	}
 
 	function handleTriggerKeydown(event: KeyboardEvent) {
 		if (disabled || open) return;

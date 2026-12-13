@@ -6,6 +6,7 @@ an optional acquisition date for FX conversion, and an optional note.
 -->
 <script lang="ts">
 	import { errorMessage, send } from '#lib/api.js';
+	import { todayIso } from '#lib/format/date.js';
 	import { currencySymbol, exact, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -14,7 +15,6 @@ an optional acquisition date for FX conversion, and an optional note.
 		canUsePerShare,
 		impliedCostPreview,
 		isShortPosition,
-		todayIso,
 		validateCostInput,
 		type CostBasisMode,
 		type CostBasisTarget

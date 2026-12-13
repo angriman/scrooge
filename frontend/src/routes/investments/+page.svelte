@@ -51,7 +51,9 @@
 		choose as choosePreset,
 		chosen as presetOf,
 		isCustomRangeActive,
-		splitOfferedRanges
+		pastYears,
+		splitOfferedRanges,
+		standardRangeOptions
 	} from '#lib/period.js';
 	import {
 		fetchLatestPrices,
@@ -345,8 +347,8 @@
 	const perfHistoryLast = $derived(
 		portfolioReport?.history_last ?? perfReport?.history_last ?? null
 	);
-	const perfRanges = $derived(returns.rangeOptions(perfHistoryFirst, perfHistoryLast));
-	const perfYears = $derived(returns.rangeYears(perfHistoryFirst, perfHistoryLast));
+	const perfRanges = $derived(standardRangeOptions(perfHistoryFirst, perfHistoryLast));
+	const perfYears = $derived(pastYears(perfHistoryFirst, perfHistoryLast));
 	const perfSelectedRange = $derived(
 		perfRanges.some((option) => option.value === range) ||
 			(perfYears as readonly string[]).includes(range)

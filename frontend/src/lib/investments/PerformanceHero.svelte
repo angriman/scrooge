@@ -18,10 +18,12 @@ with a segmented toggle between:
 	import PerformanceChart from '#lib/charts/PerformanceChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel, placeHoverReadout } from '#lib/charts/netWorth.js';
+	import { nearestXIndex, resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { benchmarkColor } from '#lib/design/data.js';
 	import { day, daysBetween } from '#lib/format/date.js';
 	import {
 		currencySymbol,
+		direction,
 		money,
 		shortSigned,
 		signed,
@@ -37,6 +39,7 @@ with a segmented toggle between:
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { directionTone } from '#lib/ui/tone.js';
 	import AccountsPicker from './AccountsPicker.svelte';
 	import BaselinePicker from './BaselinePicker.svelte';
 	import { baselineLabel } from './baselines.js';
@@ -44,14 +47,11 @@ with a segmented toggle between:
 		absolutePlot,
 		benchmarkDelta,
 		cumulativeGain,
-		direction,
 		formatCurrencyTick,
 		formatReturnTick,
 		missingBenchmarksNote,
 		mwrPer,
-		nearest,
 		over,
-		resolvePointIndex,
 		twrPlot,
 		twrSinceNote,
 		type ChartMode,
@@ -443,19 +443,16 @@ with a segmented toggle between:
 		if (!activeXs) return;
 		const box = (event.currentTarget as SVGElement).getBoundingClientRect();
 		if (box.width <= 0) return;
-		pointed = nearest(activeXs, ((event.clientX - box.left) / box.width) * width);
+		pointed = nearestXIndex(activeXs, ((event.clientX - box.left) / box.width) * width);
 	}
 
 	function handleKey(event: KeyboardEvent) {
 		if (!activeXs) return;
-		const next = resolvePointIndex(event.key, pointed, series.length);
+		const next = resolveScrubIndex(event.key, pointed, series.length);
 		if (next === undefined) return;
 		event.preventDefault();
 		pointed = next;
 	}
-
-	const tone = (value: string | null, places = 1) =>
-		({ up: 'text-gain', down: 'text-loss', flat: 'text-ink-secondary' })[direction(value, places)];
 
 	function deltaLabel(delta: string | null): string | null {
 		if (delta === null) return null;
@@ -622,7 +619,7 @@ with a segmented toggle between:
 														<dt class="text-ink-muted">
 															{t('investments.colMwr')} ({mwrPer(totals)})
 														</dt>
-														<dd class={cn('font-medium', tone(totals.mwr, 1))}>
+														<dd class={cn('font-medium', directionTone(totals.mwr, 1))}>
 															{signedPercent(totals.mwr)}
 														</dd>
 													</div>
@@ -700,7 +697,7 @@ with a segmented toggle between:
 										{benchRet === null ? '–' : signedPercent(benchRet)}
 									</span>
 									{#if deltaText}
-										<span class={cn('text-caption tabular-nums', tone(delta, 1))}>
+										<span class={cn('text-caption tabular-nums', directionTone(delta, 1))}>
 											({deltaText})
 										</span>
 									{/if}
@@ -1037,7 +1034,7 @@ with a segmented toggle between:
 												<span class="h-0.5 w-2.5 shrink-0 bg-brand" aria-hidden="true"></span>
 												{t('investments.returnLegend')}
 											</span>
-											<span class={cn('font-medium', tone(active.twr, 1))}>
+											<span class={cn('font-medium', directionTone(active.twr, 1))}>
 												{active.twr === null ? '–' : signedPercent(active.twr)}
 											</span>
 										</li>
@@ -1075,7 +1072,7 @@ with a segmented toggle between:
 												{currency}
 												places={0}
 												sign
-												class={cn('font-medium', tone(cumulativeGain(active), 0))}
+												class={cn('font-medium', directionTone(cumulativeGain(active), 0))}
 											/>
 										</li>
 									</ul>
@@ -1222,13 +1219,13 @@ with a segmented toggle between:
 											{currency}
 											places={0}
 											sign
-											class={cn('font-medium', tone(cumulativeGain(active), 0))}
+											class={cn('font-medium', directionTone(cumulativeGain(active), 0))}
 										/>
 									</li>
 									{#if active.twr !== null}
 										<li class="flex items-center justify-between gap-3">
 											<span class="text-ink-secondary">{t('investments.returnLegend')}</span>
-											<span class={cn('font-medium', tone(active.twr, 1))}>
+											<span class={cn('font-medium', directionTone(active.twr, 1))}>
 												{signedPercent(active.twr)}
 											</span>
 										</li>

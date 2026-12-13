@@ -16,17 +16,16 @@ import {
 	approximate,
 	currencySymbol,
 	difference,
-	money,
 	shortTick,
 	signedPercent
 } from '#lib/format/number.js';
 import { joinList, t } from '#lib/i18n/index.svelte.js';
-import { daysBack, rangeOptions, rangeYears } from '#lib/overview/range.js';
+import { daysBack } from '#lib/overview/range.js';
 import { isYearRange, parseRange, type Range } from '#lib/period.js';
 import type { Amount, Day, InvestedDay, Measured, MeasuredAccount } from '#lib/types.js';
 import { baselineLabel } from './baselines.js';
 
-export { rangeOptions, rangeYears, type Range };
+export { type Range };
 
 export type InvestmentsView = 'holdings' | 'payouts';
 
@@ -98,12 +97,6 @@ export function described(row: MeasuredAccount, people: boolean, since: Day | nu
 /** What the money-weighted return is over: `a year` from a year up, `over the period` below. */
 export function mwrPer(measured: Pick<Measured, 'mwr_a_year'>): string {
 	return t(measured.mwr_a_year ? 'investments.mwrYear' : 'investments.mwrPeriod');
-}
-
-/** Which way a figure went, as its rounding writes it: a change that rounds to nothing is flat. */
-export function direction(value: Amount | null, places = 0): 'up' | 'down' | 'flat' {
-	if (value === null || !/[1-9]/.test(money(value, places))) return 'flat';
-	return value.trim().startsWith('-') ? 'down' : 'up';
 }
 
 /** Where the chart draws: its size, and the room left at each side. */
@@ -430,39 +423,6 @@ export function cumulativeGain(point: Pick<InvestedDay, 'value' | 'invested'>): 
 export function benchmarkDelta(twr: Amount | null, benchmarkReturn: Amount | null): Amount | null {
 	if (twr === null || benchmarkReturn === null) return null;
 	return difference(twr, benchmarkReturn);
-}
-
-/** Next focused point index for keyboard scrubbing on the portfolio chart. Returns `undefined`
- * for keys the chart does not handle. */
-export function resolvePointIndex(
-	key: string,
-	current: number | null,
-	length: number
-): number | null | undefined {
-	if (length === 0) return undefined;
-	switch (key) {
-		case 'ArrowLeft':
-			return current === null ? length - 1 : Math.max(0, current - 1);
-		case 'ArrowRight':
-			return current === null ? 0 : Math.min(length - 1, current + 1);
-		case 'Home':
-			return 0;
-		case 'End':
-			return length - 1;
-		case 'Escape':
-			return null;
-		default:
-			return undefined;
-	}
-}
-
-/** The day of `xs` nearest `x`: what the pointer is over. */
-export function nearest(xs: readonly number[], x: number): number {
-	let found = 0;
-	for (let index = 1; index < xs.length; index++) {
-		if (Math.abs(xs[index] - x) < Math.abs(xs[found] - x)) found = index;
-	}
-	return found;
 }
 
 function round(value: number): number {

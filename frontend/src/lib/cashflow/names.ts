@@ -1,9 +1,8 @@
 // The names the cash flow is cut by, as the API sends them and as the page says them.
 
 import { stableColorMap } from '#lib/design/data.js';
-import { day, dayOfYear } from '#lib/format/date.js';
+import { day, dayOfYear, monthStartBack } from '#lib/format/date.js';
 import { t } from '#lib/i18n/index.svelte.js';
-import { trailingFrom } from '#lib/investments/income.js';
 
 /** The income groups of `income.GROUPS`, in the order they are stacked. */
 export const GROUPS = ['Work', 'Investments', 'Other'] as const;
@@ -52,12 +51,6 @@ export function rangePillLabel(range: { key?: string; label: string }): string {
 	return range.label;
 }
 
-function monthsBackFrom(through: string, back: number): string {
-	const [year, month] = through.split('-').map(Number);
-	const index = year * 12 + (month - 1) - back;
-	return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
-}
-
 /** The range as the lead says it: `this year so far`, `over the last 12 months`, `in 2025`; falls
  * back to `since ...` / `from ... to ...` when a preset or year starts after its nominal start. */
 export function rangeName(
@@ -68,11 +61,11 @@ export function rangeName(
 ): string {
 	const clamped = (nominal: string | null) => Boolean(first && nominal && first > nominal);
 	if (label === '1m') {
-		if (!clamped(through ? monthsBackFrom(through, 0) : null)) return t('cashflow.inLastMonth');
+		if (!clamped(through ? monthStartBack(through, 0) : null)) return t('cashflow.inLastMonth');
 	} else if (label === '6m') {
-		if (!clamped(through ? monthsBackFrom(through, 5) : null)) return t('cashflow.inLast6m');
+		if (!clamped(through ? monthStartBack(through, 5) : null)) return t('cashflow.inLast6m');
 	} else if (label === '1y' || label === '12m' || label === 'Last 12 months') {
-		if (!clamped(through ? trailingFrom(through) : null)) return t('cashflow.inLast12m');
+		if (!clamped(through ? monthStartBack(through, 11) : null)) return t('cashflow.inLast12m');
 	} else if (label === 'ytd' || label === 'Year to date') {
 		const year = (through ?? first)?.slice(0, 4);
 		if (!clamped(year ? `${year}-01-01` : null)) return t('cashflow.inThisYear');
@@ -101,13 +94,16 @@ function presetForLead(
 	through: string | null
 ): { nominal: string | null; period: string } | null {
 	if (label === '1m') {
-		return { nominal: through ? monthsBackFrom(through, 0) : null, period: t('range.pastMonth') };
+		return { nominal: through ? monthStartBack(through, 0) : null, period: t('range.pastMonth') };
 	}
 	if (label === '6m') {
-		return { nominal: through ? monthsBackFrom(through, 5) : null, period: t('range.past6Months') };
+		return {
+			nominal: through ? monthStartBack(through, 5) : null,
+			period: t('range.past6Months')
+		};
 	}
 	if (label === '1y' || label === '12m' || label === 'Last 12 months') {
-		return { nominal: through ? trailingFrom(through) : null, period: t('range.pastYear') };
+		return { nominal: through ? monthStartBack(through, 11) : null, period: t('range.pastYear') };
 	}
 	if (label === 'ytd' || label === 'Year to date') {
 		const year = (through ?? first)?.slice(0, 4);

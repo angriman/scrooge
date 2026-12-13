@@ -27,7 +27,6 @@ import {
 	directionName,
 	directionOptions,
 	filtered,
-	focusIfFinePointer,
 	hydratePeriodBounds,
 	isFlagEnabled,
 	kindName,
@@ -713,37 +712,6 @@ describe('the filter of the transactions page', () => {
 		expect(searchAccountFilter(entries, '')).toEqual([]);
 		expect(searchAccountFilter(entries, '   ')).toEqual([]);
 		expect(searchAccountFilter(entries, 'zzzz')).toEqual([]);
-	});
-
-	it('focusIfFinePointer focuses on fine pointers and skips on coarse pointers or null', () => {
-		const focus = vi.fn();
-		const el = { focus } as unknown as HTMLElement;
-		const originalWindow = globalThis.window;
-
-		try {
-			focusIfFinePointer(null);
-			expect(focus).not.toHaveBeenCalled();
-
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: { matchMedia: () => ({ matches: true }) }
-			});
-			focusIfFinePointer(el);
-			expect(focus).not.toHaveBeenCalled();
-
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: { matchMedia: () => ({ matches: false }) }
-			});
-			focusIfFinePointer(el);
-			expect(focus).toHaveBeenCalledTimes(1);
-			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-		} finally {
-			Object.defineProperty(globalThis, 'window', {
-				configurable: true,
-				value: originalWindow
-			});
-		}
 	});
 
 	it('renders AccountFilterPicker collapsible tree, active sub-account expansion, and a11y invariants in EN and IT', () => {

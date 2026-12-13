@@ -438,21 +438,7 @@ Settings -> System view: setup health checks (`scrooge doctor`) and verified SQL
 		{/snippet}
 
 		{#if backupFeedback}
-			<Notice
-				tone={backupFeedback.tone}
-				icon={backupFeedback.tone === 'gain' ? CircleCheck : CircleAlert}
-				role={backupFeedback.tone === 'gain' ? 'status' : 'alert'}
-				class="mb-4 items-start"
-			>
-				<span class="block [overflow-wrap:anywhere]">{backupFeedback.message}</span>
-				{#if backupFeedback.details?.length}
-					<ul class="mt-1.5 space-y-1 text-caption text-ink-secondary">
-						{#each backupFeedback.details as detail, idx (`${idx}:${detail}`)}
-							<li class="[overflow-wrap:anywhere]">{detail}</li>
-						{/each}
-					</ul>
-				{/if}
-			</Notice>
+			<PriceFeedbackNotice feedback={backupFeedback} class="mb-4 items-start" />
 		{/if}
 
 		{#if system.backups.length === 0}

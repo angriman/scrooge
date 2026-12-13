@@ -4,7 +4,15 @@
 import { color, incomeGroupName, type Slot } from '#lib/design/data.js';
 import { csvNumber, toCsv, type CsvCell } from '#lib/format/csv.js';
 import { dayOfYear, fullMonth, shortMonth } from '#lib/format/date.js';
-import { approximate, difference, money, percentOf, signed, sum } from '#lib/format/number.js';
+import {
+	approximate,
+	difference,
+	divideExact,
+	money,
+	percentOf,
+	signed,
+	sum
+} from '#lib/format/number.js';
 import { t } from '#lib/i18n/index.svelte.js';
 import type {
 	Amount,
@@ -84,7 +92,6 @@ interface CompareIncomeGroup {
 	totalsByYear: Record<string, Amount>;
 }
 
-const DECIMAL_RE = /^([+-]?)(\d*)(?:\.(\d*))?$/;
 const ZERO_CELL: CompareCell = { amount: '0.00', count: 0 };
 
 /** Resolve `?view=...` on `/cashflow`: `'compare'` only when explicitly requested, else `'overview'`. */
@@ -195,42 +202,6 @@ export function resolveFocusBaseline(
 	const focusIdx = years.indexOf(focus);
 	const baseline = focusIdx > 0 ? years[focusIdx - 1] : years[years.length - 1];
 	return { focus, baseline };
-}
-
-/** Divide exact decimal text `text` by positive integer `divisor`, rounded half-even to `places`
- * decimals using BigInt arithmetic (never floating point). */
-export function divideExact(text: Amount, divisor: number, places = 2): Amount {
-	const match = DECIMAL_RE.exec(text.trim());
-	if (!match || (!match[2] && !match[3])) {
-		throw new RangeError(`Not a decimal: ${JSON.stringify(text)}`);
-	}
-	if (!Number.isInteger(divisor) || divisor <= 0) {
-		throw new RangeError(`Divisor must be a positive integer: ${divisor}`);
-	}
-	const [, sign, whole, fraction = ''] = match;
-	const negative = sign === '-';
-	const rawUnits = BigInt((whole || '0') + fraction);
-	const scale = fraction.length;
-
-	let numerator: bigint;
-	let denominator: bigint;
-	if (places >= scale) {
-		numerator = rawUnits * 10n ** BigInt(places - scale);
-		denominator = BigInt(divisor);
-	} else {
-		numerator = rawUnits;
-		denominator = BigInt(divisor) * 10n ** BigInt(scale - places);
-	}
-
-	let units = numerator / denominator;
-	const twice = (numerator % denominator) * 2n;
-	if (twice > denominator || (twice === denominator && units % 2n === 1n)) {
-		units += 1n;
-	}
-	const digits = units.toString().padStart(places + 1, '0');
-	const point = digits.length - places;
-	const lead = negative && units !== 0n ? '-' : '';
-	return `${lead}${digits.slice(0, point)}${places ? `.${digits.slice(point)}` : ''}`;
 }
 
 /** Normalize an annual amount by its covered `months` when viewing `Per month`. */

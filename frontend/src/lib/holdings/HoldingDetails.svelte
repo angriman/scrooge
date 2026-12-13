@@ -8,6 +8,7 @@ over each range, its latest committed transactions, and its logo.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import { resolve } from '$app/paths';
+	import { nearestXIndex, resolveScrubIndex } from '#lib/charts/scrub.js';
 	import { assetColor } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
 	import { currencySymbol, exact, money } from '#lib/format/number.js';
@@ -17,22 +18,17 @@ over each range, its latest committed transactions, and its logo.
 		HeldInstrument,
 		HoldingDetail,
 		HoldingDetailResponse,
-		Position,
-		Transaction
+		Position
 	} from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Change from '#lib/ui/Change.svelte';
 	import Share from '#lib/ui/Share.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { amountTone } from '#lib/ui/tone.js';
 	import HoldingReturns from './HoldingReturns.svelte';
 	import LogoControl from './LogoControl.svelte';
 	import { defaultCostTarget } from './costBasis.js';
-	import {
-		chartGeometry,
-		detailParams,
-		holdingTransactionsParams,
-		nearestPoint
-	} from './detail.js';
+	import { chartGeometry, detailParams, holdingTransactionsParams } from './detail.js';
 	import { holdingName, optionDirection, optionMultiplier, optionPutCall } from './names.js';
 
 	interface Props {
@@ -141,28 +137,16 @@ over each range, its latest committed transactions, and its logo.
 		const rect = svg.getBoundingClientRect();
 		if (!rect.width) return;
 		const x = ((event.clientX - rect.left) / rect.width) * CHART_W;
-		hovered = nearestPoint(geometry.points, x);
+		hovered = nearestXIndex(geometry.points, x);
 	}
 
 	function handleChartKey(event: KeyboardEvent) {
 		if (!geometry || geometry.points.length <= 1) return;
-		const last = geometry.points.length - 1;
-		const current = hovered ?? last;
-		if (event.key === 'ArrowLeft') {
-			event.preventDefault();
-			hovered = Math.max(0, current - 1);
-		} else if (event.key === 'ArrowRight') {
-			event.preventDefault();
-			hovered = Math.min(last, current + 1);
-		} else if (event.key === 'Home') {
-			event.preventDefault();
-			hovered = 0;
-		} else if (event.key === 'End') {
-			event.preventDefault();
-			hovered = last;
-		} else if (event.key === 'Escape') {
-			hovered = null;
-		}
+		const count = geometry.points.length;
+		const next = resolveScrubIndex(event.key, hovered, count, count - 1);
+		if (next === undefined) return;
+		if (next !== null) event.preventDefault();
+		hovered = next;
 	}
 
 	const priced = (position: Position) => {
@@ -175,13 +159,6 @@ over each range, its latest committed transactions, and its logo.
 			: position.price_day && position.price_day !== lastDay
 				? t('holdings.closeOf', { date: day(position.price_day) })
 				: '';
-
-	const amountTone = (row: Transaction) =>
-		row.kind === 'internal' || row.kind === 'transfer'
-			? 'text-ink-secondary'
-			: row.amount.startsWith('-')
-				? 'text-ink'
-				: 'text-gain';
 </script>
 
 <div

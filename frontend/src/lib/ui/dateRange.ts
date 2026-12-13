@@ -1,59 +1,16 @@
 // Pure ISO calendar-day helpers shared by DateRangePicker and the Period filter: strict parsing,
-// leap-year month lengths, compact URL bound hydration (`YYYY`, `YYYY-MM` -> `YYYY-MM-DD`),
-// Bits UI RangeCalendar conversion, and localized month labels.
+// compact URL bound hydration (`YYYY`, `YYYY-MM` -> `YYYY-MM-DD`), and Bits UI RangeCalendar
+// conversion.
 
 import { CalendarDate, type DateValue } from '@internationalized/date';
 import type { DateRange } from 'bits-ui';
-import { getLanguage, type Language } from '#lib/i18n/index.svelte.js';
+import { daysInIsoMonth } from '#lib/format/date.js';
 
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_MONTH = /^(\d{4})-(\d{2})$/;
 const ISO_YEAR = /^(\d{4})$/;
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
-
-const FULL_MONTHS: Record<Language, readonly string[]> = {
-	en: [
-		'January',
-		'February',
-		'March',
-		'April',
-		'May',
-		'June',
-		'July',
-		'August',
-		'September',
-		'October',
-		'November',
-		'December'
-	],
-	it: [
-		'Gennaio',
-		'Febbraio',
-		'Marzo',
-		'Aprile',
-		'Maggio',
-		'Giugno',
-		'Luglio',
-		'Agosto',
-		'Settembre',
-		'Ottobre',
-		'Novembre',
-		'Dicembre'
-	]
-};
-
-/** Whether Gregorian `year` has 29 days in February. */
-export function isLeapYear(year: number): boolean {
-	return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-/** Number of days in Gregorian `month` (`1..12`) of `year`, or `0` for an invalid month. */
-export function daysInIsoMonth(year: number, month: number): number {
-	if (month < 1 || month > 12) return 0;
-	if (month === 2) return isLeapYear(year) ? 29 : 28;
-	return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
-}
 
 /** Parse a strict calendar `YYYY-MM-DD` day (rejects impossible dates like `2026-02-30`). */
 export function parseIsoDay(text: string): CalendarDate | null {
@@ -135,11 +92,6 @@ export function calendarYears(
 		}
 	}
 	return Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i);
-}
-
-/** Capitalized localized full month name (`1..12`) for the calendar header dropdown. */
-export function calendarMonthName(month: number, language: Language = getLanguage()): string {
-	return FULL_MONTHS[language][month - 1] ?? String(month);
 }
 
 /** Expand URL period bounds (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) to concrete ISO days for the
