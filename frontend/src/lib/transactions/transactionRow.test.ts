@@ -179,7 +179,8 @@ describe('Transactions filter targets and route structure', () => {
 		expect(pageSource).toContain(
 			'<h2 class="text-title font-medium text-ink">{t(\'transactions.noMatchHeading\')}</h2>'
 		);
-		expect(pageSource).toContain('<Summary count={listed.count} totals={listed.totals} />');
+		expect(pageSource).toContain('<Summary count={listed.count} totals={listed.totals}>');
+		expect(pageSource.indexOf('<Filters')).toBeLessThan(pageSource.indexOf('<Summary'));
 		expect(summarySource).toContain("count === 1 ? 'transactions.addUpToOne'");
 		expect(pageSource.indexOf('<ContextPanel')).toBeLessThan(pageSource.indexOf('<CategoryDialog'));
 	});
