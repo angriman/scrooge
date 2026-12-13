@@ -472,10 +472,6 @@ inline manual balance/position dialog, and the expanded SupportedSources export 
 					</div>
 				{/if}
 
-				{#if offers.length || unoffered}
-					<RuleOffers {offers} {unoffered} {adding} {added} errors={offerErrors} onadd={addRule} />
-				{/if}
-
 				<DropZone
 					owner={staged.owners.length > 1 ? staged.owner : null}
 					busy={uploading}
@@ -495,127 +491,133 @@ inline manual balance/position dialog, and the expanded SupportedSources export 
 						</Button>
 					</div>
 				{/if}
-
-				{#if answer}
-					<UploadResult
-						{answer}
-						owner={staged.owner}
-						{looking}
-						{resolving}
-						{lookupFailed}
-						{resolveError}
-						onlookup={lookUp}
-						onresolve={resolveMetadata}
-					/>
-				{/if}
-
-				{#if staged.files.length > 0}
-					<div
-						class="grid grid-cols-[minmax(0,1fr)] items-start gap-5 border-t border-line pt-5 lg:grid-cols-[minmax(0,1fr)_22rem]"
-					>
-						<div class="space-y-5">
-							{#if staged.groups.length}
-								<Waiting
-									groups={staged.groups}
-									{rows}
-									leaves={staged.choices.leaves}
-									rules={staged.rules}
-									bind:chosen
-								/>
-							{/if}
-
-							<details
-								class="rounded-panel border border-line bg-panel p-4 sm:p-5"
-								open={!staged.groups.length}
-							>
-								<summary
-									class="-my-3 min-h-11 cursor-pointer py-3 text-title font-medium text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0 sm:py-0"
-								>
-									<h3 class="inline text-title font-medium text-ink">
-										{t('import.everyStagedRow')}
-									</h3>
-									<span class="ml-1 text-body font-normal text-ink-muted tabular-nums">
-										{staged.rows.length}
-									</span>
-								</summary>
-								<p class="mt-1 mb-2 text-small text-ink-secondary">
-									{t('import.everyStagedRowNote')}
-								</p>
-								<StagedRows rows={staged.rows} leaves={staged.choices.leaves} bind:own />
-							</details>
-
-							{#if staged.rules}
-								<AddCategory under={staged.under} onadd={addCategory} />
-							{/if}
-						</div>
-
-						<div class="space-y-5">
-							<StagedFiles
-								files={staged.files}
-								{readiness}
-								{selected}
-								{busy}
-								{removing}
-								ontoggle={toggleFile}
-								ontoggleall={toggleAll}
-								onremove={removeFile}
-								ondiscardselected={() => discardMany('selected')}
-								ondiscardall={() => discardMany('all')}
-							/>
-
-							<div class="space-y-2">
-								{#each problems as problem (problem)}
-									<p class="text-small text-loss" role="alert">{problem}</p>
-								{/each}
-								<button
-									type="button"
-									onclick={() => save('commit-selected')}
-									disabled={busy || selected.length === 0}
-									class="min-h-11 w-full rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand transition-colors hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-10"
-								>
-									{saving === 'commit-selected'
-										? t('import.committing')
-										: selectedUncategorized > 0
-											? t('import.commitSelectedUncategorizedCta', {
-													count: selected.length,
-													uncategorized: selectedUncategorized
-												})
-											: t('import.commitSelectedCta', { count: selected.length })}
-								</button>
-								{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
-									<button
-										type="button"
-										onclick={() => save('commit-ready')}
-										disabled={busy}
-										class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body font-medium text-ink transition-colors hover:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-10"
-									>
-										{saving === 'commit-ready'
-											? t('import.committing')
-											: t('import.commitAllReadyCta', { count: readyIds.length })}
-									</button>
-								{/if}
-								{#if pending.length}
-									<button
-										type="button"
-										onclick={() => save('save')}
-										disabled={busy}
-										class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body text-ink transition-colors hover:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-9"
-									>
-										{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}
-									</button>
-								{/if}
-								<p class="text-caption text-ink-muted">
-									{selectedUncategorized > 0
-										? t('import.commitUncategorizedHint', { category: staged.unmatched })
-										: t('import.commitHint')}
-								</p>
-							</div>
-						</div>
-					</div>
-				{/if}
 			</div>
 		{/if}
 	</Panel>
+
+	{#if canImport && staged}
+		{#if offers.length || unoffered}
+			<RuleOffers {offers} {unoffered} {adding} {added} errors={offerErrors} onadd={addRule} />
+		{/if}
+
+		{#if answer}
+			<UploadResult
+				{answer}
+				owner={staged.owner}
+				{looking}
+				{resolving}
+				{lookupFailed}
+				{resolveError}
+				onlookup={lookUp}
+				onresolve={resolveMetadata}
+			/>
+		{/if}
+
+		{#if staged.files.length > 0}
+			<div
+				class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]"
+			>
+				<div class="space-y-6">
+					{#if staged.groups.length}
+						<Waiting
+							groups={staged.groups}
+							{rows}
+							leaves={staged.choices.leaves}
+							rules={staged.rules}
+							bind:chosen
+						/>
+					{/if}
+
+					<details
+						class="rounded-panel border border-line bg-panel p-4 sm:p-5"
+						open={!staged.groups.length}
+					>
+						<summary
+							class="-my-3 min-h-11 cursor-pointer py-3 text-title font-medium text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:my-0 sm:min-h-0 sm:py-0"
+						>
+							<h2 class="inline text-title font-medium text-ink">
+								{t('import.everyStagedRow')}
+							</h2>
+							<span class="ml-1 text-body font-normal text-ink-muted tabular-nums">
+								{staged.rows.length}
+							</span>
+						</summary>
+						<p class="mt-1 mb-2 text-small text-ink-secondary">
+							{t('import.everyStagedRowNote')}
+						</p>
+						<StagedRows rows={staged.rows} leaves={staged.choices.leaves} bind:own />
+					</details>
+
+					{#if staged.rules}
+						<AddCategory under={staged.under} onadd={addCategory} />
+					{/if}
+				</div>
+
+				<div class="space-y-6 lg:sticky lg:top-20">
+					<StagedFiles
+						files={staged.files}
+						{readiness}
+						{selected}
+						{busy}
+						{removing}
+						ontoggle={toggleFile}
+						ontoggleall={toggleAll}
+						onremove={removeFile}
+						ondiscardselected={() => discardMany('selected')}
+						ondiscardall={() => discardMany('all')}
+					/>
+
+					<div class="space-y-2">
+						{#each problems as problem (problem)}
+							<p class="text-small text-loss" role="alert">{problem}</p>
+						{/each}
+						<button
+							type="button"
+							onclick={() => save('commit-selected')}
+							disabled={busy || selected.length === 0}
+							class="min-h-11 w-full rounded-control bg-brand px-4 py-2 text-body font-medium text-on-brand transition-colors hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-10"
+						>
+							{saving === 'commit-selected'
+								? t('import.committing')
+								: selectedUncategorized > 0
+									? t('import.commitSelectedUncategorizedCta', {
+											count: selected.length,
+											uncategorized: selectedUncategorized
+										})
+									: t('import.commitSelectedCta', { count: selected.length })}
+						</button>
+						{#if readyIds.length > 0 && (readyIds.length < staged.files.length || !sameSelection(selected, readyIds))}
+							<button
+								type="button"
+								onclick={() => save('commit-ready')}
+								disabled={busy}
+								class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body font-medium text-ink transition-colors hover:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-10"
+							>
+								{saving === 'commit-ready'
+									? t('import.committing')
+									: t('import.commitAllReadyCta', { count: readyIds.length })}
+							</button>
+						{/if}
+						{#if pending.length}
+							<button
+								type="button"
+								onclick={() => save('save')}
+								disabled={busy}
+								class="min-h-11 w-full rounded-control border border-line px-4 py-2 text-body text-ink transition-colors hover:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 motion-reduce:transition-none sm:min-h-9"
+							>
+								{t(saving === 'save' ? 'import.savingCategories' : 'import.saveCategoriesCta')}
+							</button>
+						{/if}
+						<p class="text-caption text-ink-muted">
+							{selectedUncategorized > 0
+								? t('import.commitUncategorizedHint', { category: staged.unmatched })
+								: t('import.commitHint')}
+						</p>
+					</div>
+				</div>
+			</div>
+		{/if}
+	{/if}
 
 	<SupportedSources {sources} {ocrAvailable} defaultOpen={true} {accountsHref} />
 

@@ -7,6 +7,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import { cn } from '#lib/ui/cn.js';
 	import { here, show } from '#lib/view.js';
 	import WelcomeStepData from '#lib/welcome/WelcomeStepData.svelte';
 	import WelcomeStepPrices from '#lib/welcome/WelcomeStepPrices.svelte';
@@ -25,6 +26,7 @@
 
 	let completing = $state(false);
 	let completeError = $state<string | null>(null);
+	const wideStep = $derived(step === 2 && (data.staged?.files.length ?? 0) > 0);
 
 	type LeaveTarget =
 		| { kind: 'route'; targetUrl: URL }
@@ -140,7 +142,7 @@
 	<title>{t('welcome.pageTitle')}</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-4xl flex-col gap-5">
+<div class={cn('mx-auto flex w-full flex-col gap-5', wideStep ? 'max-w-7xl' : 'max-w-4xl')}>
 	<header class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0 flex-1">
 			<h1 class="text-heading font-medium text-ink">{t('welcome.heading')}</h1>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 
@@ -283,7 +284,7 @@ describe('Welcome wizard SSR rendering', () => {
 				session: sampleSession({ language: 'it' }),
 				currencies: { ...SAMPLE_CURRENCIES, language: 'it' },
 				people: SAMPLE_PEOPLE,
-				categories: { ...SAMPLE_CATEGORIES, unmatched: 'Non categorizzato' },
+				categories: { ...SAMPLE_CATEGORIES, unmatched: 'Non classificato' },
 				onupdated: async () => {},
 				oncontinue: () => {}
 			}
@@ -355,6 +356,84 @@ describe('Welcome wizard SSR rendering', () => {
 		}).body;
 		expect(readOnly).toContain('disabled on a read-only server');
 		expect(readOnly).not.toContain('Or record a manual balance');
+	});
+
+	it('renders staged workspace as top-level sibling sections outside the top Panel and widens /welcome when staged', () => {
+		const stagedRow = {
+			id: 'row-1',
+			date: '2026-08-12',
+			account: 'Migros',
+			counterparty: 'Coop',
+			description: 'Coop Supermarkt',
+			amount: '-42.50',
+			currency: 'CHF',
+			category: null,
+			side: null,
+			choosable: true,
+			statement: 1,
+			original: null
+		};
+		const withStaged = render(WelcomeStepData, {
+			props: {
+				session: sampleSession(),
+				sources: SAMPLE_SOURCES,
+				ocrAvailable: true,
+				staged: {
+					...SAMPLE_STAGED,
+					files: [
+						{
+							id: 1,
+							filename: 'migros-2026-08.csv',
+							label: 'Migros Bank account statement',
+							first: '2026-08-01',
+							last: '2026-08-31',
+							checked: true,
+							transactions: 1,
+							original: null,
+							ready: false,
+							reasons: [],
+							requires: [],
+							uncategorized: 1
+						}
+					],
+					rows: [stagedRow],
+					groups: [{ name: 'Coop', incoming: false, ids: ['row-1'] }],
+					waiting: 1,
+					choices: {
+						accounts: ['Migros'],
+						categories: [],
+						leaves: [{ heading: 'Expenses', names: ['Groceries'] }]
+					}
+				},
+				selectedOwner: 'Lukas',
+				defaultCurrency: 'CHF',
+				committedCount: 0,
+				manualAdded: false,
+				onselectowner: () => {},
+				onrefresh: async () => {},
+				oncommitted: () => {},
+				onmanualdone: async () => {},
+				onpendingchange: () => {},
+				onback: () => {},
+				oncontinue: () => {}
+			}
+		}).body;
+
+		// Top <section> ("Bring in your first data") closes BEFORE the staged workspace begins (no box-in-box Panels).
+		const firstSectionClose = withStaged.indexOf('</section>');
+		const waitingIndex = withStaged.indexOf('Waiting for a category');
+		const stagedFilesIndex = withStaged.indexOf('migros-2026-08.csv');
+		expect(firstSectionClose).toBeGreaterThan(-1);
+		expect(waitingIndex).toBeGreaterThan(firstSectionClose);
+		expect(stagedFilesIndex).toBeGreaterThan(firstSectionClose);
+		expect(withStaged).toContain('<h2 class="inline text-title font-medium text-ink">');
+		expect(withStaged).toContain('lg:grid-cols-[minmax(0,1fr)_24rem]');
+
+		const welcomePageSource = readFileSync(
+			new URL('../../routes/welcome/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(welcomePageSource).toContain("wideStep ? 'max-w-7xl' : 'max-w-4xl'");
 	});
 
 	it('renders WelcomeStepPrices with explicit fetch button, readiness summary, and read-only guard', () => {

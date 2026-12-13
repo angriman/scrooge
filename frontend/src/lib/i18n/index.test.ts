@@ -1044,6 +1044,7 @@ describe('i18n', () => {
 		expect(t('settings.setupGuide')).toBe('Setup guide');
 		expect(t('welcome.heading')).toBe('Welcome to scrooge');
 		expect(t('welcome.modeNetWorthTitle')).toBe('Net worth first');
+		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
 		expect(t('welcome.modeExpensesTitle')).toBe('Track every expense');
 		expect(t('welcome.orRecordBalance')).toBe('Or record a manual balance');
 		expect(t('welcome.fetchPricesButton')).toBe('Fetch market prices & FX rates');
@@ -1054,6 +1055,8 @@ describe('i18n', () => {
 		expect(t('settings.setupGuide')).toBe('Guida iniziale');
 		expect(t('welcome.heading')).toBe('Benvenuto in scrooge');
 		expect(t('welcome.modeNetWorthTitle')).toBe('Prima il patrimonio');
+		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
+		expect(t('welcome.modeNetWorthDesc')).not.toContain('Non categorizzato');
 		expect(t('welcome.modeExpensesTitle')).toBe('Traccia ogni spesa');
 		expect(t('welcome.orRecordBalance')).toBe('Oppure registra un saldo manuale');
 		expect(t('welcome.fetchPricesButton')).toBe('Scarica prezzi e tassi di cambio');

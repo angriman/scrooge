@@ -2179,7 +2179,7 @@ export const it: Messages = {
 	'welcome.recommendedBadge': 'Consigliata',
 	'welcome.modeNetWorthTitle': 'Prima il patrimonio',
 	'welcome.modeNetWorthDesc':
-		'Conferma subito gli estratti. Le spese senza regola finiscono in Non categorizzato per rivederle più avanti.',
+		'Conferma subito gli estratti. Le spese senza regola finiscono in Non classificato per rivederle più avanti.',
 	'welcome.modeExpensesTitle': 'Traccia ogni spesa',
 	'welcome.modeExpensesDesc':
 		'Metti in pausa gli esercenti sconosciuti in bozza per assegnare categorie e regole prima di confermare.',

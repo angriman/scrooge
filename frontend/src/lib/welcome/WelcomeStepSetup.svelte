@@ -85,7 +85,7 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 		}))
 	);
 
-	// Derive from `categories.unmatched !== null` so localized labels ("Non categorizzato") match too.
+	// Derive from `categories.unmatched !== null` so localized labels ("Non classificato") match too.
 	const trackingMode = $derived<TrackingMode>(
 		pendingMode ?? (categories.unmatched !== null ? 'networth' : 'expenses')
 	);
