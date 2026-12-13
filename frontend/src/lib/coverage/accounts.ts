@@ -1,6 +1,7 @@
 // Pure helpers for the accounts page: stable account identity for the side-panel URL query
 // parameter, collision-free timeline axis ticks, and balance-over-time SVG plot geometry.
 
+import { errorMessage, send } from '#lib/api.js';
 import {
 	addDays,
 	day,
@@ -320,4 +321,49 @@ export function balancePlot(
 		` L ${last.x} ${baseY} Z`;
 
 	return { width, height, pad, points, line, area, zeroY, baseY, low, high };
+}
+
+export type CloseResult =
+	{ status: 'closed' } | { status: 'dust'; message: string } | { status: 'error'; message: string };
+
+export interface CloseFeedback {
+	closing: boolean;
+	dustWarning: string | null;
+	problem: string | null;
+}
+
+export function applyCloseResult(result: CloseResult): CloseFeedback {
+	switch (result.status) {
+		case 'closed':
+			return { closing: false, dustWarning: null, problem: null };
+		case 'dust':
+			return { closing: true, dustWarning: result.message, problem: null };
+		case 'error':
+			return { closing: true, dustWarning: null, problem: result.message };
+		default: {
+			const _exhaustive: never = result;
+			return _exhaustive;
+		}
+	}
+}
+
+export async function closeAccount(
+	account: Pick<StatementsAccount, 'owner' | 'account'>,
+	when: string,
+	token: string,
+	allowDust = false
+): Promise<CloseResult> {
+	const done = await send<{ allow_dust?: boolean }>(
+		'/api/accounts/close',
+		{
+			owner: account.owner,
+			account: account.account,
+			day: when,
+			...(allowDust ? { allow_dust: true } : {})
+		},
+		token
+	);
+	if (done.ok) return { status: 'closed' };
+	const message = errorMessage(done) ?? t('api.changeRefused');
+	return done.sent.allow_dust === true ? { status: 'dust', message } : { status: 'error', message };
 }

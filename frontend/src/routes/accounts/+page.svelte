@@ -10,8 +10,10 @@
 		accountKey,
 		accountParam,
 		allClosedSummary,
+		closeAccount,
 		earliestSpanDay,
-		findAccount
+		findAccount,
+		type CloseResult
 	} from '#lib/coverage/accounts.js';
 	import Checks from '#lib/coverage/Checks.svelte';
 	import Coverage from '#lib/coverage/Coverage.svelte';
@@ -152,8 +154,17 @@
 		await invalidateAll();
 		return null;
 	}
-	const close = (account: StatementsAccount, when: string) =>
-		change(account, 'close', { day: when });
+	async function close(
+		account: StatementsAccount,
+		when: string,
+		allowDust = false
+	): Promise<CloseResult> {
+		const result = await closeAccount(account, when, data.session.token, allowDust);
+		if (result.status === 'closed') {
+			await invalidateAll();
+		}
+		return result;
+	}
 	const reopen = (account: StatementsAccount) => change(account, 'reopen', {});
 	const quiet = (account: StatementsAccount, on: boolean) =>
 		change(account, 'quiet', { quiet: on });
@@ -332,7 +343,9 @@
 					token={data.session.read_only ? null : data.session.token}
 					canType={!data.session.read_only && data.session.typing.includes(panelAccount.owner)}
 					onremove={data.session.read_only ? undefined : requestRemove}
-					onclose={data.session.read_only ? undefined : (when) => close(panelAccount, when)}
+					onclose={data.session.read_only
+						? undefined
+						: (when, allowDust) => close(panelAccount, when, allowDust)}
 					onreopen={data.session.read_only ? undefined : () => reopen(panelAccount)}
 					onquiet={data.session.read_only ? undefined : (on) => quiet(panelAccount, on)}
 					ontyped={afterTyped}

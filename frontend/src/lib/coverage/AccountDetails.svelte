@@ -18,7 +18,7 @@ closing/reopening.
 	import { cn } from '#lib/ui/cn.js';
 	import BalanceChart from './BalanceChart.svelte';
 	import CloseAccount from './CloseAccount.svelte';
-	import { accountStatusText } from './accounts.js';
+	import { accountStatusText, type CloseResult } from './accounts.js';
 	import { heldLines, securitiesQuery } from './holds.js';
 	import { bookedAs } from './parts.js';
 	import TypedFigure from './TypedFigure.svelte';
@@ -33,7 +33,7 @@ closing/reopening.
 		/** Whether typed figures can be added/removed for this account's owner. */
 		canType: boolean;
 		onremove?: (statement: StatementFile, trigger?: HTMLElement | null) => Promise<string | null>;
-		onclose?: (day: string) => Promise<string | null>;
+		onclose?: (day: string, allowDust?: boolean) => Promise<CloseResult>;
 		onreopen?: () => Promise<string | null>;
 		onquiet?: (quiet: boolean) => Promise<string | null>;
 		ontyped: () => void | Promise<void>;

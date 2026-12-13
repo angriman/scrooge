@@ -388,6 +388,7 @@ export const it: Messages = {
 	'accounts.closedOnLabel': 'Chiuso il',
 	'accounts.closing': 'Chiusura…',
 	'accounts.closeAccount': 'Chiudi conto',
+	'accounts.closeWithDust': 'Chiudi con saldo residuo',
 	'accounts.cancel': 'Annulla',
 	'accounts.quiet': 'Usato di rado, non ogni mese',
 	'accounts.quietHelp':
