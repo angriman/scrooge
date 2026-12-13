@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, Decimal
 
-from scrooge import benchmark, categories, networth, payouts, query
+from scrooge import benchmark, categories, closing, networth, payouts, query
 from scrooge.models import CERTIFICATE_SOURCES
 from scrooge.networth import (
     BILLS,
@@ -366,8 +366,18 @@ def from_valued(
             (),
             available_baselines=offered,
         )
-    choices, active_groups = _resolve_choices(grouped, all_accounts, valued.series, spec.selected)
     days = valued.days
+    latest_rates = (
+        {currency: values[-1] for currency, values in prepared.rates.items()}
+        if prepared.rates is not None
+        else {
+            currency: values[0]
+            for currency, values in rates_on(conn, [days[-1]], market=prepared.market).items()
+        }
+    )
+    choices, active_groups = _resolve_choices(
+        grouped, all_accounts, valued.series, spec.selected, latest_rates
+    )
     bounds = range_bounds(spec.range_, days[0], days[-1])
     through = _covered_through(valued, active_groups)
     if not active_groups or bounds is None:
@@ -538,10 +548,11 @@ def _account_kind(
     return BANK
 
 
-def _holds_zero(series_list: Sequence[Series]) -> bool:
-    """Whether an account currently holds neither cash nor securities on the last valued day."""
+def _holds_zero_or_dust(series_list: Sequence[Series], rates: Mapping[str, Decimal]) -> bool:
     return all(
-        each.values[-1].quantize(_CENT) == 0 if each.instrument_id is None else each.values[-1] == 0
+        closing.is_dust(each.values[-1], each.currency, rate_to_chf=rates.get(each.currency))
+        if each.instrument_id is None
+        else each.values[-1] == 0
         for each in series_list
     )
 
@@ -551,9 +562,8 @@ def _visible_sub_accounts(
     accounts: Mapping[int, _AccountRow],
     by_account: Mapping[int, Sequence[Series]],
     active_set: Collection[int],
+    rates: Mapping[str, Decimal],
 ) -> list[int]:
-    """Sub-accounts shown in the picker under a parent: hides closed zero-balance sub-accounts
-    under an open parent unless explicitly requested in a partial filter."""
     if not any(accounts[m].closed is None for m in ordered):
         return list(ordered)
     partial = len(active_set) < len(ordered)
@@ -561,7 +571,7 @@ def _visible_sub_accounts(
         m
         for m in ordered
         if accounts[m].closed is None
-        or not _holds_zero(by_account.get(m, ()))
+        or not _holds_zero_or_dust(by_account.get(m, ()), rates)
         or (partial and m in active_set)
     ]
 
@@ -571,6 +581,7 @@ def _resolve_choices(
     accounts: Mapping[int, _AccountRow],
     series: Sequence[Series],
     selected: Collection[str] | None,
+    rates: Mapping[str, Decimal],
 ) -> tuple[tuple[AccountChoice, ...], list[tuple[AccountChoice, list[int]]]]:
     by_account: dict[int, list[Series]] = defaultdict(list)
     for each in series:
@@ -587,7 +598,7 @@ def _resolve_choices(
         else:
             active_members = [m for m in ordered if m in matched]
         active_set = set(active_members)
-        visible = _visible_sub_accounts(ordered, accounts, by_account, active_set)
+        visible = _visible_sub_accounts(ordered, accounts, by_account, active_set, rates)
         sub_accounts = (
             tuple(
                 SubAccountChoice(
