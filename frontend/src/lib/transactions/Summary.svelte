@@ -20,10 +20,33 @@
 			? t('transactions.countOne')
 			: t('transactions.countMany', { count: money(String(count), 0) })
 	);
+	function gridListClass(total: number): string {
+		if (total === 2) {
+			return 'grid grid-cols-1 divide-y divide-line md:grid-cols-2 md:divide-x md:divide-y-0';
+		}
+		if (total === 3) {
+			return 'grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0';
+		}
+		if (total === 4) {
+			return 'grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4';
+		}
+		return 'grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+	}
+
+	function gridItemClass(total: number, index: number): string {
+		if (total <= 3) return 'px-4 py-3';
+		if (total === 4) {
+			if (index === 0) return 'px-4 py-3 sm:border-r sm:border-line';
+			if (index === 1) return 'px-4 py-3 lg:border-r lg:border-line';
+			if (index === 2) return 'px-4 py-3 sm:border-t sm:border-r sm:border-line lg:border-t-0';
+			return 'px-4 py-3 sm:border-t sm:border-line lg:border-t-0';
+		}
+		return 'rounded-control border border-line bg-sunken/50 px-3.5 py-2.5 dark:bg-page/60';
+	}
 </script>
 
-<div class="rounded-panel border border-line bg-panel px-4 py-3" aria-live="polite">
-	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+<div class="overflow-hidden rounded-panel border border-line bg-panel" aria-live="polite">
+	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
 		{#if view.mode === 'grid'}
 			<p class="text-small font-medium whitespace-nowrap text-ink">{countLabel}</p>
 		{:else if view.mode === 'inline'}
@@ -91,55 +114,51 @@
 	</div>
 
 	{#if view.mode === 'grid'}
-		{@const listClass =
-			view.items.length === 2
-				? 'grid grid-cols-1 divide-y divide-line md:grid-cols-2 md:divide-x md:divide-y-0'
-				: view.items.length === 3
-					? 'grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0'
-					: 'grid grid-cols-1 divide-y divide-line md:grid-cols-2 md:gap-x-6 md:gap-y-3 md:divide-y-0 lg:grid-cols-3'}
-		{@const itemClass =
-			view.items.length <= 3
-				? 'py-2.5 first:pt-0 last:pb-0 md:px-4 md:py-0 md:first:pl-0 md:last:pr-0'
-				: 'py-2.5 first:pt-0 last:pb-0 md:py-0'}
-		<ul class="mt-3 border-t border-line pt-3 {listClass}">
-			{#each view.items as item (item.currency)}
-				<li class={itemClass}>
-					<div class="flex items-baseline justify-between gap-2">
-						<span class="text-caption font-medium text-ink-secondary"
-							>{currencySymbol(item.currency)}</span
+		<ul class="border-t border-line {gridListClass(view.items.length)}">
+			{#each view.items as item, index (item.currency)}
+				<li class={gridItemClass(view.items.length, index)}>
+					<div class="flex items-center justify-between gap-2">
+						<span
+							class="inline-flex min-w-6 items-center justify-center rounded-control bg-sunken px-1.5 py-0.5 text-caption font-semibold text-ink dark:bg-raised"
 						>
-						<span class="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+							{currencySymbol(item.currency)}
+						</span>
+						<span class="inline-flex items-baseline gap-1.5 whitespace-nowrap tabular-nums">
 							<span class="text-caption text-ink-muted">{t('transactions.summaryNet')}</span>
 							<Amount value={item.net} class="text-body font-medium text-ink" />
 						</span>
 					</div>
 					{#if item.moneyIn || item.moneyOut || item.transfers !== null}
-						<div
-							class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-secondary tabular-nums"
-						>
+						<dl class="mt-2.5 space-y-1 text-caption tabular-nums">
 							{#if item.moneyIn}
-								<span class="whitespace-nowrap">
-									<span class="text-ink-muted">{t('transactions.summaryIn')}</span>{' '}
-									<Amount value={item.moneyIn} class="text-gain" />
-								</span>
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-ink-muted">{t('transactions.summaryIn')}</dt>
+									<dd class="whitespace-nowrap">
+										<Amount value={item.moneyIn} class="text-gain" />
+									</dd>
+								</div>
 							{/if}
 							{#if item.moneyOut}
-								<span class="whitespace-nowrap">
-									<span class="text-ink-muted">{t('transactions.summaryOut')}</span>{' '}
-									<Amount value={item.moneyOut} class="text-ink" />
-								</span>
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-ink-muted">{t('transactions.summaryOut')}</dt>
+									<dd class="whitespace-nowrap">
+										<Amount value={item.moneyOut} class="text-ink" />
+									</dd>
+								</div>
 							{/if}
 							{#if item.transfers !== null}
-								<span class="whitespace-nowrap">
-									<span class="text-ink-muted">{t('transactions.summaryTransfers')}</span>{' '}
-									<Amount
-										value={item.transfers}
-										sign={hasNonZero(item.transfers)}
-										class="text-ink-secondary"
-									/>
-								</span>
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-ink-muted">{t('transactions.summaryTransfers')}</dt>
+									<dd class="whitespace-nowrap">
+										<Amount
+											value={item.transfers}
+											sign={hasNonZero(item.transfers)}
+											class="text-ink-secondary"
+										/>
+									</dd>
+								</div>
 							{/if}
-						</div>
+						</dl>
 					{/if}
 				</li>
 			{/each}

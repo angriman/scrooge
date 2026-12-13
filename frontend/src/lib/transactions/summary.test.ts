@@ -532,7 +532,7 @@ describe('transactions summary totals', () => {
 		);
 	});
 
-	it('frames multi-currency detailed totals in side-by-side grid columns for 2, 3, and 4 currencies without zero placeholders', () => {
+	it('frames multi-currency detailed totals in separated single-row columns for 2, 3, and 4 currencies and bordered tiles for 5+ currencies', () => {
 		setCurrencyDisplay('code');
 		const twoCurrencies: CurrencyTotal[] = [
 			totalItem({
@@ -562,7 +562,7 @@ describe('transactions summary totals', () => {
 		expect(twoItems).toHaveLength(2);
 		expect(twoItems[0].text).toBe('CHF Net 20 .00 In 1’500 .00 Out 1’480 .00');
 		expect(twoItems[0].html).toContain('text-gain');
-		expect(twoItems[0].html).toContain('md:px-4');
+		expect(twoItems[0].html).toContain('<dl');
 		expect(twoItems[0].text.match(/\bCHF\b/g)).toHaveLength(1);
 
 		expect(twoItems[1].text).toBe('EUR Net −30 .00 Out 30 .00');
@@ -592,21 +592,35 @@ describe('transactions summary totals', () => {
 		];
 		const fourBody = render(Summary, { props: { count: 9, totals: fourCurrencies } }).body;
 		const fourList = fourBody.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? '';
-		expect(fourList).toContain('md:grid-cols-2');
-		expect(fourList).toContain('lg:grid-cols-3');
-		expect(fourList).toContain('md:gap-x-6');
-		expect(fourList).not.toContain('md:divide-x');
+		expect(fourList).toContain('sm:grid-cols-2');
+		expect(fourList).toContain('lg:grid-cols-4');
 
 		const fourItems = [...fourList.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => ({
 			html: m[0],
 			text: stripHtml(m[1])
 		}));
 		expect(fourItems).toHaveLength(4);
-		expect(fourItems[0].html).not.toContain('md:px-4');
+		expect(fourItems[0].html).toContain('sm:border-r');
+		expect(fourItems[1].html).toContain('lg:border-r');
+		expect(fourItems[2].html).toContain('sm:border-t');
+		expect(fourItems[2].html).toContain('sm:border-r');
 		expect(fourItems[3].text).toBe('GBP Net 0 .00');
 		expect(fourItems[3].text).not.toContain('In ');
 		expect(fourItems[3].text).not.toContain('Out ');
 		expect(fourItems[3].text).not.toContain('Transfers');
+		expect(fourItems[3].html).not.toContain('<dl');
+
+		const fiveCurrencies: CurrencyTotal[] = [
+			...fourCurrencies,
+			totalItem({ currency: 'JPY', count: 2, total: '0', money_in: '0', money_out: '0' })
+		];
+		const fiveBody = render(Summary, { props: { count: 11, totals: fiveCurrencies } }).body;
+		const fiveList = fiveBody.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? '';
+		expect(fiveList).toContain('xl:grid-cols-4');
+		const fiveItems = [...fiveList.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[0]);
+		expect(fiveItems).toHaveLength(5);
+		expect(fiveItems[0]).toContain('border-line');
+		expect(fiveItems[0]).toContain('rounded-control');
 	});
 
 	it('renders Transfers in multi-currency grids with explicit signs and omits zero parts', () => {
