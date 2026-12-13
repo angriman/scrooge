@@ -9,10 +9,9 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import type { Snippet } from 'svelte';
-	import { addDays, daysBetween } from '#lib/format/date.js';
+	import { daysBetween } from '#lib/format/date.js';
 	import { getLanguage, t } from '#lib/i18n/index.svelte.js';
 	import {
-		isYearRange,
 		parseRange,
 		pastYears,
 		resolveRange,
@@ -28,6 +27,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 	import {
 		accountKey,
 		accountStatusText,
+		coverageRangeSpan,
 		earliestSpanDay,
 		findParentKey,
 		timelinePercent,
@@ -110,16 +110,7 @@ and what it holds now. Choosing a parent or sub-account row opens its details in
 			: ''
 	);
 
-	const span = $derived.by((): { start: string; end: string } => {
-		if (range === 'all') return { start: earliest ?? today, end: today };
-		if (range === 'ytd') return { start: `${today.slice(0, 4)}-01-01`, end: today };
-		if (isYearRange(range)) {
-			const yearEnd = `${range}-12-31`;
-			return { start: `${range}-01-01`, end: yearEnd > today ? today : yearEnd };
-		}
-		const days = range === '1m' ? 30 : range === '6m' ? 183 : 365;
-		return { start: addDays(today, -days), end: today };
-	});
+	const span = $derived(coverageRangeSpan(range, today, earliest));
 	const start = $derived(span.start);
 	const end = $derived(span.end);
 	const length = $derived(Math.max(1, daysBetween(start, end)));

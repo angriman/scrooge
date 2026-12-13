@@ -343,6 +343,7 @@ export const it: Messages = {
 	'accounts.balanceOverTime': 'Andamento del saldo',
 	'accounts.balanceChartAria': 'Saldo da {start} il {first} a {end} il {last}',
 	'accounts.balanceSingleMonth': 'Una sola fine mese registrata: {date}.',
+	'accounts.balanceNoRangeData': 'Nessuno storico del saldo in questo periodo.',
 	'accounts.statementsHeading': 'Estratti',
 	'accounts.typedHeading': 'Saldi manuali',
 	'accounts.typedNoteBoth':
