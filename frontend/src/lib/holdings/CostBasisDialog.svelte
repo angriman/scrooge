@@ -10,7 +10,7 @@ an optional acquisition date for FX conversion, and an optional note.
 	import { currencySymbol, exact, money } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
+	import CostBasisFields from './CostBasisFields.svelte';
 	import {
 		canUsePerShare,
 		impliedCostPreview,
@@ -68,11 +68,6 @@ an optional acquisition date for FX conversion, and an optional note.
 	const preview = $derived(
 		shown ? impliedCostPreview(amount, mode, shown.holding, shown.position) : null
 	);
-
-	const modeOptions = $derived([
-		{ value: 'total' as const, label: t('holdings.costBasisModeTotal') },
-		{ value: 'per_share' as const, label: t('holdings.costBasisModePerShare') }
-	]);
 
 	const dialogDescription = $derived.by(() => {
 		if (!shown) return undefined;
@@ -177,84 +172,20 @@ an optional acquisition date for FX conversion, and an optional note.
 		{/if}
 
 		<form onsubmit={submit} class="space-y-4">
-			{#if allowPerShare}
-				<Segmented
-					label={t('holdings.costBasisModeAria')}
-					value={mode}
-					options={modeOptions}
-					onchange={(chosen) => {
-						mode = chosen;
-						problem = null;
-					}}
-				/>
-			{/if}
-
-			<label class="block space-y-1.5 text-small text-ink-secondary">
-				<span>
-					{t(
-						mode === 'per_share' && allowPerShare
-							? 'holdings.costBasisPerShareLabel'
-							: 'holdings.costBasisAmountLabel',
-						{ currency: shown.holding.currency }
-					)}
-				</span>
-				<div class="relative flex items-center">
-					<!-- svelte-ignore a11y_autofocus -->
-					<input
-						type="text"
-						inputmode="decimal"
-						autocomplete="off"
-						bind:value={amount}
-						autofocus
-						disabled={busy}
-						placeholder="0.00"
-						oninput={() => (problem = null)}
-						class="h-11 w-full rounded-control border border-line bg-raised pr-14 pl-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
-					/>
-					<span
-						class="pointer-events-none absolute right-3 text-small text-ink-muted"
-						aria-hidden="true"
-					>
-						{shown.holding.currency}
-					</span>
-				</div>
-				{#if preview}
-					<p class="text-caption text-ink-muted tabular-nums">
-						{t(
-							preview.kind === 'total'
-								? 'holdings.costBasisImpliedTotal'
-								: 'holdings.costBasisImpliedPerShare',
-							{ amount: preview.amount, currency: shown.holding.currency }
-						)}
-					</p>
-				{:else if shortPos}
-					<p class="text-caption text-ink-muted">{t('holdings.costBasisShortHint')}</p>
-				{/if}
-			</label>
-
-			<label class="block space-y-1.5 text-small text-ink-secondary">
-				<span>{t('holdings.costBasisDateLabel')}</span>
-				<input
-					type="date"
-					bind:value={costDate}
-					max={maxDate}
-					disabled={busy}
-					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink tabular-nums focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
-				/>
-				<p class="text-caption text-ink-muted">{t('holdings.costBasisDateHint')}</p>
-			</label>
-
-			<label class="block space-y-1.5 text-small text-ink-secondary">
-				<span>{t('holdings.costBasisNoteLabel')}</span>
-				<input
-					type="text"
-					maxlength={500}
-					bind:value={note}
-					disabled={busy}
-					placeholder={t('holdings.costBasisNotePlaceholder')}
-					class="h-11 w-full rounded-control border border-line bg-raised px-3 text-body text-ink focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-9"
-				/>
-			</label>
+			<CostBasisFields
+				bind:mode
+				bind:amount
+				bind:costDate
+				bind:note
+				currency={shown.holding.currency}
+				{maxDate}
+				showPerShare={allowPerShare}
+				{preview}
+				shortHint={shortPos}
+				autofocus
+				{busy}
+				oninput={() => (problem = null)}
+			/>
 
 			{#if problem}
 				<p class="text-small text-loss" role="alert">{problem}</p>

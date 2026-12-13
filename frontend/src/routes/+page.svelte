@@ -13,30 +13,26 @@
 		personColorMap
 	} from '#lib/design/data.js';
 	import { addDays } from '#lib/format/date.js';
-	import { currencySymbol, percent, signed, signedPercent } from '#lib/format/number.js';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import HoldingDetails from '#lib/holdings/HoldingDetails.svelte';
 	import HoldingSidePanel from '#lib/holdings/HoldingSidePanel.svelte';
 	import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import { findHolding, holdingKey } from '#lib/holdings/returns.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import {
-		changeOf,
-		described as describedPension,
-		measuredOver,
-		shownRange
-	} from '#lib/investments/pensions.js';
 	import Allocation from '#lib/overview/Allocation.svelte';
 	import Holdings from '#lib/overview/Holdings.svelte';
 	import { holdingHref } from '#lib/overview/holdings.js';
 	import {
 		BREAKDOWNS,
-		createLatestRunner,
+		createOverrideRunner,
 		recapQueryParam,
 		resolveRecapMode,
+		runLazyLoad,
 		YTD_KEY,
 		type Breakdown,
 		type LatestRunner,
+		type LazyLoadState,
+		type LazyOverride,
 		type MonthLoader,
 		type RecapMode,
 		type WorthLoader
@@ -44,6 +40,7 @@
 	import MonthSection from '#lib/overview/MonthSection.svelte';
 	import NetWorthCard from '#lib/overview/NetWorthCard.svelte';
 	import Notices from '#lib/overview/Notices.svelte';
+	import Pillar3aHoldingDetails from '#lib/overview/Pillar3aHoldingDetails.svelte';
 	import { statementsUpTo } from '#lib/overview/through.js';
 	import { DEFAULT_RANGE, type Range } from '#lib/overview/range.js';
 	import { parseRange, resolveRange, standardRangeOptions } from '#lib/period.js';
@@ -68,7 +65,7 @@
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
 	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
 	import PriceUpdatedCaption from '#lib/ui/PriceUpdatedCaption.svelte';
-	import { directionTone } from '#lib/ui/tone.js';
+	import { activeHtmlElement, resolveReturnFocus, rowButtonById } from '#lib/ui/focus.js';
 	import {
 		detailOf,
 		here,
@@ -111,120 +108,37 @@
 
 	// `$state.raw` keeps `loader` unproxied so `=== data.worthLoader` / `=== data.monthLoader`
 	// identity checks match.
-	let worthOverride = $state.raw<{
-		loader: WorthLoader;
-		by: Breakdown;
-		worth: NetWorth;
-		loading: boolean;
-		error: string | null;
-		missingRates: boolean;
-	} | null>(null);
-
-	const activeWorth = $derived(
-		worthOverride?.loader === data.worthLoader ? worthOverride.worth : data.worth
+	let worthOverride = $state.raw<LazyOverride<WorthLoader, Breakdown, NetWorth> | null>(null);
+	const activeWorthState = $derived(
+		worthOverride?.loader === data.worthLoader ? worthOverride : null
 	);
-	const seriesBy = $derived(
-		worthOverride?.loader === data.worthLoader ? worthOverride.by : data.by
-	);
-	const worthLoading = $derived(
-		worthOverride?.loader === data.worthLoader ? worthOverride.loading : false
-	);
-	const worthError = $derived(
-		worthOverride?.loader === data.worthLoader ? worthOverride.error : null
-	);
-	const worthMissingRates = $derived(
-		worthOverride?.loader === data.worthLoader ? worthOverride.missingRates : false
-	);
+	const activeWorth = $derived(activeWorthState?.value ?? data.worth);
+	const seriesBy = $derived(activeWorthState?.key ?? data.by);
+	const worthLoading = $derived(activeWorthState?.loading ?? false);
+	const worthError = $derived(activeWorthState?.error ?? null);
+	const worthMissingRates = $derived(activeWorthState?.missingRates ?? false);
 	const series = $derived(activeWorth.series);
 
-	let monthOverride = $state.raw<{
-		loader: MonthLoader;
-		month: Month;
-		loading: boolean;
-		error: string | null;
-		missingRates: boolean;
-	} | null>(null);
-
-	const activeMonth = $derived(
-		monthOverride?.loader === data.monthLoader ? monthOverride.month : data.month
+	let monthOverride = $state.raw<LazyOverride<MonthLoader, string, Month> | null>(null);
+	const activeMonthState = $derived(
+		monthOverride?.loader === data.monthLoader ? monthOverride : null
 	);
-	const monthLoading = $derived(
-		monthOverride?.loader === data.monthLoader ? monthOverride.loading : false
-	);
-	const monthError = $derived(
-		monthOverride?.loader === data.monthLoader ? monthOverride.error : null
-	);
-	const monthMissingRates = $derived(
-		monthOverride?.loader === data.monthLoader ? monthOverride.missingRates : false
-	);
+	const activeMonth = $derived(activeMonthState?.value ?? data.month);
+	const monthLoading = $derived(activeMonthState?.loading ?? false);
+	const monthError = $derived(activeMonthState?.error ?? null);
+	const monthMissingRates = $derived(activeMonthState?.missingRates ?? false);
 
 	let worthRunner: LatestRunner<Breakdown> | null = null;
 	$effect(() => {
-		const loader = data.worthLoader;
-		const fallbackBy = data.by;
-		const fallbackWorth = data.worth;
-		const currentWorth = () =>
-			worthOverride?.loader === loader
-				? { by: worthOverride.by, worth: worthOverride.worth }
-				: { by: fallbackBy, worth: fallbackWorth };
-		const runner = createLatestRunner<Breakdown, NetWorth>(loader, {
+		const runner = createOverrideRunner<WorthLoader, Breakdown, NetWorth>({
+			loader: data.worthLoader,
+			fallbackKey: data.by,
+			fallbackValue: data.worth,
+			read: () => worthOverride,
+			write: (next) => (worthOverride = next),
+			isReady: (sent) => sent.series !== null,
 			subject: () => t('overview.worthSubject'),
-			onImmediate(chosen, sent) {
-				worthOverride = {
-					loader,
-					by: chosen,
-					worth: sent,
-					loading: false,
-					error: null,
-					missingRates: false
-				};
-			},
-			onLoading() {
-				worthOverride = {
-					loader,
-					...currentWorth(),
-					loading: true,
-					error: null,
-					missingRates: false
-				};
-			},
-			onSuccess(chosen, sent) {
-				if (sent.series) {
-					worthOverride = {
-						loader,
-						by: chosen,
-						worth: sent,
-						loading: false,
-						error: null,
-						missingRates: false
-					};
-				} else {
-					worthOverride = {
-						loader,
-						...currentWorth(),
-						loading: false,
-						error:
-							sent.errors.join(' ') ||
-							t('overview.notKnownWhy', {
-								what: t('overview.worthSubject'),
-								why: t('api.unreachable')
-							}),
-						missingRates: Boolean(sent.missing_rates)
-					};
-				}
-			},
-			onError(_chosen, message) {
-				worthOverride = {
-					loader,
-					...currentWorth(),
-					loading: false,
-					error: message,
-					missingRates: false
-				};
-			},
-			onRedirect(target) {
-				location.assign(target);
-			}
+			onRedirect: (target) => location.assign(target)
 		});
 		worthRunner = runner;
 		return () => {
@@ -247,58 +161,16 @@
 
 	let monthRunner: LatestRunner<string> | null = null;
 	$effect(() => {
-		const loader = data.monthLoader;
-		const fallbackMonth = data.month;
-		const currentMonth = () =>
-			monthOverride?.loader === loader ? monthOverride.month : fallbackMonth;
-		const runner = createLatestRunner<string, Month>(loader, {
-			subject: () =>
-				recapMode === 'ytd' ? t('monthSection.ytdSubject') : t('monthSection.monthSubject'),
-			onImmediate(_chosen, sent) {
-				monthOverride = { loader, month: sent, loading: false, error: null, missingRates: false };
-			},
-			onLoading() {
-				monthOverride = {
-					loader,
-					month: currentMonth(),
-					loading: true,
-					error: null,
-					missingRates: false
-				};
-			},
-			onSuccess(chosen, sent) {
-				if (sent.month) {
-					monthOverride = { loader, month: sent, loading: false, error: null, missingRates: false };
-				} else {
-					monthOverride = {
-						loader,
-						month: currentMonth(),
-						loading: false,
-						error:
-							sent.errors.join(' ') ||
-							t('overview.notKnownWhy', {
-								what:
-									chosen === YTD_KEY
-										? t('monthSection.ytdSubject')
-										: t('monthSection.monthSubject'),
-								why: t('api.unreachable')
-							}),
-						missingRates: Boolean(sent.missing_rates)
-					};
-				}
-			},
-			onError(_chosen, message) {
-				monthOverride = {
-					loader,
-					month: currentMonth(),
-					loading: false,
-					error: message,
-					missingRates: false
-				};
-			},
-			onRedirect(target) {
-				location.assign(target);
-			}
+		const runner = createOverrideRunner<MonthLoader, string, Month>({
+			loader: data.monthLoader,
+			fallbackKey: data.recapKey,
+			fallbackValue: data.month,
+			read: () => monthOverride,
+			write: (next) => (monthOverride = next),
+			isReady: (sent) => sent.month !== null,
+			subject: (chosen) =>
+				chosen === YTD_KEY ? t('monthSection.ytdSubject') : t('monthSection.monthSubject'),
+			onRedirect: (target) => location.assign(target)
 		});
 		monthRunner = runner;
 		return () => {
@@ -378,61 +250,27 @@
 	);
 	const isPillar3a = $derived(chosenSummary?.asset === 'Pillar 3a');
 
-	let heldState = $state.raw<{
-		loader: typeof data.loadHoldings;
-		value: HoldingsResponse | null;
-		loading: boolean;
-		error: string | null;
-	} | null>(null);
-	let pensionsState = $state.raw<{
-		loader: typeof data.loadPensions;
-		value: InvestmentPensions | null;
-		loading: boolean;
-		error: string | null;
-	} | null>(null);
+	let heldState = $state.raw<LazyLoadState<HoldingsResponse> | null>(null);
+	let pensionsState = $state.raw<LazyLoadState<InvestmentPensions> | null>(null);
 
 	$effect(() => {
 		if (!holdingQuery || isPillar3a) return;
-		const loader = data.loadHoldings;
-		const current = untrack(() => heldState);
-		if (current?.loader === loader && current.value !== null) return;
-		let cancelled = false;
-		heldState = { loader, value: null, loading: true, error: null };
-		loader().then(
-			(sent) => {
-				if (!cancelled) heldState = { loader, value: sent, loading: false, error: null };
-			},
-			() => {
-				if (!cancelled) {
-					heldState = { loader, value: null, loading: false, error: t('api.unreachable') };
-				}
-			}
+		return runLazyLoad(
+			data.loadHoldings,
+			untrack(() => heldState),
+			(next) => (heldState = next),
+			() => t('api.unreachable')
 		);
-		return () => {
-			cancelled = true;
-		};
 	});
 
 	$effect(() => {
 		if (!holdingQuery || !isPillar3a) return;
-		const loader = data.loadPensions;
-		const current = untrack(() => pensionsState);
-		if (current?.loader === loader && current.value !== null) return;
-		let cancelled = false;
-		pensionsState = { loader, value: null, loading: true, error: null };
-		loader().then(
-			(sent) => {
-				if (!cancelled) pensionsState = { loader, value: sent, loading: false, error: null };
-			},
-			() => {
-				if (!cancelled) {
-					pensionsState = { loader, value: null, loading: false, error: t('api.unreachable') };
-				}
-			}
+		return runLazyLoad(
+			data.loadPensions,
+			untrack(() => pensionsState),
+			(next) => (pensionsState = next),
+			() => t('api.unreachable')
 		);
-		return () => {
-			cancelled = true;
-		};
 	});
 
 	const resolvedHeld = $derived(heldState?.loader === data.loadHoldings ? heldState : null);
@@ -448,9 +286,6 @@
 	);
 	const pillar3aAccounts = $derived(
 		resolvedPensions?.value?.pensions?.pensions.filter((p) => p.pillar === 'Pillar 3a') ?? []
-	);
-	const pillar3aRange = $derived(
-		pillar3aAccounts.length ? shownRange(pillar3aAccounts, 'ytd') : ('ytd' as const)
 	);
 
 	const holdingPanelOpen = $derived(Boolean(holdingQuery && (chosenSummary || chosenHeld)));
@@ -487,35 +322,21 @@
 		void setDetail('holding', null);
 	}
 
-	function returnHoldingFocus(): HTMLElement | null {
-		if (!lastHoldingKey) return null;
-		return (
-			document
-				.getElementById(`overview-holding-${lastHoldingKey}`)
-				?.querySelector<HTMLElement>('button') ?? null
-		);
-	}
+	const returnHoldingFocus = () =>
+		rowButtonById(lastHoldingKey ? `overview-holding-${lastHoldingKey}` : null);
 
 	function openCostBasis(holding: HeldInstrument, position: Position) {
 		if (!editToken) return;
-		costReturnTarget =
-			typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-				? document.activeElement
-				: null;
+		costReturnTarget = activeHtmlElement();
 		costReturnKey = holdingKey(holding);
 		costTarget = { holding, position };
 	}
 
-	function returnCostFocus(): HTMLElement | null {
-		if (costReturnTarget?.isConnected) return costReturnTarget;
-		if (costReturnKey) {
-			const rowButton = document
-				.getElementById(`overview-holding-${costReturnKey}`)
-				?.querySelector<HTMLElement>('button');
-			if (rowButton) return rowButton;
-		}
-		return returnHoldingFocus();
-	}
+	const returnCostFocus = () =>
+		resolveReturnFocus(costReturnTarget, [
+			costReturnKey ? `overview-holding-${costReturnKey}` : null,
+			lastHoldingKey ? `overview-holding-${lastHoldingKey}` : null
+		]);
 
 	async function handleHoldingMutated() {
 		heldState = null;
@@ -718,79 +539,16 @@
 				oneditcost={editToken ? openCostBasis : null}
 			/>
 		{:else if panelSummary && panelSummary.asset === 'Pillar 3a'}
-			{@const pensionCurrency = resolvedPensions?.value?.pensions.currency ?? currency}
-			{@const hasPillar3aMiddle = Boolean(
-				resolvedPensions?.loading || resolvedPensions?.error || pillar3aAccounts.length > 0
-			)}
-			<div class="space-y-5">
-				<div class="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-4">
-					<Amount
-						value={panelSummary.value}
-						{currency}
-						places={0}
-						class="text-figure font-medium tracking-tight text-ink"
-					/>
-					{#if panelSummary.share !== null}
-						<span class="text-small text-ink-secondary tabular-nums">
-							{t('overview.shareOfNetWorth', { percent: percent(panelSummary.share) })}
-						</span>
-					{/if}
-				</div>
-
-				{#if resolvedPensions?.loading}
-					<p class="text-small text-ink-muted">{t('overview.loadingHoldingDetails')}</p>
-				{:else if resolvedPensions?.error}
-					<p class="text-small text-caution" role="status">{resolvedPensions.error}</p>
-				{:else if pillar3aAccounts.length > 0}
-					<div>
-						<h3 class="mb-2 text-small font-medium text-ink-secondary">{t('pensions.title')}</h3>
-						<ul class="divide-y divide-line border-t border-line">
-							{#each pillar3aAccounts as pension (`${pension.owner}|${pension.account}`)}
-								{@const measured = measuredOver(pension, pillar3aRange)}
-								{@const change = changeOf(pension, pillar3aRange)}
-								<li class="flex items-baseline justify-between gap-3 py-2.5 text-small">
-									<span class="min-w-0">
-										<span class="block truncate font-medium text-ink">{pension.account}</span>
-										<span class="block truncate text-caption text-ink-muted">
-											{describedPension(pension, showPeople, pensionCurrency)}
-										</span>
-									</span>
-									<span class="shrink-0 text-right tabular-nums">
-										<Amount
-											value={measured.end}
-											currency={pensionCurrency}
-											places={0}
-											class="block font-medium text-ink"
-										/>
-										{#if measured.twr !== null || change !== null}
-											<span class="block text-caption">
-												{#if change !== null}<span class={directionTone(change, 0)}
-														>{signed(change, 0)} {currencySymbol(pensionCurrency)}</span
-													>{/if}{#if change !== null && measured.twr !== null}<span
-														class="text-ink-muted">{' · '}</span
-													>{/if}{#if measured.twr !== null}<span
-														class={directionTone(measured.twr, 1)}
-														>{signedPercent(measured.twr)}</span
-													>{/if}
-												<span class="text-ink-muted">{t('investments.thisYear')}</span>
-											</span>
-										{/if}
-									</span>
-								</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
-
-				<div class={hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined}>
-					<a
-						href={holdingHref(resolve('/investments'), here(), panelSummary)}
-						class="inline-flex min-h-11 items-center gap-1 text-small font-medium text-brand hover:text-brand-hover sm:min-h-0"
-					>
-						{t('overview.seePensionsOnInvestments')}<span aria-hidden="true">→</span>
-					</a>
-				</div>
-			</div>
+			<Pillar3aHoldingDetails
+				holding={panelSummary}
+				{currency}
+				pensionCurrency={resolvedPensions?.value?.pensions.currency ?? currency}
+				accounts={pillar3aAccounts}
+				{showPeople}
+				loading={Boolean(resolvedPensions?.loading)}
+				error={resolvedPensions?.error ?? null}
+				investmentsHref={holdingHref(resolve('/investments'), here(), panelSummary)}
+			/>
 		{:else if resolvedHeld?.loading}
 			<p class="py-6 text-small text-ink-muted">{t('overview.loadingHoldingDetails')}</p>
 		{:else if resolvedHeld?.error}

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
+import ExpenseGroupFields from './ExpenseGroupFields.svelte';
+import RuleFormDialog from './RuleFormDialog.svelte';
+import { NEW_GROUP_OPTION, OWN_GROUP_OPTION } from './categories.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcRoot = resolve(here, '../..');
@@ -44,8 +49,10 @@ describe('Settings UX architecture invariants', () => {
 			'routes/settings/system/+page.svelte',
 			'lib/settings/SystemSettings.svelte',
 			'lib/settings/CategoryRow.svelte',
+			'lib/settings/ExpenseGroupFields.svelte',
 			'lib/settings/PersonFormDialogs.svelte',
 			'lib/settings/RuleAccountSelect.svelte',
+			'lib/settings/RuleFormDialog.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
 			'lib/holdings/LogoControl.svelte'
@@ -255,16 +262,13 @@ describe('Settings UX architecture invariants', () => {
 		expect(patternTest).toContain('account');
 
 		const rulesPage = read('routes/settings/rules/+page.svelte');
+		const ruleFormDialog = read('lib/settings/RuleFormDialog.svelte');
 		expect(rulesPage).not.toContain('<datalist');
 		expect(rulesPage).toContain('sm:max-w-xl');
-		expect(rulesPage).toContain('owner={fileOwner(rules.files, addDraft.file)}');
-		expect(rulesPage).toContain("owner={modal.rule.owner ?? ''}");
-		expect(rulesPage).toContain('account={addDraft.account.trim()}');
-		expect(rulesPage).toContain('account={editDraft.account.trim()}');
+		expect(rulesPage).toContain('<RuleFormDialog');
+		expect(rulesPage).toContain('fileOwner(rules.files, ruleFile)');
+		expect(rulesPage).toContain("modal.rule.owner ?? ''");
 		expect(rulesPage).toContain('bind:account={testAccount}');
-		expect(rulesPage).toContain('RuleAccountSelect');
-		expect(rulesPage).toContain('settings.ruleKindLabel');
-		expect(rulesPage).toContain('settings.kindKeepStatement');
 		expect(rulesPage).toContain('showOwner={!singlePerson}');
 		expect(rulesPage).toContain('settings.editRuleButton');
 		expect(rulesPage).toContain('openEdit(targetRule, triggerRef)');
@@ -273,6 +277,13 @@ describe('Settings UX architecture invariants', () => {
 		expect(rulesPage).toContain('reorderDisabled={hasActiveFilter}');
 		expect(rulesPage).toContain('settings.rulesNoMatches');
 		expect(rulesPage).toContain('triggerRef?.isConnected');
+		expect(ruleFormDialog).not.toContain('<datalist');
+		expect(ruleFormDialog).toContain('sm:max-w-xl');
+		expect(ruleFormDialog).toContain('account={draft.account.trim()}');
+		expect(ruleFormDialog).toContain('RuleAccountSelect');
+		expect(ruleFormDialog).toContain('settings.ruleKindLabel');
+		expect(ruleFormDialog).toContain('settings.kindKeepStatement');
+		expect(ruleFormDialog).toContain('{showOwner}');
 
 		const personPatterns = read('lib/settings/PersonPatternsEditor.svelte');
 		expect(personPatterns).toContain('settings.peopleTryPatternAria');
@@ -372,5 +383,96 @@ describe('Settings UX architecture invariants', () => {
 		expect(perfHero).toContain('fetchLatestPrices');
 		expect(perfHero).toContain('aria-busy={fetching || undefined}');
 		expect(perfHero).not.toMatch(/disabled=\{fetching\}/);
+	});
+
+	it('renders shared ExpenseGroupFields and RuleFormDialog across dialog and inline modes', () => {
+		setLanguage('en');
+		const dialogOwn = render(ExpenseGroupFields, {
+			props: {
+				group: OWN_GROUP_OPTION,
+				newGroup: '',
+				groups: ['Food', 'Housing'],
+				layout: 'dialog'
+			}
+		}).body;
+		expect(dialogOwn).toContain('Food');
+		expect(dialogOwn).toContain('Housing');
+		expect(dialogOwn).toContain('New group…');
+		expect(dialogOwn).not.toContain('New group name');
+
+		const inlineNew = render(ExpenseGroupFields, {
+			props: {
+				group: NEW_GROUP_OPTION,
+				newGroup: 'Travel',
+				groups: ['Food'],
+				layout: 'inline'
+			}
+		}).body;
+		expect(inlineNew).toContain('New group name');
+		expect(inlineNew).toContain('value="Travel"');
+		expect(inlineNew).toContain('sm:w-48');
+
+		const addRule = render(RuleFormDialog, {
+			props: {
+				open: true,
+				mode: 'add',
+				draft: { match: '', category: '', direction: '', account: '', kind: '' },
+				file: 'rules.yaml',
+				first: true,
+				applyToExisting: true,
+				addTargets: [
+					{ key: 'rules.yaml', owner: null },
+					{ key: 'rules.anna.yaml', owner: 'Anna' }
+				],
+				owner: '',
+				showOwner: true,
+				leaves: [{ heading: 'Food', side: 'expenses', names: ['Groceries'] }],
+				accounts: ['Migros'],
+				kinds: ['expense', 'transfer'],
+				token: 'tok',
+				busy: false,
+				problem: null,
+				onclose: () => {},
+				onsubmit: () => {}
+			}
+		});
+		expect(addRule.body).toBeTypeOf('string');
+
+		const editRule = render(RuleFormDialog, {
+			props: {
+				open: true,
+				mode: 'edit',
+				draft: {
+					match: 'COOP',
+					category: 'Groceries',
+					direction: 'out',
+					account: 'Migros',
+					kind: 'expense'
+				},
+				applyToExisting: true,
+				initialMatch: 'COOP',
+				owner: 'Anna',
+				showOwner: true,
+				leaves: [{ heading: 'Food', side: 'expenses', names: ['Groceries'] }],
+				accounts: ['Migros'],
+				kinds: ['expense', 'transfer'],
+				token: 'tok',
+				busy: false,
+				problem: null,
+				onclose: () => {},
+				onsubmit: () => {}
+			}
+		});
+		expect(editRule.body).toBeTypeOf('string');
+
+		const dialogSource = read('lib/settings/RuleFormDialog.svelte');
+		expect(dialogSource).toContain("t('settings.addRuleDialogTitle')");
+		expect(dialogSource).toContain("t('settings.editRuleDialogTitle')");
+		expect(dialogSource).toContain('dismissible={!busy}');
+		expect(dialogSource).toContain('{returnFocus}');
+		expect(dialogSource).toContain('role="alert"');
+		expect(dialogSource).toContain("autoRun={mode === 'edit'}");
+		expect(dialogSource).toContain("t('settings.applyRuleToExisting')");
+		expect(dialogSource).toContain("t('settings.rulePlacementLabel')");
 	});
 });

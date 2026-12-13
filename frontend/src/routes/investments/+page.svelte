@@ -77,6 +77,7 @@
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
+	import { activeHtmlElement, resolveReturnFocus, rowButtonById } from '#lib/ui/focus.js';
 	import { detailOf, here, oneOf, pick, setDetail, show } from '#lib/view.js';
 	import type { PageProps } from './$types';
 
@@ -480,35 +481,21 @@
 
 	function openCostBasis(holding: HeldInstrument, position: Position) {
 		if (!editToken) return;
-		costReturnTarget =
-			typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-				? document.activeElement
-				: null;
+		costReturnTarget = activeHtmlElement();
 		costReturnKey = holdingKey(holding);
 		costTarget = { holding, position };
 	}
 
-	function returnCostFocus(): HTMLElement | null {
-		if (costReturnTarget?.isConnected) return costReturnTarget;
-		if (costReturnKey) {
-			const rowButton = document
-				.getElementById(`holding-${costReturnKey}`)
-				?.querySelector<HTMLElement>('button');
-			if (rowButton) return rowButton;
-		}
-		return returnHoldingFocus();
-	}
+	const returnHoldingFocus = () => rowButtonById(lastKey ? `holding-${lastKey}` : null);
+	const returnCostFocus = () =>
+		resolveReturnFocus(costReturnTarget, [
+			costReturnKey ? `holding-${costReturnKey}` : null,
+			lastKey ? `holding-${lastKey}` : null
+		]);
 
 	async function handleCostSaved() {
 		data.portfolioPerfLoader?.clear();
 		await invalidateAll();
-	}
-
-	function returnHoldingFocus(): HTMLElement | null {
-		if (!lastKey) return null;
-		return (
-			document.getElementById(`holding-${lastKey}`)?.querySelector<HTMLElement>('button') ?? null
-		);
 	}
 
 	const priceSync = getPriceSync();

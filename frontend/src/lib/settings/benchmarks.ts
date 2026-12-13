@@ -16,16 +16,6 @@ export function removeBenchmark(current: readonly string[], symbol: string): str
 	return current.filter((item) => item !== symbol);
 }
 
-export function moveBenchmark(current: readonly string[], index: number, delta: -1 | 1): string[] {
-	const target = index + delta;
-	if (index < 0 || target < 0 || index >= current.length || target >= current.length) {
-		return [...current];
-	}
-	const next = [...current];
-	[next[index], next[target]] = [next[target], next[index]];
-	return next;
-}
-
 export function missingDefaults(defaults: readonly string[], current: readonly string[]): string[] {
 	const active = new Set(current);
 	return defaults.filter((symbol) => !active.has(symbol));

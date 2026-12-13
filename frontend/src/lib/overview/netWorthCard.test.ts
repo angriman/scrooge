@@ -3,9 +3,11 @@ import { isRedirect } from '@sveltejs/kit';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import SeriesChart from '#lib/charts/SeriesChart.svelte';
+import { setLanguage } from '#lib/i18n/index.svelte.js';
 import { load } from '../../routes/+page.js';
-import type { NetWorth, Session } from '#lib/types.js';
+import type { NetWorth, Pension, Session } from '#lib/types.js';
 import NetWorthCard from './NetWorthCard.svelte';
+import Pillar3aHoldingDetails from './Pillar3aHoldingDetails.svelte';
 import { allHoldingsHref, holdingHref } from './holdings.js';
 import { YTD_KEY } from './lazy.js';
 import { filterMonthEnds, monthEndsCsv } from './monthEnds.js';
@@ -18,6 +20,10 @@ const legendSource = readFileSync(
 	'utf8'
 );
 const pageSource = readFileSync(new URL('../../routes/+page.svelte', import.meta.url), 'utf8');
+const pillar3aDetailsSource = readFileSync(
+	new URL('./Pillar3aHoldingDetails.svelte', import.meta.url),
+	'utf8'
+);
 const pageLoadSource = readFileSync(new URL('../../routes/+page.ts', import.meta.url), 'utf8');
 const monthSectionSource = readFileSync(new URL('./MonthSection.svelte', import.meta.url), 'utf8');
 const monthEndsSource = readFileSync(new URL('./MonthEnds.svelte', import.meta.url), 'utf8');
@@ -157,20 +163,79 @@ describe('NetWorthCard layout stability', () => {
 	it('formats Pillar 3a drawer share, currency units, YTD tones/timeframe, shared HoldingSidePanel, fallback layout, and dialog focus on Overview', () => {
 		expect(pageSource).toContain('<Notice tone="caution" icon={CircleAlert} role="alert"');
 		expect(pageSource).toContain('<HoldingSidePanel');
-		expect(pageSource).toContain("t('overview.shareOfNetWorth'");
-		expect(pageSource).not.toContain("t('overview.ofNetWorth')");
-		expect(pageSource).toContain("t('investments.thisYear')");
-		expect(pageSource).toContain('directionTone(change, 0)');
-		expect(pageSource).toContain('directionTone(measured.twr, 1)');
-		expect(pageSource).toContain('describedPension(pension, showPeople, pensionCurrency)');
-		expect(pageSource).toContain('{signed(change, 0)} {currencySymbol(pensionCurrency)}');
-		expect(pageSource).toContain(
+		expect(pageSource).toContain('<Pillar3aHoldingDetails');
+		expect(pillar3aDetailsSource).toContain("t('overview.shareOfNetWorth'");
+		expect(pillar3aDetailsSource).not.toContain("t('overview.ofNetWorth')");
+		expect(pillar3aDetailsSource).toContain("t('investments.thisYear')");
+		expect(pillar3aDetailsSource).toContain('directionTone(change, 0)');
+		expect(pillar3aDetailsSource).toContain('directionTone(measured.twr, 1)');
+		expect(pillar3aDetailsSource).toContain(
+			'describedPension(pension, showPeople, pensionCurrency)'
+		);
+		expect(pillar3aDetailsSource).toContain(
+			'{signed(change, 0)} {currencySymbol(pensionCurrency)}'
+		);
+		expect(pillar3aDetailsSource).toContain(
 			'<h3 class="mb-2 text-small font-medium text-ink-secondary">{t(\'pensions.title\')}</h3>'
 		);
-		expect(pageSource).toContain('class="text-figure font-medium tracking-tight text-ink"');
+		expect(pillar3aDetailsSource).toContain(
+			'class="text-figure font-medium tracking-tight text-ink"'
+		);
 		expect(pageSource).toContain('<p class="text-figure font-medium tracking-tight text-ink">');
 		expect(pageSource).toContain('returnFocus={returnCostFocus}');
-		expect(pageSource).toContain("hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined");
+		expect(pillar3aDetailsSource).toContain(
+			"hasPillar3aMiddle ? 'border-t border-line pt-4' : undefined"
+		);
+
+		setLanguage('en');
+		const samplePension: Pension = {
+			owner: 'Lukas',
+			account: 'Finpension 3a',
+			pillar: 'Pillar 3a',
+			value: '42000',
+			cash: '500',
+			stated: null,
+			typed: false,
+			changes: {
+				ytd: {
+					since: '2025-12-31',
+					until: '2026-08-31',
+					start: '38000',
+					end: '42000',
+					paid_in: '3000',
+					twr: '2.6',
+					twr_since: '2025-12-31',
+					mwr: '2.6',
+					mwr_a_year: false
+				}
+			}
+		};
+		const rendered = render(Pillar3aHoldingDetails, {
+			props: {
+				holding: {
+					symbol: 'PILLAR_3A',
+					name: 'Pillar 3a',
+					asset: 'Pillar 3a',
+					type: 'pension',
+					currency: 'CHF',
+					maturity: null,
+					value: '42000',
+					share: '18.5'
+				},
+				currency: 'CHF',
+				pensionCurrency: 'CHF',
+				accounts: [samplePension],
+				showPeople: true,
+				loading: false,
+				error: null,
+				investmentsHref: '/app/investments'
+			}
+		}).body;
+		expect(rendered).toContain('Finpension 3a');
+		expect(rendered).toContain('18.5%');
+		expect(rendered).toContain('Pensions');
+		expect(rendered).toContain('+2.6%');
+		expect(rendered).toContain('href="/app/investments"');
 	});
 
 	it('wires structured missing-rate Fetch prices actions and feedback notices on Overview without read-only leaks', () => {

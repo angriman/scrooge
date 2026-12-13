@@ -16,10 +16,10 @@
 		benchmarksStatusLabel,
 		matchesDefaults,
 		missingDefaults,
-		moveBenchmark,
 		normalizeTicker,
 		removeBenchmark
 	} from '#lib/settings/benchmarks.js';
+	import { moveListItem, restoreMoveFocus } from '#lib/settings/order.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -194,21 +194,10 @@
 		const symbol = settings.benchmarks[index];
 		if (!symbol) return;
 		const wasFocused = trigger !== null && document.activeElement === trigger;
-		const next = moveBenchmark(settings.benchmarks, index, delta);
+		const next = moveListItem(settings.benchmarks, index, delta);
 		const ok = await persist({ benchmarks: next }, false);
 		if (ok && wasFocused) {
-			await tick();
-			const preferred = delta === -1 ? 'up' : 'down';
-			const fallback = delta === -1 ? 'down' : 'up';
-			const escaped = CSS.escape(symbol);
-			const nextBtn =
-				document.querySelector<HTMLButtonElement>(
-					`button[data-benchmark="${escaped}"][data-move="${preferred}"]:not(:disabled)`
-				) ??
-				document.querySelector<HTMLButtonElement>(
-					`button[data-benchmark="${escaped}"][data-move="${fallback}"]:not(:disabled)`
-				);
-			nextBtn?.focus();
+			await restoreMoveFocus('data-benchmark', symbol, delta);
 		}
 	}
 

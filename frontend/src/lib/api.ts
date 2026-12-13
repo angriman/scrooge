@@ -25,15 +25,19 @@ export function setGetCacheEnabled(enabled: boolean): void {
 	if (!enabled) clearGetCache();
 }
 
-async function fetchJson<T>(fetchFn: typeof globalThis.fetch, url: string): Promise<T> {
-	const response = await fetchFn(url);
+async function fetchJson<T>(
+	fetchFn: typeof globalThis.fetch,
+	url: string,
+	signal?: AbortSignal
+): Promise<T> {
+	const response = signal ? await fetchFn(url, { signal }) : await fetchFn(url);
 	if (response.status === 401) {
 		const back = location.pathname + location.search;
 		redirect(303, `/login?next=${encodeURIComponent(back)}`);
 	}
-	const sent = await response.json();
+	const sent = await response.json().catch(() => null);
 	if (!response.ok) {
-		error(response.status, (sent.errors ?? []).join(' ') || response.statusText);
+		error(response.status, (sent?.errors ?? []).join(' ') || response.statusText);
 	}
 	return sent as T;
 }
@@ -43,12 +47,14 @@ async function fetchJson<T>(fetchFn: typeof globalThis.fetch, url: string): Prom
 export async function get<T>(
 	fetch: typeof globalThis.fetch,
 	path: string,
-	params?: URLSearchParams
+	params?: URLSearchParams,
+	signal?: AbortSignal
 ): Promise<T> {
+	signal?.throwIfAborted();
 	const query = params?.size ? `?${params}` : '';
 	const url = path + query;
 	if (!cacheEnabled) {
-		return fetchJson<T>(fetch, url);
+		return fetchJson<T>(fetch, url, signal);
 	}
 	const key = `${getLanguage()}:${url}`;
 	const now = Date.now();
@@ -61,22 +67,28 @@ export async function get<T>(
 		}
 		getCache.delete(key);
 	}
+	const startedGen = cacheGeneration;
+	const storeValue = (value: T): T => {
+		if (cacheEnabled && startedGen === cacheGeneration) {
+			if (getCache.size >= MAX_CACHE_ENTRIES) {
+				const oldest = getCache.keys().next().value;
+				if (oldest !== undefined) getCache.delete(oldest);
+			}
+			getCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+		}
+		return value;
+	};
+	if (signal) {
+		// Keep signal-bound fetches out of shared inflightGets so aborting one caller cannot
+		// abort another caller awaiting the same URL.
+		return fetchJson<T>(fetch, url, signal).then(storeValue);
+	}
 	const pending = inflightGets.get(key);
 	if (pending) {
 		return pending as Promise<T>;
 	}
-	const startedGen = cacheGeneration;
 	const work = fetchJson<T>(fetch, url)
-		.then((value) => {
-			if (cacheEnabled && startedGen === cacheGeneration) {
-				if (getCache.size >= MAX_CACHE_ENTRIES) {
-					const oldest = getCache.keys().next().value;
-					if (oldest !== undefined) getCache.delete(oldest);
-				}
-				getCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
-			}
-			return value;
-		})
+		.then(storeValue)
 		.finally(() => {
 			if (inflightGets.get(key) === work) {
 				inflightGets.delete(key);

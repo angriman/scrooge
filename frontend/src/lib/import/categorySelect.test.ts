@@ -92,30 +92,36 @@ describe('CategorySelect.svelte trigger rendering and accessibility', () => {
 
 	it('enforces popover portal, z-[60] modal stacking, touch/keyboard focus, and label-click invariants', () => {
 		const source = readFileSync(new URL('./CategorySelect.svelte', import.meta.url), 'utf8');
+		const popoverSource = readFileSync(
+			new URL('../ui/ComboboxPopover.svelte', import.meta.url),
+			'utf8'
+		);
 
 		expect(source).not.toContain('<select');
-		expect(source).toContain('Popover.Root');
-		expect(source).toContain('Popover.Trigger');
-		expect(source).toContain('Popover.Portal');
-		expect(source).toContain('Popover.Content');
-		expect(source).toContain('z-[60]');
+		expect(source).toContain('ComboboxPopover');
 		expect(source).toContain('--bits-popover-content-available-height');
 		expect(source).toContain('--bits-popover-anchor-width');
-		expect(source).toContain('max-w-[calc(100vw-1.5rem)]');
 		expect(source).toContain('markParentGroups={false}');
-		expect(source).toContain('isCoarsePointer');
-		expect(source).toContain('onOpenAutoFocus');
-		expect(source).toContain('onCloseAutoFocus');
-		expect(source).toContain('onEscapeKeydown');
-		expect(source).toContain('onInteractOutside');
-		expect(source).toContain('enclosingLabel.control === triggerRef');
-		expect(source).toContain("event.key === 'ArrowDown'");
-		expect(source).toContain("event.key === 'ArrowUp'");
-		expect(source).toContain('if (disabled && open) open = false');
-		expect(source).toContain('motion-reduce:transition-none');
 		expect(source).toContain('emptyLabel={clearable ? placeholder : undefined}');
 		expect(source).toContain('{emptyHint}');
 		expect(source).toContain('{selectEmptyOnUnset}');
+
+		expect(popoverSource).toContain('Popover.Root');
+		expect(popoverSource).toContain('Popover.Trigger');
+		expect(popoverSource).toContain('Popover.Portal');
+		expect(popoverSource).toContain('Popover.Content');
+		expect(popoverSource).toContain('z-[60]');
+		expect(popoverSource).toContain('max-w-[calc(100vw-1.5rem)]');
+		expect(popoverSource).toContain('isCoarsePointer');
+		expect(popoverSource).toContain('onOpenAutoFocus');
+		expect(popoverSource).toContain('onCloseAutoFocus');
+		expect(popoverSource).toContain('onEscapeKeydown');
+		expect(popoverSource).toContain('onInteractOutside');
+		expect(popoverSource).toContain('enclosingLabel.control === triggerRef');
+		expect(popoverSource).toContain("event.key === 'ArrowDown'");
+		expect(popoverSource).toContain("event.key === 'ArrowUp'");
+		expect(popoverSource).toContain('if (disabled && open) open = false');
+		expect(popoverSource).toContain('motion-reduce:transition-none');
 	});
 });
 
@@ -176,6 +182,10 @@ describe('CategorySelect caller integration', () => {
 			new URL('../../routes/settings/rules/+page.svelte', import.meta.url),
 			'utf8'
 		);
+		const ruleFormDialog = readFileSync(
+			new URL('../settings/RuleFormDialog.svelte', import.meta.url),
+			'utf8'
+		);
 
 		expect(waitingSource).toContain('clearable={Boolean(choice.category)}');
 		expect(stagedRowsSource).toContain('clearable={Boolean(own[row.id] || row.category)}');
@@ -198,7 +208,8 @@ describe('CategorySelect caller integration', () => {
 		);
 		expect(mergeBlock).not.toContain('clearable');
 
-		expect(rulesPage).toContain('<CategorySelect');
-		expect(rulesPage).not.toContain('clearable');
+		expect(rulesPage).toContain('<RuleFormDialog');
+		expect(ruleFormDialog).toContain('<CategorySelect');
+		expect(ruleFormDialog).not.toContain('clearable');
 	});
 });

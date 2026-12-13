@@ -170,4 +170,50 @@ describe('API client helpers', () => {
 		await get<{ seq: number }>(okFetch, '/api/lru/0');
 		expect(okFetch.mock.calls.length).toBe(countAfterFill + 1);
 	});
+
+	it('forwards AbortSignal to fetch, rejects pre-aborted signals, and isolates signal-bound calls from shared inflight dedup', async () => {
+		setGetCacheEnabled(true);
+		const controller = new AbortController();
+		const okFetch = vi.fn(async () => new Response(JSON.stringify({ ok: 1 }), { status: 200 }));
+
+		expect(await get<{ ok: number }>(okFetch, '/api/detail', undefined, controller.signal)).toEqual(
+			{ ok: 1 }
+		);
+		expect(okFetch).toHaveBeenCalledWith('/api/detail', { signal: controller.signal });
+
+		// Cached value is served immediately without calling fetch again.
+		expect(await get<{ ok: number }>(okFetch, '/api/detail', undefined, controller.signal)).toEqual(
+			{ ok: 1 }
+		);
+		expect(okFetch).toHaveBeenCalledTimes(1);
+
+		// Pre-aborted signal rejects immediately even when cached.
+		const aborted = new AbortController();
+		aborted.abort();
+		await expect(get(okFetch, '/api/detail', undefined, aborted.signal)).rejects.toThrow();
+		expect(okFetch).toHaveBeenCalledTimes(1);
+
+		// Aborting a signal-bound call does not break an unsignaled concurrent call for the same URL.
+		clearGetCache();
+		let resolveUnsignaled!: (res: Response) => void;
+		const splitFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+			if (init?.signal) {
+				return new Promise<Response>((_resolve, reject) => {
+					init.signal?.addEventListener('abort', () =>
+						reject(new DOMException('Aborted', 'AbortError'))
+					);
+				});
+			}
+			return new Promise<Response>((resolve) => {
+				resolveUnsignaled = resolve;
+			});
+		});
+		const c1 = new AbortController();
+		const signaledPromise = get<{ ok: number }>(splitFetch, '/api/shared', undefined, c1.signal);
+		const unsignaledPromise = get<{ ok: number }>(splitFetch, '/api/shared');
+		c1.abort();
+		await expect(signaledPromise).rejects.toThrow('Aborted');
+		resolveUnsignaled(new Response(JSON.stringify({ ok: 2 }), { status: 200 }));
+		expect(await unsignaledPromise).toEqual({ ok: 2 });
+	});
 });

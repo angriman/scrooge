@@ -1,15 +1,4 @@
-// Helpers for ordering, adding, and removing month-end table currencies in Settings.
-
-/** Move the currency at `index` one slot up (-1) or down (+1), returning a new list. */
-export function moveCurrency(list: readonly string[], index: number, delta: -1 | 1): string[] {
-	const target = index + delta;
-	if (index < 0 || index >= list.length || target < 0 || target >= list.length) {
-		return [...list];
-	}
-	const next = [...list];
-	[next[index], next[target]] = [next[target], next[index]];
-	return next;
-}
+// Helpers for adding and removing month-end table currencies in Settings.
 
 /** Remove `code` from `list`, refusing to remove the last remaining currency. */
 export function removeCurrency(list: readonly string[], code: string): string[] {

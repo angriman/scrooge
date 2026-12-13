@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, Position } from '#lib/types.js';
 import CostBasisDialog from './CostBasisDialog.svelte';
+import CostBasisFields from './CostBasisFields.svelte';
 import HoldingDetails from './HoldingDetails.svelte';
 import HoldingsList from './HoldingsList.svelte';
 import {
@@ -425,5 +426,45 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		}).body;
 		expect(unknownQtyBody).not.toContain('Current value');
 		expect(unknownQtyBody).not.toContain('Quantity:');
+	});
+
+	it('renders shared CostBasisFields in both stacked dialog and compact inline layouts', () => {
+		setLanguage('en');
+		const stacked = render(CostBasisFields, {
+			props: {
+				mode: 'per_share',
+				amount: '52.5',
+				costDate: '2025-06-01',
+				note: 'opening lot',
+				currency: 'USD',
+				maxDate: '2026-12-06',
+				showPerShare: true,
+				preview: { kind: 'total', amount: '525.00' },
+				autofocus: true,
+				layout: 'stacked'
+			}
+		}).body;
+		expect(stacked).toContain('Avg cost per share');
+		expect(stacked).toContain('Implied total: 525.00 USD');
+		expect(stacked).toContain('max="2026-12-06"');
+		expect(stacked).toContain('opening lot');
+
+		const compactShort = render(CostBasisFields, {
+			props: {
+				mode: 'total',
+				amount: '',
+				costDate: '',
+				note: '',
+				currency: '',
+				maxDate: '2026-12-06',
+				showPerShare: false,
+				preview: null,
+				shortHint: true,
+				layout: 'compact'
+			}
+		}).body;
+		expect(compactShort).not.toContain('Avg cost per share');
+		expect(compactShort).toContain('sm:grid-cols-2');
+		expect(compactShort).toContain('short position');
 	});
 });

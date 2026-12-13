@@ -6,12 +6,12 @@
 	import { invalidate, invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import CategorySelect from '#lib/import/CategorySelect.svelte';
 	import PatternTest from '#lib/settings/PatternTest.svelte';
-	import RuleAccountSelect from '#lib/settings/RuleAccountSelect.svelte';
+	import RuleFormDialog from '#lib/settings/RuleFormDialog.svelte';
 	import RuleRow from '#lib/settings/RuleRow.svelte';
 	import RulesFilterBar from '#lib/settings/RulesFilterBar.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
+	import { restoreMoveFocus } from '#lib/settings/order.js';
 	import {
 		DEFAULT_RULE_FILTERS,
 		addRuleTargets,
@@ -39,10 +39,8 @@
 		visibleRuleGroups,
 		type Draft,
 		type FileRules,
-		type NewRuleDraft,
 		type RuleFilters
 	} from '#lib/settings/rules.js';
-	import { kindName } from '#lib/transactions/filter.js';
 	import type { Rule } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
@@ -118,18 +116,10 @@
 	let problem = $state<string | null>(null);
 
 	// Form drafts
-	let addDraft = $state<NewRuleDraft>({
-		file: '',
-		match: '',
-		category: '',
-		direction: '',
-		account: '',
-		kind: '',
-		first: true
-	});
-	let addApply = $state(true);
-	let editDraft = $state<Draft>({ match: '', category: '', direction: '', account: '', kind: '' });
-	let editApply = $state(true);
+	let ruleDraft = $state<Draft>({ match: '', category: '', direction: '', account: '', kind: '' });
+	let ruleFile = $state('');
+	let ruleFirst = $state(true);
+	let ruleApply = $state(true);
 	let moveDestination = $state('');
 	let testMatch = $state('');
 	let testDirection = $state<Rule['direction']>('');
@@ -144,24 +134,25 @@
 	const moveFileChoices = $derived(
 		modal?.kind === 'move-file' ? moveTargets(modal.rule, rules.files, singlePerson) : []
 	);
-	const editKindOptions = $derived(
+	const formKindOptions = $derived(
 		modal?.kind === 'edit' && modal.rule.kind && !rules.kinds.includes(modal.rule.kind)
 			? [...rules.kinds, modal.rule.kind]
 			: rules.kinds
 	);
+	const formOwner = $derived(
+		modal?.kind === 'add'
+			? fileOwner(rules.files, ruleFile)
+			: modal?.kind === 'edit'
+				? (modal.rule.owner ?? '')
+				: ''
+	);
 
 	function openAdd() {
 		triggerRef = addButtonRef;
-		addDraft = {
-			file: defaultRuleFile(addTargets, fileOwner(rules.files, effectiveFileFilter)),
-			match: '',
-			category: '',
-			direction: '',
-			account: '',
-			kind: '',
-			first: true
-		};
-		addApply = true;
+		ruleFile = defaultRuleFile(addTargets, fileOwner(rules.files, effectiveFileFilter));
+		ruleFirst = true;
+		ruleDraft = { match: '', category: '', direction: '', account: '', kind: '' };
+		ruleApply = true;
 		problem = null;
 		modal = { kind: 'add' };
 	}
@@ -183,8 +174,8 @@
 	function openEdit(rule: Rule, trigger: HTMLElement | null) {
 		if (movingKey !== null || consolidating) return;
 		triggerRef = trigger;
-		editDraft = draftOf(rule);
-		editApply = true;
+		ruleDraft = draftOf(rule);
+		ruleApply = true;
 		problem = null;
 		modal = { kind: 'edit', rule };
 	}
@@ -235,20 +226,25 @@
 		}
 	}
 
-	async function submitAdd(event: SubmitEvent) {
+	async function submitRuleForm(event: SubmitEvent) {
 		event.preventDefault();
-		if (busy || !addDraft.file || !addDraft.match.trim() || !addDraft.category) return;
-		await runModalChange('rules/add', addedRulePayload(addDraft, addApply));
-	}
-
-	async function submitEdit(event: SubmitEvent) {
-		event.preventDefault();
-		if (modal?.kind !== 'edit' || busy || !editDraft.category) return;
-		if (!changes(modal.rule, editDraft)) {
-			modal = null;
+		if (busy) return;
+		if (modal?.kind === 'add') {
+			if (!ruleFile || !ruleDraft.match.trim() || !ruleDraft.category) return;
+			await runModalChange(
+				'rules/add',
+				addedRulePayload({ ...ruleDraft, file: ruleFile, first: ruleFirst }, ruleApply)
+			);
 			return;
 		}
-		await runModalChange('rules/edit', edited(modal.rule, editDraft, editApply, rules.kinds));
+		if (modal?.kind === 'edit') {
+			if (!ruleDraft.category) return;
+			if (!changes(modal.rule, ruleDraft)) {
+				modal = null;
+				return;
+			}
+			await runModalChange('rules/edit', edited(modal.rule, ruleDraft, ruleApply, rules.kinds));
+		}
 	}
 
 	async function submitMoveFile(event: SubmitEvent) {
@@ -288,18 +284,7 @@
 			applyStatus = appliedStatus(updated);
 			await (updated > 0 ? invalidateAll() : invalidate('api:settings:rules'));
 			if (wasFocused) {
-				await tick();
-				const preferred = by === -1 ? 'up' : 'down';
-				const fallback = by === -1 ? 'down' : 'up';
-				const escaped = CSS.escape(targetKey);
-				const nextBtn =
-					document.querySelector<HTMLButtonElement>(
-						`button[data-rule-key="${escaped}"][data-move="${preferred}"]:not(:disabled)`
-					) ??
-					document.querySelector<HTMLButtonElement>(
-						`button[data-rule-key="${escaped}"][data-move="${fallback}"]:not(:disabled)`
-					);
-				nextBtn?.focus();
+				await restoreMoveFocus('data-rule-key', targetKey, by);
 			}
 		} finally {
 			movingKey = null;
@@ -458,258 +443,27 @@
 	{/if}
 </Panel>
 
-<Dialog
-	open={modal?.kind === 'add'}
-	title={t('settings.addRuleDialogTitle')}
-	dismissible={!busy}
-	onclose={closeModal}
+<RuleFormDialog
+	open={modal?.kind === 'add' || modal?.kind === 'edit'}
+	mode={modal?.kind === 'edit' ? 'edit' : 'add'}
+	bind:draft={ruleDraft}
+	bind:file={ruleFile}
+	bind:first={ruleFirst}
+	bind:applyToExisting={ruleApply}
+	{addTargets}
+	initialMatch={modal?.kind === 'edit' ? modal.rule.match : ''}
+	owner={formOwner}
+	showOwner={!singlePerson}
+	leaves={rules.leaves}
+	accounts={accountOptions}
+	kinds={formKindOptions}
+	{token}
+	{busy}
+	{problem}
 	{returnFocus}
-	class="sm:max-w-xl"
->
-	{#if modal?.kind === 'add'}
-		<form onsubmit={submitAdd} class="flex flex-col gap-4">
-			{#if addTargets.length > 1}
-				<Field label={t('settings.ruleFileLabel')}>
-					<select
-						bind:value={addDraft.file}
-						disabled={busy}
-						class={controlClass({ className: 'w-full' })}
-					>
-						{#each addTargets as file (file.key)}
-							<option value={file.key}>{fileTitle(file)}</option>
-						{/each}
-					</select>
-				</Field>
-			{/if}
-
-			<Field label={t('settings.patternLabel')}>
-				<input
-					bind:value={addDraft.match}
-					required
-					maxlength="200"
-					spellcheck="false"
-					disabled={busy}
-					placeholder={t('settings.rulePatternPlaceholder')}
-					class={controlClass({ mono: true, className: 'w-full' })}
-				/>
-			</Field>
-
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<Field label={t('transactions.chipCategory')}>
-					<CategorySelect
-						bind:value={addDraft.category}
-						leaves={rules.leaves}
-						label={t('transactions.chipCategory')}
-						disabled={busy}
-						class="w-full"
-					/>
-				</Field>
-
-				<Field label={t('settings.moneyLabel')}>
-					<select
-						bind:value={addDraft.direction}
-						disabled={busy}
-						class={controlClass({ className: 'w-full' })}
-					>
-						<option value="">{t('settings.moneyBoth')}</option>
-						<option value="in">{t('cashflow.inShort')}</option>
-						<option value="out">{t('cashflow.outShort')}</option>
-					</select>
-				</Field>
-			</div>
-
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<Field label={t('settings.ruleAccountLabel')}>
-					<RuleAccountSelect
-						bind:value={addDraft.account}
-						accounts={accountOptions}
-						label={t('settings.ruleAccountLabel')}
-						disabled={busy}
-						class="w-full"
-					/>
-				</Field>
-
-				<Field label={t('settings.ruleKindLabel')}>
-					<select
-						bind:value={addDraft.kind}
-						disabled={busy}
-						class={controlClass({ className: 'w-full' })}
-					>
-						<option value="">{t('settings.kindKeepStatement')}</option>
-						{#each rules.kinds as kind (kind)}
-							<option value={kind}>{kindName(kind)}</option>
-						{/each}
-					</select>
-				</Field>
-			</div>
-
-			<Field label={t('settings.rulePlacementLabel')}>
-				<select
-					value={addDraft.first ? 'first' : 'last'}
-					disabled={busy}
-					onchange={(event) => (addDraft.first = event.currentTarget.value === 'first')}
-					class={controlClass({ className: 'w-full' })}
-				>
-					<option value="first">{t('settings.rulePlaceFirst')}</option>
-					<option value="last">{t('settings.rulePlaceLast')}</option>
-				</select>
-			</Field>
-
-			<PatternTest
-				mode="rule"
-				embedded
-				{token}
-				owner={fileOwner(rules.files, addDraft.file)}
-				account={addDraft.account.trim()}
-				showOwner={!singlePerson}
-				bind:match={addDraft.match}
-				bind:direction={addDraft.direction}
-			/>
-
-			<label
-				class="flex min-h-11 cursor-pointer items-center gap-2.5 text-small text-ink sm:min-h-0"
-			>
-				<input
-					type="checkbox"
-					bind:checked={addApply}
-					disabled={busy}
-					class="size-4 shrink-0 accent-brand"
-				/>
-				<span>{t('settings.applyRuleToExisting')}</span>
-			</label>
-
-			{#if problem}
-				<p class="text-small text-loss" role="alert">{problem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button
-					type="submit"
-					variant="primary"
-					disabled={busy || !addDraft.match.trim() || !addDraft.category}
-				>
-					{busy ? t('import.adding') : t('settings.addRuleButton')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
-
-<Dialog
-	open={modal?.kind === 'edit'}
-	title={t('settings.editRuleDialogTitle')}
-	description={modal?.kind === 'edit'
-		? (ruleScope(modal.rule.owner, editDraft.account.trim()) ?? undefined)
-		: undefined}
-	dismissible={!busy}
 	onclose={closeModal}
-	{returnFocus}
-	class="sm:max-w-xl"
->
-	{#if modal?.kind === 'edit'}
-		<form onsubmit={submitEdit} class="flex flex-col gap-4">
-			<Field label={t('settings.patternLabel')}>
-				<input
-					bind:value={editDraft.match}
-					required
-					maxlength={Math.max(200, modal.rule.match.length)}
-					spellcheck="false"
-					disabled={busy}
-					class={controlClass({ mono: true, className: 'w-full' })}
-				/>
-			</Field>
-
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<Field label={t('transactions.chipCategory')}>
-					<CategorySelect
-						bind:value={editDraft.category}
-						leaves={rules.leaves}
-						label={`${t('transactions.chipCategory')}: ${modal.rule.match}`}
-						disabled={busy}
-						class="w-full"
-					/>
-				</Field>
-
-				<Field label={t('settings.moneyLabel')}>
-					<select
-						bind:value={editDraft.direction}
-						disabled={busy}
-						class={controlClass({ className: 'w-full' })}
-					>
-						<option value="">{t('settings.moneyBoth')}</option>
-						<option value="in">{t('cashflow.inShort')}</option>
-						<option value="out">{t('cashflow.outShort')}</option>
-					</select>
-				</Field>
-			</div>
-
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<Field label={t('settings.ruleAccountLabel')}>
-					<RuleAccountSelect
-						bind:value={editDraft.account}
-						accounts={accountOptions}
-						label={t('settings.ruleAccountLabel')}
-						disabled={busy}
-						class="w-full"
-					/>
-				</Field>
-
-				<Field label={t('settings.ruleKindLabel')}>
-					<select
-						bind:value={editDraft.kind}
-						disabled={busy}
-						class={controlClass({ className: 'w-full' })}
-					>
-						<option value="">{t('settings.kindKeepStatement')}</option>
-						{#each editKindOptions as kind (kind)}
-							<option value={kind}>{kindName(kind)}</option>
-						{/each}
-					</select>
-				</Field>
-			</div>
-
-			<PatternTest
-				mode="rule"
-				embedded
-				autoRun
-				{token}
-				owner={modal.rule.owner ?? ''}
-				account={editDraft.account.trim()}
-				showOwner={!singlePerson}
-				bind:match={editDraft.match}
-				bind:direction={editDraft.direction}
-			/>
-
-			<label
-				class="flex min-h-11 cursor-pointer items-center gap-2.5 text-small text-ink sm:min-h-0"
-			>
-				<input
-					type="checkbox"
-					bind:checked={editApply}
-					disabled={busy}
-					class="size-4 shrink-0 accent-brand"
-				/>
-				<span>{t('settings.applyRuleToExisting')}</span>
-			</label>
-
-			{#if problem}
-				<p class="text-small text-loss" role="alert">{problem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={busy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !editDraft.category}>
-					{busy ? t('settings.saving') : t('settings.save')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
+	onsubmit={submitRuleForm}
+/>
 
 <Dialog
 	open={modal?.kind === 'move-file'}

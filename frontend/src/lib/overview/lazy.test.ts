@@ -6,13 +6,17 @@ import {
 	createLatestRunner,
 	createLazyCache,
 	createMonthLoader,
+	createOverrideRunner,
 	createWorthLoader,
 	recapQueryParam,
 	resolveRecapMode,
+	runLazyLoad,
 	totalWorth,
 	YTD_KEY,
 	type Breakdown,
-	type LazyBreakdown
+	type LazyBreakdown,
+	type LazyLoadState,
+	type LazyOverride
 } from './lazy.js';
 
 function deferred<T>() {
@@ -570,5 +574,98 @@ describe('overview page override identity and bridge start date', () => {
 			'const startDay = $derived(recap.before_day ?? addDays(recap.first, -1));'
 		);
 		expect(monthSectionSource).toContain('from={dayOfYear(startDay)}');
+	});
+});
+
+describe('createOverrideRunner and runLazyLoad', () => {
+	it('keeps the previous ready value visible on soft/network errors and surfaces missing_rates', async () => {
+		const fetchCut = vi
+			.fn<(by: LazyBreakdown) => Promise<NetWorth>>()
+			.mockResolvedValueOnce({ series: null, errors: ['Missing FX rate.'], missing_rates: true })
+			.mockResolvedValueOnce(ownerWorth);
+		const loader = createWorthLoader(assetWorth, fetchCut);
+		let state: LazyOverride<typeof loader, Breakdown, NetWorth> | null = null;
+
+		const runner = createOverrideRunner<typeof loader, Breakdown, NetWorth>({
+			loader,
+			fallbackKey: 'asset',
+			fallbackValue: assetWorth,
+			read: () => state,
+			write: (next) => (state = next),
+			isReady: (sent) => sent.series !== null,
+			subject: () => 'Net worth',
+			onRedirect: vi.fn()
+		});
+
+		runner.run('owner');
+		expect(state).toMatchObject({ key: 'asset', value: assetWorth, loading: true, error: null });
+		await flushMicrotasks();
+		expect(state).toMatchObject({
+			key: 'asset',
+			value: assetWorth,
+			loading: false,
+			error: 'Missing FX rate.',
+			missingRates: true
+		});
+
+		runner.run('owner');
+		await flushMicrotasks();
+		expect(state).toMatchObject({
+			key: 'owner',
+			value: ownerWorth,
+			loading: false,
+			error: null,
+			missingRates: false
+		});
+	});
+
+	it('loads one-shot promises, skips when already resolved for the same loader, and ignores cancelled resolutions', async () => {
+		const first = deferred<string>();
+		const loader = vi.fn(() => first.promise);
+		let state: LazyLoadState<string> | null = null;
+
+		const cleanup = runLazyLoad(
+			loader,
+			state,
+			(next) => (state = next),
+			() => 'offline'
+		);
+		expect(state).toEqual({ loader, value: null, loading: true, error: null });
+		cleanup?.();
+		first.resolve('stale');
+		await flushMicrotasks();
+		expect(state).toEqual({ loader, value: null, loading: true, error: null });
+
+		const second = deferred<string>();
+		const loader2 = vi.fn(() => second.promise);
+		runLazyLoad(
+			loader2,
+			state,
+			(next) => (state = next),
+			() => 'offline'
+		);
+		second.resolve('ready');
+		await flushMicrotasks();
+		expect(state).toEqual({ loader: loader2, value: 'ready', loading: false, error: null });
+
+		// Already resolved for the same loader -> no-op.
+		const skipped = runLazyLoad(
+			loader2,
+			state,
+			(next) => (state = next),
+			() => 'offline'
+		);
+		expect(skipped).toBeUndefined();
+		expect(loader2).toHaveBeenCalledTimes(1);
+
+		const failingLoader = vi.fn<() => Promise<string>>(() => Promise.reject(new Error('boom')));
+		runLazyLoad(
+			failingLoader,
+			null,
+			(next) => (state = next),
+			() => 'offline'
+		);
+		await flushMicrotasks();
+		expect(state).toEqual({ loader: failingLoader, value: null, loading: false, error: 'offline' });
 	});
 });

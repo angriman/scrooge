@@ -3,7 +3,6 @@
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { errorMessage, send } from '#lib/api.js';
 	import {
@@ -15,12 +14,8 @@
 	} from '#lib/i18n/index.svelte.js';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
-	import {
-		addCurrency,
-		availableCurrencies,
-		moveCurrency,
-		removeCurrency
-	} from '#lib/settings/currencies.js';
+	import { addCurrency, availableCurrencies, removeCurrency } from '#lib/settings/currencies.js';
+	import { moveListItem, restoreMoveFocus } from '#lib/settings/order.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -131,21 +126,10 @@
 		const code = settings.table_currencies[index];
 		if (!code) return;
 		const wasFocused = trigger !== null && document.activeElement === trigger;
-		const next = moveCurrency(settings.table_currencies, index, delta);
+		const next = moveListItem(settings.table_currencies, index, delta);
 		const ok = await updateCurrencies({ table_currencies: next }, false);
 		if (ok && wasFocused) {
-			await tick();
-			const preferred = delta === -1 ? 'up' : 'down';
-			const fallback = delta === -1 ? 'down' : 'up';
-			const escaped = CSS.escape(code);
-			const nextBtn =
-				document.querySelector<HTMLButtonElement>(
-					`button[data-currency="${escaped}"][data-move="${preferred}"]:not(:disabled)`
-				) ??
-				document.querySelector<HTMLButtonElement>(
-					`button[data-currency="${escaped}"][data-move="${fallback}"]:not(:disabled)`
-				);
-			nextBtn?.focus();
+			await restoreMoveFocus('data-currency', code, delta);
 		}
 	}
 

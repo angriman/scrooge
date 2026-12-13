@@ -185,7 +185,7 @@ export function createMonthLoader(
 }
 
 interface LatestRunnerCallbacks<K, V> {
-	subject: () => string;
+	subject: (key?: K) => string;
 	onImmediate: (key: K, value: V) => void;
 	onLoading: (key: K) => void;
 	onSuccess: (key: K, value: V) => void;
@@ -228,7 +228,7 @@ export function createLatestRunner<K, V>(
 					callbacks.onRedirect(failure.location);
 					return;
 				}
-				callbacks.onError(key, refusal(failure, callbacks.subject()));
+				callbacks.onError(key, refusal(failure, callbacks.subject(key)));
 			}
 		);
 	}
@@ -243,4 +243,121 @@ export function createLatestRunner<K, V>(
 	}
 
 	return { run, reset, dispose };
+}
+
+export interface LazyOverride<L, K, V> {
+	loader: L;
+	key: K;
+	value: V;
+	loading: boolean;
+	error: string | null;
+	missingRates: boolean;
+}
+
+interface SoftErrorPayload {
+	errors: string[];
+	missing_rates?: boolean;
+}
+
+interface OverrideRunnerOptions<
+	L extends Pick<LazyCache<K, V>, 'load'>,
+	K,
+	V extends SoftErrorPayload
+> {
+	loader: L;
+	fallbackKey: K;
+	fallbackValue: V;
+	read: () => LazyOverride<L, K, V> | null;
+	write: (next: LazyOverride<L, K, V>) => void;
+	isReady: (value: V) => boolean;
+	subject: (key?: K) => string;
+	onRedirect: (location: string) => void;
+}
+
+/** Coordinator over a lazy loader that keeps the last ready value visible while loading or on
+ * soft/network errors, surfacing `missing_rates` for Fetch prices actions. */
+export function createOverrideRunner<
+	L extends Pick<LazyCache<K, V>, 'load'>,
+	K,
+	V extends SoftErrorPayload
+>(options: OverrideRunnerOptions<L, K, V>): LatestRunner<K> {
+	const { loader, fallbackKey, fallbackValue, read, write, isReady, subject, onRedirect } = options;
+	const current = () => {
+		const prev = read();
+		return prev?.loader === loader
+			? { key: prev.key, value: prev.value }
+			: { key: fallbackKey, value: fallbackValue };
+	};
+	return createLatestRunner<K, V>(loader, {
+		subject,
+		onImmediate(chosen, sent) {
+			write({ loader, key: chosen, value: sent, loading: false, error: null, missingRates: false });
+		},
+		onLoading() {
+			write({ loader, ...current(), loading: true, error: null, missingRates: false });
+		},
+		onSuccess(chosen, sent) {
+			if (isReady(sent)) {
+				write({
+					loader,
+					key: chosen,
+					value: sent,
+					loading: false,
+					error: null,
+					missingRates: false
+				});
+			} else {
+				write({
+					loader,
+					...current(),
+					loading: false,
+					error:
+						sent.errors.join(' ') ||
+						t('overview.notKnownWhy', {
+							what: subject(chosen),
+							why: t('api.unreachable')
+						}),
+					missingRates: Boolean(sent.missing_rates)
+				});
+			}
+		},
+		onError(_chosen, message) {
+			write({ loader, ...current(), loading: false, error: message, missingRates: false });
+		},
+		onRedirect
+	});
+}
+
+export interface LazyLoadState<V> {
+	loader: () => Promise<V>;
+	value: V | null;
+	loading: boolean;
+	error: string | null;
+}
+
+/** Run a one-shot lazy promise loader scoped to `loader` identity, returning an effect cleanup
+ * that ignores late resolutions after cancellation. Skips work when `current` already holds a
+ * resolved value for the same `loader`. */
+export function runLazyLoad<V>(
+	loader: () => Promise<V>,
+	current: LazyLoadState<V> | null,
+	write: (next: LazyLoadState<V>) => void,
+	errorText: () => string
+): (() => void) | undefined {
+	if (current?.loader === loader && current.value !== null) return;
+	let cancelled = false;
+	write({ loader, value: null, loading: true, error: null });
+	loader().then(
+		(sent) => {
+			if (!cancelled) write({ loader, value: sent, loading: false, error: null });
+		},
+		() => {
+			if (!cancelled) {
+				write({ loader, value: null, loading: false, error: errorText() });
+			}
+		}
+	);
+	return () => {
+		cancelled = true;
+	};
 }

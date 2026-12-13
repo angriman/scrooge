@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focusIfFinePointer, isCoarsePointer } from './focus.js';
+import {
+	activeHtmlElement,
+	focusIfFinePointer,
+	isCoarsePointer,
+	resolveReturnFocus,
+	rowButtonById
+} from './focus.js';
 
 const originalWindow = globalThis.window;
+const originalDocument = globalThis.document;
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -10,6 +17,15 @@ afterEach(() => {
 	} else {
 		Object.defineProperty(globalThis, 'window', {
 			value: originalWindow,
+			configurable: true,
+			writable: true
+		});
+	}
+	if (originalDocument === undefined) {
+		delete (globalThis as { document?: unknown }).document;
+	} else {
+		Object.defineProperty(globalThis, 'document', {
+			value: originalDocument,
 			configurable: true,
 			writable: true
 		});
@@ -67,5 +83,38 @@ describe('focusIfFinePointer', () => {
 		stubWindow({ matchMedia: () => ({ matches: true }) });
 		focusIfFinePointer(el);
 		expect(focus).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('return focus helpers', () => {
+	it('returns null safely in SSR when document is absent', () => {
+		delete (globalThis as { document?: unknown }).document;
+		expect(activeHtmlElement()).toBeNull();
+		expect(rowButtonById('holding-ACME')).toBeNull();
+		expect(resolveReturnFocus(null, ['holding-ACME'])).toBeNull();
+	});
+
+	it('prefers connected trigger element, otherwise falls back to first matching row button', () => {
+		const primaryBtn = { id: 'btn-primary' } as unknown as HTMLElement;
+		const fallbackBtn = { id: 'btn-fallback' } as unknown as HTMLElement;
+		Object.defineProperty(globalThis, 'document', {
+			value: {
+				getElementById: (id: string) => {
+					if (id === 'row-a') return { querySelector: () => primaryBtn };
+					if (id === 'row-b') return { querySelector: () => fallbackBtn };
+					return null;
+				}
+			},
+			configurable: true,
+			writable: true
+		});
+
+		const connected = { isConnected: true } as unknown as HTMLElement;
+		const detached = { isConnected: false } as unknown as HTMLElement;
+
+		expect(resolveReturnFocus(connected, ['row-a'])).toBe(connected);
+		expect(resolveReturnFocus(detached, [null, 'missing', 'row-a', 'row-b'])).toBe(primaryBtn);
+		expect(resolveReturnFocus(null, ['missing', 'row-b'])).toBe(fallbackBtn);
+		expect(resolveReturnFocus(null, ['missing', undefined])).toBeNull();
 	});
 });

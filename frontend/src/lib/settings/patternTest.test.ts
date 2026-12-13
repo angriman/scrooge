@@ -63,27 +63,33 @@ describe('RuleAccountSelect rendering and design invariants', () => {
 
 	it('enforces Bits UI Popover + Command portal, z-[60], mobile touch, and focus hygiene', () => {
 		const source = readFileSync(new URL('./RuleAccountSelect.svelte', import.meta.url), 'utf8');
+		const popoverSource = readFileSync(
+			new URL('../ui/ComboboxPopover.svelte', import.meta.url),
+			'utf8'
+		);
 
 		expect(source).not.toContain('<datalist');
-		expect(source).toContain('Popover.Root');
-		expect(source).toContain('Popover.Portal');
-		expect(source).toContain('Popover.Content');
+		expect(source).toContain('ComboboxPopover');
 		expect(source).toContain('Command.Root');
 		expect(source).toContain('Command.Input');
 		expect(source).toContain('Command.List');
-		expect(source).toContain('z-[60]');
-		expect(source).toContain('max-w-[calc(100vw-1.5rem)]');
 		expect(source).toContain('overscroll-contain');
-		expect(source).toContain('isCoarsePointer');
-		expect(source).toContain('onOpenAutoFocus');
-		expect(source).toContain('onCloseAutoFocus');
-		expect(source).toContain('onEscapeKeydown');
-		expect(source).toContain('enclosingLabel.control === triggerRef');
 		expect(source).toContain('h-11');
 		expect(source).toContain('sm:h-8');
 		expect(source).toContain('size-11');
 		expect(source).toContain('sm:size-7');
 		expect(source).toContain('motion-reduce:transition-none');
+
+		expect(popoverSource).toContain('Popover.Root');
+		expect(popoverSource).toContain('Popover.Portal');
+		expect(popoverSource).toContain('Popover.Content');
+		expect(popoverSource).toContain('z-[60]');
+		expect(popoverSource).toContain('max-w-[calc(100vw-1.5rem)]');
+		expect(popoverSource).toContain('isCoarsePointer');
+		expect(popoverSource).toContain('onOpenAutoFocus');
+		expect(popoverSource).toContain('onCloseAutoFocus');
+		expect(popoverSource).toContain('onEscapeKeydown');
+		expect(popoverSource).toContain('enclosingLabel.control === triggerRef');
 	});
 });
 

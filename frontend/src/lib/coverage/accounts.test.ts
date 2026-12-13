@@ -23,11 +23,14 @@ import {
 import {
 	accountKey,
 	accountParam,
+	accountStatusText,
 	allClosedSummary,
 	balancePlot,
+	earliestSpanDay,
 	findAccount,
 	findParentKey,
 	flattenAccounts,
+	timelinePercent,
 	timelineTicks
 } from './accounts.js';
 
@@ -310,6 +313,59 @@ describe('allClosedSummary', () => {
 		} finally {
 			setLanguage('en');
 		}
+	});
+});
+
+describe('earliestSpanDay, timelinePercent, and accountStatusText', () => {
+	it('finds the earliest statement span start day across accounts or null when empty', () => {
+		expect(earliestSpanDay([])).toBeNull();
+		expect(earliestSpanDay([{ spans: [] }])).toBeNull();
+		expect(
+			earliestSpanDay([
+				{
+					spans: [
+						{ first: '2025-03-01', last: '2025-06-30', committed: true },
+						{ first: '2024-11-01', last: '2024-12-31', committed: true }
+					]
+				},
+				{ spans: [{ first: '2024-05-15', last: '2024-10-31', committed: false }] }
+			])
+		).toBe('2024-05-15');
+	});
+
+	it('clamps timelinePercent to 0..100', () => {
+		expect(timelinePercent('2026-01-01', '2026-01-01', 10)).toBe(0);
+		expect(timelinePercent('2025-12-20', '2026-01-01', 10)).toBe(0);
+		expect(timelinePercent('2026-01-06', '2026-01-01', 10)).toBe(50);
+		expect(timelinePercent('2026-01-11', '2026-01-01', 10)).toBe(100);
+		expect(timelinePercent('2026-02-01', '2026-01-01', 10)).toBe(100);
+	});
+
+	it('formats typed-only, behind, committed, committed+staged, and staged-only status lines', () => {
+		setLanguage('en');
+		expect(accountStatusText({ source: null, behind: false, committed: null, staged: null })).toBe(
+			'Manual balances only'
+		);
+		expect(
+			accountStatusText({ source: 'migros', behind: true, committed: '2026-06-30', staged: null })
+		).toBe('Behind: ends on 30 Jun 2026');
+		expect(
+			accountStatusText({ source: 'migros', behind: true, committed: null, staged: null })
+		).toBe('Behind: ends on no day');
+		expect(
+			accountStatusText({ source: 'migros', behind: false, committed: '2026-09-30', staged: null })
+		).toBe('Up to 30 Sep 2026');
+		expect(
+			accountStatusText({
+				source: 'migros',
+				behind: false,
+				committed: '2026-09-30',
+				staged: '2026-10-31'
+			})
+		).toBe('Up to 30 Sep 2026, staged to 31 Oct 2026');
+		expect(
+			accountStatusText({ source: 'migros', behind: false, committed: null, staged: '2026-10-31' })
+		).toBe('Staged only');
 	});
 });
 
@@ -1006,8 +1062,13 @@ describe('TypedFigure state helpers and source contract', () => {
 	});
 
 	it('renders a collapsed-by-default cost basis toggle on position mode and enforces UI contract', () => {
+		const costBasisFieldsSource = readFileSync(
+			new URL('../holdings/CostBasisFields.svelte', import.meta.url),
+			'utf8'
+		);
 		expect(typedFigureSource).not.toContain('<details');
-		expect(typedFigureSource).toContain('Segmented');
+		expect(typedFigureSource).toContain('CostBasisFields');
+		expect(costBasisFieldsSource).toContain('Segmented');
 		expect(typedFigureSource).toContain('resolveInlineCostPayload');
 		expect(typedFigureSource).toContain('min-h-11');
 		expect(typedFigureSource).toContain('focus-visible:ring-2');

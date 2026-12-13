@@ -187,14 +187,19 @@ describe('Import page and component a11y, sizing, and layout polish', () => {
 		expect(addBody).toContain('A group of its own');
 
 		const addSource = readFileSync(new URL('./AddCategory.svelte', import.meta.url), 'utf8');
+		const expenseGroupSource = readFileSync(
+			new URL('../settings/ExpenseGroupFields.svelte', import.meta.url),
+			'utf8'
+		);
 		expect(addSource).toContain('NEW_GROUP_OPTION');
 		expect(addSource).toContain('OWN_GROUP_OPTION');
-		expect(addSource).toContain("t('settings.newGroupNameLabel')");
-		expect(addSource).toContain("t('settings.newGroupPlaceholder')");
-		expect(addSource).toContain('maxlength="60"');
-		expect(addSource).toContain('sm:w-48');
+		expect(addSource).toContain('<ExpenseGroupFields');
 		expect(addSource).toContain('aria-busy={adding || undefined}');
 		expect(addSource).not.toMatch(/disabled=\{[^}]*adding/);
+		expect(expenseGroupSource).toContain("t('settings.newGroupNameLabel')");
+		expect(expenseGroupSource).toContain("t('settings.newGroupPlaceholder')");
+		expect(expenseGroupSource).toContain('maxlength="60"');
+		expect(expenseGroupSource).toContain('sm:w-48');
 
 		const workspaceSource = readFileSync(
 			new URL('./StagedImportWorkspace.svelte', import.meta.url),
