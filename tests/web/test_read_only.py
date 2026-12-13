@@ -303,7 +303,13 @@ def test_a_copy_refuses_manual_cost_basis_updates_and_leaves_db_unchanged(
     assert (
         client.post(
             "/api/holdings/cost",
-            json={"owner": "Lukas", "account": "IBKR USD", "symbol": "WIDG", "cost": "500"},
+            json={
+                "owner": "Lukas",
+                "account": "IBKR USD",
+                "symbol": "WIDG",
+                "cost": "500",
+                "scope": "opening",
+            },
             headers=headers,
         ).status_code
         == 403

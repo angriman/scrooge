@@ -102,8 +102,12 @@ def test_position_and_holding_wire_include_cost_source_date_and_note() -> None:
         cost=Decimal("400.00"),
         gain=Decimal("40.00"),
         cost_source="manual",
+        cost_scope="opening",
         cost_date=date(2025, 6, 1),
         cost_note="opening lot",
+        opening_quantity=Decimal(6),
+        manual_cost_native=Decimal(300),
+        has_trades=True,
     )
     held = portfolio.Portfolio("CHF", date(2026, 9, 30), (pos,), ())
     sent = wire.holdings(held)
@@ -111,10 +115,15 @@ def test_position_and_holding_wire_include_cost_source_date_and_note() -> None:
     assert isinstance(holdings_list, list)
     [item] = holdings_list
     assert item["cost_source"] == "manual"
+    assert item["cost_scope"] == "opening"
     [wired_pos] = item["positions"]
     assert wired_pos["cost_source"] == "manual"
+    assert wired_pos["cost_scope"] == "opening"
     assert wired_pos["cost_date"] == "2025-06-01"
     assert wired_pos["cost_note"] == "opening lot"
+    assert wired_pos["opening_quantity"] == "6"
+    assert wired_pos["manual_cost_native"] == "300"
+    assert wired_pos["has_trades"] is True
 
 
 def test_transaction_total_serializes_exact_in_out_and_net() -> None:

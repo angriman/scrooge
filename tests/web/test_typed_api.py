@@ -390,6 +390,7 @@ def test_typed_position_inline_cost_basis_total_per_share_and_validation(site: S
             "cost": "1250.5",
             "date": "2025-06-15",
             "note": "opening lot",
+            "scope": "position",
         },
         "errors": [],
     }
@@ -413,6 +414,7 @@ def test_typed_position_inline_cost_basis_total_per_share_and_validation(site: S
         "cost": "102",
         "date": None,
         "note": "",
+        "scope": "position",
     }
 
     # Blank cost fields record the position cleanly with no cost basis row or "cost" key

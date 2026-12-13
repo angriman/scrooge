@@ -8,6 +8,7 @@ over each range, its latest committed transactions, and its logo.
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import { isHttpError, isRedirect } from '@sveltejs/kit';
+	import { Popover } from 'bits-ui';
 	import { resolve } from '$app/paths';
 	import { get } from '#lib/api.js';
 	import { resolveScrubIndex } from '#lib/charts/scrub.js';
@@ -402,9 +403,32 @@ over each range, its latest committed transactions, and its logo.
 		{/if}
 	</span>
 	{#if position.cost_source === 'manual'}
-		<span class={cn('block text-caption text-ink-muted', desktop && 'whitespace-nowrap')}>
-			{t('holdings.manualCostBadge')}{#if position.cost_date}
-				· {day(position.cost_date)}{/if}
+		{@const isOpening = position.cost_scope === 'opening'}
+		{@const badgeLabel = t(isOpening ? 'holdings.openingCostBadge' : 'holdings.manualCostBadge')}
+		{@const badgeHint = t(isOpening ? 'holdings.openingCostTitle' : 'holdings.manualCostTitle')}
+		<span
+			class={cn(
+				'flex flex-wrap items-center gap-x-1 text-caption text-ink-muted',
+				desktop && 'justify-end whitespace-nowrap'
+			)}
+		>
+			<Popover.Root>
+				<Popover.Trigger
+					type="button"
+					class="inline-flex min-h-11 cursor-pointer items-center text-caption text-ink-muted underline decoration-current/45 decoration-dotted underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:min-h-0"
+				>
+					{badgeLabel}<span class="sr-only">: {badgeHint}</span>
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Content
+						sideOffset={6}
+						align={desktop ? 'end' : 'start'}
+						class="z-50 max-w-72 rounded-panel border border-line bg-raised p-3 text-left text-caption leading-relaxed font-normal text-ink-secondary shadow-float"
+					>
+						{badgeHint}
+					</Popover.Content>
+				</Popover.Portal>
+			</Popover.Root>{#if position.cost_date}<span>· {day(position.cost_date)}</span>{/if}
 		</span>
 		{#if position.cost_note}
 			<span

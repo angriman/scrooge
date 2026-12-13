@@ -217,7 +217,10 @@ describe('settings instruments helpers', () => {
 			date: '2025-04-01',
 			note: 'opening lot',
 			status: 'held',
-			quantity: '10'
+			quantity: '10',
+			scope: 'opening',
+			opening_quantity: '6',
+			has_trades: true
 		};
 		expect(toCostBasisTarget(held)).toEqual({
 			holding: {
@@ -234,8 +237,12 @@ describe('settings instruments helpers', () => {
 				value_native: null,
 				cost_native: '900',
 				cost_source: 'manual',
+				cost_scope: 'opening',
 				cost_date: '2025-04-01',
-				cost_note: 'opening lot'
+				cost_note: 'opening lot',
+				opening_quantity: '6',
+				manual_cost_native: '900',
+				has_trades: true
 			}
 		});
 
@@ -353,7 +360,10 @@ describe('Settings -> Instruments Manual cost bases panel SSR', () => {
 			date: '2025-04-01',
 			note: 'opening lot',
 			status: 'held',
-			quantity: '10'
+			quantity: '10',
+			scope: 'opening',
+			opening_quantity: '6',
+			has_trades: true
 		},
 		{
 			owner: 'Anna',
@@ -411,6 +421,7 @@ describe('Settings -> Instruments Manual cost bases panel SSR', () => {
 		expect(multi).toContain('1 Apr 2025');
 		expect(multi).toContain('>opening lot<');
 		expect(multi).not.toContain('title="opening lot"');
+		expect(multi).toContain('>Opening · 6<');
 		expect(multi).toContain('>Closed<');
 		expect(multi).toContain('>Hidden (options)<');
 		expect(multi).toContain('Edit cost basis for IE00B4L5Y983 in Broker EUR');
@@ -451,6 +462,7 @@ describe('Settings -> Instruments Manual cost bases panel SSR', () => {
 				props: instrumentsPageProps({ costs: sampleCosts })
 			}).body;
 			expect(filledIt).toContain('3 costi manuali');
+			expect(filledIt).toContain('>Iniziale · 6<');
 			expect(filledIt).toContain('>Chiusa<');
 			expect(filledIt).toContain('>Nascosta (opzioni)<');
 			expect(filledIt).toContain('Modifica costo di carico per IE00B4L5Y983 in Broker EUR');

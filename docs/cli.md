@@ -210,7 +210,7 @@ scrooge position Broker 2026-11-20 ACME --remove
 # List, inspect, set, or clear manual cost basis overrides
 scrooge cost                                                        # list overrides & missing-cost positions
 scrooge cost Broker ACME                                            # show override for one position
-scrooge cost Broker ACME 14400 [USD] [--per-share] [--date YYYY-MM-DD] [--note "Opening lot"]
+scrooge cost Broker ACME 14400 [USD] [--opening] [--per-share] [--date YYYY-MM-DD] [--note "Opening lot"]
 scrooge cost Broker ACME [USD] --remove                             # revert to automatic FIFO lots
 ```
 

@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from scrooge import categories
 from scrooge.models import (
@@ -1776,6 +1777,13 @@ def dismissed_recurrence_ids(conn: sqlite3.Connection, owner: str | None = None)
     return {str(r[0]) for r in rows}
 
 
+CostScope = Literal["position", "opening"]
+
+
+def _cost_scope(raw: object) -> CostScope:
+    return "opening" if str(raw) == "opening" else "position"
+
+
 @dataclass(frozen=True, slots=True)
 class ManualCost:
     """User-supplied manual cost basis override for one position (`account_id`, `instrument_id`)."""
@@ -1787,6 +1795,7 @@ class ManualCost:
     day: date | None
     note: str
     updated_at: str
+    scope: CostScope = "position"
 
 
 def set_position_cost(  # noqa: PLR0913  # one argument per column
@@ -1799,16 +1808,18 @@ def set_position_cost(  # noqa: PLR0913  # one argument per column
     day: date | None = None,
     note: str = "",
     updated_at: str,
+    scope: CostScope = "position",
 ) -> None:
     """Store or replace the manual cost basis override for `(account, instrument)`."""
     ensure_currency(conn, currency)
     conn.execute(
         "INSERT INTO position_costs "
-        "(account_id, instrument_id, cost_nano, currency, date, note, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "(account_id, instrument_id, cost_nano, currency, date, note, updated_at, scope) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (account_id, instrument_id) DO UPDATE SET "
         "cost_nano = excluded.cost_nano, currency = excluded.currency, "
-        "date = excluded.date, note = excluded.note, updated_at = excluded.updated_at",
+        "date = excluded.date, note = excluded.note, updated_at = excluded.updated_at, "
+        "scope = excluded.scope",
         (
             account,
             instrument,
@@ -1817,6 +1828,7 @@ def set_position_cost(  # noqa: PLR0913  # one argument per column
             None if day is None else day.isoformat(),
             note,
             updated_at,
+            scope,
         ),
     )
 
@@ -1835,7 +1847,7 @@ def remove_position_cost(conn: sqlite3.Connection, account: int, instrument: int
 def position_cost(conn: sqlite3.Connection, account: int, instrument: int) -> ManualCost | None:
     """The manual cost basis override for `(account, instrument)`, if any."""
     row = conn.execute(
-        "SELECT account_id, instrument_id, cost_nano, currency, date, note, updated_at "
+        "SELECT account_id, instrument_id, cost_nano, currency, date, note, updated_at, scope "
         "FROM position_costs WHERE account_id = ? AND instrument_id = ?",
         (account, instrument),
     ).fetchone()
@@ -1849,6 +1861,7 @@ def position_cost(conn: sqlite3.Connection, account: int, instrument: int) -> Ma
         None if row[4] is None else date.fromisoformat(str(row[4])),
         str(row[5]),
         str(row[6]),
+        _cost_scope(row[7]),
     )
 
 
@@ -1858,7 +1871,7 @@ def position_costs(
     """Manual cost basis overrides of `owner_id` (or everyone), by `(account_id, instrument_id)`."""
     rows = conn.execute(
         "SELECT pc.account_id, pc.instrument_id, pc.cost_nano, pc.currency, pc.date, pc.note, "
-        "pc.updated_at FROM position_costs pc "
+        "pc.updated_at, pc.scope FROM position_costs pc "
         "JOIN accounts a ON a.id = pc.account_id "
         "WHERE a.owner_id = coalesce(?, a.owner_id) "
         "ORDER BY pc.account_id, pc.instrument_id",
@@ -1873,6 +1886,7 @@ def position_costs(
             None if r[4] is None else date.fromisoformat(str(r[4])),
             str(r[5]),
             str(r[6]),
+            _cost_scope(r[7]),
         )
         for r in rows
     }
@@ -1894,6 +1908,7 @@ class NamedManualCost:
     day: date | None
     note: str
     account_closed: bool
+    scope: CostScope = "position"
 
 
 def list_position_costs(
@@ -1903,7 +1918,7 @@ def list_position_costs(
     sorted by owner/account/symbol."""
     rows = conn.execute(
         "SELECT o.name, a.name, pc.account_id, pc.instrument_id, i.symbol, i.name, i.type, "
-        "pc.currency, pc.cost_nano, pc.date, pc.note, a.closed_on IS NOT NULL "
+        "pc.currency, pc.cost_nano, pc.date, pc.note, a.closed_on IS NOT NULL, pc.scope "
         "FROM position_costs pc "
         "JOIN accounts a ON a.id = pc.account_id "
         "JOIN owners o ON o.id = a.owner_id "
@@ -1926,6 +1941,7 @@ def list_position_costs(
             day=None if r[9] is None else date.fromisoformat(str(r[9])),
             note=str(r[10]),
             account_closed=bool(r[11]),
+            scope=_cost_scope(r[12]),
         )
         for r in rows
     )

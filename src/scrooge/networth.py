@@ -242,6 +242,7 @@ class Series:
     # start from (before that day's rows), or what the shares held at the start of the history
     # are worth that day; None when it starts from nothing (its rows, or shares bought)
     arrival: tuple[date, Decimal] | None = None
+    opening_anchor: holdings.OpeningAnchor | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -717,6 +718,7 @@ def _securities(
                 holding.on(days[-1]),
                 quote,
                 arrival,
+                holding.opening_anchor,
             )
         )
     if unpriced:

@@ -6,7 +6,7 @@
 	import { errorMessage, send } from '#lib/api.js';
 	import { assetColor, assetName } from '#lib/design/data.js';
 	import { day } from '#lib/format/date.js';
-	import { currencySymbol, money } from '#lib/format/number.js';
+	import { currencySymbol, exact, money } from '#lib/format/number.js';
 	import CostBasisDialog from '#lib/holdings/CostBasisDialog.svelte';
 	import type { CostBasisTarget } from '#lib/holdings/costBasis.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -381,6 +381,17 @@
 								{/if}
 								{#if entry.name}
 									<span class="truncate text-small text-ink-secondary">{entry.name}</span>
+								{/if}
+								{#if entry.scope === 'opening'}
+									<span
+										class="rounded-control border border-line bg-sunken px-2 py-0.5 text-caption text-ink-secondary tabular-nums"
+									>
+										{entry.opening_quantity != null
+											? t('settings.manualCostsScopeOpeningQty', {
+													qty: exact(entry.opening_quantity)
+												})
+											: t('settings.manualCostsScopeOpening')}
+									</span>
 								{/if}
 								{#if entry.status !== 'held'}
 									<span

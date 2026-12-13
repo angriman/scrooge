@@ -336,6 +336,12 @@ export type CostSource = 'trades' | 'manual' | 'unknown';
 /** How a holding's aggregated cost basis was determined across its accounts. */
 export type HoldingCostSource = 'trades' | 'manual' | 'mixed' | 'unknown';
 
+/** Whether a manual cost basis overrides the whole position or anchors pre-history opening shares. */
+export type CostScope = 'position' | 'opening';
+
+/** Aggregated manual cost basis scope across accounts holding one instrument. */
+export type HoldingCostScope = 'position' | 'opening' | 'mixed';
+
 /** One instrument in one account (src/scrooge/portfolio.py `Position`). Native figures are in
  * the instrument's currency; `value` is in the currency asked for. */
 export interface Position {
@@ -353,8 +359,12 @@ export interface Position {
 	gain_native: Amount | null;
 	gain_percent: Amount | null;
 	cost_source: CostSource;
+	cost_scope?: CostScope | null;
 	cost_date: Day | null;
 	cost_note: string;
+	opening_quantity?: Amount | null;
+	manual_cost_native?: Amount | null;
+	has_trades?: boolean;
 	/** What it returned, in the currency asked for. */
 	returns: HoldingReturns | null;
 }
@@ -390,6 +400,7 @@ export interface HeldInstrument {
 	gain: Amount | null;
 	return_percent: Amount | null;
 	cost_source: HoldingCostSource;
+	cost_scope?: HoldingCostScope | null;
 	/** What it returned, every account together, in the currency asked for. */
 	returns: HoldingReturns | null;
 	positions: Position[];
@@ -1684,6 +1695,9 @@ export interface ManualCostEntry {
 	note: string;
 	status: ManualCostStatus;
 	quantity: Amount | null;
+	scope?: CostScope;
+	opening_quantity?: Amount | null;
+	has_trades?: boolean;
 }
 
 export interface SettingsInstruments {

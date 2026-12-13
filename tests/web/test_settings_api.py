@@ -2337,6 +2337,9 @@ def test_settings_instruments_crud_validation_and_live_reload(site: Site) -> Non
             "note": "opening",
             "status": "held",
             "quantity": "5",
+            "scope": "position",
+            "opening_quantity": None,
+            "has_trades": False,
         }
     ]
 

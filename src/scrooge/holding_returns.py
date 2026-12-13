@@ -50,7 +50,7 @@ from scrooge.categories import DIVIDENDS, WITHHOLDING_TAX
 from scrooge.networth import LotTrade, Series, rates_on
 from scrooge.payouts import holding_of, named_instruments
 from scrooge.performance import Days, floors, instrument_ranges, on_day
-from scrooge.portfolio import Portfolio, Position, Split, lot_events, splits_through
+from scrooge.portfolio import OpeningLot, Portfolio, Position, Split, lot_events, splits_through
 from scrooge.storage import store
 from scrooge.storage.bills import Event, fifo_costs, order_trades
 from scrooge.storage.money import from_nano, to_nano
@@ -157,6 +157,18 @@ def run(
             by_position[ids[trade.account, trade.instrument]].append(trade)
     when = sorted({t.lot.day for t in trades if t.in_kind and (t.account, t.instrument) in ids})
     closes = networth.closes_on(conn, when, market=market) if when else {}
+    opening_lots = _opening_lots(valued, ids, store.position_costs(conn))
+    extra_days = sorted(
+        {
+            lot.rate_day
+            for key, lot in opening_lots.items()
+            if key in by_position
+            and lot.rate_day is not None
+            and (lot.rate_day < days[0] or lot.rate_day > days[-1])
+        }
+    )
+    extra_rates = rates_on(conn, extra_days, market=market) if extra_days else {}
+    extra = (extra_rates, {d: n for n, d in enumerate(extra_days)})
     for key, its in by_position.items():
         of, native = made_of[key], key[3]
         for trade in its:
@@ -168,7 +180,14 @@ def run(
             )
             of.moved.append((trade.lot.day, native, worth, trade.in_kind))
         of.realised, of.sold = _realised(
-            its, splits[its[0].instrument], days, native, currency=currency, rates=resolved_rates
+            its,
+            splits[its[0].instrument],
+            days,
+            native,
+            currency=currency,
+            rates=resolved_rates,
+            opening=opening_lots.get(key),
+            extra=extra,
         )
     _paid(conn, days, made_of, currency, resolved_rates)
     floor = floors(currency, resolved_rates, days)
@@ -274,7 +293,48 @@ def _trades(conn: sqlite3.Connection, days: Sequence[date]) -> list[_Trade]:
     return ordered
 
 
-def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert them
+def _opening_lots(
+    valued: networth.Valued,
+    ids: Mapping[tuple[int, int], _Key],
+    manual_costs: Mapping[tuple[int, int], store.ManualCost],
+) -> dict[_Key, OpeningLot]:
+    """Opening FIFO lots for positions with a `scope='opening'` manual cost basis."""
+    found: dict[_Key, OpeningLot] = {}
+    for each in valued.series:
+        if each.instrument_id is None or each.opening_anchor is None:
+            continue
+        pair = (each.account_id, each.instrument_id)
+        key = ids.get(pair)
+        override = manual_costs.get(pair)
+        if key is not None and override is not None and override.scope == "opening":
+            found[key] = OpeningLot(
+                each.opening_anchor.day,
+                each.opening_anchor.quantity,
+                to_nano(override.cost),
+                override.day,
+            )
+    return found
+
+
+def _opening_cost_in_currency(  # noqa: PLR0913  # amount, rate day, timeline, currencies, rate tables
+    amount: Decimal,
+    rate_day: date | None,
+    days: Sequence[date],
+    native: str,
+    *,
+    currency: str,
+    rates: Mapping[str, Sequence[Decimal]],
+    extra: tuple[Mapping[str, Sequence[Decimal]], Mapping[date, int]],
+) -> Decimal:
+    if rate_day is None:
+        return on_day(amount, native, currency, rates, len(days) - 1)
+    if days[0] <= rate_day <= days[-1]:
+        return on_day(amount, native, currency, rates, (rate_day - days[0]).days)
+    extra_rates, extra_index = extra
+    return on_day(amount, native, currency, extra_rates, extra_index[rate_day])
+
+
+def _realised(  # noqa: PLR0913  # trades, splits, timeline, conversion rates, and optional opening lot
     trades: Sequence[_Trade],
     splits: Sequence[Split],
     days: Sequence[date],
@@ -282,15 +342,38 @@ def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert th
     *,
     currency: str,
     rates: Mapping[str, Sequence[Decimal]],
+    opening: OpeningLot | None = None,
+    extra: tuple[Mapping[str, Sequence[Decimal]], Mapping[date, int]] = ({}, {}),
 ) -> tuple[Decimal | None, bool]:
     """What the closing trades of `trades` brought less what their lots cost, first in first out,
     in `currency`, and whether anything was ever closed (sold/covered/expired)."""
     lots = [trade.lot for trade in trades]
-    events, _ = lot_events(lots, splits, days[-1])
+    events, _ = lot_events(lots, splits, days[-1], opening=opening)
     allow_short = any(trade.is_option for trade in trades)
     converted: list[Event] = []
     at_cost: dict[str, Decimal] = {}
-    for trade, event in zip(trades, events, strict=True):
+    if opening is not None:
+        open_event = events[0]
+        open_at = _opening_cost_in_currency(
+            from_nano(open_event.cost_nano),
+            opening.rate_day,
+            days,
+            native,
+            currency=currency,
+            rates=rates,
+            extra=extra,
+        )
+        at_cost[open_event.txn_id] = open_at
+        converted.append(
+            Event(
+                open_event.txn_id,
+                open_event.quantity,
+                to_nano(open_at.quantize(_NANO)),
+                open_event.effect,
+            )
+        )
+    trade_events = events[1:] if opening is not None else events
+    for trade, event in zip(trades, trade_events, strict=True):
         at = on_day(
             from_nano(event.cost_nano), native, currency, rates, (trade.lot.day - days[0]).days
         )
@@ -301,14 +384,14 @@ def _realised(  # noqa: PLR0913  # the trades, the splits, and how to convert th
     costs = fifo_costs(converted, allow_short=allow_short)
     closed = [
         (trade, event)
-        for trade, event in zip(trades, events, strict=True)
+        for trade, event in zip(trades, trade_events, strict=True)
         if event.txn_id in costs and not trade.in_kind
     ]
     if not closed:
         return Decimal(0), False
     unpriced_open = any(
         not trade.lot.priced
-        for trade, event in zip(trades, events, strict=True)
+        for trade, event in zip(trades, trade_events, strict=True)
         if event.txn_id not in costs
     )
     if unpriced_open:

@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-from scrooge import categories, holding_returns, networth, portfolio
+from scrooge import categories, costbasis, holding_returns, networth, portfolio
 from scrooge.holding_returns import Period, Returns
 from scrooge.models import Holding, Kind, OptionContract
 from scrooge.performance import instrument_ranges
@@ -527,3 +527,159 @@ def test_same_day_close_and_flip_to_opposite_side_preserves_quantity_cost_and_pn
     )
     ib_ret = only(holding_returns.run(conn, valued_all, held_all), "NQ 16OCT26 21500 P")
     assert (ib_ret.sold, ib_ret.realised, ib_ret.unrealised) == (True, D("300.00"), D("100.00"))
+
+
+def test_opening_cost_basis_computes_realised_and_unrealised_gains_with_fx_and_splits(
+    conn: sqlite3.Connection,
+) -> None:
+    # 100 opening ACME at $10,000 ($100/sh), sell 40 at $140 ($5,600), buy 20 at $150 ($3,000)
+    # Remaining: 60 opening ($6,000) + 20 bought ($3,000) = $9,000; worth 80 * $160 = $12,800
+    base = ibkr(
+        bought("ACME", "-40", "5600", day(10), asset_tab="Stocks"),
+        bought("ACME", "20", "-3000", day(15), asset_tab="Stocks"),
+    )
+    printed = (Holding("IBKR USD", "ACME", "USD", D(80), D(160), D(12800), "Stocks"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    price(conn, "ACME", day(1), "120")
+    price(conn, "ACME", day(10), "140")
+    price(conn, "ACME", day(15), "150")
+    price(conn, "ACME", day(30), "160")
+    rate(conn, "USD", date(2025, 1, 10), "0.70")
+    rate(conn, "USD", day(1), "0.80")
+    rate(conn, "USD", day(10), "0.85")
+    rate(conn, "USD", day(15), "0.90")
+    rate(conn, "USD", day(30), "0.95")
+
+    # Static 'position' override leaves realised unknown for pre-history sale
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="9000",
+        scope="position",
+        now=NOW,
+    )
+    static_ret = only(returned(conn, "USD"), "ACME")
+    assert (static_ret.sold, static_ret.realised, static_ret.unrealised) == (
+        True,
+        None,
+        D("3800.00"),
+    )
+
+    # Opening cost basis with date BEFORE valued.days[0]:
+    # USD: 40 sold for $5,600 vs $4,000 opening cost -> realised +$1,600; unrealised +$3,800
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=date(2025, 1, 10),
+        now=NOW,
+    )
+    usd_ret = only(returned(conn, "USD"), "ACME")
+    assert (usd_ret.sold, usd_ret.realised, usd_ret.unrealised) == (
+        True,
+        D("1600.00"),
+        D("3800.00"),
+    )
+
+    # CHF with opening date BEFORE days[0] (rate 0.70):
+    # Proceeds: 5600 * 0.85 = 4760 CHF; 40 opening: 4000 * 0.70 = 2800 CHF -> +1960 CHF
+    chf_before = only(returned(conn, "CHF"), "ACME")
+    assert chf_before.realised == D("1960.00")
+
+    # CHF with opening date INSIDE days (day(1), rate 0.80):
+    # 4760 - 4000 * 0.80 = 4760 - 3200 = +1560 CHF
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=day(1),
+        now=NOW,
+    )
+    assert only(returned(conn, "CHF"), "ACME").realised == D("1560.00")
+
+    # CHF with opening date None (uses valuation-day rate 0.95):
+    # 4760 - 4000 * 0.95 = 4760 - 3800 = +960 CHF
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=None,
+        now=NOW,
+    )
+    assert only(returned(conn, "CHF"), "ACME").realised == D("960.00")
+
+
+def test_opening_cost_basis_realised_handles_post_anchor_split_and_short_option(
+    conn: sqlite3.Connection,
+) -> None:
+    # 100 opening -> 2:1 split on day(5) -> 200 shares ($10,000 = $50/sh) -> sell 50 at $70 ($3,500)
+    # Realised: 3500 - 2500 = +1000; 150 left cost $7,500, worth $12,000 -> unrealised +4500
+    base = ibkr(bought("ACME", "-50", "3500", day(15), asset_tab="Stocks"))
+    printed = (Holding("IBKR USD", "ACME", "USD", D(150), D(80), D(12000), "Stocks"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    inst_id = conn.execute("SELECT id FROM instruments WHERE symbol = 'ACME'").fetchone()[0]
+    store.add_split(conn, inst_id, date(2025, 1, 1), 3, 2)  # pre-anchor: ignored
+    store.add_split(conn, inst_id, day(5), 2, 1)  # post-anchor: splits opening lot
+    price(conn, "ACME", day(1), "120")
+    price(conn, "ACME", day(5), "65")
+    price(conn, "ACME", day(15), "70")
+    price(conn, "ACME", day(30), "80")
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        now=NOW,
+    )
+    ret = only(returned(conn, "USD"), "ACME")
+    assert (ret.sold, ret.realised, ret.unrealised) == (True, D("1000.00"), D("4500.00"))
+
+    # Short option opening credit: 2 short contracts opened pre-history for -$2,000 credit,
+    # 1 closed for $600 -> realised +400; 1 left at -$500 -> unrealised +500
+    opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    opt_base = ibkr(
+        bought(
+            "NQ 16OCT26 21500 P",
+            "1",
+            "-600",
+            day(10),
+            price=D(30),
+            asset_tab="Options",
+            option=opt,
+            position_effect="close",
+        )
+    )
+    opt_printed = (
+        Holding(
+            "IBKR USD", "NQ 16OCT26 21500 P", "USD", D(-1), D(25), D(-500), "Options", option=opt
+        ),
+    )
+    close(
+        conn,
+        replace(opt_base, extraction=replace(opt_base.extraction, holdings=opt_printed)),
+        owner=PARTNER,
+    )
+    costbasis.set_cost(
+        conn,
+        owner=PARTNER,
+        account="IBKR USD",
+        symbol="NQ 16OCT26 21500 P",
+        amount="-2000",
+        scope="opening",
+        now=NOW,
+    )
+    opt_ret = only(returned(conn, "USD"), "NQ 16OCT26 21500 P")
+    assert (opt_ret.sold, opt_ret.realised, opt_ret.unrealised) == (True, D("400.00"), D("500.00"))

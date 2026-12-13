@@ -1711,7 +1711,7 @@ def test_migration_21_creates_single_row_market_refresh_state(
         assert _migrate_up_to(conn, monkeypatch, 20) == list(range(1, 21))
         assert "market_refresh_state" not in _tables(conn)
         monkeypatch.undo()
-        assert db.migrate(conn, NOW) == [21]
+        assert 21 in db.migrate(conn, NOW)
         assert "market_refresh_state" in _tables(conn)
         assert store.read_market_refresh_state(conn) is None
 
@@ -1786,5 +1786,65 @@ def test_migration_21_creates_single_row_market_refresh_state(
         naive = datetime(2026, 10, 7, 8, 15)  # noqa: DTZ001  # intentionally naive to test guard
         with pytest.raises(ValueError, match="timezone-aware"):
             store.record_market_refresh_state(conn, checked_at=naive)
+    finally:
+        conn.close()
+
+
+def test_migration_22_position_cost_scope_default_constraint_and_store_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = db.connect(":memory:")
+    try:
+        assert _migrate_up_to(conn, monkeypatch, 21) == list(range(1, 22))
+        owner = store.ensure_owner(conn, OWNER)
+        acct = store.ensure_account(
+            conn, owner, name="IBKR USD", kind="broker_cash", currency="USD", source="ibkr"
+        )
+        widg = store.instrument_id(conn, "WIDG", "ETFs", "USD")
+        acme = store.instrument_id(conn, "ACME", "Stocks", "USD")
+        # Insert a pre-migration row without scope
+        conn.execute(
+            "INSERT INTO position_costs "
+            "(account_id, instrument_id, cost_nano, currency, date, note, updated_at) "
+            "VALUES (?, ?, 500000000000, 'USD', '2025-01-01', 'legacy', '2026-10-01T00:00:00Z')",
+            (acct, widg),
+        )
+        monkeypatch.undo()
+        assert db.migrate(conn, NOW) == [22]
+
+        # Pre-existing row defaults to 'position'
+        legacy = store.position_cost(conn, acct, widg)
+        assert legacy is not None
+        assert legacy.scope == "position"
+
+        # Invalid scope value is refused by CHECK constraint
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                "INSERT INTO position_costs "
+                "(account_id, instrument_id, cost_nano, currency, date, note, updated_at, scope) "
+                "VALUES (?, ?, 1000000000, 'USD', NULL, '', '2026-10-01T00:00:00Z', 'bogus')",
+                (acct, acme),
+            )
+
+        # Round-trip 'opening' scope across set/get/dict/list helpers
+        store.set_position_cost(
+            conn,
+            acct,
+            acme,
+            cost=Decimal(10000),
+            currency="USD",
+            day=date(2024, 6, 1),
+            note="prior shares",
+            updated_at="2026-10-06T12:00:00+00:00",
+            scope="opening",
+        )
+        opened = store.position_cost(conn, acct, acme)
+        assert opened is not None
+        assert opened.scope == "opening"
+        all_costs = store.position_costs(conn, owner)
+        assert all_costs[acct, widg].scope == "position"
+        assert all_costs[acct, acme].scope == "opening"
+        listed = {row.symbol: row.scope for row in store.list_position_costs(conn, owner)}
+        assert listed == {"ACME": "opening", "WIDG": "position"}
     finally:
         conn.close()

@@ -59,14 +59,27 @@ from scrooge import networth
 from scrooge.models import OptionContract
 from scrooge.storage import store
 from scrooge.storage.bills import Event, open_lots
-from scrooge.storage.money import from_nano
+from scrooge.storage.money import from_nano, to_nano
 
 _CENT = Decimal("0.01")
 _LADDER = ("bill", "bond")  # the types of instrument that are repaid on a day
+OPENING_TXN_ID = "__opening__"
 Split = tuple[date, int, int]  # the day, and so many new shares for so many old ones
 CostSource = Literal["trades", "manual", "unknown"]
 HoldingCostSource = Literal["trades", "manual", "mixed", "unknown"]
+CostScope = store.CostScope
+HoldingCostScope = Literal["position", "opening", "mixed"]
 shared_out = networth.shared_out
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningLot:
+    """Pre-history shares entering an account's imported history with a manual opening cost."""
+
+    anchor_day: date
+    quantity: Decimal
+    cost_nano: int
+    rate_day: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +112,10 @@ class Position:
     cost_source: CostSource = "unknown"  # "trades" (FIFO), "manual" (override), or "unknown"
     cost_date: date | None = None  # acquisition date of a manual cost basis, if given
     cost_note: str = ""  # note attached to a manual cost basis, if any
+    cost_scope: CostScope | None = None  # "position" (static) or "opening" (FIFO-anchored)
+    opening_quantity: Decimal | None = None  # pre-history shares entering imported history
+    manual_cost_native: Decimal | None = None  # stored manual cost in instrument currency
+    has_trades: bool = False  # whether committed trades exist for this position
 
     @property
     def gain_percent(self) -> Decimal | None:
@@ -176,6 +193,7 @@ class Holding:
     option: OptionContract | None = None  # options
     price_is_trade: bool = False  # any open position valued from a trade price instead of a close
     cost_source: HoldingCostSource = "unknown"
+    cost_scope: HoldingCostScope | None = None
 
     @property
     def return_percent(self) -> Decimal | None:
@@ -191,6 +209,18 @@ def _holding_cost_source(parts: Sequence[Position]) -> HoldingCostSource:
         return "trades"
     if sources == {"manual"}:
         return "manual"
+    return "mixed"
+
+
+def _holding_cost_scope(parts: Sequence[Position]) -> HoldingCostScope | None:
+    """Aggregate `Position.cost_scope` across every account holding one instrument."""
+    scopes = {p.cost_scope for p in parts if p.cost_scope is not None}
+    if not scopes:
+        return None
+    if scopes == {"opening"}:
+        return "opening"
+    if scopes == {"position"}:
+        return "position"
     return "mixed"
 
 
@@ -288,6 +318,7 @@ class Portfolio:
                     option=next((p.option for p in parts if p.option is not None), None),
                     price_is_trade=any(p.price_is_trade for p in parts),
                     cost_source=_holding_cost_source(parts),
+                    cost_scope=_holding_cost_scope(parts),
                 )
             )
         return tuple(sorted(holdings, key=lambda h: (-h.value, h.symbol)))
@@ -342,16 +373,33 @@ def splits_through(conn: sqlite3.Connection, last: date) -> dict[int, list[Split
 
 
 def lot_events(
-    trades: Sequence[networth.LotTrade], splits: Sequence[Split], last: date
+    trades: Sequence[networth.LotTrade],
+    splits: Sequence[Split],
+    last: date,
+    *,
+    opening: OpeningLot | None = None,
 ) -> tuple[list[Event], int]:
     """The purchases and disposals up to `last` in one unit, and how many units make a share.
 
     A split multiplies what was held overnight (`holdings.timeline`): a trade before its day
     counts for the new shares it became. Three new shares for two are no exact decimal for
     every quantity, so nothing is divided: the unit is a share of the last day divided by
-    every denominator, and each quantity is multiplied only.
+    every denominator, and each quantity is multiplied only. When `opening` is given, it is
+    prepended as an opening lot entering `opening.anchor_day` (splits on or after `anchor_day`
+    multiply it; earlier pre-history splits leave it untouched).
     """
-    events = [
+    events: list[Event] = []
+    if opening is not None:
+        events.append(
+            Event(
+                OPENING_TXN_ID,
+                opening.quantity
+                * prod(new if day >= opening.anchor_day else old for day, new, old in splits),
+                opening.cost_nano,
+                "open",
+            )
+        )
+    events.extend(
         Event(
             trade.event.txn_id,
             trade.event.quantity
@@ -361,40 +409,54 @@ def lot_events(
         )
         for trade in trades
         if trade.day <= last
-    ]
+    )
     return events, prod(old for _, _, old in splits)
 
 
-def _lots(
+def _lots(  # noqa: PLR0913  # trades, splits, held quantity, cutoff day, short flag, opening lot
     trades: Sequence[networth.LotTrade],
     splits: Sequence[Split],
     held: Decimal,
     last: date,
     *,
     allow_short: bool = False,
-) -> list[tuple[date, Decimal]] | None:
-    """The day each lot that makes up `held` at the end of `last` was bought/opened and what it
-    cost; None when that is not known."""
-    events, per_share = lot_events(trades, splits, last)
+    opening: OpeningLot | None = None,
+) -> list[tuple[date | None, Decimal]] | None:
+    """The day each lot that makes up `held` at the end of `last` was bought/opened (or None for
+    an undated opening lot) and what it cost; None when that is not known."""
+    events, per_share = lot_events(trades, splits, last, opening=opening)
     lots = open_lots(events, allow_short=allow_short)
     if sum((left for _, left, _ in lots), Decimal(0)) != held * per_share:
         return None
     unpriced = {trade.event.txn_id for trade in trades if not trade.priced}
     if any(purchase in unpriced for purchase, _, _ in lots):
         return None
-    bought_on = {trade.event.txn_id: trade.day for trade in trades}
+    bought_on: dict[str, date | None] = {trade.event.txn_id: trade.day for trade in trades}
+    if opening is not None:
+        bought_on[OPENING_TXN_ID] = opening.rate_day
     return [(bought_on[purchase], from_nano(paid)) for purchase, _, paid in lots]
 
 
+_RateBundle = tuple[
+    Mapping[str, Sequence[Decimal]],
+    Mapping[str, Sequence[Decimal]],
+    Mapping[date, int],
+]
+
+
 def _converted(
-    lots: Sequence[tuple[date, Decimal]],
+    lots: Sequence[tuple[date | None, Decimal]],
     currency: str,
     into: str,
-    rates: Mapping[str, Sequence[Decimal]],
-    days: Mapping[date, int],
+    rate_bundle: _RateBundle,
 ) -> Decimal:
-    """What `lots` of `currency` cost in `into`, each at the rate of the day it was bought."""
-    on = {name: [series[days[day]] for day, _ in lots] for name, series in rates.items()}
+    """What `lots` of `currency` cost in `into`, each at the rate of its day (or `last_rates`
+    when a lot has no date)."""
+    rates, last_rates, days = rate_bundle
+    on = {
+        name: [values[0] if day is None else rates[name][days[day]] for day, _ in lots]
+        for name, values in last_rates.items()
+    }
     paid = networth.convert([cost for _, cost in lots], currency, into, on)
     return sum(paid, Decimal(0)).quantize(_CENT)
 
@@ -458,32 +520,77 @@ def positions_with_rates(
     return _build_portfolio(conn, valued, currency, last_rates, (None, True, None))
 
 
+@dataclass(frozen=True, slots=True)
+class _ResolvedCost:
+    cost_native: Decimal | None
+    cost: Decimal | None
+    source: CostSource
+    scope: CostScope | None
+    day: date | None
+    note: str
+    manual_native: Decimal | None
+
+
+def _lots_for_position(  # noqa: PLR0913  # series, trades, splits, cutoff day, override, short flag
+    series: networth.Series,
+    made_of: Sequence[networth.LotTrade],
+    splits: Sequence[Split],
+    last: date,
+    override: store.ManualCost | None,
+    *,
+    allow_short: bool,
+) -> list[tuple[date | None, Decimal]] | None:
+    if override is not None and override.scope == "position":
+        return None
+    opening: OpeningLot | None = None
+    if override is not None:
+        if series.opening_anchor is None:
+            return None
+        opening = OpeningLot(
+            series.opening_anchor.day,
+            series.opening_anchor.quantity,
+            to_nano(override.cost),
+            override.day,
+        )
+    return _lots(
+        made_of,
+        splits,
+        series.quantity or Decimal(0),
+        last,
+        allow_short=allow_short,
+        opening=opening,
+    )
+
+
 def _position_cost(
     override: store.ManualCost | None,
-    its_lots: Sequence[tuple[date, Decimal]] | None,
+    its_lots: Sequence[tuple[date | None, Decimal]] | None,
     native: str,
     into: str,
-    rates: tuple[
-        Mapping[str, Sequence[Decimal]],
-        Mapping[str, Sequence[Decimal]],
-        Mapping[date, int],
-    ],
-) -> tuple[Decimal | None, Decimal | None, CostSource, date | None, str]:
-    """Resolve `(cost_native, cost, cost_source, cost_date, cost_note)` for one position."""
-    on_days, last_rates, index = rates
-    if override is not None:
+    rates: _RateBundle,
+) -> _ResolvedCost:
+    """Resolve cost basis figures and metadata for one position."""
+    if override is not None and override.scope == "position":
         cost_native = override.cost.quantize(_CENT)
-        converted = (
-            _converted([(override.day, override.cost)], native, into, on_days, index)
-            if override.day is not None
-            else networth.convert([override.cost], native, into, last_rates)[0].quantize(_CENT)
+        converted = _converted([(override.day, override.cost)], native, into, rates)
+        return _ResolvedCost(
+            cost_native, converted, "manual", "position", override.day, override.note, override.cost
         )
-        return cost_native, converted, "manual", override.day, override.note
+    if override is not None:
+        if its_lots is None:
+            return _ResolvedCost(
+                None, None, "unknown", "opening", override.day, override.note, override.cost
+            )
+        cost_native = sum((c for _, c in its_lots), Decimal(0)).quantize(_CENT)
+        converted = _converted(its_lots, native, into, rates)
+        return _ResolvedCost(
+            cost_native, converted, "manual", "opening", override.day, override.note, override.cost
+        )
     if its_lots is not None:
         cost_native = sum((c for _, c in its_lots), Decimal(0)).quantize(_CENT)
-        converted = _converted(its_lots, native, into, on_days, index)
-        return cost_native, converted, "trades", None, ""
-    return None, None, "unknown", None, ""
+        converted = _converted(its_lots, native, into, rates)
+        return _ResolvedCost(cost_native, converted, "trades", None, None, "", None)
+    return _ResolvedCost(None, None, "unknown", None, None, "", None)
 
 
 def _build_portfolio(
@@ -532,20 +639,23 @@ def _build_portfolio(
         for s, i in zip(held, held_ids, strict=True)
     ]
     lots = [
-        None
-        if override is not None
-        else _lots(
+        _lots_for_position(
+            s,
             made_of,
             splits[i],
-            s.quantity or Decimal(0),
             last[0],
+            override,
             allow_short=instruments[i][2] == "option",
         )
         for s, i, made_of, override in zip(held, held_ids, traded, overrides, strict=True)
     ]
     bought = sorted(
-        {day for each in lots for day, _ in each or ()}
-        | {o.day for o in overrides if o is not None and o.day is not None}
+        {day for each in lots for day, _ in each or () if day is not None}
+        | {
+            o.day
+            for o in overrides
+            if o is not None and o.scope == "position" and o.day is not None
+        }
     )
     on_days = networth.rates_on(conn, bought, market=market) if bought else {}
     index = {day: n for n, day in enumerate(bought)}
@@ -579,9 +689,8 @@ def _build_portfolio(
         quote = series.quote
         quantity = series.quantity or Decimal(0)
         worth = series.values[-1].quantize(_CENT)
-        cost, converted, cost_source, cost_date, cost_note = _position_cost(
-            override, its_lots, series.currency, currency, rate_bundle
-        )
+        resolved = _position_cost(override, its_lots, series.currency, currency, rate_bundle)
+        opening_qty = None if series.opening_anchor is None else series.opening_anchor.quantity
         positions.append(
             Position(
                 owner=series.owner,
@@ -598,14 +707,18 @@ def _build_portfolio(
                 maturity=maturity and date.fromisoformat(maturity),
                 value_native=worth,
                 value=value,
-                cost_native=cost,
-                gain_native=None if cost is None else worth - cost,
-                cost=converted,
-                gain=None if converted is None else value - converted,
+                cost_native=resolved.cost_native,
+                gain_native=None if resolved.cost_native is None else worth - resolved.cost_native,
+                cost=resolved.cost,
+                gain=None if resolved.cost is None else value - resolved.cost,
                 option=option,
-                cost_source=cost_source,
-                cost_date=cost_date,
-                cost_note=cost_note,
+                cost_source=resolved.source,
+                cost_date=resolved.day,
+                cost_note=resolved.note,
+                cost_scope=resolved.scope,
+                opening_quantity=opening_qty,
+                manual_cost_native=resolved.manual_native,
+                has_trades=bool(made_of),
             )
         )
         if kind in _LADDER:

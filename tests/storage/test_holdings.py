@@ -8,9 +8,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from scrooge import staging
-from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade
+from scrooge.models import CashBalance, Holding, OptionContract, SecurityTrade, TypedHolding
 from scrooge.pipeline import Statement
-from scrooge.storage import holdings, store
+from scrooge.storage import db, holdings, store
 from scrooge.storage.holdings import Change, Mismatch, Step, timeline
 from scrooge.validation import HoldingsMismatchError
 from tests.storage.helpers import (
@@ -364,3 +364,77 @@ def test_unprinted_account_closing_trades_infer_opening_without_phantom_position
         [Step(day(1), D(-1)), Step(day(10), D(1))],
         [],
     )
+
+
+def test_opening_anchor_handles_printed_typed_inferred_and_splits(conn: sqlite3.Connection) -> None:
+    # 1. Statement-fed account with pre-history holdings + trade -> exact anchor on statement start
+    stage(
+        conn,
+        SEPTEMBER,
+        ibkr(
+            SEPTEMBER,
+            {"ACME": "120", "NEWB": "5"},
+            buy("20", day(15), "ACME"),
+            buy("5", day(16), "NEWB"),
+        ),
+    )
+    staging.commit(conn, owner=OWNER, now=NOW)
+    acme_id = conn.execute("SELECT id FROM instruments WHERE symbol = 'ACME'").fetchone()[0]
+    # Pre-history 3:2 split before statement start must NOT divide or corrupt opening_anchor
+    store.add_split(conn, acme_id, date(2025, 6, 1), 3, 2)
+    by_sym = {
+        conn.execute("SELECT symbol FROM instruments WHERE id = ?", (h.instrument_id,)).fetchone()[
+            0
+        ]: h
+        for h in holdings.held(conn, committed=True)
+    }
+    assert by_sym["ACME"].opening_anchor == holdings.OpeningAnchor(day(1), D(100))
+    # Position bought entirely within history has no opening anchor
+    assert by_sym["NEWB"].opening_anchor is None
+
+    # 2. Post-start 3:2 split on ACME: 100 opening -> 150 after split + 20 buy = 170 printed
+    conn2 = db.connect(":memory:")
+    try:
+        db.migrate(conn2, NOW)
+        stage(conn2, SEPTEMBER, ibkr(SEPTEMBER, {"ACME": "170"}, buy("20", day(15), "ACME")))
+        inst2 = conn2.execute("SELECT id FROM instruments WHERE symbol = 'ACME'").fetchone()[0]
+        store.add_split(conn2, inst2, day(10), 3, 2)
+        [held2] = holdings.held(conn2)
+        assert held2.opening_anchor == holdings.OpeningAnchor(day(1), D(100))
+    finally:
+        conn2.close()
+
+    # 3. Typed-only account has no statement history -> opening_anchor is None
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=day(1),
+        holding=TypedHolding("TYPD", D(50), "USD"),
+    )
+    typd = next(
+        h
+        for h in holdings.held(conn, committed=True)
+        if conn.execute(
+            "SELECT symbol FROM instruments WHERE id = ?", (h.instrument_id,)
+        ).fetchone()[0]
+        == "TYPD"
+    )
+    assert typd.opening_anchor is None
+
+    # 4. Short option with inferred opening from a closing trade -> negative OpeningAnchor
+    conn3 = db.connect(":memory:")
+    try:
+        db.migrate(conn3, NOW)
+        contract = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+        close_trade = replace(
+            buy("1", day(20), "NQ 16OCT26 21500 P"),
+            asset_tab="Options",
+            option=contract,
+            position_effect="close",
+        )
+        stage(conn3, SEPTEMBER, ibkr(SEPTEMBER, None, close_trade))
+        [opt_held] = holdings.held(conn3)
+        assert opt_held.opening_anchor == holdings.OpeningAnchor(day(1), D(-1))
+    finally:
+        conn3.close()
