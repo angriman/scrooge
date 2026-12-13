@@ -1,6 +1,6 @@
 import sqlite3
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -1701,3 +1701,90 @@ def test_migration_0020_separates_securities_leaf_and_moves_withholding_tax(
         conn.execute("SELECT count(*) FROM categories WHERE key = 'securities'").fetchone()[0] == 2
     )
     conn.close()
+
+
+def test_migration_21_creates_single_row_market_refresh_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = db.connect(":memory:")
+    try:
+        assert _migrate_up_to(conn, monkeypatch, 20) == list(range(1, 21))
+        assert "market_refresh_state" not in _tables(conn)
+        monkeypatch.undo()
+        assert db.migrate(conn, NOW) == [21]
+        assert "market_refresh_state" in _tables(conn)
+        assert store.read_market_refresh_state(conn) is None
+
+        # STRICT table rejects invalid types and non-1 row ids.
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute("INSERT INTO market_refresh_state (id) VALUES (2)")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO market_refresh_state (id, last_closes) VALUES (1, 'bad')")
+
+        # Nullable timestamps are read cleanly when NULL in SQLite.
+        conn.execute("INSERT INTO market_refresh_state (id) VALUES (1)")
+        assert store.read_market_refresh_state(conn) == store.MarketRefreshState(
+            last_checked_at=None,
+            last_succeeded_at=None,
+            last_error=None,
+            last_closes=0,
+            last_rates=0,
+            last_splits=0,
+            last_dividends=0,
+        )
+
+        # First failure with no prior success leaves last_succeeded_at None.
+        t1 = datetime(2026, 10, 6, 10, 0, tzinfo=UTC)
+        failed_first = store.record_market_refresh_state(
+            conn, checked_at=t1, error="ACME: timed out", closes=1
+        )
+        assert failed_first == store.MarketRefreshState(
+            last_checked_at="2026-10-06T10:00:00Z",
+            last_succeeded_at=None,
+            last_error="ACME: timed out",
+            last_closes=1,
+            last_rates=0,
+            last_splits=0,
+            last_dividends=0,
+        )
+        assert store.read_market_refresh_state(conn) == failed_first
+
+        # Success updates both timestamps (normalizing non-UTC tz to Z) and clears last_error.
+        cet = timezone(timedelta(hours=2))
+        t2 = datetime(2026, 10, 6, 14, 30, tzinfo=cet)
+        succeeded = store.record_market_refresh_state(
+            conn, checked_at=t2, closes=5, rates=4, splits=1, dividends=2
+        )
+        assert succeeded == store.MarketRefreshState(
+            last_checked_at="2026-10-06T12:30:00Z",
+            last_succeeded_at="2026-10-06T12:30:00Z",
+            last_error=None,
+            last_closes=5,
+            last_rates=4,
+            last_splits=1,
+            last_dividends=2,
+        )
+        assert store.read_market_refresh_state(conn) == succeeded
+
+        # Subsequent failure preserves the prior last_succeeded_at timestamp.
+        t3 = datetime(2026, 10, 7, 8, 15, tzinfo=UTC)
+        failed_later = store.record_market_refresh_state(
+            conn, checked_at=t3, error="USD: no rates", closes=0, rates=0
+        )
+        assert failed_later == store.MarketRefreshState(
+            last_checked_at="2026-10-07T08:15:00Z",
+            last_succeeded_at="2026-10-06T12:30:00Z",
+            last_error="USD: no rates",
+            last_closes=0,
+            last_rates=0,
+            last_splits=0,
+            last_dividends=0,
+        )
+        assert store.read_market_refresh_state(conn) == failed_later
+
+        # Naive datetimes are refused.
+        naive = datetime(2026, 10, 7, 8, 15)  # noqa: DTZ001  # intentionally naive to test guard
+        with pytest.raises(ValueError, match="timezone-aware"):
+            store.record_market_refresh_state(conn, checked_at=naive)
+    finally:
+        conn.close()
