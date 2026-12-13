@@ -21,7 +21,8 @@ migrate | backup`: the database from the terminal.
                               list, view, set or clear (--remove) a manual cost basis
     scrooge close <account> <YYYY-MM-DD>
                               close an account on a day it held nothing at the end of: its
-                              history stays, listed apart (--reopen: open it again)
+                              history stays, listed apart (--reopen: open it again;
+                              --allow-dust: allow negligible cash dust)
     scrooge quiet <account>   mark an account used now and then, not every month: it is behind
                               only after half a year (--off: expect it every month again)
     scrooge keep <path>...    keep the files of statements imported before originals were kept
@@ -477,6 +478,11 @@ def _close_parser(
         "day", type=date.fromisoformat, nargs="?", help="the day it was closed, as YYYY-MM-DD"
     )
     closing.add_argument("--reopen", action="store_true", help="open a closed account again")
+    closing.add_argument(
+        "--allow-dust",
+        action="store_true",
+        help="allow closing when only negligible cash dust remains (no securities)",
+    )
     hush = commands.add_parser(
         "quiet", parents=[shared], help="mark an account used now and then, not every month"
     )
@@ -1069,6 +1075,9 @@ def _close(session: _Session, args: argparse.Namespace) -> int:
         if args.day is not None:
             msg = "`close --reopen` takes no day: it opens the account again"
             raise StagingError(msg)
+        if args.allow_dust:
+            msg = "`close --reopen` cannot be combined with `--allow-dust`"
+            raise StagingError(msg)
         day = closing.reopen(conn, owner=owner, account=args.account)
         out.write(f"{args.account} of {owner} is open again (it was closed on {day}).\n")
         return OK
@@ -1079,7 +1088,7 @@ def _close(session: _Session, args: argparse.Namespace) -> int:
     if args.day > today:
         msg = f"{args.day} is after today ({today}): close it on a day that has begun"
         raise StagingError(msg)
-    closing.close(conn, owner=owner, account=args.account, day=args.day)
+    closing.close(conn, owner=owner, account=args.account, day=args.day, allow_dust=args.allow_dust)
     out.write(
         f"{args.account} of {owner} is closed on {args.day}: its history stays, listed with "
         "the closed accounts.\n"
