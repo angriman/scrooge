@@ -119,22 +119,28 @@ describe('Import page and component a11y, sizing, and layout polish', () => {
 			new URL('../../routes/import/+page.svelte', import.meta.url),
 			'utf8'
 		);
+		const workspaceSource = readFileSync(
+			new URL('./StagedImportWorkspace.svelte', import.meta.url),
+			'utf8'
+		);
 
 		expect(pageSource).toContain('<h1 class="text-heading font-medium text-ink">');
 		expect(pageSource).not.toContain('<h1 class="sr-only">');
-		expect(pageSource).toContain('<h2 class="inline text-title font-medium text-ink">');
-		expect(pageSource).toContain('rounded-panel border border-line bg-panel p-4 sm:p-5');
-		expect(pageSource).toContain('min-h-11 cursor-pointer');
-		expect(pageSource).toContain('min-h-11 w-full rounded-control bg-brand px-4 py-2');
-		expect(pageSource).toContain('sm:min-h-10');
-		expect(pageSource).toContain('sm:min-h-9');
-		expect(pageSource).not.toMatch(/(?:^|[\s"'])h-11 w-full/);
-		expect(pageSource).toContain('error={confirmError}');
-		expect(pageSource).toContain('confirmError = errorMessage(done)');
-		expect(pageSource.indexOf('let confirmError =')).toBeLessThan(
-			pageSource.indexOf('confirmError = null;')
-		);
+		expect(pageSource).toContain('<StagedImportWorkspace');
 		expect(pageSource).toContain("{' · '}{t('import.transferTag')}");
+
+		expect(workspaceSource).toContain('<h2 class="inline text-title font-medium text-ink">');
+		expect(workspaceSource).toContain('rounded-panel border border-line bg-panel p-4 sm:p-5');
+		expect(workspaceSource).toContain('min-h-11 cursor-pointer');
+		expect(workspaceSource).toContain('min-h-11 w-full rounded-control bg-brand px-4 py-2');
+		expect(workspaceSource).toContain('sm:min-h-10');
+		expect(workspaceSource).toContain('sm:min-h-9');
+		expect(workspaceSource).not.toMatch(/(?:^|[\s"'])h-11 w-full/);
+		expect(workspaceSource).toContain('error={confirmError}');
+		expect(workspaceSource).toContain('confirmError = errorMessage(done)');
+		expect(workspaceSource.indexOf('let confirmError =')).toBeLessThan(
+			workspaceSource.indexOf('confirmError = null;')
+		);
 	});
 
 	it('wires DropZone dragleave guard and uses flexible-height CTA on UploadResult', () => {
@@ -190,11 +196,13 @@ describe('Import page and component a11y, sizing, and layout polish', () => {
 		expect(addSource).toContain('aria-busy={adding || undefined}');
 		expect(addSource).not.toMatch(/disabled=\{[^}]*adding/);
 
-		const importPageSource = readFileSync(
-			new URL('../../routes/import/+page.svelte', import.meta.url),
+		const workspaceSource = readFileSync(
+			new URL('./StagedImportWorkspace.svelte', import.meta.url),
 			'utf8'
 		);
-		expect(importPageSource).toContain('new_group: newGroup');
+		expect(workspaceSource).toContain('createImportCategory(');
+		const actionsSource = readFileSync(new URL('./actions.ts', import.meta.url), 'utf8');
+		expect(actionsSource).toContain('new_group: newGroup');
 
 		setLanguage('it');
 		const addBodyIt = render(AddCategory, {

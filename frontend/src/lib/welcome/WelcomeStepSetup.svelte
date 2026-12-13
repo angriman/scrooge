@@ -17,10 +17,10 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 		t,
 		type Language
 	} from '#lib/i18n/index.svelte.js';
-	import PersonPatternsEditor from '#lib/settings/PersonPatternsEditor.svelte';
+	import PersonFormDialogs from '#lib/settings/PersonFormDialogs.svelte';
 	import SettingsList from '#lib/settings/SettingsList.svelte';
 	import SettingsRow from '#lib/settings/SettingsRow.svelte';
-	import { cleanPatterns } from '#lib/settings/people.js';
+	import type { PersonFormModal } from '#lib/settings/people.js';
 	import type {
 		ListedPerson,
 		Session,
@@ -29,12 +29,9 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 		SettingsPeople
 	} from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
-	import Dialog from '#lib/ui/Dialog.svelte';
-	import Field from '#lib/ui/Field.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
-	import { controlClass } from '#lib/ui/field.js';
 
 	type TrackingMode = 'networth' | 'expenses';
 
@@ -60,15 +57,9 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 	let pendingMode = $state<TrackingMode | null>(null);
 	let modeProblem = $state<string | null>(null);
 
-	type PeopleModal = { kind: 'add' } | { kind: 'edit-patterns'; person: ListedPerson };
-	let modal = $state<PeopleModal | null>(null);
+	let modal = $state<PersonFormModal | null>(null);
 	let triggerRef = $state<HTMLElement | null>(null);
 	let addButtonRef = $state<HTMLButtonElement | null>(null);
-	let modalBusy = $state(false);
-	let modalProblem = $state<string | null>(null);
-	let newName = $state('');
-	let newPatterns = $state<string[]>(['']);
-	let editPatterns = $state<string[]>(['']);
 
 	const returnFocus = () => triggerRef;
 
@@ -141,67 +132,12 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 
 	function openAddPerson() {
 		triggerRef = addButtonRef;
-		newName = '';
-		newPatterns = [''];
-		modalProblem = null;
 		modal = { kind: 'add' };
 	}
 
 	function openEditPatterns(person: ListedPerson, trigger: HTMLElement | null) {
 		triggerRef = trigger;
-		editPatterns = person.patterns.length ? [...person.patterns] : [''];
-		modalProblem = null;
 		modal = { kind: 'edit-patterns', person };
-	}
-
-	function closeModal() {
-		if (modalBusy) return;
-		modal = null;
-		modalProblem = null;
-	}
-
-	async function submitAddPerson(event: SubmitEvent) {
-		event.preventDefault();
-		if (!people.editable || modalBusy || !newName.trim()) return;
-		modalBusy = true;
-		modalProblem = null;
-		try {
-			const done = await send(
-				'/api/settings/people/add',
-				{ name: newName.trim(), patterns: cleanPatterns(newPatterns) },
-				token
-			);
-			if (!done.ok) {
-				modalProblem = errorMessage(done);
-				return;
-			}
-			modal = null;
-			await onupdated();
-		} finally {
-			modalBusy = false;
-		}
-	}
-
-	async function submitEditPatterns(event: SubmitEvent) {
-		event.preventDefault();
-		if (modal?.kind !== 'edit-patterns' || !people.editable || modalBusy) return;
-		modalBusy = true;
-		modalProblem = null;
-		try {
-			const done = await send(
-				'/api/settings/people/update',
-				{ name: modal.person.name, patterns: cleanPatterns(editPatterns) },
-				token
-			);
-			if (!done.ok) {
-				modalProblem = errorMessage(done);
-				return;
-			}
-			modal = null;
-			await onupdated();
-		} finally {
-			modalBusy = false;
-		}
 	}
 </script>
 
@@ -387,71 +323,11 @@ statement counterparty patterns, and choose Net worth first vs. Track every expe
 	</div>
 </div>
 
-<Dialog
-	open={modal?.kind === 'add'}
-	title={t('settings.peopleAddDialogTitle')}
-	dismissible={!modalBusy}
-	onclose={closeModal}
+<PersonFormDialogs
+	{modal}
+	editable={people.editable}
+	{token}
 	{returnFocus}
-	class="sm:max-w-lg"
->
-	{#if modal?.kind === 'add'}
-		<form onsubmit={submitAddPerson} class="flex flex-col gap-4">
-			<Field label={t('settings.peopleNameLabel')}>
-				<input
-					bind:value={newName}
-					required
-					maxlength="60"
-					disabled={modalBusy}
-					placeholder={t('settings.peopleNamePlaceholder')}
-					class={controlClass({ className: 'w-full' })}
-				/>
-			</Field>
-
-			<PersonPatternsEditor bind:patterns={newPatterns} {token} disabled={modalBusy} />
-
-			{#if modalProblem}
-				<p class="text-small text-loss" role="alert">{modalProblem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={modalBusy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={modalBusy || !newName.trim()}>
-					{modalBusy ? t('settings.peopleAdding') : t('settings.peopleAddButton')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
-
-<Dialog
-	open={modal?.kind === 'edit-patterns'}
-	title={modal?.kind === 'edit-patterns'
-		? t('settings.peopleEditPatternsTitle', { name: modal.person.name })
-		: ''}
-	dismissible={!modalBusy}
-	onclose={closeModal}
-	{returnFocus}
-	class="sm:max-w-lg"
->
-	{#if modal?.kind === 'edit-patterns'}
-		<form onsubmit={submitEditPatterns} class="flex flex-col gap-4">
-			<PersonPatternsEditor bind:patterns={editPatterns} {token} disabled={modalBusy} />
-
-			{#if modalProblem}
-				<p class="text-small text-loss" role="alert">{modalProblem}</p>
-			{/if}
-
-			<div class="flex justify-end gap-2">
-				<Button variant="secondary" disabled={modalBusy} onclick={closeModal}>
-					{t('accounts.cancel')}
-				</Button>
-				<Button type="submit" variant="primary" disabled={modalBusy}>
-					{modalBusy ? t('settings.saving') : t('settings.save')}
-				</Button>
-			</div>
-		</form>
-	{/if}
-</Dialog>
+	onclose={() => (modal = null)}
+	onsaved={onupdated}
+/>

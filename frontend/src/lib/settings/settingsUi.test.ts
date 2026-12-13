@@ -22,7 +22,6 @@ const ALL_SETTINGS_PAGES = [
 const DIALOG_FORM_PAGES = [
 	'routes/settings/categories/+page.svelte',
 	'routes/settings/rules/+page.svelte',
-	'routes/settings/people/+page.svelte',
 	'routes/settings/accounts/+page.svelte',
 	'routes/settings/currencies/+page.svelte',
 	'routes/settings/benchmarks/+page.svelte',
@@ -45,6 +44,7 @@ describe('Settings UX architecture invariants', () => {
 			'routes/settings/system/+page.svelte',
 			'lib/settings/SystemSettings.svelte',
 			'lib/settings/CategoryRow.svelte',
+			'lib/settings/PersonFormDialogs.svelte',
 			'lib/settings/RuleAccountSelect.svelte',
 			'lib/settings/RuleRow.svelte',
 			'lib/settings/RulesFilterBar.svelte',
@@ -71,6 +71,17 @@ describe('Settings UX architecture invariants', () => {
 			expect(content, file).toContain('Button');
 			expect(content, file).toContain('Field');
 		}
+
+		const peoplePage = read('routes/settings/people/+page.svelte');
+		expect(peoplePage).toContain('Dialog');
+		expect(peoplePage).toContain('ConfirmDialog');
+		expect(peoplePage).toContain('Button');
+		expect(peoplePage).toContain('PersonFormDialogs');
+
+		const personDialogs = read('lib/settings/PersonFormDialogs.svelte');
+		expect(personDialogs).toContain('Dialog');
+		expect(personDialogs).toContain('Button');
+		expect(personDialogs).toContain('Field');
 
 		for (const file of ['routes/settings/logos/+page.svelte', 'lib/holdings/LogoControl.svelte']) {
 			const content = read(file);
