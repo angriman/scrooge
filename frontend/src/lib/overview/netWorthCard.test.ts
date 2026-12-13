@@ -4,8 +4,9 @@ import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import SeriesChart from '#lib/charts/SeriesChart.svelte';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
+import { daysBetween } from '#lib/format/date.js';
 import { load } from '../../routes/+page.js';
-import type { NetWorth, Pension, Session } from '#lib/types.js';
+import type { NetWorth, Pension, Series, Session } from '#lib/types.js';
 import NetWorthCard from './NetWorthCard.svelte';
 import Pillar3aHoldingDetails from './Pillar3aHoldingDetails.svelte';
 import { allHoldingsHref, holdingHref } from './holdings.js';
@@ -91,8 +92,8 @@ describe('NetWorthCard layout stability', () => {
 
 	it('clarifies the hero valuation date vs monthly-statement floor with PriceFreshnessControl beside As of', () => {
 		expect(source).toContain("t('overview.onDay', { date: day(hovered.day) })");
-		expect(source).toContain("t('overview.asOf', { date: day(lastDay) })");
-		expect(source).toContain("t('overview.statementsUpTo', { date: day(through) })");
+		expect(source).toContain("t('overview.asOf', { date: day(lastShownDay) })");
+		expect(source).toContain("t('overview.statementsUpTo', { date: day(shownThrough) })");
 		expect(source).toContain("t('overview.asOfWithStatementsTitle'");
 		expect(source).toContain('<PriceFreshnessControl');
 		expect(source).not.toContain('whenTitle');
@@ -149,6 +150,66 @@ describe('NetWorthCard layout stability', () => {
 		expect(readOnly).toContain('aria-label="Market price freshness"');
 		expect(readOnly).not.toContain('aria-label="Refresh market prices"');
 		expect(readOnly).not.toContain('aria-label="Refreshing market prices…"');
+	});
+
+	it('anchors unhovered headline total, legend breakdown, and As of date to activeWindow.end for past years', () => {
+		setLanguage('en');
+		const first = '2024-12-31';
+		const end2025 = daysBetween(first, '2025-12-31');
+		const lastIdx = daysBetween(first, '2026-08-31');
+		const length = lastIdx + 1;
+		const total = Array.from({ length }, (_, index) => (index <= end2025 ? '123456' : '234567'));
+		const cash = Array.from({ length }, (_, index) => (index <= end2025 ? '40000' : '80000'));
+		const etfs = Array.from({ length }, (_, index) => (index <= end2025 ? '83456' : '154567'));
+		const multiYearSeries: Series = {
+			currency: 'CHF',
+			first,
+			total,
+			arrived: {},
+			parts: [
+				{ name: 'Cash', values: cash, arrived: {} },
+				{ name: 'ETFs', values: etfs, arrived: {} }
+			],
+			notes: []
+		};
+		const baseProps = {
+			series: multiYearSeries,
+			colors: new Map([
+				['Cash', 'var(--asset-cash)'],
+				['ETFs', 'var(--asset-etfs)']
+			]),
+			title: 'Household net worth',
+			currency: 'CHF',
+			through: '2026-07-31',
+			onrange: () => {},
+			breakdowns: [{ value: 'asset', label: 'Asset' }],
+			by: 'asset',
+			onby: () => {},
+			tableOpen: false,
+			ontableopen: () => {},
+			months: null
+		};
+
+		const pastYear = render(NetWorthCard, {
+			props: { ...baseProps, range: '2025' }
+		}).body;
+		expect(pastYear).toContain('123’456');
+		expect(pastYear).not.toContain('234’567');
+		expect(pastYear).toContain('40.0k');
+		expect(pastYear).toContain('83.5k');
+		expect(pastYear).not.toContain('80.0k');
+		expect(pastYear).not.toContain('154.6k');
+		expect(pastYear).toContain('As of 31 Dec 2025');
+		expect(pastYear).not.toContain('statements up to 31 Jul 2026');
+
+		const trailingYear = render(NetWorthCard, {
+			props: { ...baseProps, range: '1y' }
+		}).body;
+		expect(trailingYear).toContain('234’567');
+		expect(trailingYear).toContain('80.0k');
+		expect(trailingYear).toContain('154.6k');
+		expect(trailingYear).toContain('As of 31 Aug 2026');
+		expect(trailingYear).toContain('statements up to 31 Jul 2026');
 	});
 
 	it('uses ColumnHint popovers, overscroll-contain, and content-visibility on MonthEnds and Holdings', () => {

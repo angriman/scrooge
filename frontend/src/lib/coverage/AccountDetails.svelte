@@ -13,12 +13,13 @@ closing/reopening.
 	import { day, dayOfYear } from '#lib/format/date.js';
 	import { currencySymbol, exact } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import type { Range } from '#lib/period.js';
 	import type { StatementFile, StatementsAccount, TypedFigureItem } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import { cn } from '#lib/ui/cn.js';
 	import BalanceChart from './BalanceChart.svelte';
 	import CloseAccount from './CloseAccount.svelte';
-	import { accountStatusText, type CloseResult } from './accounts.js';
+	import { accountStatusText, filterBalanceMonths, type CloseResult } from './accounts.js';
 	import { heldLines, securitiesQuery } from './holds.js';
 	import { bookedAs } from './parts.js';
 	import TypedFigure from './TypedFigure.svelte';
@@ -27,6 +28,7 @@ closing/reopening.
 		account: StatementsAccount;
 		currency: string;
 		today: string;
+		balanceRange?: Range;
 		currencies: string[];
 		/** Token for mutations; null when read-only. */
 		token: string | null;
@@ -43,6 +45,7 @@ closing/reopening.
 		account,
 		currency,
 		today,
+		balanceRange = '1y',
 		currencies,
 		token,
 		canType,
@@ -62,6 +65,9 @@ closing/reopening.
 	let quietProblem = $state<string | null>(null);
 
 	const lines = $derived(account.holds ? heldLines(account.holds, currency) : []);
+	const visibleMonths = $derived(
+		account.holds ? filterBalanceMonths(account.holds.months, balanceRange, today) : []
+	);
 	const securitiesHref = $derived(
 		`${resolve('/investments')}?${securitiesQuery(account.owner, page.url.searchParams.get('currency'))}`
 	);
@@ -168,7 +174,7 @@ closing/reopening.
 
 <!-- Balance over time -->
 {#if account.holds && account.holds.months.length}
-	<BalanceChart months={account.holds.months} {currency} />
+	<BalanceChart months={visibleMonths} {currency} emptyMessage={t('accounts.balanceNoRangeData')} />
 {/if}
 
 <!-- Statements -->

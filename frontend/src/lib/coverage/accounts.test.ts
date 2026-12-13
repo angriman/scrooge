@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('$app/state', () => ({
+	page: { url: new URL('http://127.0.0.1/app/accounts') }
+}));
+
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import { saveOrCommitStaged } from '#lib/import/actions.js';
 import type { StatementsAccount } from '#lib/types.js';
+import AccountDetails from './AccountDetails.svelte';
 import BalanceChart from './BalanceChart.svelte';
 import CloseAccount from './CloseAccount.svelte';
 import TypedFigure from './TypedFigure.svelte';
@@ -28,7 +34,9 @@ import {
 	applyCloseResult,
 	balancePlot,
 	closeAccount,
+	coverageRangeSpan,
 	earliestSpanDay,
+	filterBalanceMonths,
 	findAccount,
 	findParentKey,
 	flattenAccounts,
@@ -297,6 +305,98 @@ describe('balancePlot', () => {
 	});
 });
 
+describe('coverageRangeSpan and filterBalanceMonths', () => {
+	const today = '2026-09-30';
+	const months = [
+		{ day: '2023-12-31', balance: '900.00' },
+		{ day: '2024-06-30', balance: '1000.00' },
+		{ day: '2024-12-31', balance: '1200.00' },
+		{ day: '2025-03-31', balance: '1300.00' },
+		{ day: '2025-09-30', balance: '1450.00' },
+		{ day: '2025-12-31', balance: '1600.00' },
+		{ day: '2026-03-31', balance: '1700.00' },
+		{ day: '2026-08-31', balance: '1850.00' },
+		{ day: '2026-09-30', balance: '1900.00' }
+	];
+
+	it('computes inclusive date spans across all presets and calendar years', () => {
+		expect(coverageRangeSpan('all', today, '2024-01-01')).toEqual({
+			start: '2024-01-01',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('all', today, null)).toEqual({
+			start: '2026-09-30',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('ytd', today, '2024-01-01')).toEqual({
+			start: '2026-01-01',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('1y', today, '2024-01-01')).toEqual({
+			start: '2025-09-30',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('6m', today, '2024-01-01')).toEqual({
+			start: '2026-03-31',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('1m', today, '2024-01-01')).toEqual({
+			start: '2026-08-31',
+			end: '2026-09-30'
+		});
+		expect(coverageRangeSpan('2025', today, '2024-01-01')).toEqual({
+			start: '2025-01-01',
+			end: '2025-12-31'
+		});
+		expect(coverageRangeSpan('2024', today, '2024-01-01')).toEqual({
+			start: '2024-01-01',
+			end: '2024-12-31'
+		});
+		expect(coverageRangeSpan('2026', today, '2024-01-01')).toEqual({
+			start: '2026-01-01',
+			end: '2026-09-30'
+		});
+	});
+
+	it('filters month-end balances by range while preserving all points on all', () => {
+		const all = filterBalanceMonths(months, 'all', today);
+		expect(all).toEqual(months);
+		expect(all).not.toBe(months);
+
+		expect(filterBalanceMonths(months, '1y', today).map((m) => m.day)).toEqual([
+			'2025-09-30',
+			'2025-12-31',
+			'2026-03-31',
+			'2026-08-31',
+			'2026-09-30'
+		]);
+		expect(filterBalanceMonths(months, 'ytd', today).map((m) => m.day)).toEqual([
+			'2026-03-31',
+			'2026-08-31',
+			'2026-09-30'
+		]);
+		expect(filterBalanceMonths(months, '6m', today).map((m) => m.day)).toEqual([
+			'2026-03-31',
+			'2026-08-31',
+			'2026-09-30'
+		]);
+		expect(filterBalanceMonths(months, '1m', today).map((m) => m.day)).toEqual([
+			'2026-08-31',
+			'2026-09-30'
+		]);
+		expect(filterBalanceMonths(months, '2025', today).map((m) => m.day)).toEqual([
+			'2025-03-31',
+			'2025-09-30',
+			'2025-12-31'
+		]);
+		expect(filterBalanceMonths(months, '2024', today).map((m) => m.day)).toEqual([
+			'2024-06-30',
+			'2024-12-31'
+		]);
+		expect(filterBalanceMonths(months, '2022', today)).toEqual([]);
+	});
+});
+
 describe('allClosedSummary', () => {
 	it('returns null when open accounts exist or no accounts are listed', () => {
 		expect(allClosedSummary(2, 0)).toBeNull();
@@ -510,6 +610,81 @@ describe('Account SidePanel SSR components', () => {
 			props: { months: [], currency: 'CHF' }
 		});
 		expect(empty.body.replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('');
+
+		const emptyWithMessage = render(BalanceChart, {
+			props: {
+				months: [],
+				currency: 'CHF',
+				emptyMessage: 'No balance history in this range.'
+			}
+		});
+		expect(emptyWithMessage.body).toContain('<h3');
+		expect(emptyWithMessage.body).toContain('Balance over time');
+		expect(emptyWithMessage.body).toContain('No balance history in this range.');
+		expect(emptyWithMessage.body).not.toContain('role="slider"');
+	});
+
+	it('scopes AccountDetails BalanceChart month-ends to the selected range', () => {
+		setLanguage('en');
+		const multiYearAccount: StatementsAccount = {
+			...makeAccount('Lukas', 'Migros', 'migros'),
+			balance: '2400.00',
+			holds: {
+				cash: [{ asset: 'Cash', currency: 'CHF', amount: '2400.00', converted: '2400.00' }],
+				securities: null,
+				months: [
+					{ day: '2024-06-30', balance: '1100.00' },
+					{ day: '2024-12-31', balance: '1400.00' },
+					{ day: '2025-03-31', balance: '1500.00' },
+					{ day: '2025-12-31', balance: '1900.00' },
+					{ day: '2026-03-31', balance: '2100.00' },
+					{ day: '2026-09-30', balance: '2400.00' }
+				]
+			}
+		};
+		const baseProps = {
+			account: multiYearAccount,
+			currency: 'CHF',
+			today: '2026-09-30',
+			currencies: ['CHF'],
+			token: null,
+			canType: false,
+			ontyped: () => {}
+		};
+
+		const year2025 = render(AccountDetails, {
+			props: { ...baseProps, balanceRange: '2025' }
+		}).body;
+		expect(year2025).toContain('Mar 2025');
+		expect(year2025).toContain('Dec 2025');
+		expect(year2025).toContain('31 Dec 2025');
+		expect(year2025).not.toContain('30 Sep 2026');
+		expect(year2025).not.toContain('Jun 2024');
+
+		const all = render(AccountDetails, {
+			props: { ...baseProps, balanceRange: 'all' }
+		}).body;
+		expect(all).toContain('Jun 2024');
+		expect(all).toContain('Sep 2026');
+		expect(all).toContain('30 Sep 2026');
+
+		const emptyYear = render(AccountDetails, {
+			props: { ...baseProps, balanceRange: '2023' }
+		}).body;
+		expect(emptyYear).toContain('Balance over time');
+		expect(emptyYear).toContain('No balance history in this range.');
+		expect(emptyYear).not.toContain('role="slider"');
+
+		setLanguage('it');
+		try {
+			const itEmpty = render(AccountDetails, {
+				props: { ...baseProps, balanceRange: '2023' }
+			}).body;
+			expect(itEmpty).toContain('Andamento del saldo');
+			expect(itEmpty).toContain('Nessuno storico del saldo in questo periodo.');
+		} finally {
+			setLanguage('en');
+		}
 	});
 
 	it('renders CloseAccount with shared Button primitives and no quiet checkbox', () => {

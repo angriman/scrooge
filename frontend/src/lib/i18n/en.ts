@@ -336,6 +336,7 @@ export const en = {
 	'accounts.balanceOverTime': 'Balance over time',
 	'accounts.balanceChartAria': 'Balance from {start} on {first} to {end} on {last}',
 	'accounts.balanceSingleMonth': 'One month-end recorded: {date}.',
+	'accounts.balanceNoRangeData': 'No balance history in this range.',
 	'accounts.statementsHeading': 'Statements',
 	'accounts.typedHeading': 'Manual balances',
 	'accounts.typedNoteBoth':

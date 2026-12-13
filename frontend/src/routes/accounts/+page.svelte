@@ -23,6 +23,7 @@
 	import { t } from '#lib/i18n/index.svelte.js';
 	import { sourceLabel } from '#lib/i18n/sources.js';
 	import Notices from '#lib/overview/Notices.svelte';
+	import { parseRange, resolveRange, standardRangeOptions, type Range } from '#lib/period.js';
 	import type { StatementsAccount } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -53,6 +54,9 @@
 	const closed = $derived(listed.accounts.filter((account) => account.closed));
 	const staged = $derived(opened.filter((account) => account.staged).length);
 	const earliest = $derived(earliestSpanDay(listed.accounts));
+	const availableRanges = $derived(standardRangeOptions(earliest, today));
+	const askedRange = $derived(parseRange(here().searchParams.get('range'), '1y'));
+	const range = $derived<Range>(resolveRange(askedRange, availableRanges, '1y', earliest, today));
 
 	const accountQuery = $derived(detailOf(here(), 'account'));
 	const chosenAccount = $derived(findAccount(listed.accounts, accountQuery));
@@ -339,6 +343,7 @@
 					account={panelAccount}
 					currency={listed.currency}
 					{today}
+					balanceRange={range}
 					currencies={data.session.currencies}
 					token={data.session.read_only ? null : data.session.token}
 					canType={!data.session.read_only && data.session.typing.includes(panelAccount.owner)}
