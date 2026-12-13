@@ -7,6 +7,15 @@
 	import { page } from '$app/state';
 	import { errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import {
+		addSuggestedRule,
+		discardManyStatements,
+		discardStatement,
+		lookUpMaturities,
+		resolveImportMetadata,
+		saveOrCommitStaged,
+		uploadStatements
+	} from '#lib/import/actions.js';
 	import AddCategory from '#lib/import/AddCategory.svelte';
 	import DropZone from '#lib/import/DropZone.svelte';
 	import RuleOffers from '#lib/import/RuleOffers.svelte';
@@ -23,13 +32,7 @@
 		syncSelection,
 		toggleAllSelection
 	} from '#lib/import/readiness.js';
-	import type {
-		CategorizeResult,
-		DiscardResult,
-		RuleSuggestion,
-		StagedFile,
-		Upload
-	} from '#lib/types.js';
+	import type { RuleSuggestion, StagedFile, Upload } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -135,16 +138,13 @@
 	});
 
 	async function upload(files: File[]) {
-		const form = new FormData();
-		form.set('owner', staged.owner);
-		for (const file of files) form.append('file', file);
 		uploading = true;
 		lookupFailed = false;
 		resolveError = null;
 		committed = null;
 		clearOffers();
 		try {
-			answer = (await send<Upload>('/api/import', form, token)).sent;
+			answer = (await uploadStatements(staged.owner, files, token)).sent;
 			await invalidate('api:import');
 		} finally {
 			uploading = false;
@@ -155,7 +155,7 @@
 		looking = true;
 		resolveError = null;
 		try {
-			const done = await send<Upload>('/api/import/maturities', { held }, token);
+			const done = await lookUpMaturities(held, token);
 			if (!done.ok && done.sent.held === undefined && !done.sent.undated && answer?.held) {
 				lookupFailed = true;
 				resolveError = (done.sent.errors ?? []).join(' ') || t('api.changeRefused');
@@ -173,7 +173,7 @@
 		resolving = true;
 		resolveError = null;
 		try {
-			const done = await send<Upload>('/api/import/resolve', payload, token);
+			const done = await resolveImportMetadata(payload, token);
 			if (!done.ok) {
 				if (done.sent.held === null) {
 					answer = done.sent;
@@ -270,7 +270,7 @@
 			problems = [];
 			confirmError = null;
 			try {
-				const done = await send(`/api/statements/${modal.file.id}/discard`, {}, token);
+				const done = await discardStatement(modal.file.id, token);
 				if (!done.ok) {
 					confirmError = errorMessage(done);
 					return;
@@ -287,10 +287,10 @@
 		confirmError = null;
 		const payload =
 			modal.mode === 'all'
-				? { owner: staged.owner, all: true }
+				? ({ owner: staged.owner, all: true } as const)
 				: { owner: staged.owner, ids: modal.targets.map((file) => file.id) };
 		try {
-			const done = await send<DiscardResult>('/api/import/discard', payload, token);
+			const done = await discardManyStatements(payload, token);
 			if (!done.ok) {
 				confirmError = errorMessage(done);
 				return;
@@ -317,7 +317,7 @@
 		if (fileIds !== undefined) payload.file_ids = fileIds;
 		if (allowUncategorized) payload.allow_uncategorized = true;
 		try {
-			const done = await send<CategorizeResult>('/api/import/categories', payload, token);
+			const done = await saveOrCommitStaged(payload, token);
 			if (done.ok) {
 				own = {};
 				chosen = {};
@@ -337,11 +337,7 @@
 	async function addRule(offer: RuleSuggestion) {
 		adding = offer.id;
 		offerErrors = { ...offerErrors, [offer.id]: '' };
-		const done = await send<{ rule?: RuleSuggestion }>(
-			'/api/import/rules',
-			{ owner: staged.owner, id: offer.id },
-			token
-		);
+		const done = await addSuggestedRule(staged.owner, offer.id, token);
 		adding = null;
 		if (done.ok) {
 			added = { ...added, [offer.id]: true };

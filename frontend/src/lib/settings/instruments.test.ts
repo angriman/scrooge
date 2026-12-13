@@ -291,6 +291,7 @@ const BASE_SESSION: Session = {
 			covered: '2026-09-30'
 		}
 	],
+	has_data: true,
 	currencies: ['CHF', 'EUR', 'USD'],
 	currency: 'CHF',
 	table_currencies: ['CHF', 'EUR'],
@@ -312,6 +313,7 @@ const BASE_SESSION: Session = {
 		investments_compare: [],
 		asset_palette: 'classic',
 		asset_colors: {},
+		onboarding_completed: false,
 		editable: true
 	}
 };

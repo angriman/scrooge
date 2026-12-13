@@ -241,6 +241,19 @@ describe('EmptyState.svelte rendering', () => {
 			}
 		}).body;
 		expect(ownerCtaHtml).toContain('href="/app/import?owner=Anna"');
+
+		const withSecondaryHtml = render(EmptyState, {
+			props: {
+				heading: 'Nothing here',
+				body: 'Import a statement.',
+				importCta: true,
+				secondaryHref: '/app/welcome',
+				secondaryLabel: 'Open setup guide'
+			}
+		}).body;
+		expect(withSecondaryHtml).toContain('href="/app/import"');
+		expect(withSecondaryHtml).toContain('href="/app/welcome"');
+		expect(withSecondaryHtml).toContain('Open setup guide');
 	});
 });
 

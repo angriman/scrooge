@@ -50,6 +50,7 @@ function throwingStorage() {
 function sampleSession(overrides: Partial<Session['ui']> = {}): Session {
 	return {
 		people: [],
+		has_data: true,
 		currencies: ['CHF', 'USD', 'EUR'],
 		currency: 'CHF',
 		table_currencies: ['CHF', 'USD', 'EUR'],
@@ -71,6 +72,7 @@ function sampleSession(overrides: Partial<Session['ui']> = {}): Session {
 			investments_compare: [],
 			asset_palette: 'classic',
 			asset_colors: {},
+			onboarding_completed: false,
 			editable: true,
 			...overrides
 		}
