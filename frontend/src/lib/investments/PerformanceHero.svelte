@@ -30,9 +30,10 @@ with a segmented toggle between:
 	} from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import { fetchLatestPrices } from '#lib/prices.js';
-	import type { PortfolioPerformanceReport } from '#lib/types.js';
+	import type { Day, PortfolioPerformanceReport, PricesStatusSummary } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
+	import PriceFreshnessControl from '#lib/ui/PriceFreshnessControl.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { cn } from '#lib/ui/cn.js';
@@ -96,6 +97,18 @@ with a segmented toggle between:
 		/** Called after prices are fetched so the page reloads its figures. */
 		onfetched?: () => Promise<void> | void;
 		loading?: boolean;
+		/** Latest stored market price/FX date for the freshness popover. */
+		latestPriceDate?: Day | null;
+		/** Persisted market-data refresh settings and last-check metadata. */
+		priceStatus?: PricesStatusSummary | null;
+		/** Whether manual price refreshes are allowed (`!read_only && session.prices`). */
+		canFetchPrices?: boolean;
+		/** True while a manual or background market-data refresh is in flight. */
+		refreshingPrices?: boolean;
+		/** Link to Settings -> System to change auto-refresh settings. */
+		priceSettingsHref?: string;
+		/** Triggered when clicking the hero refresh icon button. */
+		onrefreshprices?: () => void;
 	}
 
 	let {
@@ -119,7 +132,13 @@ with a segmented toggle between:
 		onrange,
 		oncompare,
 		onfetched,
-		loading = false
+		loading = false,
+		latestPriceDate,
+		priceStatus = null,
+		canFetchPrices,
+		refreshingPrices = false,
+		priceSettingsHref,
+		onrefreshprices
 	}: Props = $props();
 
 	const modeOptions = $derived([
@@ -260,6 +279,18 @@ with a segmented toggle between:
 		void compareSelected;
 		fetchErrors = [];
 	});
+
+	const canRefreshHero = $derived(canFetchPrices ?? Boolean(token));
+	const heroRefreshing = $derived(fetching || refreshingPrices);
+	const freshnessDate = $derived(latestPriceDate !== undefined ? latestPriceDate : report.last);
+
+	function handleHeroRefresh() {
+		if (onrefreshprices) {
+			onrefreshprices();
+			return;
+		}
+		void fetchPrices();
+	}
 
 	async function fetchPrices() {
 		if (!token || fetching) return;
@@ -527,6 +558,18 @@ with a segmented toggle between:
 		fixedHeight
 		class="px-5 pt-5"
 	>
+		{#snippet asideExtra()}
+			{#if whenText}
+				<PriceFreshnessControl
+					latestPriceDate={freshnessDate}
+					status={priceStatus}
+					canFetch={canRefreshHero}
+					refreshing={heroRefreshing}
+					settingsHref={priceSettingsHref}
+					onrefresh={handleHeroRefresh}
+				/>
+			{/if}
+		{/snippet}
 		{#snippet deltaExtra()}
 			{#if deltaSuffix || showTwrInfo}
 				<span class="inline-flex max-w-full items-center text-small text-ink-muted">

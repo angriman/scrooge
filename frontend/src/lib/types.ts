@@ -38,6 +38,53 @@ export interface UIPreferences {
 	editable: boolean;
 }
 
+export type RefreshInterval = '6h' | '12h' | '24h';
+
+export interface PricesUpdatedCounts {
+	closes: number;
+	rates: number;
+	splits: number;
+	dividends: number;
+}
+
+export interface PricesStatusSummary {
+	refreshing: boolean;
+	auto_refresh: boolean;
+	refresh_interval: RefreshInterval;
+	auto_logos: boolean;
+	last_checked_at: string | null;
+	last_succeeded_at: string | null;
+	last_error: string | null;
+}
+
+export interface PricesStatus extends PricesStatusSummary {
+	editable: boolean;
+	can_fetch: boolean;
+	latest_day: Day | null;
+	stale: boolean;
+	last_updated: PricesUpdatedCounts;
+}
+
+export interface PricesStatusResponse extends PricesStatus {
+	errors: string[];
+}
+
+export interface PricesCheckResult extends PricesStatus {
+	started: boolean;
+	errors: string[];
+}
+
+export interface MarketDataSettingsPatch {
+	auto_refresh?: boolean;
+	refresh_interval?: RefreshInterval;
+	auto_logos?: boolean;
+}
+
+export interface MarketDataSettingsResult {
+	market_data: PricesStatus;
+	errors: string[];
+}
+
 export interface PriceFreshness {
 	latest_price_date: Day | null;
 	stale: boolean;
@@ -64,6 +111,8 @@ export interface Session {
 	prices: boolean;
 	/** How up to date stored market closes and exchange rates are. */
 	price_freshness?: PriceFreshness;
+	/** Persisted market-data refresh settings and background sync status. */
+	prices_status?: PricesStatusSummary;
 	/** Whose figures can be typed (`/api/accounts/typed`); empty over a copy. */
 	typing: string[];
 	token: string;
@@ -1675,6 +1724,7 @@ export interface SystemBackupRetention {
 export interface SettingsSystem {
 	checks: SystemCheck[];
 	prices: PriceFreshness;
+	market_data: PricesStatus;
 	backups: SystemBackup[];
 	retention: SystemBackupRetention;
 	read_only: boolean;

@@ -1,7 +1,7 @@
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
-import type { SettingsSystem, SystemCheck } from '#lib/types.js';
+import type { PricesStatus, SettingsSystem, SystemCheck } from '#lib/types.js';
 import SystemSettings from './SystemSettings.svelte';
 import {
 	backupDownloadUrl,
@@ -12,7 +12,9 @@ import {
 	checkTitle,
 	formatBackupTimestamp,
 	formatBytes,
+	marketDataRefreshDetails,
 	marketDataSummary,
+	mergeMarketData,
 	systemHealthSummary
 } from './system.js';
 
@@ -42,16 +44,44 @@ const HEALTHY_CHECKS: SystemCheck[] = [
 	}
 ];
 
+function makeMarketData(overrides: Partial<PricesStatus> = {}): PricesStatus {
+	return {
+		refreshing: false,
+		auto_refresh: true,
+		refresh_interval: '24h',
+		auto_logos: true,
+		editable: true,
+		can_fetch: true,
+		latest_day: '2026-10-11',
+		stale: false,
+		last_checked_at: '2026-10-12T09:00:00Z',
+		last_succeeded_at: '2026-10-12T09:00:00Z',
+		last_error: null,
+		last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 },
+		...overrides
+	};
+}
+
 function makeSystem(overrides: Partial<SettingsSystem> = {}): SettingsSystem {
+	const readOnly = overrides.read_only ?? false;
+	const prices = overrides.prices ?? {
+		latest_price_date: '2026-10-11',
+		stale: false,
+		missing_count: 0,
+		problems: [],
+		can_fetch: !readOnly
+	};
 	return {
 		checks: HEALTHY_CHECKS,
-		prices: {
-			latest_price_date: '2026-10-11',
-			stale: false,
-			missing_count: 0,
-			problems: [],
-			can_fetch: true
-		},
+		prices,
+		market_data:
+			overrides.market_data ??
+			makeMarketData({
+				editable: !readOnly,
+				can_fetch: prices.can_fetch,
+				latest_day: prices.latest_price_date,
+				stale: prices.stale
+			}),
 		backups: [
 			{
 				filename: 'scrooge-backup-20261012T093000Z.db',
@@ -65,9 +95,9 @@ function makeSystem(overrides: Partial<SettingsSystem> = {}): SettingsSystem {
 			}
 		],
 		retention: { daily: 7, weekly: 8, monthly: 12 },
-		read_only: false,
-		can_backup: true,
-		can_download: true,
+		read_only: readOnly,
+		can_backup: !readOnly,
+		can_download: !readOnly,
 		errors: [],
 		...overrides
 	};
@@ -232,7 +262,7 @@ describe('system settings helpers', () => {
 			status: 'ok',
 			skipped: false,
 			badge: 'OK',
-			primary: 'Latest stored: 11 Oct 2026',
+			primary: 'Prices through 11 Oct 2026',
 			secondary: 'All held securities and currencies are up to date.'
 		});
 		expect(
@@ -270,7 +300,7 @@ describe('system settings helpers', () => {
 			status: 'warning',
 			skipped: false,
 			badge: '1 issue',
-			primary: 'Latest stored: 20 Sep 2026',
+			primary: 'Prices through 20 Sep 2026',
 			secondary: '1 holding or currency is out of date.'
 		});
 		expect(
@@ -307,9 +337,139 @@ describe('system settings helpers', () => {
 			status: 'ok',
 			skipped: false,
 			badge: 'OK',
-			primary: 'Ultimo dato salvato: 11 Ott 2026',
+			primary: 'Prezzi fino al 11 Ott 2026',
 			secondary: 'Tutti i titoli detenuti e le valute sono aggiornati.'
 		});
+	});
+
+	it('formats persisted market-data refresh details across never-checked, updated, distinct, and error states', () => {
+		const now = new Date('2026-10-12T10:00:00Z');
+		setLanguage('en');
+		expect(
+			marketDataRefreshDetails(
+				makeMarketData({
+					last_checked_at: null,
+					last_succeeded_at: null,
+					last_error: null
+				}),
+				{ now, timeZone: 'UTC' }
+			)
+		).toEqual({
+			lastChecked: 'Not checked yet',
+			lastCheckedTitle: undefined,
+			lastUpdated: null,
+			lastError: null
+		});
+
+		expect(
+			marketDataRefreshDetails(
+				makeMarketData({
+					last_checked_at: '2026-10-12T09:55:00Z',
+					last_succeeded_at: '2026-10-12T09:55:00Z',
+					last_updated: { closes: 4, rates: 1, splits: 0, dividends: 0 }
+				}),
+				{ now, timeZone: 'UTC' }
+			)
+		).toEqual({
+			lastChecked: 'Last checked 5 min ago',
+			lastCheckedTitle: '12 Oct 2026, 09:55',
+			lastUpdated: 'Last updated 12 Oct 2026, 09:55 · Added 4 closes and 1 FX rate',
+			lastError: null
+		});
+
+		expect(
+			marketDataRefreshDetails(
+				makeMarketData({
+					last_checked_at: '2026-10-12T09:55:00Z',
+					last_succeeded_at: '2026-10-11T08:00:00Z',
+					last_error: 'Network timeout',
+					last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 }
+				}),
+				{ now, timeZone: 'UTC' }
+			)
+		).toEqual({
+			lastChecked: 'Last checked 5 min ago',
+			lastCheckedTitle: '12 Oct 2026, 09:55',
+			lastUpdated: 'Last updated 11 Oct 2026, 08:00',
+			lastError: 'Network timeout'
+		});
+
+		setLanguage('it');
+		expect(
+			marketDataRefreshDetails(
+				makeMarketData({
+					last_checked_at: '2026-10-12T09:55:00Z',
+					last_succeeded_at: '2026-10-12T09:55:00Z',
+					last_updated: { closes: 2, rates: 0, splits: 0, dividends: 0 }
+				}),
+				{ now, timeZone: 'UTC' }
+			)
+		).toEqual({
+			lastChecked: 'Ultimo controllo 5 min fa',
+			lastCheckedTitle: '12 Ott 2026, 09:55',
+			lastUpdated: 'Ultimo aggiornamento 12 Ott 2026, 09:55 · Aggiunti: 2 chiusure',
+			lastError: null
+		});
+	});
+
+	it('merges live priceSync state cleanly so 0-row completion never sticks refreshing true or pairs stale counts', () => {
+		const staleInFlightBase = makeMarketData({
+			refreshing: true,
+			last_checked_at: '2026-10-10T09:00:00Z',
+			last_succeeded_at: '2026-10-10T09:00:00Z',
+			last_updated: { closes: 4, rates: 1, splits: 0, dividends: 0 }
+		});
+
+		// Live poll finished with 0 new rows: refreshing must immediately turn false and counts must update.
+		const mergedZero = mergeMarketData(
+			staleInFlightBase,
+			{
+				status: {
+					refreshing: false,
+					auto_refresh: true,
+					refresh_interval: '24h',
+					auto_logos: true,
+					last_checked_at: '2026-10-12T10:00:00Z',
+					last_succeeded_at: '2026-10-12T10:00:00Z',
+					last_error: null
+				},
+				lastUpdated: { closes: 0, rates: 0, splits: 0, dividends: 0 },
+				refreshing: false
+			},
+			{ refresh_interval: '6h' }
+		);
+		expect(mergedZero.refreshing).toBe(false);
+		expect(mergedZero.last_checked_at).toBe('2026-10-12T10:00:00Z');
+		expect(mergedZero.last_succeeded_at).toBe('2026-10-12T10:00:00Z');
+		expect(mergedZero.last_updated).toEqual({ closes: 0, rates: 0, splits: 0, dividends: 0 });
+		expect(mergedZero.refresh_interval).toBe('6h');
+
+		// When sync.lastUpdated is null (e.g. from /api/session summary) and last_succeeded_at advanced,
+		// stale base.last_updated counts must not be paired with the newer timestamp.
+		const mergedFromSummary = mergeMarketData(staleInFlightBase, {
+			status: {
+				refreshing: false,
+				auto_refresh: true,
+				refresh_interval: '24h',
+				auto_logos: true,
+				last_checked_at: '2026-10-12T10:00:00Z',
+				last_succeeded_at: '2026-10-12T10:00:00Z',
+				last_error: 'Timeout'
+			},
+			lastUpdated: null,
+			refreshing: false
+		});
+		expect(mergedFromSummary.refreshing).toBe(false);
+		expect(mergedFromSummary.last_error).toBe('Timeout');
+		expect(mergedFromSummary.last_updated).toEqual({
+			closes: 0,
+			rates: 0,
+			splits: 0,
+			dividends: 0
+		});
+
+		// Without priceSync context, base.refreshing is preserved.
+		expect(mergeMarketData(staleInFlightBase, null).refreshing).toBe(true);
 	});
 });
 
@@ -432,17 +592,84 @@ describe('SystemSettings.svelte SSR rendering', () => {
 		expect(body).toContain('Scarica');
 		expect(body).toContain('Dati di mercato');
 		expect(body).toContain('Aggiorna prezzi');
-		expect(body).toContain('Ultimo dato salvato: 11 Ott 2026');
+		expect(body).toContain('Prezzi fino al 11 Ott 2026');
+		expect(body).toContain('Aggiorna prezzi e cambi in automatico');
+		expect(body).toContain('Ogni 6 ore');
+		expect(body).toContain('Ogni 12 ore');
+		expect(body).toContain('Ogni giorno');
+		expect(body).toContain('Scarica loghi titoli all’importazione');
 	});
 
-	it('renders Market data card across current, stale, busy, feedback, read-only, unavailable, and skipped states', () => {
+	it('renders Market data card across current, auto-refresh toggles, timestamps, background refresh, error, no-config, stale, busy, feedback, read-only, unavailable, and skipped states', () => {
+		const now = new Date('2026-10-12T10:00:00Z');
 		const fresh = render(SystemSettings, {
-			props: { system: makeSystem() }
+			props: {
+				system: makeSystem({
+					market_data: makeMarketData({
+						auto_refresh: true,
+						refresh_interval: '6h',
+						auto_logos: true,
+						last_checked_at: '2026-10-12T09:50:00Z',
+						last_succeeded_at: '2026-10-12T09:50:00Z',
+						last_updated: { closes: 3, rates: 1, splits: 0, dividends: 0 }
+					})
+				}),
+				now,
+				timeZone: 'UTC'
+			}
 		}).body;
 		expect(fresh).toContain('Market data');
-		expect(fresh).toContain('Latest stored: 11 Oct 2026');
+		expect(fresh).toContain('Prices through 11 Oct 2026');
 		expect(fresh).toContain('All held securities and currencies are up to date.');
+		expect(fresh).toContain('Last checked 10 min ago');
+		expect(fresh).toContain('Last updated 12 Oct 2026, 09:50 · Added 3 closes and 1 FX rate');
+		expect(fresh).toContain('Auto-update daily prices &amp; FX');
+		expect(fresh).toContain('Check interval');
+		expect(fresh).toContain('Every 6h');
+		expect(fresh).toContain('Every 12h');
+		expect(fresh).toContain('Daily');
+		expect(fresh).toContain('Auto-fetch instrument logos on import');
 		expect(fresh).toContain('Fetch latest prices');
+
+		// Turning auto_refresh off hides Check interval row; last_error renders a caution notice; background refreshing spins the button.
+		const bgRefreshingWithError = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					market_data: makeMarketData({
+						refreshing: true,
+						auto_refresh: false,
+						auto_logos: false,
+						last_checked_at: null,
+						last_succeeded_at: null,
+						last_error: 'Yahoo Finance timed out'
+					})
+				}),
+				marketDataError: 'Couldn’t save config.',
+				now,
+				timeZone: 'UTC'
+			}
+		}).body;
+		expect(bgRefreshingWithError).not.toContain('Check interval');
+		expect(bgRefreshingWithError).toContain('Not checked yet');
+		expect(bgRefreshingWithError).toContain('Last background refresh failed');
+		expect(bgRefreshingWithError).toContain('Yahoo Finance timed out');
+		expect(bgRefreshingWithError).toContain('Couldn’t save config.');
+		expect(bgRefreshingWithError).toContain('aria-busy="true"');
+		expect(bgRefreshingWithError).toContain('Fetching prices…');
+		expect(bgRefreshingWithError).toContain('animate-spin motion-reduce:animate-none');
+
+		// Non-editable (no scrooge.yaml) shows no-config hint and disables segmented controls.
+		const noConfig = render(SystemSettings, {
+			props: {
+				system: makeSystem({
+					market_data: makeMarketData({ editable: false })
+				})
+			}
+		}).body;
+		expect(noConfig).toContain(
+			'No config file is attached, so market-data settings can’t be saved here.'
+		);
+		expect(noConfig).toContain('disabled');
 
 		const staleBusy = render(SystemSettings, {
 			props: {

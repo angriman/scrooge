@@ -5,6 +5,8 @@ import {
 	dayOf,
 	dayOfYear,
 	daysBetween,
+	formatRelativeAge,
+	formatTimestamp,
 	fullMonth,
 	month,
 	monthName,
@@ -84,5 +86,56 @@ describe('a day in a list of days', () => {
 		expect(fullMonth(5, 'en')).toBe('May');
 		expect(fullMonth(5, 'it')).toBe('Maggio');
 		expect(weekday('2026-09-15', 2026, 'it')).toBe('Mar 15 Set');
+	});
+});
+
+describe('timestamps and relative ages', () => {
+	it('formats ISO timestamps deterministically across time zones and languages', () => {
+		expect(formatTimestamp('2026-10-12T09:30:00Z', { language: 'en', timeZone: 'UTC' })).toBe(
+			'12 Oct 2026, 09:30'
+		);
+		expect(formatTimestamp('2026-10-12T09:30:00Z', { language: 'it', timeZone: 'UTC' })).toBe(
+			'12 Ott 2026, 09:30'
+		);
+		expect(formatTimestamp('2026-10-12T00:05:00Z', { language: 'en', timeZone: 'UTC' })).toBe(
+			'12 Oct 2026, 00:05'
+		);
+		expect(
+			formatTimestamp('2026-10-12T09:30:00Z', { language: 'en', timeZone: 'Europe/Zurich' })
+		).toBe('12 Oct 2026, 11:30');
+		expect(formatTimestamp('not-a-timestamp')).toBe('not-a-timestamp');
+	});
+
+	it('formats recent instants as relative ages and falls back to timestamps after 24h', () => {
+		const now = new Date('2026-10-12T12:00:00Z');
+		expect(
+			formatRelativeAge('2026-10-12T11:59:30Z', { language: 'en', now, timeZone: 'UTC' })
+		).toBe('just now');
+		expect(
+			formatRelativeAge('2026-10-12T11:55:00Z', { language: 'en', now, timeZone: 'UTC' })
+		).toBe('5 min ago');
+		expect(
+			formatRelativeAge('2026-10-12T09:45:00Z', { language: 'en', now, timeZone: 'UTC' })
+		).toBe('2h ago');
+		expect(
+			formatRelativeAge('2026-10-11T09:30:00Z', { language: 'en', now, timeZone: 'UTC' })
+		).toBe('11 Oct 2026, 09:30');
+		expect(
+			formatRelativeAge('2026-10-12T13:00:00Z', { language: 'en', now, timeZone: 'UTC' })
+		).toBe('12 Oct 2026, 13:00');
+
+		expect(
+			formatRelativeAge('2026-10-12T11:59:30Z', { language: 'it', now, timeZone: 'UTC' })
+		).toBe('adesso');
+		expect(
+			formatRelativeAge('2026-10-12T11:55:00Z', { language: 'it', now, timeZone: 'UTC' })
+		).toBe('5 min fa');
+		expect(
+			formatRelativeAge('2026-10-12T09:45:00Z', { language: 'it', now, timeZone: 'UTC' })
+		).toBe('2h fa');
+		expect(
+			formatRelativeAge('2026-10-11T09:30:00Z', { language: 'it', now, timeZone: 'UTC' })
+		).toBe('11 Ott 2026, 09:30');
+		expect(formatRelativeAge('invalid')).toBe('invalid');
 	});
 });

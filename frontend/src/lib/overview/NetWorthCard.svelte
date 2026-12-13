@@ -9,8 +9,6 @@ dialog.
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import Info from '@lucide/svelte/icons/info';
-	import { Popover } from 'bits-ui';
 	import NetWorthChart, { type Day } from '#lib/charts/NetWorthChart.svelte';
 	import SeriesLegend from '#lib/charts/SeriesLegend.svelte';
 	import { netWorthChartLabel } from '#lib/charts/netWorth.js';
@@ -19,9 +17,10 @@ dialog.
 	import { addDays, day } from '#lib/format/date.js';
 	import { short, sum } from '#lib/format/number.js';
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
-	import type { NetWorthMonths, Series } from '#lib/types.js';
+	import type { Day as IsoDay, NetWorthMonths, PricesStatusSummary, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
+	import PriceFreshnessControl from '#lib/ui/PriceFreshnessControl.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
@@ -69,6 +68,18 @@ dialog.
 		ontableopen: (open: boolean) => void;
 		/** The month-ends, asked for once the table dialog is opened. */
 		months: Promise<NetWorthMonths> | null;
+		/** Latest stored market price/FX date for the freshness popover. */
+		latestPriceDate?: IsoDay | null;
+		/** Persisted market-data refresh settings and last-check metadata. */
+		priceStatus?: PricesStatusSummary | null;
+		/** Whether manual price refreshes are allowed (`!read_only && session.prices`). */
+		canFetchPrices?: boolean;
+		/** True while a manual or background market-data refresh is in flight. */
+		refreshingPrices?: boolean;
+		/** Link to Settings -> System to change auto-refresh settings. */
+		priceSettingsHref?: string;
+		/** Triggered when clicking the hero refresh button. */
+		onrefreshprices?: () => void;
 	}
 
 	let {
@@ -89,7 +100,13 @@ dialog.
 		errorAction,
 		tableOpen,
 		ontableopen,
-		months
+		months,
+		latestPriceDate,
+		priceStatus = null,
+		canFetchPrices = false,
+		refreshingPrices = false,
+		priceSettingsHref,
+		onrefreshprices
 	}: Props = $props();
 
 	const activeSeriesBy = $derived(seriesBy ?? by);
@@ -213,6 +230,15 @@ dialog.
 		resolvedMonths ? filterMonthEnds(resolvedMonths, range, lastDay) : null
 	);
 	const canDownload = $derived(Boolean(filteredMonths && filteredMonths.months.length > 0));
+	const statementCoverageNote = $derived(
+		through
+			? t('overview.asOfWithStatementsTitle', {
+					date: day(lastDay),
+					covered: day(through)
+				})
+			: null
+	);
+	const freshnessDate = $derived(latestPriceDate !== undefined ? latestPriceDate : lastDay);
 </script>
 
 <section class="rounded-lead border border-line bg-panel" aria-labelledby="net-worth">
@@ -230,31 +256,16 @@ dialog.
 		fixedHeight
 		class="px-5 pt-5"
 	>
-		{#snippet deltaExtra()}
-			{#if through}
-				<Popover.Root>
-					<Popover.Trigger
-						type="button"
-						aria-label={t('overview.asOfInfoAria')}
-						class="-my-2 inline-flex size-11 shrink-0 items-center justify-center self-center rounded-full text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none sm:my-0 sm:size-6"
-					>
-						<Info class="size-3.5" aria-hidden="true" />
-					</Popover.Trigger>
-					<Popover.Portal>
-						<Popover.Content
-							sideOffset={6}
-							collisionPadding={12}
-							align="start"
-							class="z-50 max-w-80 rounded-panel border border-line bg-raised p-3 text-caption leading-relaxed text-ink-secondary shadow-float"
-						>
-							{t('overview.asOfWithStatementsTitle', {
-								date: day(lastDay),
-								covered: day(through)
-							})}
-						</Popover.Content>
-					</Popover.Portal>
-				</Popover.Root>
-			{/if}
+		{#snippet asideExtra()}
+			<PriceFreshnessControl
+				latestPriceDate={freshnessDate}
+				status={priceStatus}
+				canFetch={canFetchPrices}
+				refreshing={refreshingPrices}
+				statementNote={statementCoverageNote}
+				settingsHref={priceSettingsHref}
+				onrefresh={onrefreshprices}
+			/>
 		{/snippet}
 	</HeroHeader>
 

@@ -36,6 +36,8 @@ Portfolio, and Investments Securities visually aligned without shifting height o
 		asideText?: string;
 		/** Tooltip text for `asideText` (defaults to `asideText`). */
 		asideTitle?: string;
+		/** Compact inline controls rendered right beside `asideText` (e.g. freshness info & refresh). */
+		asideExtra?: Snippet;
 		/** Interactive control bar placed in the top row beside the title (wraps cleanly below `lg`). */
 		controls?: Snippet;
 		/** Reserve a fixed `sm:h-[7.75rem]` desktop height when using the compact metadata layout. */
@@ -60,6 +62,7 @@ Portfolio, and Investments Securities visually aligned without shifting height o
 		deltaExtra,
 		asideText,
 		asideTitle,
+		asideExtra,
 		controls,
 		fixedHeight = false,
 		class: className
@@ -126,13 +129,21 @@ Portfolio, and Investments Securities visually aligned without shifting height o
 			{title}
 		</svelte:element>
 		{@render headline('mt-1 [grid-area:figure]', '[grid-area:moved]')}
-		{#if asideText}
-			<p
-				class="mt-1 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:truncate sm:text-right"
-				title={asideTitle ?? asideText}
+		{#if asideText || asideExtra}
+			<div
+				class="mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-small text-ink-muted [grid-area:when] sm:mt-0 sm:flex-nowrap sm:justify-end"
 			>
-				{asideText}
-			</p>
+				{#if asideText}
+					<p class="min-w-0 sm:truncate sm:text-right" title={asideTitle ?? asideText}>
+						{asideText}
+					</p>
+				{/if}
+				{#if asideExtra}
+					<div class="inline-flex shrink-0 items-center gap-0.5">
+						{@render asideExtra()}
+					</div>
+				{/if}
+			</div>
 		{/if}
 	</div>
 {/if}

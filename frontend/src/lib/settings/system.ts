@@ -1,8 +1,17 @@
 // Pure helpers for Settings -> System (health checks and verified SQLite backups).
 
-import { day } from '#lib/format/date.js';
+import { day, formatRelativeAge, formatTimestamp } from '#lib/format/date.js';
 import { getLanguage, t, type Language, type MessageKey } from '#lib/i18n/index.svelte.js';
-import type { SettingsSystem, SystemBackup, SystemBackupResult, SystemCheck } from '#lib/types.js';
+import { addedPricesCount, pricesFetchedSummary, type PriceSyncSnapshot } from '#lib/prices.js';
+import type {
+	MarketDataSettingsPatch,
+	PricesStatus,
+	PricesUpdatedCounts,
+	SettingsSystem,
+	SystemBackup,
+	SystemBackupResult,
+	SystemCheck
+} from '#lib/types.js';
 
 export type SystemCheckStatus = 'ok' | 'warning' | 'error';
 
@@ -18,6 +27,13 @@ export interface MarketDataSummary {
 	badge: string;
 	primary: string;
 	secondary: string;
+}
+
+export interface MarketDataRefreshDetails {
+	lastChecked: string;
+	lastCheckedTitle?: string;
+	lastUpdated: string | null;
+	lastError: string | null;
 }
 
 const ERROR_CHECKS: ReadonlySet<string> = new Set(['database', 'schema', 'integrity', 'rules']);
@@ -181,5 +197,95 @@ export function marketDataSummary(
 		badge: t('settings.systemStatusOk'),
 		primary,
 		secondary: latest ? t('settings.systemPricesUpToDate') : t('settings.systemPricesNoneNeeded')
+	};
+}
+
+/** Format persisted market-data refresh timestamps and last background error for Settings -> System. */
+export function marketDataRefreshDetails(
+	marketData: Pick<
+		PricesStatus,
+		'last_checked_at' | 'last_succeeded_at' | 'last_error' | 'last_updated'
+	>,
+	options: { language?: Language; now?: Date | number; timeZone?: string } = {}
+): MarketDataRefreshDetails {
+	const language = options.language ?? getLanguage();
+	const lastChecked = marketData.last_checked_at
+		? t('settings.systemPricesLastChecked', {
+				time: formatRelativeAge(marketData.last_checked_at, {
+					language,
+					now: options.now,
+					timeZone: options.timeZone
+				})
+			})
+		: t('settings.systemPricesNotCheckedYet');
+	const lastCheckedTitle = marketData.last_checked_at
+		? formatTimestamp(marketData.last_checked_at, { language, timeZone: options.timeZone })
+		: undefined;
+
+	const added = addedPricesCount(marketData.last_updated);
+	let lastUpdated: string | null = null;
+	if (
+		marketData.last_succeeded_at &&
+		(marketData.last_succeeded_at !== marketData.last_checked_at || added > 0)
+	) {
+		const time = formatTimestamp(marketData.last_succeeded_at, {
+			language,
+			timeZone: options.timeZone
+		});
+		if (added > 0) {
+			const summary = pricesFetchedSummary({
+				...marketData.last_updated,
+				errors: []
+			}).replace(/\.$/, '');
+			lastUpdated = t('settings.systemPricesLastUpdatedWithCounts', { time, summary });
+		} else {
+			lastUpdated = t('settings.systemPricesLastUpdated', { time });
+		}
+	}
+
+	const trimmedError = marketData.last_error?.trim() || null;
+	return {
+		lastChecked,
+		lastCheckedTitle,
+		lastUpdated,
+		lastError: trimmedError
+	};
+}
+
+const ZERO_UPDATED_COUNTS: PricesUpdatedCounts = {
+	closes: 0,
+	rates: 0,
+	splits: 0,
+	dividends: 0
+};
+
+/** Merge server-loaded `market_data`, live `priceSync` state, and optimistic settings patches.
+ * When `priceSync` has live status, its `refreshing` flag is authoritative so a 0-row or errored
+ * background completion immediately clears a stale `base.refreshing === true` and never pairs
+ * stale `base.last_updated` counts with a newer `last_succeeded_at`. */
+export function mergeMarketData(
+	base: PricesStatus,
+	sync: Pick<PriceSyncSnapshot, 'status' | 'lastUpdated' | 'refreshing'> | null,
+	pendingPatch: MarketDataSettingsPatch = {}
+): PricesStatus {
+	const live = sync?.status ?? null;
+	if (!live) {
+		return {
+			...base,
+			refreshing: Boolean(sync ? sync.refreshing || base.refreshing : base.refreshing),
+			...pendingPatch
+		};
+	}
+	const lastUpdated =
+		sync?.lastUpdated ??
+		(live.last_succeeded_at === base.last_succeeded_at ? base.last_updated : ZERO_UPDATED_COUNTS);
+	return {
+		...base,
+		refreshing: Boolean(sync?.refreshing),
+		last_checked_at: live.last_checked_at,
+		last_succeeded_at: live.last_succeeded_at,
+		last_error: live.last_error,
+		last_updated: lastUpdated,
+		...pendingPatch
 	};
 }

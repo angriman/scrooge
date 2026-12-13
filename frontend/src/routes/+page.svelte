@@ -54,6 +54,7 @@
 		priceFetchFeedback,
 		type PriceFeedback
 	} from '#lib/prices.js';
+	import { getPriceSync } from '#lib/priceSync.svelte.js';
 	import type {
 		HeldInstrument,
 		Holding,
@@ -67,6 +68,7 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
 	import PriceFeedbackNotice from '#lib/ui/PriceFeedbackNotice.svelte';
+	import PriceUpdatedCaption from '#lib/ui/PriceUpdatedCaption.svelte';
 	import {
 		detailOf,
 		here,
@@ -522,10 +524,30 @@
 		await invalidateAll();
 	}
 
+	const priceSync = getPriceSync();
 	const canFetchPrices = $derived(data.session.prices && !data.session.read_only);
 	let fetchingPrices = $state(false);
 	let priceFeedback = $state<PriceFeedback | null>(null);
 	let priceFetchScope = 0;
+
+	const pricesBusy = $derived(fetchingPrices || Boolean(priceSync?.refreshing));
+	const priceStatus = $derived(priceSync?.status ?? data.session.prices_status ?? null);
+	const latestPriceDate = $derived(
+		priceSync?.latestDay ?? data.session.price_freshness?.latest_price_date ?? null
+	);
+	const settingsSystemHref = $derived.by(() => {
+		const query = pick(here(), ['currency', 'range']).toString();
+		return `${resolve('/settings/system')}${query ? `?${query}` : ''}`;
+	});
+
+	$effect(() =>
+		priceSync?.onBackgroundData(() => {
+			heldState = null;
+			pensionsState = null;
+			worthOverride = null;
+			monthOverride = null;
+		})
+	);
 
 	const priceScopeKey = $derived(
 		`${owner ?? ''}|${page.url.searchParams.get('currency') ?? data.session.currency}`
@@ -540,10 +562,11 @@
 	});
 
 	async function handleFetchPrices() {
-		if (fetchingPrices || !canFetchPrices) return;
+		if (pricesBusy || !canFetchPrices) return;
 		const scope = ++priceFetchScope;
 		fetchingPrices = true;
 		priceFeedback = null;
+		priceSync?.markManualRefresh(true);
 		try {
 			const result = await fetchLatestPrices(data.session.token);
 			if (scope !== priceFetchScope) return;
@@ -556,6 +579,7 @@
 				await invalidateAll();
 			}
 		} finally {
+			priceSync?.markManualRefresh(false);
 			if (scope === priceFetchScope) fetchingPrices = false;
 		}
 	}
@@ -563,9 +587,9 @@
 	const fetchPricesAction = $derived<NoticeAction | undefined>(
 		canFetchPrices
 			? {
-					label: t(fetchingPrices ? 'prices.fetching' : 'prices.fetchLatest'),
+					label: t(pricesBusy ? 'prices.fetching' : 'prices.fetchLatest'),
 					onclick: handleFetchPrices,
-					busy: fetchingPrices
+					busy: pricesBusy
 				}
 			: undefined
 	);
@@ -583,12 +607,14 @@
 	readOnly={data.session.read_only}
 	priceFreshness={data.session.price_freshness}
 	{canFetchPrices}
-	{fetchingPrices}
+	fetchingPrices={pricesBusy}
 	onfetchprices={handleFetchPrices}
 />
 
 {#if priceFeedback}
 	<PriceFeedbackNotice feedback={priceFeedback} class="mb-4" />
+{:else if priceSync?.updatedNotice}
+	<PriceUpdatedCaption ondismiss={() => priceSync.dismissUpdatedNotice()} class="mb-4" />
 {/if}
 
 {#each pageErrors as item (item.message)}
@@ -629,6 +655,12 @@
 			{tableOpen}
 			ontableopen={(open: boolean) => void setTableOpen(open)}
 			{months}
+			{latestPriceDate}
+			{priceStatus}
+			{canFetchPrices}
+			refreshingPrices={pricesBusy}
+			priceSettingsHref={settingsSystemHref}
+			onrefreshprices={handleFetchPrices}
 		/>
 
 		<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
