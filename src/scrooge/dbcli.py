@@ -455,6 +455,11 @@ def _cost_parser(
         help="interpret amount as average cost per share instead of total cost",
     )
     cost.add_argument(
+        "--opening",
+        action="store_true",
+        help="set cost basis of pre-history opening shares so later trades accumulate FIFO",
+    )
+    cost.add_argument(
         "--date",
         type=date.fromisoformat,
         help="acquisition date for FX conversion, as YYYY-MM-DD",
@@ -1100,7 +1105,7 @@ def _cost(session: _Session, args: argparse.Namespace) -> int:
     """`cost`: list, view, set or clear a manual cost basis override."""
     conn, owner, out = session.conn, session.owner, session.console.out
     if args.account is None:
-        if args.remove or args.per_share or args.date is not None or args.note:
+        if args.remove or args.per_share or args.opening or args.date is not None or args.note:
             msg = "`cost` needs an account and symbol with those flags"
             raise costbasis.CostBasisError(msg)
         return _list_costs(conn, owner, out)
@@ -1108,8 +1113,8 @@ def _cost(session: _Session, args: argparse.Namespace) -> int:
         msg = "`cost` needs both account and symbol"
         raise costbasis.CostBasisError(msg)
     if args.remove:
-        if args.amount is not None:
-            msg = "`cost --remove` takes no amount: it removes the manual cost basis"
+        if args.amount is not None or args.opening:
+            msg = "`cost --remove` takes no amount or --opening: it removes the manual cost basis"
             raise costbasis.CostBasisError(msg)
         symbol, currency = costbasis.clear_cost(
             conn, owner=owner, account=args.account, symbol=args.symbol, currency=args.currency
@@ -1119,6 +1124,9 @@ def _cost(session: _Session, args: argparse.Namespace) -> int:
         )
         return OK
     if args.amount is None:
+        if args.opening or args.per_share or args.date is not None or args.note:
+            msg = "`cost` needs an amount with those flags"
+            raise costbasis.CostBasisError(msg)
         found = costbasis.get_cost(
             conn, owner=owner, account=args.account, symbol=args.symbol, currency=args.currency
         )
@@ -1135,13 +1143,15 @@ def _cost(session: _Session, args: argparse.Namespace) -> int:
         amount=args.amount,
         currency=args.currency,
         basis="per_share" if args.per_share else "total",
+        scope="opening" if args.opening else "position",
         day=args.date,
         note=args.note,
         now=session.now,
     )
     on = f" (as of {entry.day})" if entry.day is not None else ""
+    what = "opening cost basis" if entry.scope == "opening" else "cost basis"
     out.write(
-        f"{entry.account} of {entry.owner}: cost basis for {entry.symbol} set to "
+        f"{entry.account} of {entry.owner}: {what} for {entry.symbol} set to "
         f"{entry.cost:,.2f} {entry.currency}{on}.\n"
     )
     return OK
@@ -1173,7 +1183,10 @@ def _list_costs(conn: sqlite3.Connection, owner: str, out: TextIO) -> int:
 
 
 def _print_cost_entry(entry: costbasis.Entry, out: TextIO) -> None:
-    parts = [f"{entry.account}  {entry.symbol}  {entry.cost:,.2f} {entry.currency}"]
+    parts = [
+        f"{entry.account}  {entry.symbol}  {entry.cost:,.2f} {entry.currency}",
+        f"scope={entry.scope}",
+    ]
     if entry.day is not None:
         parts.append(f"date={entry.day}")
     if entry.note:

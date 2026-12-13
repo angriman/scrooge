@@ -75,6 +75,14 @@ class Mismatch:
 
 
 @dataclass(frozen=True, slots=True)
+class OpeningAnchor:
+    """Pre-history shares entering an account's imported timeline, before splits on/after `day`."""
+
+    day: date
+    quantity: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class Holding:
     """One instrument in one account over time."""
 
@@ -83,6 +91,7 @@ class Holding:
     opening: Decimal  # held before the first step: zero unless the history starts later
     steps: tuple[Step, ...]  # one per day on which something changed, oldest first
     mismatches: tuple[Mismatch, ...]
+    opening_anchor: OpeningAnchor | None = None
 
     def on(self, day: date) -> Decimal:
         """What was held at the end of `day`.
@@ -254,15 +263,39 @@ def held(
     starts = _first_days(conn, owner_id, committed=committed, file_ids=file_ids)
     holdings: list[Holding] = []
     for (account, instrument), moves in sorted(changes.items()):
-        opening, steps, mismatches = timeline([*moves, *splits.get(instrument, [])])
+        inst_splits = splits.get(instrument, [])
+        opening, steps, mismatches = timeline([*moves, *inst_splits])
         start = starts.get(account)
-        carried_opening = opening != 0 if instrument in option_ids else opening > 0
+        is_option = instrument in option_ids
+        carried_opening = opening != 0 if is_option else opening > 0
         if carried_opening and start is not None:
             # Held when the account's statements begin: known from their first day, not only
             # from the first trade or the day a statement prints it.
             steps = _from(start, opening, steps)
-        holdings.append(Holding(account, instrument, opening, tuple(steps), tuple(mismatches)))
+        anchor = _opening_anchor(moves, inst_splits, start, is_option=is_option)
+        holdings.append(
+            Holding(account, instrument, opening, tuple(steps), tuple(mismatches), anchor)
+        )
     return holdings
+
+
+def _opening_anchor(
+    moves: Sequence[Change],
+    inst_splits: Sequence[Change],
+    start: date | None,
+    *,
+    is_option: bool,
+) -> OpeningAnchor | None:
+    """Pre-history quantity entering a statement-fed account's timeline, ignoring pre-cutoff
+    splits so non-terminating split ratios (e.g. 3:2) never corrupt the opening share count."""
+    if start is None:
+        return None
+    cutoff = min((start, *(m.day for m in moves)))
+    post_splits = [s for s in inst_splits if s.day >= cutoff]
+    qty, _, _ = timeline([*moves, *post_splits])
+    if qty != 0 if is_option else qty > 0:
+        return OpeningAnchor(cutoff, qty)
+    return None
 
 
 def _from(start: date, opening: Decimal, steps: list[Step]) -> list[Step]:

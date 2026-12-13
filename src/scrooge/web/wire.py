@@ -466,8 +466,12 @@ def _position(position: portfolio.Position) -> JSON:
         "gain_native": number(position.gain_native),
         "gain_percent": number(position.gain_percent),
         "cost_source": position.cost_source,
+        "cost_scope": position.cost_scope,
         "cost_date": day(position.cost_date),
         "cost_note": position.cost_note,
+        "opening_quantity": number(position.opening_quantity),
+        "manual_cost_native": number(position.manual_cost_native),
+        "has_trades": position.has_trades,
     }
 
 
@@ -547,6 +551,7 @@ def holdings(held: portfolio.Portfolio, returned: holding_returns.Found | None =
                 "gain": number(h.gain),
                 "return_percent": number(h.return_percent),
                 "cost_source": h.cost_source,
+                "cost_scope": h.cost_scope,
                 "returns": _returns(returned.holdings.get((h.symbol, h.currency, h.asset))),
                 "positions": [
                     {**_position(p), "returns": _returns(returned.positions.get(p))}
@@ -590,6 +595,7 @@ def cost_entry(entry: costbasis.Entry) -> JSON:
         "cost": number(entry.cost),
         "date": day(entry.day),
         "note": entry.note,
+        "scope": entry.scope,
     }
 
 
@@ -608,6 +614,9 @@ def manual_cost(entry: costbasis.DetailedEntry) -> JSON:
         "note": entry.note,
         "status": entry.status,
         "quantity": number(entry.quantity),
+        "scope": entry.scope,
+        "opening_quantity": number(entry.opening_quantity),
+        "has_trades": entry.has_trades,
     }
 
 

@@ -21,8 +21,10 @@ from scrooge.models import TypedHolding
 from scrooge.storage import db, holdings, money, store
 
 Basis = Literal["total", "per_share"]
+Scope = store.CostScope
 Status = Literal["held", "closed", "hidden"]
 BASES: tuple[Basis, ...] = ("total", "per_share")
+SCOPES: tuple[Scope, ...] = ("position", "opening")
 MAX_NOTE = 500
 _NANO = Decimal("1e-9")
 
@@ -42,6 +44,7 @@ class Entry:
     cost: Decimal
     day: date | None
     note: str
+    scope: Scope = "position"
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +74,16 @@ class DetailedEntry:
     note: str
     status: Status
     quantity: Decimal | None
+    scope: Scope = "position"
+    opening_quantity: Decimal | None = None
+    has_trades: bool = False
 
 
 def validate_inputs(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     *,
     amount: str | Decimal,
     basis: Basis = "total",
+    scope: Scope = "position",
     day: date | None = None,
     note: str = "",
     now: datetime,
@@ -85,6 +92,9 @@ def validate_inputs(  # noqa: PLR0913  # domain fields of a manual cost basis en
     """Validate manual cost basis inputs before writing; returns `(parsed_amount, cleaned_note)`."""
     if basis not in BASES:
         msg = f"{basis!r} is not a valid cost basis mode (use 'total' or 'per_share')"
+        raise CostBasisError(msg)
+    if scope not in SCOPES:
+        msg = f"{scope!r} is not a valid cost basis scope (use 'position' or 'opening')"
         raise CostBasisError(msg)
     today = now.date()
     if day is not None and day > today:
@@ -112,15 +122,29 @@ def _apply_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     amount: str | Decimal,
     currency: str | None = None,
     basis: Basis = "total",
+    scope: Scope = "position",
     day: date | None = None,
     note: str = "",
     now: datetime,
 ) -> Entry:
     """Validate and upsert a manual cost basis within the caller's active transaction."""
-    parsed, cleaned_note = validate_inputs(amount=amount, basis=basis, day=day, note=note, now=now)
+    parsed, cleaned_note = validate_inputs(
+        amount=amount, basis=basis, scope=scope, day=day, note=note, now=now
+    )
     owner_id, owner_name, account_name, acct = _account(conn, owner, account)
     inst = _instrument(conn, symbol, currency)
-    qty = _held_quantity(conn, owner_id, acct.id, inst.id)
+    held = _holding(conn, owner_id, acct.id, inst.id)
+    if scope == "opening":
+        anchor = None if held is None else held.opening_anchor
+        if anchor is None:
+            msg = (
+                f"{inst.symbol} in {account_name} has no pre-history opening shares; "
+                "use entire-position cost basis instead"
+            )
+            raise CostBasisError(msg)
+        qty: Decimal | None = anchor.quantity
+    else:
+        qty = None if held is None else (held.steps[-1].quantity if held.steps else held.opening)
     total = _resolve_total(parsed, basis=basis, inst=inst, qty=qty)
     store.set_position_cost(
         conn,
@@ -131,6 +155,7 @@ def _apply_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
         day=day,
         note=cleaned_note,
         updated_at=db.timestamp(now),
+        scope=scope,
     )
     return Entry(
         owner=owner_name,
@@ -140,6 +165,7 @@ def _apply_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
         cost=total.normalize() + Decimal(0),
         day=day,
         note=cleaned_note,
+        scope=scope,
     )
 
 
@@ -152,6 +178,7 @@ def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
     amount: str | Decimal,
     currency: str | None = None,
     basis: Basis = "total",
+    scope: Scope = "position",
     day: date | None = None,
     note: str = "",
     now: datetime,
@@ -166,6 +193,7 @@ def set_cost(  # noqa: PLR0913  # domain fields of a manual cost basis entry
             amount=amount,
             currency=currency,
             basis=basis,
+            scope=scope,
             day=day,
             note=note,
             now=now,
@@ -273,6 +301,7 @@ def get_cost(
         cost=found.cost,
         day=found.day,
         note=found.note,
+        scope=found.scope,
     )
 
 
@@ -299,6 +328,7 @@ def list_costs(conn: sqlite3.Connection, *, owner: str | None = None) -> tuple[E
             cost=r.cost,
             day=r.day,
             note=r.note,
+            scope=r.scope,
         )
         for r in rows
     )
@@ -314,6 +344,18 @@ def _position_status(
     return "held"
 
 
+def _traded_positions(conn: sqlite3.Connection, owner_id: int | None) -> set[tuple[int, int]]:
+    rows = conn.execute(
+        "SELECT DISTINCT t.account_id, tr.instrument_id "  # noqa: S608  # fixed SQL condition from store.committed_or_typed
+        "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN accounts a ON a.id = t.account_id "
+        f"WHERE {store.committed_or_typed('t.statement_file_id')} "
+        "AND a.owner_id = coalesce(?, a.owner_id)",
+        (owner_id,),
+    )
+    return {(int(row[0]), int(row[1])) for row in rows}
+
+
 def list_detailed_costs(
     conn: sqlite3.Connection,
     *,
@@ -326,13 +368,17 @@ def list_detailed_costs(
     rows = store.list_position_costs(conn, owner_id)
     if not rows:
         return ()
-    quantities = {
-        (h.account_id, h.instrument_id): (h.steps[-1].quantity if h.steps else h.opening)
+    by_key = {
+        (h.account_id, h.instrument_id): h
         for h in holdings.held(conn, owner_id=owner_id, committed=True)
     }
+    traded = _traded_positions(conn, owner_id)
     detailed: list[DetailedEntry] = []
     for r in rows:
-        qty = quantities.get((r.account_id, r.instrument_id))
+        key = (r.account_id, r.instrument_id)
+        h = by_key.get(key)
+        qty = None if h is None else (h.steps[-1].quantity if h.steps else h.opening)
+        opening_qty = None if h is None or h.opening_anchor is None else h.opening_anchor.quantity
         item = entries.get(r.symbol) if entries else None
         ticker = item.ticker or None if item is not None else None
         detailed.append(
@@ -354,6 +400,9 @@ def list_detailed_costs(
                     show_options=show_options,
                 ),
                 quantity=qty,
+                scope=r.scope,
+                opening_quantity=opening_qty,
+                has_trades=key in traded,
             )
         )
     return tuple(detailed)
@@ -401,13 +450,13 @@ def _instrument(conn: sqlite3.Connection, symbol: str, currency: str | None) -> 
     return matches[0]
 
 
-def _held_quantity(
+def _holding(
     conn: sqlite3.Connection, owner_id: int, account_id: int, instrument_id: int
-) -> Decimal | None:
-    """Latest committed/typed held quantity of `(account_id, instrument_id)`, or None if unknown."""
+) -> holdings.Holding | None:
+    """Committed/typed holding timeline for `(account_id, instrument_id)`, or None if unknown."""
     for held in holdings.held(conn, owner_id=owner_id, committed=True):
         if held.account_id == account_id and held.instrument_id == instrument_id:
-            return held.steps[-1].quantity if held.steps else held.opening
+            return held
     return None
 
 

@@ -146,6 +146,7 @@ def test_shares_are_listed_with_the_close_they_are_valued_at(conn: sqlite3.Conne
                 cost=D("500.00"),
                 gain=D("35.00"),
                 cost_source="trades",
+                has_trades=True,
             ),
         ),
         (),
@@ -279,6 +280,7 @@ def test_a_bill_has_no_price_but_a_maturity(conn: sqlite3.Connection) -> None:
         cost=D("9850.00"),
         gain=D("22.50"),
         cost_source="trades",
+        has_trades=True,
     )
     [holding] = held.holdings
     assert (holding.symbol, holding.type, holding.maturity, holding.price_is_trade) == (

@@ -310,7 +310,7 @@ def test_lots_follow_the_quantity_held_through_splits_and_no_cost_is_lost(
     found = portfolio._lots([*trades, later], splits, held, last)
     assert found is not None
     assert sum((cost for _, cost in found), D(0)) == from_nano(left)
-    assert all(bought <= last for bought, _ in found)
+    assert all(bought is not None and bought <= last for bought, _ in found)
     assert portfolio._lots(trades, splits, held + 1, last) is None
 
 
@@ -839,3 +839,217 @@ def test_manual_cost_basis_multi_account_holding_cost_source_and_bill_interest(
     restored = portfolio.run(conn, currency="USD")
     assert restored.ladder[0].interest == D("150.00")
     assert {h.symbol: h for h in restored.holdings}["912797ZZ1"].cost_source == "trades"
+
+
+def test_opening_cost_basis_accumulates_vests_and_consumes_fifo_sales(
+    conn: sqlite3.Connection,
+) -> None:
+    # 100 opening ACME at $10,000 + 20-share vest at $3,000 -> $13,000 total cost
+    base = ibkr(moved("ACME", "20", "3000", day(15), asset_tab="Stocks"))
+    printed = (Holding("IBKR USD", "ACME", "USD", D(120), D(160), D(19200), "Stocks"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=date(2025, 1, 10),
+        note="prior grants",
+        now=NOW,
+    )
+    held = portfolio.run(conn, currency="USD")
+    [pos] = held.positions
+    assert (pos.quantity, pos.cost_native, pos.gain_native) == (D(120), D("13000.00"), D("6200.00"))
+    assert (pos.cost_source, pos.cost_scope, pos.opening_quantity, pos.manual_cost_native) == (
+        "manual",
+        "opening",
+        D(100),
+        D(10000),
+    )
+    assert pos.has_trades is True
+    assert held.holdings[0].cost_scope == "opening"
+
+    # Subsequent October partial sale of 40 shares consumes opening lot first ($100/sh):
+    # remaining = 60 opening ($6,000) + 20 vest ($3,000) = $9,000
+    oct_base = ibkr(
+        bought("ACME", "-40", "6400", day(10, 10), asset_tab="Stocks"),
+        opening="10000",
+        month=OCTOBER,
+    )
+    oct_printed = (Holding("IBKR USD", "ACME", "USD", D(80), D(165), D(13200), "Stocks"),)
+    close(
+        conn,
+        replace(oct_base, extraction=replace(oct_base.extraction, holdings=oct_printed)),
+        month=OCTOBER,
+    )
+    after_partial = portfolio.run(conn, currency="USD")
+    [pos2] = after_partial.positions
+    assert (pos2.quantity, pos2.cost_native, pos2.gain_native) == (
+        D(80),
+        D("9000.00"),
+        D("4200.00"),
+    )
+    assert pos2.manual_cost_native == D(10000)
+
+    # Full sale of remaining 60 opening shares + 10 bought at $1,700 -> only vest + new buy left
+    take_back(conn, OWNER)
+    oct_full = ibkr(
+        bought("ACME", "-100", "16000", day(10, 10), asset_tab="Stocks"),
+        bought("ACME", "10", "-1700", day(20, 10), asset_tab="Stocks"),
+        opening="10000",
+        month=OCTOBER,
+    )
+    oct_full_printed = (Holding("IBKR USD", "ACME", "USD", D(30), D(170), D(5100), "Stocks"),)
+    close(
+        conn,
+        replace(oct_full, extraction=replace(oct_full.extraction, holdings=oct_full_printed)),
+        month=OCTOBER,
+    )
+    [pos3] = portfolio.run(conn, currency="USD").positions
+    assert (pos3.quantity, pos3.cost_native) == (D(30), D("4700.00"))
+
+
+def test_opening_cost_basis_fx_rates_with_and_without_date(conn: sqlite3.Connection) -> None:
+    base = ibkr(bought("ACME", "20", "-3000", day(15), asset_tab="Stocks"))
+    printed = (Holding("IBKR USD", "ACME", "USD", D(120), D(150), D(18000), "Stocks"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    rate(conn, "USD", date(2025, 1, 10), "0.70")
+    rate(conn, "USD", day(15), "0.80")
+    rate(conn, "USD", day(30), "0.90")
+
+    # With acquisition date: 10000 * 0.70 + 3000 * 0.80 = 7000 + 2400 = 9400 CHF
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=date(2025, 1, 10),
+        now=NOW,
+    )
+    [dated] = portfolio.run(conn, currency="CHF").positions
+    assert (dated.cost_native, dated.cost) == (D("13000.00"), D("9400.00"))
+
+    # Without acquisition date: opening uses valuation-day rate (0.90), trade uses trade-day (0.80)
+    # 10000 * 0.90 + 3000 * 0.80 = 9000 + 2400 = 11400 CHF
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        day=None,
+        now=NOW,
+    )
+    [undated] = portfolio.run(conn, currency="CHF").positions
+    assert (undated.cost_native, undated.cost) == (D("13000.00"), D("11400.00"))
+
+
+def test_opening_cost_basis_splits_before_and_after_anchor(conn: sqlite3.Connection) -> None:
+    # Pre-anchor 3:2 split (2025-06-01) and post-anchor 2:1 split (2026-09-10)
+    # Sep 1: 100 -> Sep 10 2:1 -> 200 -> Sep 15 buy +20 -> 220 -> Sep 20 sell -50 -> 170
+    base = ibkr(
+        bought("ACME", "20", "-1200", day(15), asset_tab="Stocks"),
+        bought("ACME", "-50", "3500", day(20), asset_tab="Stocks"),
+    )
+    printed = (Holding("IBKR USD", "ACME", "USD", D(170), D(70), D(11900), "Stocks"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    inst_id = conn.execute("SELECT id FROM instruments WHERE symbol = 'ACME'").fetchone()[0]
+    store.add_split(conn, inst_id, date(2025, 6, 1), 3, 2)
+    store.add_split(conn, inst_id, day(10), 2, 1)
+
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        now=NOW,
+    )
+    [pos] = portfolio.run(conn, currency="USD").positions
+    # 200 post-split opening cost $10,000 ($50/sh); sell 50 -> 150 ($7,500) + 20 ($1,200) = $8,700
+    assert (pos.quantity, pos.opening_quantity, pos.cost_native) == (D(170), D(100), D("8700.00"))
+
+
+def test_opening_cost_basis_fallback_on_unpriced_transfer_and_mixed_holding_scope(
+    conn: sqlite3.Connection,
+) -> None:
+    # Unpriced in-kind transfer on an opening-scoped position falls back to unknown, with metadata
+    base = ibkr(moved("ACME", "10", "1500", day(15), asset_tab="Stocks"))
+    printed = (Holding("IBKR USD", "ACME", "USD", D(110), D(160), D(17600), "Stocks"),)
+    close(
+        conn,
+        replace(base, extraction=replace(base.extraction, holdings=printed)),
+        account(
+            "revolut",
+            "Revolut USD",
+            "USD",
+            "100",
+            bought("ACME", "5", "-750", day(15), account="Revolut USD", asset_tab="Stocks"),
+        ),
+    )
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="10000",
+        scope="opening",
+        note="prior grants",
+        now=NOW,
+    )
+    # Revolut has a static 'position' override -> Holding.cost_scope is 'mixed'
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Revolut USD",
+        symbol="ACME",
+        amount="800",
+        scope="position",
+        now=NOW,
+    )
+    mixed = portfolio.run(conn, currency="USD")
+    assert mixed.holdings[0].cost_scope == "mixed"
+
+    # Strip price on transfer -> IBKR falls back to unknown, keeping cost_scope & manual_cost_native
+    conn.execute("UPDATE trades SET price = NULL WHERE quantity = '10'")
+    broken = portfolio.run(conn, currency="USD")
+    ibkr_pos = next(p for p in broken.positions if p.account == "IBKR USD")
+    assert (
+        ibkr_pos.cost_source,
+        ibkr_pos.cost_scope,
+        ibkr_pos.cost_native,
+        ibkr_pos.manual_cost_native,
+    ) == ("unknown", "opening", None, D(10000))
+
+    # An opening-scoped row with no anchor (e.g. typed-only position) falls back cleanly to unknown
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=day(1),
+        holding=TypedHolding("TYPD", D(5), "USD"),
+    )
+    price(conn, "TYPD", day(30), "20")
+    acct_id = conn.execute("SELECT id FROM accounts WHERE name = 'Typed Broker'").fetchone()[0]
+    inst_id = conn.execute("SELECT id FROM instruments WHERE symbol = 'TYPD'").fetchone()[0]
+    store.set_position_cost(
+        conn,
+        acct_id,
+        inst_id,
+        cost=D(50),
+        currency="USD",
+        updated_at=NOW.isoformat(),
+        scope="opening",
+    )
+    typd_pos = next(p for p in portfolio.run(conn, currency="USD").positions if p.symbol == "TYPD")
+    assert (typd_pos.cost_source, typd_pos.cost_scope, typd_pos.cost_native) == (
+        "unknown",
+        "opening",
+        None,
+    )

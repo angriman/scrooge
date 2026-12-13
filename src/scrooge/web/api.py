@@ -730,6 +730,7 @@ class _CostRequest:
     currency: str | None
     cost: str
     basis: costbasis.Basis
+    scope: costbasis.Scope
     day: date | None
     note: str
 
@@ -760,6 +761,20 @@ def _parse_optional_day(raw: object, *, field: str = "date") -> tuple[date | Non
         return None, f"{raw!r} is not a day like 2026-10-31."
 
 
+def _parse_cost_modes(
+    sent: dict[str, object],
+) -> tuple[costbasis.Basis, costbasis.Scope] | str:
+    raw_basis = sent.get("basis", "total")
+    if raw_basis not in costbasis.BASES:
+        return 'Send "basis" as "total" or "per_share".'
+    raw_scope = sent.get("scope", "position")
+    if raw_scope not in costbasis.SCOPES:
+        return 'Send "scope" as "position" or "opening".'
+    basis: costbasis.Basis = "per_share" if raw_basis == "per_share" else "total"
+    scope: costbasis.Scope = "opening" if raw_scope == "opening" else "position"
+    return basis, scope
+
+
 def _parse_cost_request(sent: dict[str, object] | None) -> _CostRequest | str:
     target = _parse_cost_target(sent)
     if sent is None or target is None:
@@ -767,23 +782,25 @@ def _parse_cost_request(sent: dict[str, object] | None) -> _CostRequest | str:
     raw_cost = sent.get("cost")
     if not isinstance(raw_cost, str) or not raw_cost.strip():
         return 'Send "cost" as a decimal text string.'
-    raw_basis = sent.get("basis", "total")
-    if raw_basis not in costbasis.BASES:
-        return 'Send "basis" as "total" or "per_share".'
-    basis: costbasis.Basis = "per_share" if raw_basis == "per_share" else "total"
+    modes = _parse_cost_modes(sent)
+    if isinstance(modes, str):
+        return modes
     when, date_err = _parse_optional_day(sent.get("date"))
     if date_err is not None:
         return date_err
     raw_note = sent.get("note", "")
     if raw_note is not None and not isinstance(raw_note, str):
         return 'Send "note" as text.'
+    basis, scope = modes
     owner, account, symbol, currency = target
-    return _CostRequest(owner, account, symbol, currency, raw_cost, basis, when, raw_note or "")
+    return _CostRequest(
+        owner, account, symbol, currency, raw_cost, basis, scope, when, raw_note or ""
+    )
 
 
 async def _set_holding_cost(request: Request) -> Response:
     """Set or update the manual cost basis for a position:
-    `{"owner", "account", "symbol", "currency"?, "cost", "basis"?, "date"?, "note"?}`."""
+    `{"owner", "account", "symbol", "currency"?, "cost", "basis"?, "scope"?, "date"?, "note"?}`."""
     sent = await _sent(request)
     parsed = _parse_cost_request(sent)
     if isinstance(parsed, str):
@@ -801,6 +818,7 @@ async def _set_holding_cost(request: Request) -> Response:
                 amount=parsed.cost,
                 currency=parsed.currency,
                 basis=parsed.basis,
+                scope=parsed.scope,
                 day=parsed.day,
                 note=parsed.note,
                 now=state.clock(),

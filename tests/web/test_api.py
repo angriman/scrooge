@@ -2249,6 +2249,14 @@ def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_pat
     assert (
         api_client.post(
             "/api/holdings/cost",
+            json={**payload, "scope": "bogus"},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/holdings/cost",
             json={**payload, "cost": "-10"},
             headers=headers,
         ).status_code
@@ -2266,6 +2274,7 @@ def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_pat
         "cost": "500",
         "date": "2026-09-05",
         "note": "opening lot",
+        "scope": "position",
     }
 
     # Cache invalidated immediately; /api/holdings and /api/attention reflect manual cost
@@ -2275,10 +2284,24 @@ def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_pat
     assert after["gain"] == "95.00"
     h = after["holdings"][0]
     assert h["cost_source"] == "manual"
+    assert h["cost_scope"] == "position"
     pos = h["positions"][0]
-    assert (pos["cost_source"], pos["cost_native"], pos["cost_date"], pos["cost_note"]) == (
+    assert (
+        pos["cost_source"],
+        pos["cost_scope"],
+        pos["cost_native"],
+        pos["manual_cost_native"],
+        pos["opening_quantity"],
+        pos["has_trades"],
+        pos["cost_date"],
+        pos["cost_note"],
+    ) == (
         "manual",
+        "position",
         "500.00",
+        "500",
+        "6",
+        True,
         "2026-09-05",
         "opening lot",
     )
@@ -2305,6 +2328,54 @@ def test_manual_cost_basis_api_sets_updates_clears_and_invalidates_cache(tmp_pat
     reverted = api_client.get("/api/holdings", params={"currency": "CHF"}).json()["holdings"]
     assert reverted["unknown_cost"] == 1
     assert reverted["holdings"][0]["cost_source"] == "unknown"
+
+
+def test_opening_cost_basis_api_accumulates_fifo_and_surfaces_scope(tmp_path: Path) -> None:
+    path = tmp_path / "opening-cost.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    # 6 pre-history opening shares + 4 bought for $200 = 10 held
+    base = ibkr(bought("WIDG", "4", "-200", day(15)))
+    printed = (Holding("IBKR USD", "WIDG", "USD", Decimal(10), Decimal(55), Decimal(550), "ETFs"),)
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    rate(conn, "USD", day(1), "0.80")
+    rate(conn, "USD", day(25), "0.90")
+    conn.close()
+
+    api_client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    token = str(api_client.get("/api/session").json()["token"])
+    headers = {"x-token": token, "origin": SITE}
+
+    saved = api_client.post(
+        "/api/holdings/cost",
+        json={
+            "owner": OWNER,
+            "account": "IBKR USD",
+            "symbol": "WIDG",
+            "currency": "USD",
+            "cost": "50",
+            "basis": "per_share",
+            "scope": "opening",
+            "date": "2026-09-05",
+            "note": "prior shares",
+        },
+        headers=headers,
+    )
+    assert saved.status_code == 200
+    assert saved.json()["entry"]["cost"] == "300"
+    assert saved.json()["entry"]["scope"] == "opening"
+
+    holdings_data = api_client.get("/api/holdings", params={"currency": "CHF"}).json()["holdings"]
+    oh = holdings_data["holdings"][0]
+    opos = oh["positions"][0]
+    assert (oh["cost_source"], oh["cost_scope"]) == ("manual", "opening")
+    assert (
+        opos["cost_scope"],
+        opos["cost_native"],
+        opos["manual_cost_native"],
+        opos["opening_quantity"],
+        opos["has_trades"],
+    ) == ("opening", "500.00", "300", "6", True)
 
 
 def test_manual_cost_basis_api_requires_login_when_password_protected(database: Path) -> None:
@@ -2439,6 +2510,9 @@ def test_holding_costs_list_handles_held_closed_hidden_and_editing_closed_positi
         "note": "initial",
         "status": "held",
         "quantity": "10",
+        "scope": "position",
+        "opening_quantity": None,
+        "has_trades": False,
     }
     assert by_sym["SOLD"]["status"] == "closed"
     assert by_sym["SOLD"]["quantity"] == "0"

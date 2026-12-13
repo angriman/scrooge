@@ -581,3 +581,152 @@ def test_list_detailed_costs_reports_held_closed_hidden_and_tickers(
 
     with pytest.raises(CostBasisError, match="no owner named 'Nobody'"):
         costbasis.list_detailed_costs(conn, owner="Nobody")
+
+
+def test_opening_scope_validates_against_opening_quantity_and_rejects_invalid(
+    conn: sqlite3.Connection,
+) -> None:
+    # Statement-fed account: 100 opening ACME + 20 bought = 120 held; 5 NEWB bought (0 opening)
+    base = ibkr(
+        bought("ACME", "20", "-3000", day(15), asset_tab="Stocks"),
+        bought("NEWB", "5", "-250", day(16), asset_tab="Stocks"),
+    )
+    printed = (
+        Holding("IBKR USD", "ACME", "USD", D(120), D(150), D(18000), "Stocks"),
+        Holding("IBKR USD", "NEWB", "USD", D(5), D(55), D(275), "Stocks"),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+
+    # Typed-only account has no statement history
+    staging.type_holding(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        day=day(1),
+        holding=TypedHolding("TYPD", D(10), "USD"),
+    )
+
+    # Invalid scope string rejected
+    with pytest.raises(CostBasisError, match="not a valid cost basis scope"):
+        costbasis.set_cost(
+            conn,
+            owner=OWNER,
+            account="IBKR USD",
+            symbol="ACME",
+            amount="10000",
+            scope="bogus",  # type: ignore[arg-type]  # runtime guard test
+            now=TODAY,
+        )
+
+    # Opening scope rejected on typed-only position and zero-opening statement position
+    with pytest.raises(CostBasisError, match="no pre-history opening shares"):
+        costbasis.set_cost(
+            conn,
+            owner=OWNER,
+            account="Typed Broker",
+            symbol="TYPD",
+            amount="1000",
+            scope="opening",
+            now=TODAY,
+        )
+    with pytest.raises(CostBasisError, match="no pre-history opening shares"):
+        costbasis.set_cost(
+            conn,
+            owner=OWNER,
+            account="IBKR USD",
+            symbol="NEWB",
+            amount="250",
+            scope="opening",
+            now=TODAY,
+        )
+
+    # Opening per_share resolves against opening_quantity (100), NOT current held quantity (120)
+    per_share = costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        amount="100",
+        basis="per_share",
+        scope="opening",
+        day=date(2025, 1, 15),
+        note="prior grants",
+        now=TODAY,
+    )
+    assert per_share == costbasis.Entry(
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="ACME",
+        currency="USD",
+        cost=D(10000),
+        day=date(2025, 1, 15),
+        note="prior grants",
+        scope="opening",
+    )
+    assert costbasis.get_cost(conn, owner=OWNER, account="IBKR USD", symbol="ACME") == per_share
+    assert costbasis.list_costs(conn, owner=OWNER) == (per_share,)
+
+    # Detailed listing exposes scope, opening_quantity, and has_trades
+    costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="Typed Broker",
+        symbol="TYPD",
+        amount="500",
+        scope="position",
+        now=TODAY,
+    )
+    detailed = {e.symbol: e for e in costbasis.list_detailed_costs(conn, owner=OWNER)}
+    assert (
+        detailed["ACME"].scope,
+        detailed["ACME"].opening_quantity,
+        detailed["ACME"].has_trades,
+        detailed["ACME"].quantity,
+    ) == ("opening", D(100), True, D(120))
+    assert (
+        detailed["TYPD"].scope,
+        detailed["TYPD"].opening_quantity,
+        detailed["TYPD"].has_trades,
+        detailed["TYPD"].quantity,
+    ) == ("position", None, False, D(10))
+
+
+def test_opening_scope_short_option_allows_negative_total_and_forbids_per_share(
+    conn: sqlite3.Connection,
+) -> None:
+    contract = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
+    base = ibkr()
+    printed = (
+        Holding(
+            "IBKR USD",
+            "NQ 16OCT26 21500 P",
+            "USD",
+            D(-2),
+            D("40"),
+            D(-1600),
+            "Options",
+            option=contract,
+        ),
+    )
+    close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    entry = costbasis.set_cost(
+        conn,
+        owner=OWNER,
+        account="IBKR USD",
+        symbol="NQ 16OCT26 21500 P",
+        amount="-1800",
+        scope="opening",
+        now=TODAY,
+    )
+    assert (entry.cost, entry.scope) == (D(-1800), "opening")
+    with pytest.raises(CostBasisError, match="enter total cost for option contracts"):
+        costbasis.set_cost(
+            conn,
+            owner=OWNER,
+            account="IBKR USD",
+            symbol="NQ 16OCT26 21500 P",
+            amount="45",
+            basis="per_share",
+            scope="opening",
+            now=TODAY,
+        )

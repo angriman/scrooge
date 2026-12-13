@@ -5,6 +5,7 @@ import re
 import shutil
 import zipfile
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -15,6 +16,7 @@ from starlette.applications import Starlette
 
 from scrooge import benchmark, categories, cli, configfile, dbcli, networth, prices
 from scrooge.extractors import ocr
+from scrooge.models import Holding
 from scrooge.storage import db, holdings, store
 from scrooge.web import auth
 from tests.conftest import (
@@ -28,6 +30,7 @@ from tests.conftest import (
     write_rules,
 )
 from tests.fakes import FakeLogoSource, FakeSource
+from tests.test_networth import bought, close, day, ibkr
 
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
 Typed = Callable[..., tuple[int, str, list[str]]]
@@ -2525,6 +2528,7 @@ def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> Non
     # View single position cost
     assert run("cost", "Typed Broker", "ACME") == dbcli.OK
     assert "1,050.50 USD" in run.output
+    assert "scope=position" in run.output
     assert "date=2025-06-01" in run.output
     assert "note='opening lot'" in run.output
 
@@ -2561,8 +2565,14 @@ def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> Non
 
     # Validation / usage errors
     assert run("cost", "--remove") == dbcli.FAILED
+    assert run("cost", "--opening") == dbcli.FAILED
     assert run("cost", "Typed Broker") == dbcli.FAILED
+    assert run("cost", "Typed Broker", "ACME", "--opening") == dbcli.FAILED
+    assert run("cost", "Typed Broker", "ACME", "--remove", "--opening") == dbcli.FAILED
     assert run("cost", "Typed Broker", "ACME", "100", "--remove") == dbcli.FAILED
+    # --opening rejected on typed-only account (no pre-history opening shares)
+    assert run("cost", "Typed Broker", "ACME", "100", "--opening") == dbcli.FAILED
+    assert "no pre-history opening shares" in run.output
     assert (
         run("position", "Typed Broker", "2026-09-15", "ACME", "10", "USD", "--cost-note", "x")
         == dbcli.FAILED
@@ -2576,6 +2586,48 @@ def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> Non
         == dbcli.FAILED
     )
     assert run("position", "--remove", "Typed Broker", "2026-09-20", "ACME") == dbcli.FAILED
+
+
+def test_cost_cli_opening_scope_sets_and_lists(run: Run) -> None:
+    assert run("cost") == dbcli.OK  # initializes DB via fixture
+    conn = db.connect(run.database)
+    try:
+        base = ibkr(bought("ACME", "20", "-3000", day(15), asset_tab="Stocks"))
+        printed = (
+            Holding(
+                "IBKR USD", "ACME", "USD", Decimal(120), Decimal(160), Decimal(19200), "Stocks"
+            ),
+        )
+        close(conn, replace(base, extraction=replace(base.extraction, holdings=printed)))
+    finally:
+        conn.close()
+
+    # --opening with --per-share multiplies by opening shares (100), not held shares (120)
+    assert (
+        run(
+            "cost",
+            "IBKR USD",
+            "ACME",
+            "100",
+            "--opening",
+            "--per-share",
+            "--date",
+            "2025-01-10",
+            "--note",
+            "prior vests",
+        )
+        == dbcli.OK
+    )
+    assert "opening cost basis for ACME set to 10,000.00 USD (as of 2025-01-10)." in run.output
+
+    assert run("cost", "IBKR USD", "ACME") == dbcli.OK
+    assert "10,000.00 USD" in run.output
+    assert "scope=opening" in run.output
+    assert "date=2025-01-10" in run.output
+    assert "note='prior vests'" in run.output
+
+    assert run("cost") == dbcli.OK
+    assert "scope=opening" in run.output
 
 
 def test_cli_prices_records_market_refresh_state(run: Run) -> None:
