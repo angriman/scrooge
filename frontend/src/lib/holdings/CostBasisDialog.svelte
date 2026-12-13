@@ -2,6 +2,7 @@
 @component
 Modal dialog to set, edit, or clear a manual cost basis for one held position.
 Supports Total cost or Average cost per share (total-only for options and short positions),
+opening-shares (FIFO-anchored) vs entire-position (static) scope when pre-history shares exist,
 an optional acquisition date for FX conversion, and an optional note.
 -->
 <script lang="ts">
@@ -11,13 +12,18 @@ an optional acquisition date for FX conversion, and an optional note.
 	import { t } from '#lib/i18n/index.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import CostBasisFields from './CostBasisFields.svelte';
+	import CostBasisScopePicker from './CostBasisScopePicker.svelte';
 	import {
+		canUseOpeningScope,
 		canUsePerShare,
+		defaultCostScope,
 		impliedCostPreview,
+		initialCostAmount,
 		isShortPosition,
 		validateCostInput,
 		type CostBasisMode,
-		type CostBasisTarget
+		type CostBasisTarget,
+		type CostScope
 	} from './costBasis.js';
 	import { holdingName } from './names.js';
 
@@ -37,6 +43,7 @@ an optional acquisition date for FX conversion, and an optional note.
 	let { target, token, people, returnFocus, onclose, onsaved }: Props = $props();
 
 	let displayed = $state<CostBasisTarget | null>(null);
+	let chosenScope = $state<CostScope | null>(null);
 	let mode = $state<CostBasisMode>('total');
 	let amount = $state('');
 	let costDate = $state('');
@@ -48,11 +55,9 @@ an optional acquisition date for FX conversion, and an optional note.
 	$effect(() => {
 		if (target) {
 			displayed = target;
+			chosenScope = null;
 			mode = 'total';
-			amount =
-				target.position.cost_source === 'manual' && target.position.cost_native !== null
-					? target.position.cost_native
-					: '';
+			amount = initialCostAmount(target.position);
 			costDate = target.position.cost_date ?? '';
 			note = target.position.cost_note ?? '';
 			problem = null;
@@ -61,12 +66,22 @@ an optional acquisition date for FX conversion, and an optional note.
 
 	const shown = $derived(target ?? displayed);
 	const busy = $derived(saving || clearing);
-	const isManual = $derived(shown?.position.cost_source === 'manual');
-	const allowPerShare = $derived(shown ? canUsePerShare(shown.holding, shown.position) : false);
-	const shortPos = $derived(shown ? isShortPosition(shown.position) : false);
+	const isManual = $derived(
+		shown?.position.cost_source === 'manual' || shown?.position.cost_scope != null
+	);
+	const allowOpening = $derived(shown ? canUseOpeningScope(shown.position) : false);
+	const scope = $derived<CostScope>(
+		allowOpening
+			? (chosenScope ?? (shown ? defaultCostScope(shown.position) : 'position'))
+			: 'position'
+	);
+	const allowPerShare = $derived(
+		shown ? canUsePerShare(shown.holding, shown.position, scope) : false
+	);
+	const shortPos = $derived(shown ? isShortPosition(shown.position, scope) : false);
 	const maxDate = $derived(todayIso());
 	const preview = $derived(
-		shown ? impliedCostPreview(amount, mode, shown.holding, shown.position) : null
+		shown ? impliedCostPreview(amount, mode, shown.holding, shown.position, scope) : null
 	);
 
 	const dialogDescription = $derived.by(() => {
@@ -80,7 +95,8 @@ an optional acquisition date for FX conversion, and an optional note.
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!target || !token || busy) return;
-		const errKey = validateCostInput(amount, mode, target.holding, target.position);
+		const effectiveScope: CostScope = allowOpening ? scope : 'position';
+		const errKey = validateCostInput(amount, mode, target.holding, target.position, effectiveScope);
 		if (errKey) {
 			problem = t(errKey);
 			return;
@@ -97,6 +113,7 @@ an optional acquisition date for FX conversion, and an optional note.
 					currency: target.holding.currency,
 					cost: amount.trim(),
 					basis: allowPerShare ? mode : 'total',
+					scope: effectiveScope,
 					date: costDate.trim() || null,
 					note: note.trim()
 				},
@@ -172,6 +189,18 @@ an optional acquisition date for FX conversion, and an optional note.
 		{/if}
 
 		<form onsubmit={submit} class="space-y-4">
+			{#if allowOpening && shown.position.opening_quantity != null}
+				<CostBasisScopePicker
+					{scope}
+					openingQuantity={shown.position.opening_quantity}
+					{busy}
+					onchange={(chosen) => {
+						chosenScope = chosen;
+						problem = null;
+					}}
+				/>
+			{/if}
+
 			<CostBasisFields
 				bind:mode
 				bind:amount
@@ -197,7 +226,7 @@ an optional acquisition date for FX conversion, and an optional note.
 						type="button"
 						onclick={resetToAutomatic}
 						disabled={busy}
-						class="h-11 rounded-control px-2 text-small text-ink-secondary hover:text-loss disabled:opacity-60 sm:h-8"
+						class="h-11 rounded-control px-2 text-small text-ink-secondary hover:text-loss focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8"
 					>
 						{t(clearing ? 'holdings.costBasisResetting' : 'holdings.costBasisReset')}
 					</button>
@@ -209,14 +238,14 @@ an optional acquisition date for FX conversion, and an optional note.
 						type="button"
 						onclick={onclose}
 						disabled={busy}
-						class="h-11 rounded-control px-3 text-small text-ink-secondary hover:text-ink disabled:opacity-60 sm:h-8"
+						class="h-11 rounded-control px-3 text-small text-ink-secondary hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8"
 					>
 						{t('accounts.cancel')}
 					</button>
 					<button
 						type="submit"
 						disabled={busy || !amount.trim()}
-						class="h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:h-8"
+						class="h-11 rounded-control bg-brand px-3 text-small font-medium text-on-brand hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 sm:h-8"
 					>
 						{t(saving ? 'holdings.costBasisSaving' : 'holdings.costBasisSave')}
 					</button>

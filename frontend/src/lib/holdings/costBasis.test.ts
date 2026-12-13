@@ -5,15 +5,20 @@ import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { HeldInstrument, Position } from '#lib/types.js';
 import CostBasisDialog from './CostBasisDialog.svelte';
 import CostBasisFields from './CostBasisFields.svelte';
+import CostBasisScopePicker from './CostBasisScopePicker.svelte';
 import HoldingDetails from './HoldingDetails.svelte';
 import HoldingsList from './HoldingsList.svelte';
 import {
+	canUseOpeningScope,
 	canUsePerShare,
+	defaultCostScope,
 	defaultCostTarget,
 	impliedCostPreview,
+	initialCostAmount,
 	isShortPosition,
 	missingCostPositions,
 	parseCostInput,
+	scopeQuantity,
 	validateCostInput
 } from './costBasis.js';
 
@@ -143,6 +148,70 @@ describe('costBasis helpers', () => {
 		]);
 		expect(defaultCostTarget(hMixed).position).toBe(unknown);
 		expect(defaultCostTarget(hManual).position).toBe(manual);
+	});
+
+	it('resolves opening-scope eligibility, defaults, initial amounts, and per-share math against opening_quantity', () => {
+		const openingPos = {
+			quantity: '120',
+			opening_quantity: '100',
+			cost_source: 'manual' as const,
+			cost_scope: 'opening' as const,
+			cost_native: '13000.00',
+			manual_cost_native: '10000'
+		};
+		const typedPos = {
+			quantity: '10',
+			opening_quantity: null,
+			cost_source: 'manual' as const,
+			cost_scope: 'position' as const,
+			cost_native: '500.00',
+			manual_cost_native: '500'
+		};
+
+		expect(canUseOpeningScope(openingPos)).toBe(true);
+		expect(canUseOpeningScope(typedPos)).toBe(false);
+		expect(canUseOpeningScope({ opening_quantity: '0' })).toBe(false);
+
+		expect(defaultCostScope({ cost_scope: null, opening_quantity: '100' })).toBe('opening');
+		expect(defaultCostScope({ cost_scope: 'position', opening_quantity: '100' })).toBe('position');
+		expect(defaultCostScope({ cost_scope: 'opening', opening_quantity: '100' })).toBe('opening');
+		expect(defaultCostScope({ cost_scope: 'opening', opening_quantity: null })).toBe('position');
+
+		// Pre-fills stored opening cost (10000), not accumulated FIFO total (13000.00)
+		expect(initialCostAmount(openingPos)).toBe('10000');
+		expect(initialCostAmount({ ...typedPos, manual_cost_native: null })).toBe('500.00');
+		expect(
+			initialCostAmount({
+				cost_source: 'unknown',
+				cost_scope: null,
+				cost_native: null,
+				manual_cost_native: null
+			})
+		).toBe('');
+
+		expect(scopeQuantity(openingPos, 'opening')).toBe('100');
+		expect(scopeQuantity(openingPos, 'position')).toBe('120');
+
+		// Per-share preview uses opening_quantity (100) in 'opening' scope vs total (120) in 'position'
+		const stock = { type: 'stock' };
+		expect(impliedCostPreview('100', 'per_share', stock, openingPos, 'opening')).toEqual({
+			kind: 'total',
+			amount: '10’000.00'
+		});
+		expect(impliedCostPreview('100', 'per_share', stock, openingPos, 'position')).toEqual({
+			kind: 'total',
+			amount: '12’000.00'
+		});
+		expect(impliedCostPreview('10000', 'total', stock, openingPos, 'opening')).toEqual({
+			kind: 'per_share',
+			amount: '100.00'
+		});
+
+		// Short option with negative opening_quantity allows negative total credit in opening scope
+		const shortOpt = { quantity: '-1', opening_quantity: '-2' };
+		expect(isShortPosition(shortOpt, 'opening')).toBe(true);
+		expect(canUsePerShare({ type: 'option' }, shortOpt, 'opening')).toBe(false);
+		expect(validateCostInput('-1800', 'total', { type: 'option' }, shortOpt, 'opening')).toBeNull();
 	});
 });
 
@@ -466,5 +535,114 @@ describe('HoldingsList and HoldingDetails cost basis UI', () => {
 		expect(compactShort).not.toContain('Avg cost per share');
 		expect(compactShort).toContain('sm:grid-cols-2');
 		expect(compactShort).toContain('short position');
+	});
+
+	it('renders Opening cost badges in HoldingsList/HoldingDetails and scope RadioGroup in CostBasisDialog (EN & IT)', () => {
+		const openingHolding = makeHolding('ACME', {
+			name: 'Acme Corp',
+			asset: 'Stocks',
+			type: 'stock',
+			cost_source: 'manual',
+			cost_scope: 'opening',
+			cost: '13000.00',
+			gain: '6200.00',
+			return_percent: '47.69',
+			positions: [
+				makePosition({
+					quantity: '120',
+					value_native: '19200.00',
+					cost_native: '13000.00',
+					gain_native: '6200.00',
+					gain_percent: '47.69',
+					cost_source: 'manual',
+					cost_scope: 'opening',
+					opening_quantity: '100',
+					manual_cost_native: '10000',
+					has_trades: true,
+					cost_date: '2025-01-10',
+					cost_note: 'prior grants'
+				})
+			]
+		});
+
+		setLanguage('en');
+		const listEn = render(HoldingsList, {
+			props: {
+				holdings: [openingHolding],
+				logos: {},
+				currency: 'USD',
+				onchoose: () => {},
+				oneditcost: () => {}
+			}
+		}).body;
+		expect(listEn).toContain('Opening cost');
+		expect(listEn).not.toContain('Manual cost');
+		expect(listEn).not.toMatch(/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s);
+
+		const detailsEn = render(HoldingDetails, {
+			props: {
+				holding: openingHolding,
+				hasLogo: false,
+				currency: 'USD',
+				lastDay: '2026-09-30',
+				people: false,
+				token: 'tok',
+				oneditcost: () => {}
+			}
+		}).body;
+		expect(detailsEn).toContain('Opening cost');
+		expect(detailsEn).toContain('13’000.00');
+		expect(detailsEn).toContain('>prior grants<');
+
+		const pickerEn = render(CostBasisScopePicker, {
+			props: {
+				scope: 'opening',
+				openingQuantity: '100',
+				onchange: () => {}
+			}
+		}).body;
+		expect(pickerEn).toContain('role="radiogroup"');
+		expect(pickerEn).toContain('Opening shares');
+		expect(pickerEn).toContain('100 prior');
+		expect(pickerEn).toContain('Entire position');
+		expect(pickerEn).toContain('Auto-updates with future buys, vests, and sales.');
+		expect(pickerEn).toContain('aria-checked="true"');
+		expect(pickerEn).toContain('min-h-11');
+
+		// Verify Italian localization
+		setLanguage('it');
+		const listIt = render(HoldingsList, {
+			props: {
+				holdings: [openingHolding],
+				logos: {},
+				currency: 'USD',
+				onchoose: () => {},
+				oneditcost: () => {}
+			}
+		}).body;
+		expect(listIt).toContain('Costo iniziale');
+
+		const pickerIt = render(CostBasisScopePicker, {
+			props: {
+				scope: 'opening',
+				openingQuantity: '100',
+				onchange: () => {}
+			}
+		}).body;
+		expect(pickerIt).toContain('Quote iniziali');
+		expect(pickerIt).toContain('100 iniziali');
+		expect(pickerIt).toContain('Intera posizione');
+
+		// Verify CostBasisDialog guards CostBasisScopePicker by allowOpening and sends scope in payload
+		const dialogSource = readFileSync(new URL('./CostBasisDialog.svelte', import.meta.url), 'utf8');
+		expect(dialogSource).toContain('CostBasisScopePicker');
+		expect(dialogSource).toContain('allowOpening');
+		expect(dialogSource).toContain('scope: effectiveScope');
+		const pickerSource = readFileSync(
+			new URL('./CostBasisScopePicker.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(pickerSource).toContain('RadioGroup.Root');
+		expect(pickerSource).toContain('RadioGroup.Item');
 	});
 });

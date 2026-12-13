@@ -158,8 +158,12 @@ export function toCostBasisTarget(entry: ManualCostEntry): CostBasisTarget {
 			value_native: null,
 			cost_native: entry.cost,
 			cost_source: 'manual',
+			cost_scope: entry.scope ?? 'position',
 			cost_date: entry.date,
-			cost_note: entry.note
+			cost_note: entry.note,
+			opening_quantity: entry.opening_quantity ?? null,
+			manual_cost_native: entry.cost,
+			has_trades: entry.has_trades ?? false
 		}
 	};
 }

@@ -207,8 +207,16 @@ year. Choosing a row opens its details in the side panel.
 										t('holdings.missingCostTitle'),
 										'bg-caution-soft text-caution'
 									)}{:else if holding.cost_source === 'manual' || holding.cost_source === 'mixed'}{@render badgeHint(
-										t('holdings.manualCostBadge'),
-										t('holdings.manualCostTitle'),
+										t(
+											holding.cost_scope === 'opening'
+												? 'holdings.openingCostBadge'
+												: 'holdings.manualCostBadge'
+										),
+										t(
+											holding.cost_scope === 'opening'
+												? 'holdings.openingCostTitle'
+												: 'holdings.manualCostTitle'
+										),
 										'bg-sunken text-ink-secondary hover:text-ink'
 									)}{/if}
 							</span>
