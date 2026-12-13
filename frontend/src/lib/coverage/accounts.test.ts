@@ -120,6 +120,30 @@ describe('account identity and query params', () => {
 		expect(findParentKey(list, accountKey(lukasRev))).toBeNull();
 		expect(findParentKey(list, accountKey(lukasMigros))).toBeNull();
 	});
+
+	it('keeps a closed sub-account independently selectable when split out of its active parent', () => {
+		const ibkrChf = makeAccount('Lukas', 'IBKR CHF', 'ibkr');
+		const ibkrUsd = makeAccount('Lukas', 'IBKR USD', 'ibkr');
+		const openIbkr: StatementsAccount = {
+			...makeAccount('Lukas', 'IBKR', 'ibkr'),
+			parts: ['IBKR CHF', 'IBKR USD'],
+			sub_accounts: [ibkrChf, ibkrUsd]
+		};
+		const closedJpy: StatementsAccount = {
+			...makeAccount('Lukas', 'IBKR JPY', 'ibkr'),
+			closed: '2026-09-30',
+			balance: '0.00',
+			parts: ['IBKR JPY'],
+			sub_accounts: []
+		};
+		const list = [openIbkr, closedJpy];
+
+		expect(accountParam(closedJpy, list)).toBe('IBKR JPY');
+		expect(findAccount(list, 'IBKR JPY')).toBe(closedJpy);
+		expect(findAccount(list, 'IBKR')).toBe(openIbkr);
+		expect(findParentKey(list, accountKey(closedJpy))).toBeNull();
+		expect(findParentKey(list, accountKey(ibkrUsd))).toBe(accountKey(openIbkr));
+	});
 });
 
 describe('timelineTicks', () => {

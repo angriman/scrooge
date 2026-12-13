@@ -182,6 +182,7 @@ class _AccountRow:
     kind: str
     currency: str | None
     source: str | None
+    closed: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,11 +416,20 @@ def from_valued(
 
 def _load_accounts(conn: sqlite3.Connection) -> dict[int, _AccountRow]:
     rows = conn.execute(
-        "SELECT a.id, o.name, a.name, a.kind, a.currency, a.source "
+        "SELECT a.id, o.name, a.name, a.kind, a.currency, a.source, a.closed_on "
         "FROM accounts a JOIN owners o ON o.id = a.owner_id ORDER BY a.id"
     )
     return {
-        int(r[0]): _AccountRow(int(r[0]), str(r[1]), str(r[2]), str(r[3]), r[4], r[5]) for r in rows
+        int(r[0]): _AccountRow(
+            int(r[0]),
+            str(r[1]),
+            str(r[2]),
+            str(r[3]),
+            r[4],
+            r[5],
+            None if r[6] is None else date.fromisoformat(str(r[6])),
+        )
+        for r in rows
     }
 
 
@@ -528,6 +538,34 @@ def _account_kind(
     return BANK
 
 
+def _holds_zero(series_list: Sequence[Series]) -> bool:
+    """Whether an account currently holds neither cash nor securities on the last valued day."""
+    return all(
+        each.values[-1].quantize(_CENT) == 0 if each.instrument_id is None else each.values[-1] == 0
+        for each in series_list
+    )
+
+
+def _visible_sub_accounts(
+    ordered: Sequence[int],
+    accounts: Mapping[int, _AccountRow],
+    by_account: Mapping[int, Sequence[Series]],
+    active_set: Collection[int],
+) -> list[int]:
+    """Sub-accounts shown in the picker under a parent: hides closed zero-balance sub-accounts
+    under an open parent unless explicitly requested in a partial filter."""
+    if not any(accounts[m].closed is None for m in ordered):
+        return list(ordered)
+    partial = len(active_set) < len(ordered)
+    return [
+        m
+        for m in ordered
+        if accounts[m].closed is None
+        or not _holds_zero(by_account.get(m, ()))
+        or (partial and m in active_set)
+    ]
+
+
 def _resolve_choices(
     grouped: Mapping[tuple[str, str], list[int]],
     accounts: Mapping[int, _AccountRow],
@@ -549,6 +587,7 @@ def _resolve_choices(
         else:
             active_members = [m for m in ordered if m in matched]
         active_set = set(active_members)
+        visible = _visible_sub_accounts(ordered, accounts, by_account, active_set)
         sub_accounts = (
             tuple(
                 SubAccountChoice(
@@ -557,9 +596,9 @@ def _resolve_choices(
                     currency=accounts[m].currency,
                     included=m in active_set,
                 )
-                for m in ordered
+                for m in visible
             )
-            if len(ordered) > 1
+            if len(visible) > 1
             else ()
         )
         choice = AccountChoice(

@@ -223,6 +223,67 @@ describe('portfolioPerformance helpers', () => {
 		);
 	});
 
+	it('handles omitted closed zero-balance sub-accounts cleanly for both multi-sub and single-remaining parents', () => {
+		// IBKR has 3 booked accounts (CHF, JPY closed at 0, USD), so sub_accounts omits IBKR JPY.
+		// Wise has 2 booked accounts (EUR, JPY closed at 0), so only 1 remains and sub_accounts is [].
+		const choices: PortfolioAccountChoice[] = [
+			{
+				key: 'Lukas:IBKR',
+				owner: 'Lukas',
+				name: 'IBKR',
+				accounts: ['IBKR CHF', 'IBKR JPY', 'IBKR USD'],
+				kind: 'investment',
+				default_included: true,
+				included: true,
+				sub_accounts: [
+					{ key: 'Lukas:IBKR CHF', name: 'IBKR CHF', currency: 'CHF', included: true },
+					{ key: 'Lukas:IBKR USD', name: 'IBKR USD', currency: 'USD', included: true }
+				]
+			},
+			{
+				key: 'Lukas:Wise',
+				owner: 'Lukas',
+				name: 'Wise',
+				accounts: ['Wise EUR', 'Wise JPY'],
+				kind: 'bank',
+				default_included: false,
+				included: false,
+				sub_accounts: []
+			}
+		];
+
+		expect(choiceState(choices[0])).toBe('checked');
+		expect(choiceState(choices[1])).toBe('unchecked');
+		expect(isDefaultSelection(choices)).toBe(true);
+		expect(isAllSelection(choices)).toBe(false);
+		expect([...selectedLeafKeys(choices)]).toEqual(['Lukas:IBKR CHF', 'Lukas:IBKR USD']);
+
+		// Re-selecting all visible sub-accounts emits the parent key (default -> null, all -> *).
+		expect(accountsParamFor(choices, new Set(['Lukas:IBKR CHF', 'Lukas:IBKR USD']))).toBeNull();
+		expect(
+			accountsParamFor(choices, new Set(['Lukas:IBKR CHF', 'Lukas:IBKR USD', 'Lukas:Wise']))
+		).toBe('*');
+		// Selecting Wise alone (single remaining open sub-account, sub_accounts: []) emits parent key.
+		expect(accountsParamFor(choices, new Set(['Lukas:Wise']))).toBe('Lukas:Wise');
+		// Unchecking one visible sub-account emits only the remaining visible sub-account.
+		expect(accountsParamFor(choices, new Set(['Lukas:IBKR CHF']))).toBe('Lukas:IBKR CHF');
+
+		// Partial selection against the visible sub-accounts formats button label cleanly.
+		const partial: PortfolioAccountChoice[] = [
+			{
+				...choices[0],
+				sub_accounts: [
+					{ key: 'Lukas:IBKR CHF', name: 'IBKR CHF', currency: 'CHF', included: true },
+					{ key: 'Lukas:IBKR USD', name: 'IBKR USD', currency: 'USD', included: false }
+				]
+			},
+			choices[1]
+		];
+		expect(choiceState(partial[0])).toBe('mixed');
+		expect(isDefaultSelection(partial)).toBe(false);
+		expect(accountsButtonLabel(partial, false)).toBe('IBKR CHF');
+	});
+
 	it('aggregates slices beyond top-X into Others with exact cent sums', () => {
 		const items = [
 			makeSlice({

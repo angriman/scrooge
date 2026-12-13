@@ -196,3 +196,64 @@ def test_a_month_ends_on_its_last_day_or_the_last_day_there_is() -> None:
     days = [date(2026, 8, 30), date(2026, 8, 31), date(2026, 9, 1), date(2026, 9, 2)]
     assert holds.ends(days) == [1, 3]
     assert holds.ends([]) == []
+
+
+def test_zero_cash_lines_are_omitted_when_other_holdings_exist_and_kept_when_empty(
+    conn: sqlite3.Connection,
+) -> None:
+    owner = store.ensure_owner(conn, OWNER)
+    multi = store.ensure_account(
+        conn, owner, name="ACME", kind="broker_cash", currency="CHF", source="ibkr"
+    )
+    sec_only = store.ensure_account(
+        conn, owner, name="Stocks Only", kind="broker_cash", currency="USD", source="ibkr"
+    )
+    empty = store.ensure_account(
+        conn, owner, name="Empty Bank", kind="bank", currency="CHF", source="migros"
+    )
+    tiny_native = store.ensure_account(
+        conn, owner, name="Tiny JPY", kind="broker_cash", currency="JPY", source="ibkr"
+    )
+    rate(conn, "USD", date(2026, 8, 1), "0.8")
+    rate(conn, "JPY", date(2026, 8, 1), "0.005")
+    days = (date(2026, 8, 31), date(2026, 9, 30))
+    series = (
+        # Multi-currency account: CHF 100, JPY 0 (after holding 10000 in Aug), USD sub-cent dust.
+        networth.Series(OWNER, multi, CASH, "CHF", [D("100"), D("100")]),
+        networth.Series(OWNER, multi, CASH, "JPY", [D("10000"), D("0")]),
+        networth.Series(OWNER, multi, CASH, "USD", [D("0.001"), D("0.001")]),
+        # Account with 0 USD cash and active securities: omit zero cash line.
+        networth.Series(OWNER, sec_only, CASH, "USD", [D("500"), D("0")]),
+        networth.Series(OWNER, sec_only, ETFS, "USD", [D("500"), D("600")], instrument_id=1),
+        # Empty standalone bank account (no securities, zero cash): keep its native CHF cash line.
+        networth.Series(OWNER, empty, CASH, "CHF", [D("50"), D("0")]),
+        # Tiny non-zero native cash (0.50 JPY -> 0.0025 CHF rounds to 0.00 CHF) alongside CHF 10:
+        # native balance is non-zero to the cent, so keep it.
+        networth.Series(OWNER, tiny_native, CASH, "CHF", [D("10"), D("10")]),
+        networth.Series(OWNER, tiny_native, CASH, "JPY", [D("0.50"), D("0.50")]),
+    )
+    found = holds.of(conn, networth.Valued(days, series, (), (), {}), "CHF")
+
+    acme = found[OWNER, "ACME"]
+    assert acme.cash == (Cash(CASH, "CHF", D("100.00"), D("100.00")),)
+    assert acme.balance == D("100.00")
+    assert acme.months == (
+        MonthEnd(date(2026, 8, 31), D("150.00")),
+        MonthEnd(date(2026, 9, 30), D("100.00")),
+    )
+
+    stocks = found[OWNER, "Stocks Only"]
+    assert stocks.cash == ()
+    assert stocks.securities == D("480.00")
+    assert stocks.balance == D("480.00")
+
+    bank = found[OWNER, "Empty Bank"]
+    assert bank.cash == (Cash(CASH, "CHF", D("0.00"), D("0.00")),)
+    assert bank.securities is None
+    assert bank.balance == D("0.00")
+
+    tiny = found[OWNER, "Tiny JPY"]
+    assert tiny.cash == (
+        Cash(CASH, "CHF", D("10.00"), D("10.00")),
+        Cash(CASH, "JPY", D("0.50"), D("0.00")),
+    )

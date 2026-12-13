@@ -24,7 +24,7 @@ import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -161,7 +161,9 @@ def combined(found: Sequence[holds.Holds | None]) -> holds.Holds | None:
     if not parts or len(parts) < len(found):
         return None
     if len(parts) == 1:
-        return parts[0]
+        one = parts[0]
+        kept = holds.visible_cash(one.cash, has_securities=one.securities is not None)
+        return one if kept == one.cash else replace(one, cash=kept)
     cash: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
     for each in (c for part in parts for c in part.cash):
         amount, converted = cash.get((each.asset, each.currency), (Decimal(0), Decimal(0)))
@@ -171,15 +173,15 @@ def combined(found: Sequence[holds.Holds | None]) -> holds.Holds | None:
     for end in (m for part in parts for m in part.months):
         ends[end.day] = ends.get(end.day, Decimal(0)) + end.balance
     exact = sum((part.balance if part.exact is None else part.exact for part in parts), Decimal(0))
+    sec = sum(securities, Decimal(0)) if securities else None
+    raw_cash = sorted(
+        (holds.Cash(asset, code, *cash[asset, code]) for asset, code in cash),
+        key=lambda each: (-each.converted, each.currency, each.asset),
+    )
     return holds.Holds(
         exact.quantize(_CENT),
-        tuple(
-            sorted(
-                (holds.Cash(asset, code, *cash[asset, code]) for asset, code in cash),
-                key=lambda each: (-each.converted, each.currency, each.asset),
-            )
-        ),
-        sum(securities, Decimal(0)) if securities else None,
+        holds.visible_cash(raw_cash, has_securities=sec is not None),
+        sec,
         tuple(holds.MonthEnd(day, ends[day]) for day in sorted(ends)),
         exact=exact,
     )
@@ -238,7 +240,15 @@ def service_arranged(
         else:
             result.append(each)
     for (acct_owner, stem), bucket in buckets.items():
-        if len(bucket) > 1:
+        open_members = [r for r in bucket if r.line.closed is None]
+        closed_members = [r for r in bucket if r.line.closed is not None]
+        if open_members and closed_members:
+            if len(open_members) > 1:
+                result.append(_parent_row(acct_owner, stem, open_members))
+            else:
+                result.extend(open_members)
+            result.extend(closed_members)
+        elif len(bucket) > 1:
             result.append(_parent_row(acct_owner, stem, bucket))
         else:
             result.extend(bucket)
@@ -335,7 +345,7 @@ def _parent_row(acct_owner: str, stem: str, members: Sequence[Row]) -> Row:
     canon = query.canonical_source(ordered[0].line.source) or ordered[0].line.source
     days = [r.line.closed for r in ordered if r.line.closed is not None]
     closed = max(days) if len(days) == len(ordered) else None
-    open_behind = [r for r in ordered if r.behind and r.line.closed is None]
+    open_behind = [r for r in ordered if r.behind]
     is_behind = bool(open_behind)
     if is_behind:
         committed = min((r.line.committed for r in open_behind if r.line.committed), default=None)

@@ -58,6 +58,17 @@ class Holds:
     exact: Decimal | None = field(default=None, repr=False, compare=False)
 
 
+def visible_cash(items: Sequence[Cash], *, has_securities: bool = False) -> tuple[Cash, ...]:
+    """Omit cash lines that round to zero whenever other holdings exist; keep them when an
+    account holds no securities and all cash balances are zero so its currency stays visible."""
+    nonzero = tuple(
+        each for each in items if each.amount.quantize(_CENT) or each.converted.quantize(_CENT)
+    )
+    if nonzero:
+        return nonzero
+    return () if has_securities else tuple(items)
+
+
 def ends(days: Sequence[date]) -> list[int]:
     """Where in `days` each month ends: on its last day, or the last day there is."""
     return [
@@ -102,18 +113,18 @@ def of(
     found: dict[tuple[str, str], Holds] = {}
     for key, balances in history.items():
         start = next((at for at, value in enumerate(balances) if value), len(balances))
+        sec = None if key not in securities else securities[key].quantize(_CENT)
+        raw_cash = sorted(
+            (
+                Cash(asset, name, native.quantize(_CENT), into.quantize(_CENT))
+                for (asset, name), (native, into) in cash[key].items()
+            ),
+            key=lambda each: (-each.converted, each.currency, each.asset),
+        )
         found[key] = Holds(
             balances[-1].quantize(_CENT),
-            tuple(
-                sorted(
-                    (
-                        Cash(asset, name, native.quantize(_CENT), into.quantize(_CENT))
-                        for (asset, name), (native, into) in cash[key].items()
-                    ),
-                    key=lambda each: (-each.converted, each.currency, each.asset),
-                )
-            ),
-            None if key not in securities else securities[key].quantize(_CENT),
+            visible_cash(raw_cash, has_securities=sec is not None),
+            sec,
             tuple(
                 MonthEnd(day, value.quantize(_CENT))
                 for day, value in zip(days[start:], balances[start:], strict=True)

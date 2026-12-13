@@ -1,17 +1,18 @@
 """`/api/performance`: what the investments returned over a range, and the money put in."""
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
-from scrooge import categories, importing
-from scrooge.models import Kind
+from scrooge import categories, closing, importing
+from scrooge.models import CashBalance, Kind
 from scrooge.storage import db
 from scrooge.web import app as webapp
 from tests.fakes import FakeSource
-from tests.storage.helpers import OWNER, PARTNER
+from tests.storage.helpers import OWNER, PARTNER, SEPTEMBER, statement
 from tests.test_networth import NOW, account, bought, close, day, ibkr, price, rate, spent
 from tests.web.test_login import STORED
 
@@ -446,3 +447,70 @@ def test_posting_prices_skips_unpriced_instruments_from_instruments_yaml(tmp_pat
         webapp.create_app(path, password=STORED, price_source=FakeSource()), base_url=SITE
     )
     assert locked.post("/api/prices").status_code == 401
+
+
+def test_portfolio_performance_api_hides_closed_zero_sub_account_and_keeps_returns_exact(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    ibkr_file = "IBKR 2026-09.csv"
+    rows = (
+        spent(
+            "-1000", day(5), account="IBKR USD", currency="USD", kind=Kind.FX, source_file=ibkr_file
+        ),
+        spent(
+            "100000",
+            day(5),
+            account="IBKR JPY",
+            currency="JPY",
+            kind=Kind.FX,
+            source_file=ibkr_file,
+        ),
+        spent(
+            "-100000",
+            day(20),
+            account="IBKR JPY",
+            currency="JPY",
+            kind=Kind.FX,
+            source_file=ibkr_file,
+        ),
+        spent(
+            "1040", day(20), account="IBKR USD", currency="USD", kind=Kind.FX, source_file=ibkr_file
+        ),
+    )
+    balances = [
+        CashBalance("IBKR CHF", "CHF", Decimal(500), Decimal(500)),
+        CashBalance("IBKR USD", "USD", Decimal(5000), Decimal(5040)),
+        CashBalance("IBKR JPY", "JPY", Decimal(0), Decimal(0)),
+    ]
+    close(conn, statement("ibkr", rows, balances, filename=ibkr_file, month=SEPTEMBER))
+    rate(conn, "USD", day(1, 8), "0.90")
+    rate(conn, "JPY", day(1, 8), "0.009")
+    conn.close()
+
+    web = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    before = web.get("/api/portfolio-performance", params={"range": "all"}).json()["performance"]
+    assert [s["name"] for s in before["accounts"][0]["sub_accounts"]] == [
+        "IBKR CHF",
+        "IBKR JPY",
+        "IBKR USD",
+    ]
+
+    conn = db.connect(path)
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=day(30))
+    conn.close()
+
+    after = web.get("/api/portfolio-performance", params={"range": "all"}).json()["performance"]
+    parent_only = web.get(
+        "/api/portfolio-performance", params={"range": "all", "accounts": f"{OWNER}:IBKR"}
+    ).json()["performance"]
+    assert [s["name"] for s in after["accounts"][0]["sub_accounts"]] == ["IBKR CHF", "IBKR USD"]
+    assert [s["name"] for s in parent_only["accounts"][0]["sub_accounts"]] == [
+        "IBKR CHF",
+        "IBKR USD",
+    ]
+    assert after["totals"] == before["totals"]
+    assert after["values"] == before["values"]
+    assert parent_only["totals"] == before["totals"]

@@ -108,14 +108,14 @@ def test_a_brokers_currencies_are_one_account_and_other_accounts_stay_apart() ->
     )
     # Each statement once, newest first, though it covers every currency.
     assert [s.id for s in broker.statements] == [4, 3, 2, 1]
-    # What it holds is what its currencies hold together.
+    # What it holds is what its currencies hold together; zero GBP cash is omitted beside
+    # non-zero cash and securities.
     assert broker.held == Holds(
         D("2300.00"),
         (
             Cash(CASH, "EUR", D("1000"), D("900")),
             Cash(CASH, "USD", D("1000"), D("800")),
             Cash(CASH, "CHF", D("100"), D("100")),
-            Cash(CASH, "GBP", D("0"), D("0")),
         ),
         D("500.00"),
         (MonthEnd(SEP, D("1250")), MonthEnd(OCT, D("2300"))),
@@ -344,18 +344,136 @@ def test_service_rows_propagates_unshared_behind_and_partial_closing() -> None:
     store.set_quiet(conn, chf_acct.id, False)
     store.set_quiet(conn, eur_acct.id, False)
 
-    # Closing only Revolut EUR leaves parent open and no longer behind.
+    # Closing only Revolut EUR moves it out of the active group into a standalone closed row,
+    # leaving Revolut CHF as a standalone open row that is no longer behind.
     store.set_closed(conn, eur_acct.id, date(2026, 8, 31))
-    [rev_open] = together.service_rows(conn, OWNER)
-    assert (rev_open.line.closed, rev_open.behind, rev_open.line.committed) == (
+    chf_open, eur_closed = together.service_rows(conn, OWNER)
+    assert (chf_open.line.account, chf_open.line.closed, chf_open.behind, chf_open.sub_rows) == (
+        "Revolut CHF",
         None,
         False,
-        date(2026, 10, 31),
+        (),
     )
-    assert rev_open.sub_rows[1].line.closed == date(2026, 8, 31)
+    assert (
+        eur_closed.line.account,
+        eur_closed.line.closed,
+        eur_closed.behind,
+        eur_closed.sub_rows,
+    ) == ("Revolut EUR", date(2026, 8, 31), False, ())
 
-    # Closing both closes the parent on the later closing date.
+    # Closing both reunites them under one closed parent row on the later closing date.
     store.set_closed(conn, chf_acct.id, date(2026, 10, 31))
     [rev_closed] = together.service_rows(conn, OWNER)
+    assert rev_closed.line.account == "Revolut"
     assert rev_closed.line.closed == date(2026, 10, 31)
+    assert rev_closed.parts == ("Revolut CHF", "Revolut EUR")
     conn.close()
+
+
+def test_combined_filters_zero_cash_lines_while_preserving_empty_single_accounts() -> None:
+    zero_jpy = held("JPY", "0.00", "0.00")
+    # Single empty account preserves its zero cash line and identity.
+    assert together.combined([zero_jpy]) is zero_jpy
+    # Single part with a redundant zero cash line beside non-zero cash is cleaned.
+    dirty = Holds(
+        D("100.00"),
+        (Cash(CASH, "CHF", D("100.00"), D("100.00")), Cash(CASH, "JPY", D("0.00"), D("0.00"))),
+        None,
+        (),
+    )
+    cleaned = together.combined([dirty])
+    assert cleaned is not None
+    assert cleaned.cash == (Cash(CASH, "CHF", D("100.00"), D("100.00")),)
+    # Cancelling positive/negative cash in one currency drops the resulting zero cash line when
+    # securities exist.
+    part_a = Holds(D("50.00"), (Cash(CASH, "USD", D("50.00"), D("50.00")),), None, ())
+    part_b = Holds(D("450.00"), (Cash(CASH, "USD", D("-50.00"), D("-50.00")),), D("500.00"), ())
+    merged = together.combined([part_a, part_b])
+    assert merged is not None
+    assert merged.cash == ()
+    assert merged.securities == D("500.00")
+    assert merged.balance == D("500.00")
+
+
+def test_service_arranged_splits_mixed_open_and_closed_sub_accounts() -> None:
+    lines = (
+        Coverage(OWNER, "IBKR CHF", "ibkr", OCT, None, None),
+        Coverage(OWNER, "IBKR EUR", "ibkr", OCT, None, None),
+        Coverage(OWNER, "IBKR GBP", "ibkr", AUG, None, None),
+        Coverage(OWNER, "IBKR JPY", "ibkr", AUG, None, AUG),
+    )
+    files = {
+        (OWNER, "IBKR CHF"): MONTHLY,
+        (OWNER, "IBKR EUR"): MONTHLY,
+        (OWNER, "IBKR GBP"): MONTHLY[:1],
+        (OWNER, "IBKR JPY"): MONTHLY[:1],
+    }
+    tracks = {
+        (OWNER, "IBKR CHF", "ibkr"): (Span(date(2026, 8, 1), OCT, True),),
+        (OWNER, "IBKR EUR", "ibkr"): (Span(date(2026, 8, 1), OCT, True),),
+        (OWNER, "IBKR GBP", "ibkr"): (Span(date(2026, 8, 1), AUG, True),),
+        (OWNER, "IBKR JPY", "ibkr"): (Span(date(2026, 8, 1), AUG, True),),
+    }
+    held_map = {
+        (OWNER, "IBKR CHF"): held("CHF", "100.00", "100.00", (OCT, "100.00")),
+        (OWNER, "IBKR EUR"): held("EUR", "200.00", "180.00", (OCT, "180.00")),
+        (OWNER, "IBKR GBP"): held("GBP", "50.00", "55.00", (OCT, "55.00")),
+        (OWNER, "IBKR JPY"): held("JPY", "0.00", "0.00", (AUG, "0.00")),
+    }
+    groups = {(OWNER, "IBKR"): ("IBKR CHF", "IBKR EUR", "IBKR GBP", "IBKR JPY")}
+
+    # 1 closed of 4 -> 3-sub open parent + 1 standalone closed row; no double counting.
+    rows = together.service_arranged(lines, tracks, files, held_map, groups)
+    assert [(r.line.account, r.line.closed, r.parts, r.behind) for r in rows] == [
+        ("IBKR", None, ("IBKR CHF", "IBKR EUR", "IBKR GBP"), False),
+        ("IBKR JPY", AUG, ("IBKR JPY",), False),
+    ]
+    assert [s.line.account for s in rows[0].sub_rows] == ["IBKR CHF", "IBKR EUR", "IBKR GBP"]
+    assert rows[1].sub_rows == ()
+    assert rows[0].held is not None
+    assert rows[0].held.balance == D("335.00")
+    assert together.total(rows) == D("335.00")
+
+    # 2 closed of 4 -> 2-sub open parent + 2 individual closed rows (no colliding closed parent).
+    two_closed = (
+        lines[0],
+        lines[1],
+        Coverage(OWNER, "IBKR GBP", "ibkr", AUG, None, AUG),
+        lines[3],
+    )
+    rows2 = together.service_arranged(two_closed, tracks, files, held_map, groups)
+    assert [(r.line.account, r.line.closed, r.parts) for r in rows2] == [
+        ("IBKR", None, ("IBKR CHF", "IBKR EUR")),
+        ("IBKR GBP", AUG, ("IBKR GBP",)),
+        ("IBKR JPY", AUG, ("IBKR JPY",)),
+    ]
+    assert together.total(rows2) == D("335.00")
+
+    # 3 closed of 4 -> 1 standalone open row + 3 individual closed rows.
+    three_closed = (
+        lines[0],
+        Coverage(OWNER, "IBKR EUR", "ibkr", OCT, None, OCT),
+        Coverage(OWNER, "IBKR GBP", "ibkr", AUG, None, AUG),
+        lines[3],
+    )
+    rows3 = together.service_arranged(three_closed, tracks, files, held_map, groups)
+    assert [(r.line.account, r.line.closed, r.sub_rows) for r in rows3] == [
+        ("IBKR CHF", None, ()),
+        ("IBKR EUR", OCT, ()),
+        ("IBKR GBP", AUG, ()),
+        ("IBKR JPY", AUG, ()),
+    ]
+    assert together.total(rows3) == D("335.00")
+
+    # All 4 closed -> grouped under one closed parent row on the latest closing date.
+    all_closed = (
+        Coverage(OWNER, "IBKR CHF", "ibkr", OCT, None, OCT),
+        Coverage(OWNER, "IBKR EUR", "ibkr", OCT, None, SEP),
+        Coverage(OWNER, "IBKR GBP", "ibkr", AUG, None, AUG),
+        lines[3],
+    )
+    [closed_parent] = together.service_arranged(all_closed, tracks, files, held_map, groups)
+    assert closed_parent.line.account == "IBKR"
+    assert closed_parent.line.closed == OCT
+    assert closed_parent.parts == ("IBKR CHF", "IBKR EUR", "IBKR GBP", "IBKR JPY")
+    assert len(closed_parent.sub_rows) == 4

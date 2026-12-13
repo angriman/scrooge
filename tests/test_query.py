@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from scrooge import categories, query, staging
+from scrooge import categories, closing, query, staging
 from scrooge.models import CashBalance, Kind, TypedHolding
 from scrooge.query import Filter
 from scrooge.storage import db, store
@@ -896,3 +896,51 @@ def test_query_stays_strict_without_known_owners_and_validates_non_owner_filters
 
     with pytest.raises(query.QueryError, match="no category named 'NoSuch'"):
         query.run(conn, Filter(owner="Elena", category="NoSuch"), known_owners=("Elena",))
+
+
+def test_closed_sub_account_remains_filterable_in_transactions_choices_and_queries() -> None:
+    conn = db.connect(":memory:")
+    db.migrate(conn, NOW)
+    span = (date(2026, 8, 1), date(2026, 8, 31))
+    rows = [
+        txn(
+            "1000",
+            date=date(2026, 8, 5),
+            account="IBKR USD",
+            currency="USD",
+            source_ref="usd1",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        txn(
+            "50000",
+            date=date(2026, 8, 6),
+            account="IBKR JPY",
+            currency="JPY",
+            source_ref="jpy1",
+            kind=Kind.FX,
+            description="FX into JPY",
+        ),
+        txn(
+            "-50000",
+            date=date(2026, 8, 20),
+            account="IBKR JPY",
+            currency="JPY",
+            source_ref="jpy2",
+            kind=Kind.FX,
+            description="FX out of JPY",
+        ),
+    ]
+    close(conn, OWNER, span, span[1], ("ibkr", rows))
+    closing.close(conn, owner=OWNER, account="IBKR JPY", day=date(2026, 8, 31))
+
+    found = query.choices(conn, OWNER)
+    assert "IBKR JPY" in found.accounts
+    ibkr_group = next(g for g in found.account_groups if g.name == "IBKR")
+    assert "IBKR JPY" in ibkr_group.parts
+
+    jpy_rows = query.run(conn, Filter(owner=OWNER, account="IBKR JPY")).rows
+    assert [r.description for r in jpy_rows] == ["FX into JPY", "FX out of JPY"]
+    parent_rows = query.run(conn, Filter(owner=OWNER, account="IBKR")).rows
+    assert len(parent_rows) == 3
+    conn.close()
