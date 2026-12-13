@@ -12,9 +12,9 @@ import {
 	findActiveCategoryValue,
 	firstCategoryValue,
 	isActiveCategory,
-	searchCategoryFilter,
-	tokenizeCategoryText
+	searchCategoryFilter
 } from './categoryFilter.js';
+import { tokenizeText } from './merchants.js';
 
 afterEach(() => {
 	setLanguage('en');
@@ -154,13 +154,13 @@ describe('categoryFilter taxonomy normalization and helpers', () => {
 	});
 
 	it('tokenizes text across spaces and /, &, - punctuation while folding diacritics', () => {
-		expect(tokenizeCategoryText('Doctor/Pharmacy')).toEqual(['doctor', 'pharmacy']);
-		expect(tokenizeCategoryText('Leisure & sport')).toEqual(['leisure', 'sport']);
-		expect(tokenizeCategoryText('Revolut top-up')).toEqual(['revolut', 'top', 'up']);
-		expect(tokenizeCategoryText('Attività/Svago')).toEqual(['attivita', 'svago']);
-		expect(tokenizeCategoryText('   ')).toEqual([]);
-		expect(tokenizeCategoryText('/')).toEqual([]);
-		expect(tokenizeCategoryText('& - /')).toEqual([]);
+		expect(tokenizeText('Doctor/Pharmacy')).toEqual(['doctor', 'pharmacy']);
+		expect(tokenizeText('Leisure & sport')).toEqual(['leisure', 'sport']);
+		expect(tokenizeText('Revolut top-up')).toEqual(['revolut', 'top', 'up']);
+		expect(tokenizeText('Attività/Svago')).toEqual(['attivita', 'svago']);
+		expect(tokenizeText('   ')).toEqual([]);
+		expect(tokenizeText('/')).toEqual([]);
+		expect(tokenizeText('& - /')).toEqual([]);
 	});
 });
 

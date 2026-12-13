@@ -16,11 +16,7 @@ export const en = {
 	'nav.signOut': 'Sign out',
 	'nav.importLabel': 'Import statements',
 	'nav.import': 'Import',
-	'nav.statementsUpTo': 'Statements up to {date}',
 	'nav.upTo': 'Up to {date}',
-	'nav.statementsCompleteLabel': 'Statements up to {date}',
-	'nav.statementsCompleteTitle':
-		'All monthly account statements are imported through this date; market valuations may reflect newer prices or FX rates.',
 	'footer.buildLabel': 'Application build',
 
 	'api.unreachable': 'The app could not be reached: check that it is running, and try again.',
@@ -235,9 +231,6 @@ export const en = {
 	'overview.allocationModeAsset': 'Asset type',
 	'overview.allocationModeLiquidity': 'Liquidity',
 	'overview.allocationModeCash': 'Cash',
-	'overview.allocationNote': 'Of net worth, by type',
-	'overview.allocationNoteLiquidity': 'Of net worth, by liquidity',
-	'overview.allocationNoteCash': 'Of cash, by currency',
 	'overview.allocationChartAria': 'Allocation of what is owned, by type',
 	'overview.allocationChartWithPartsAria': 'Allocation of what is owned, by type: {parts}',
 	'overview.allocationLiquidityChartAria': 'Allocation of what is owned, by liquidity',
@@ -265,9 +258,7 @@ export const en = {
 	'overview.allHoldingsLink': 'All holdings',
 	'overview.noHoldings': 'No securities held.',
 	'overview.twrSpan': 'Time-weighted return, {span}',
-	'overview.nothingInvested': 'Not known: nothing was invested.',
 	'overview.gain': 'Gain',
-	'overview.incomeLink': 'Payouts',
 
 	'monthSection.earlierMonth': 'Earlier month: {month}',
 	'monthSection.laterMonth': 'Later month: {month}',
@@ -489,7 +480,6 @@ export const en = {
 	'cashflow.overTimeViewTransactions': 'View transactions',
 	'cashflow.overTimeCategoryAria': '{category} in {period}: open details',
 	'cashflow.customRangeBack': 'Back to {range}',
-	'cashflow.customRangeAria': 'Focused period: {period}',
 	'cashflow.tableFocusPeriodAria': '{period}: focus on Cash flow',
 	'cashflow.tableViewTransactionsAria': 'View transactions for {period}',
 	'cashflow.inShort': 'In',
@@ -632,15 +622,11 @@ export const en = {
 		'Category rows show gross spending before reimbursements paid back ({details}).',
 
 	'investments.pageTitle': 'Investments · scrooge',
-	'investments.pageTitlePerformance': 'Performance · scrooge',
 	'investments.pageTitleHoldings': 'Holdings · scrooge',
 	'investments.pageTitlePayouts': 'Payouts · scrooge',
 	'investments.viewPerformance': 'Performance',
 	'investments.viewHoldings': 'Holdings',
 	'investments.viewIncome': 'Payouts',
-	'investments.noAccountsHeading': 'No investment accounts yet',
-	'investments.noAccountsBody':
-		'What your investments returned shows here once a statement of a broker or a stock plan is committed.',
 	'investments.noRangeDataHeading': 'Nothing to show for this period',
 	'investments.noRangeDataBody': 'Your investment history starts after this period.',
 	'investments.incomeEmptyBody':
@@ -657,7 +643,6 @@ export const en = {
 	'investments.householdPortfolioTitle': 'Household portfolio',
 	'investments.asOfDate': 'As of {date}',
 	'investments.netFlows': 'Net flows',
-	'investments.investedLabel': 'Invested',
 	'investments.returnLegend': 'Return (TWR)',
 	'investments.benchmarkOutperform': '{delta} ahead',
 	'investments.benchmarkUnderperform': '{delta} behind',
@@ -703,8 +688,6 @@ export const en = {
 	'investments.twrInfoAria': 'About time-weighted return and benchmarks',
 	'investments.portfolioValueLegend': 'Portfolio value',
 	'investments.netInvestedLegend': 'Net invested',
-	'investments.returnAxisLabel': 'Return (%)',
-	'investments.valueAxisLabel': 'Value ({currency})',
 	'investments.twrChartAria':
 		'Portfolio cumulative time-weighted return and selected benchmarks in percent. Use Left and Right arrow keys to inspect individual days.',
 	'investments.absoluteChartAria':
@@ -732,12 +715,6 @@ export const en = {
 	'investments.returnFrom': 'return from {date}',
 	'investments.mwrYear': 'a year',
 	'investments.mwrPeriod': 'over the period',
-	'investments.benchmarksCompared': '{list} over the same period',
-	'investments.inSymbolPhrase': 'in {symbol}',
-	'investments.benchmarkSingle':
-		' In {symbol} is what that money would be worth had it gone into {symbol} instead, on the same days.',
-	'investments.benchmarkMulti':
-		' In {first} and {last} are what that money would be worth had it gone into each instead, on the same days.',
 	'investments.notInvested': 'Not known: nothing was invested',
 	'investments.benchmarkPriceNote':
 		'What holding each returned over the days the return above counts, in {currency}, with dividends reinvested and model portfolios rebalanced yearly.',
@@ -745,26 +722,12 @@ export const en = {
 	'investments.benchmarksMissingMany': '{benchmarks} will show once their prices are fetched.',
 	'investments.fetchPricesNow': 'Fetch prices now',
 	'investments.fetchingPrices': 'Fetching prices…',
-	'investments.moneyWeighted': 'Money-weighted',
-	'investments.mwrFlowsNote': '{per}, on the money as it was put in.',
-	'investments.mwrNone': 'The money-weighted return has no rate to give over these days.',
 	'investments.twrSinceNote':
 		'The range starts on {start}; before {date}, next to nothing was invested.',
 	'investments.putIn': 'Put in',
 	'investments.atTheStart': 'At the start',
 	'investments.now': 'Now',
-	'investments.changeBreakdownBefore': 'Of the change of',
-	'investments.changeBreakdownMid1': 'from {from} to {to},',
-	'investments.changeBreakdownMid2': 'was money put in or taken out and',
-	'investments.changeBreakdownAfter':
-		'what the investments made, the moves of exchange rates included.',
-	'investments.chartTitle': 'Worth against money put in',
-	'investments.chartAria':
-		'What the investment accounts were worth each day, against the money put in and what it would be worth in each benchmark',
 	'investments.worthLegend': 'Worth',
-	'investments.inBenchmarkLegend': 'In {symbol}',
-	'investments.chartNote':
-		'Put in is what the accounts were worth at the start and the money put in since, less what was taken out.{instead}{weekly}',
 	'investments.weeklyNote': ' One point a week.',
 	'investments.brokersSubtitle':
 		'Brokers and stock plans, with their cash; a broker’s accounts in each currency are one.',
@@ -772,7 +735,6 @@ export const en = {
 	'investments.colTwr': 'Time-weighted',
 	'investments.colMwr': 'Money-weighted',
 	'investments.mobileGain': 'gain {amount}',
-	'investments.paidLead': 'Paid by investments, {range}',
 	'investments.payoutsTitle': 'Investment payouts',
 	'investments.ownerPayoutsTitle': '{owner}’s payouts',
 	'investments.householdPayoutsTitle': 'Household payouts',
@@ -794,7 +756,6 @@ export const en = {
 		'{month}: dividends {dividends}, interest {interest}, tax withheld {tax}',
 	'investments.monthColumnHint':
 		'Use Left and Right arrow keys to move across months, Enter or Space to pin.',
-	'investments.incomeLegendNote': 'Before the tax withheld, which the total above takes off',
 	'investments.oneHoldingPaid': '1 holding paid',
 	'investments.manyHoldingsPaid': '{count} holdings paid',
 	'investments.holdingsPaidSubtitle':
@@ -836,19 +797,11 @@ export const en = {
 		'Commissions and debit interest are those charged on broker accounts (plus pension fees); bank fees and overdraft interest are left out. The tax withheld is also in percent of the dividends and interest paid that year, before tax. Rows in a currency left out for want of a rate still show in the transactions a figure opens.',
 
 	'debt.title': 'Margin debt',
-	'debt.note': 'Broker margin borrowing and debit interest in {currency}, as of {date}',
-	'debt.currentDebt': 'Margin debt',
-	'debt.ltv': 'LTV',
-	'debt.ltvTitle': 'Current margin debt divided by gross broker securities',
-	'debt.leverage': 'Leverage',
-	'debt.leverageTitle': 'Gross broker securities divided by net broker equity',
 	'debt.ratioLtv': '{value} LTV',
 	'debt.ratioLeverage': '{value} leverage',
 	'debt.interestPaid': 'Interest paid',
 	'debt.effectiveApr': 'Effective APR',
 	'debt.trailing12mBadge': '12m avg',
-	'debt.trailing12mTitle':
-		'Trailing 12-month effective APR used because short ranges are distorted by monthly billing lag',
 	'debt.chartAria': 'Daily broker margin debt balance and monthly gross interest paid',
 	'debt.legendDebt': 'Daily debt',
 	'debt.legendInterest': 'Monthly interest',
@@ -868,13 +821,10 @@ export const en = {
 	'pensions.certificateOf': 'certificate of {date}',
 	'pensions.ofItCash': '{amount} of it cash',
 	'pensions.title': 'Pensions',
-	'pensions.note': 'Pillar 2 and Pillar 3a, cash included, as of {date}',
 	'pensions.changeOverAria': 'Change over',
 	'pensions.colPaidIn': 'Paid in',
-	'pensions.colReturn': 'Return',
 	'pensions.changeNotKnown': 'change not known',
 	'pensions.paidInInline': 'paid in {amount}',
-	'pensions.returnInline': 'return {pct}',
 	'pensions.allPensions': 'All pensions',
 	'pensions.footnote3a':
 		'A 3a portfolio is its fund units at the last close and its cash. Paid in is the money deposited or moved in from another provider; its return is time-weighted, as for the investment accounts.',
@@ -977,7 +927,6 @@ export const en = {
 	'holdings.unrealisedNote': 'still held',
 	'holdings.mapTileTitle': '{name}: {value} {currency}, {share} of securities',
 	'holdings.spreadTitle': 'Allocation',
-	'holdings.spreadNote': 'Of securities',
 	'holdings.largestBefore': 'The largest holding,',
 	'holdings.largestMiddle': ', is',
 	'holdings.largestAfter': 'of securities.',
@@ -1259,8 +1208,6 @@ export const en = {
 	'import.oneUncategorized': '1 transaction still needs a category',
 	'import.manyUncategorized': '{count} transactions still need a category',
 	'import.noRuleAdded': 'No rule was added.',
-	'import.oneStatement': '1 statement',
-	'import.manyStatements': '{count} statements',
 	'import.oneCommitted': '1 statement committed: every page counts it now.',
 	'import.manyCommitted': '{count} statements committed: every page counts them now.',
 	'import.nothingStagedToCommit': 'Nothing was staged to commit.',
@@ -1272,7 +1219,6 @@ export const en = {
 	'import.everyStagedRowNote':
 		'A category a rule gave can be changed here; a row chosen on its own keeps its choice over its counterparty’s.',
 	'import.committing': 'Committing…',
-	'import.commitCta': 'Commit {statements}',
 	'import.commitSelectedCta': 'Commit selected ({count})',
 	'import.commitSelectedUncategorizedCta':
 		'Commit selected ({count}) with {uncategorized} uncategorized',
@@ -1353,7 +1299,6 @@ export const en = {
 	'import.waitingOnFile': 'Waiting on {filename}',
 	'import.stagedSpanMeta': '{first} to {last}, {rows}{unchecked}',
 	'import.nothingToCheckAgainst': ', nothing to check against',
-	'import.notReadyTitle': 'Not ready to commit',
 	'import.needCategoryTitle': 'Need a category',
 	'import.waitingLeftNote':
 		'{left} of {total} still to choose. A choice is kept for every row of its counterparty.',
@@ -1409,7 +1354,6 @@ export const en = {
 		'Using another institution? You can still track balances and positions manually.',
 	'import.sourcesAccountsLink': 'Go to Accounts',
 
-	'settings.pageTitle': 'Settings · scrooge',
 	'settings.subpageTitle': '{section} · Settings · scrooge',
 	'settings.title': 'Settings',
 	'settings.readOnlyBanner':

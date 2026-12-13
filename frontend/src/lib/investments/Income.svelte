@@ -92,7 +92,6 @@ what paid the most first, opening its transactions.
 	let width = $state(640);
 	let readoutWidth = $state(224);
 	let readoutHeight = $state(118);
-	let lastPointerType = 'mouse';
 
 	let hiddenSeries = $state<ReadonlySet<string>>(new Set());
 	let legendHovered = $state<string | null>(null);
@@ -185,10 +184,6 @@ what paid the most first, opening its transactions.
 	});
 
 	function handleColumnClick(index: number) {
-		if (lastPointerType === 'touch') {
-			tappedMonth = tappedMonth === index ? null : index;
-			return;
-		}
 		tappedMonth = tappedMonth === index ? null : index;
 	}
 
@@ -240,16 +235,11 @@ what paid the most first, opening its transactions.
 	$effect(() => {
 		const node = rootRef;
 		if (!node) return;
-		const trackPointer = (event: PointerEvent) => {
-			lastPointerType = event.pointerType;
-		};
 		const clearHover = () => {
 			shown = null;
 		};
-		node.addEventListener('pointerdown', trackPointer);
 		node.addEventListener('pointerleave', clearHover);
 		return () => {
-			node.removeEventListener('pointerdown', trackPointer);
 			node.removeEventListener('pointerleave', clearHover);
 		};
 	});

@@ -14,13 +14,12 @@ import type {
 	CompareCutoff,
 	CompareIncomeSource,
 	CompareMonthPoint,
-	CompareSpendingCategory,
 	CompareYear
 } from '#lib/types.js';
 import type { DeltaTone } from './lead.js';
 import { GROUPS } from './names.js';
 
-export type CashflowView = 'overview' | 'compare';
+type CashflowView = 'overview' | 'compare';
 export type CompareUnit = 'total' | 'monthly';
 export type CompareMetric = 'saved' | 'spent' | 'income';
 export type CompareChartMode = 'cumulative' | 'monthly';
@@ -38,7 +37,7 @@ export const COMPARE_YEAR_COL_WIDTH = 'w-[4.125rem] sm:w-32';
 export const COMPARE_SINGLE_YEAR_COL_WIDTH = 'w-[5.5rem] sm:w-32';
 export const COMPARE_CHANGE_COL_WIDTH = 'w-[4.625rem] sm:w-36';
 
-export interface FocusBaseline {
+interface FocusBaseline {
 	focus: number | null;
 	baseline: number | null;
 }
@@ -71,7 +70,7 @@ export interface CompareChartSeries {
 	values: (number | null)[];
 }
 
-export interface CompareChartModel {
+interface CompareChartModel {
 	months: number[];
 	series: CompareChartSeries[];
 	yMin: number;
@@ -79,7 +78,7 @@ export interface CompareChartModel {
 	ticks: number[];
 }
 
-export interface CompareIncomeGroup {
+interface CompareIncomeGroup {
 	group: string;
 	sources: CompareIncomeSource[];
 	totalsByYear: Record<string, Amount>;
@@ -392,21 +391,8 @@ export function sortSpendingRows<
 	return indexed.map((entry) => entry.row);
 }
 
-/** Sort spending categories by largest focus amount, biggest dollar increase, biggest dollar
- * decrease, or largest absolute percent change (keeping deterministic tie-breakers). */
-export function sortSpendingCategories(
-	categories: readonly CompareSpendingCategory[],
-	focusYear: number | null,
-	baselineYear: number | null,
-	monthsByYear: ReadonlyMap<number, number>,
-	unit: CompareUnit,
-	sort: CompareSpendingSort
-): CompareSpendingCategory[] {
-	return sortSpendingRows(categories, focusYear, baselineYear, monthsByYear, unit, sort);
-}
-
 /** Pick the exact decimal string from a `CompareMonthPoint` for `(metric, mode)`. */
-export function monthPointValue(
+function monthPointValue(
 	point: CompareMonthPoint,
 	metric: CompareMetric,
 	mode: CompareChartMode
@@ -688,7 +674,7 @@ export function compareCsv(
 		);
 	}
 
-	const sortedSpending = sortSpendingCategories(
+	const sortedSpending = sortSpendingRows(
 		report.spending_categories,
 		focusYear,
 		baselineYear,

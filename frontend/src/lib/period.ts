@@ -7,7 +7,7 @@ import { t } from './i18n/index.svelte.js';
 import type { Day, OfferedRange } from './types.js';
 
 export const BASE_RANGES = ['1m', '6m', 'ytd', '1y', 'all'] as const;
-export type BaseRange = (typeof BASE_RANGES)[number];
+type BaseRange = (typeof BASE_RANGES)[number];
 export type YearRange = `${number}`;
 export type Range = BaseRange | YearRange;
 
@@ -33,7 +33,7 @@ export function parseRange(asked: string | null | undefined, fallback: Range): R
 }
 
 /** Localized pill label for a standardized range preset. */
-export function rangePillText(range: Range): string {
+function rangePillText(range: Range): string {
 	switch (range) {
 		case '1m':
 			return t('range.1m');
@@ -85,7 +85,7 @@ export function pastYears(earliest: Day | null, last: Day | null): YearRange[] {
 	return years;
 }
 
-export interface SplitOfferedRanges {
+interface SplitOfferedRanges {
 	presets: { value: string; label: string }[];
 	years: YearRange[];
 }

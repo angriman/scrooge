@@ -14,13 +14,13 @@ export interface Section {
 	categories: ListedCategory[];
 }
 
-export interface CategoryEditDraft {
+interface CategoryEditDraft {
 	name: string;
 	group: string;
 	newGroup: string;
 }
 
-export interface CategoryEditPayload {
+interface CategoryEditPayload {
 	name: string;
 	to?: string;
 	under?: string;
@@ -38,7 +38,7 @@ const SIDE_KEYS: Record<ListedCategory['side'], MessageKey> = {
 };
 
 /** Localized display label for a category side (`Expenses`, `Income`, `Between accounts`). */
-export const sideLabel = (side: ListedCategory['side']): string => t(SIDE_KEYS[side]);
+const sideLabel = (side: ListedCategory['side']): string => t(SIDE_KEYS[side]);
 
 /** Concise metadata subtitle for the Edit category dialog (`Expenses · 12 rows`). */
 export const categoryDialogMeta = (category: ListedCategory): string =>
@@ -249,8 +249,6 @@ export const renamable = (category: ListedCategory, unmatched: string | null = n
 	!category.built_in && category.name !== unmatched;
 export const movable = (category: ListedCategory): boolean =>
 	!category.built_in && category.side === 'expenses';
-export const removable = (category: ListedCategory, unmatched: string | null = null): boolean =>
-	renamable(category, unmatched) && category.rows === 0;
 /** Whether it can be merged away into another. */
 export const mergeable = (category: ListedCategory, unmatched: string | null = null): boolean =>
 	!category.built_in && category.name !== unmatched;

@@ -126,7 +126,7 @@ export function kindName(kind: string): string {
 
 /** The kinds of account the rows can be cut to (`accounts`), as the API names them
  * (`query.ACCOUNTS`), and what each is called on its chip. */
-export const ACCOUNT_KINDS = [
+const ACCOUNT_KINDS = [
 	{ value: 'broker', label: 'Broker accounts' },
 	{ value: 'bank', label: 'Bank accounts' },
 	{ value: 'card', label: 'Cards' }
@@ -153,7 +153,7 @@ export function accountsName(value: string): string {
 }
 
 /** Money direction choices (`direction`), as `/api/transactions` reads them. */
-export const DIRECTIONS = [
+const DIRECTIONS = [
 	{ value: 'in', label: 'Money in' },
 	{ value: 'out', label: 'Money out' }
 ] as const;
@@ -177,7 +177,7 @@ export function directionName(value: string): string {
 }
 
 /** What the transactions can be cut to that a context is shown for, above the list. */
-export const DIMENSIONS = ['category', 'merchant', 'account'] as const;
+const DIMENSIONS = ['category', 'merchant', 'account'] as const;
 
 /** The one dimension the filter cuts the transactions to, with its value; null when it cuts
  * them to none of them, or to more than one. */
@@ -196,7 +196,7 @@ export function filtered(url: Address): boolean {
 	});
 }
 
-export interface Period {
+interface Period {
 	label: string;
 	from: string;
 	to: string;
@@ -269,7 +269,7 @@ export function periodName(from: string, to: string, today: string): string | nu
 
 export type AmountValidationError = 'invalidAmount' | 'invertedRange';
 
-export interface AmountDraftValidation {
+interface AmountDraftValidation {
 	ok: boolean;
 	min: string;
 	max: string;
@@ -316,7 +316,3 @@ export function focusIfFinePointer(el: HTMLElement | null): void {
 	}
 	el.focus({ preventScroll: true });
 }
-
-/** What the API sums the rows without a category as (`query.TRANSFERS`): money between one's
- * own accounts, which is neither spent nor earned. */
-export const TRANSFERS = 'Transfers';

@@ -1686,11 +1686,6 @@ export interface ManualCostEntry {
 	quantity: Amount | null;
 }
 
-export interface ManualCostList {
-	costs: ManualCostEntry[];
-	errors: string[];
-}
-
 export interface SettingsInstruments {
 	entries: InstrumentConfigEntry[];
 	known: KnownInstrumentInfo[];

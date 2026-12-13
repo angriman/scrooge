@@ -45,13 +45,6 @@ export const LIQUIDITY_COLORS: Readonly<Record<string, string>> = {
 	Frozen: 'var(--liquidity-frozen)'
 };
 
-/** The income groups of `income.GROUPS`. */
-export const INCOME_SLOTS: Readonly<Record<string, Slot>> = {
-	Work: 4,
-	Investments: 1,
-	Other: 6
-};
-
 /** The benchmarks the investments are set beside (`benchmarks` in scrooge.yaml), in the order
  * the config names them: sky for the first (VT), amber for the second (VOO), then lime and
  * coral. Never the brand's indigo: that is the investments' own line. */
@@ -113,15 +106,6 @@ export function liquidityName(name: string): string {
 /** Display label of an income group from `income.GROUPS`. */
 export function incomeGroupName(name: string): string {
 	return name in INCOME_GROUP_KEYS ? t(INCOME_GROUP_KEYS[name]) : name;
-}
-
-/** The colour of each of `names` in the order they come: the first eight get a slot of their
- * own, in order, and the rest share the colour of the rest. For series with no fixed slot,
- * like the categories of spending, largest first. */
-export function inOrder(names: readonly string[]): Map<string, string> {
-	return new Map(
-		names.map((name, index) => [name, color(index < 8 ? ((index + 1) as Slot) : null)])
-	);
 }
 
 /** Canonical colour map for household members, anchored to the app's configured `everyone`

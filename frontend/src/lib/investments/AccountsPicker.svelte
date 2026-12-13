@@ -37,14 +37,6 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 	const isDefault = $derived(isDefaultSelection(choices));
 	const isAll = $derived(isAllSelection(choices));
 
-	$effect(() => {
-		for (const choice of choices) {
-			if (choiceState(choice) === 'mixed' && !expanded[choice.key]) {
-				expanded[choice.key] = true;
-			}
-		}
-	});
-
 	function toggleAccount(target: PortfolioAccountChoice) {
 		const next = selectedLeafKeys(choices);
 		const subs = target.sub_accounts;
@@ -121,7 +113,7 @@ checkboxes, expand/collapse, Only selection, and Default / All quick actions.
 						{@const state = choiceState(choice)}
 						{@const subs = choice.sub_accounts ?? []}
 						{@const hasSubs = subs.length > 1}
-						{@const isExpanded = hasSubs && Boolean(expanded[choice.key])}
+						{@const isExpanded = hasSubs && (expanded[choice.key] ?? state === 'mixed')}
 						<li>
 							<div
 								class="flex items-center justify-between gap-1 rounded-control px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-sunken dark:hover:bg-panel"

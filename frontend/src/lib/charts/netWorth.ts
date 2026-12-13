@@ -3,8 +3,8 @@
 import { day, month } from '#lib/format/date.js';
 import { t } from '#lib/i18n/index.svelte.js';
 
-export const MAX_HOVER_READOUT_ROWS = 7;
-export const DEFAULT_READOUT_GAP = 12;
+const MAX_HOVER_READOUT_ROWS = 7;
+const DEFAULT_READOUT_GAP = 12;
 
 export interface HoverReadoutItem {
 	key: string;
@@ -16,12 +16,12 @@ export interface HoverReadoutItem {
 	plotY: number;
 }
 
-export interface OrderedHoverReadout {
+interface OrderedHoverReadout {
 	rows: HoverReadoutItem[];
 	hiddenCount: number;
 }
 
-export interface HoverReadoutPlacementInput {
+interface HoverReadoutPlacementInput {
 	/** X coordinate of the hovered day relative to the container (`xScale(date) + padding.left`). */
 	anchorX: number;
 	/** Y coordinate to center the readout around relative to the container. */
@@ -41,18 +41,18 @@ export interface HoverReadoutPlacementInput {
 	gap?: number;
 }
 
-export interface HoverReadoutPlacement {
+interface HoverReadoutPlacement {
 	left: number;
 	top: number;
 	side: 'right' | 'left';
 }
 
-export interface DivergingSeriesInput {
+interface DivergingSeriesInput {
 	key: string;
 	values: readonly number[];
 }
 
-export interface DivergingSeriesPath {
+interface DivergingSeriesPath {
 	area: string;
 	line: string;
 }

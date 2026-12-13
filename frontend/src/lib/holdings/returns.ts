@@ -52,7 +52,7 @@ export function findHolding(
 	);
 }
 
-export const SORTS = [
+const SORTS = [
 	{ value: 'value', label: 'Value' },
 	{ value: 'gain', label: 'Gain' },
 	{ value: 'return', label: 'Return' },
@@ -85,7 +85,7 @@ const PERIOD_KEYS: Record<PeriodReturn['range'], MessageKey> = {
 };
 
 /** What a range is called in the table. */
-export function periodLabel(range: PeriodReturn['range']): string {
+function periodLabel(range: PeriodReturn['range']): string {
 	return t(PERIOD_KEYS[range]);
 }
 
@@ -116,7 +116,7 @@ export function sortHoldings(holdings: HeldInstrument[], sort: Sort): HeldInstru
 }
 
 /** A column of the table: every account together, or one of them. */
-export interface Column {
+interface Column {
 	label: string;
 	returns: HoldingReturns | null;
 }
@@ -137,7 +137,7 @@ export function columnsOf(holding: HeldInstrument, people: boolean): Column[] {
 }
 
 /** One line of the table: a range, with a percent and an amount in each column. */
-export interface Line {
+interface Line {
 	label: string;
 	/** Said under the label: since when, for since bought. */
 	note: string;

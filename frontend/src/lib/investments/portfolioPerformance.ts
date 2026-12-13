@@ -26,7 +26,7 @@ export const PERF_BREAKDOWNS = ['holding', 'account', 'total'] as const;
 export type PerfBreakdown = (typeof PERF_BREAKDOWNS)[number];
 export const DEFAULT_PERF_BREAKDOWN: PerfBreakdown = 'holding';
 
-export const DEFAULT_TOP = 5;
+const DEFAULT_TOP = 5;
 export const MIN_TOP = 1;
 export const MAX_TOP = 50;
 export const TOP_PRESETS = [3, 5, 8, 10] as const;
@@ -62,7 +62,7 @@ export function sanitizeAccountsParam(raw: string | null, owner: string | null):
 	return kept.length ? kept.join('|') : null;
 }
 
-export type ChoiceState = 'checked' | 'mixed' | 'unchecked';
+type ChoiceState = 'checked' | 'mixed' | 'unchecked';
 
 export function choiceState(choice: PortfolioAccountChoice): ChoiceState {
 	const subs = choice.sub_accounts;
@@ -406,14 +406,6 @@ export function contributionAt(
 	const points = slice.contributions[index];
 	if (points === undefined || (report.returns[index] ?? null) === null) return undefined;
 	return t('investments.points', { value: signed(points, 1) });
-}
-
-export function shownTwr(
-	report: PortfolioPerformanceReport,
-	slices: readonly PortfolioSlice[],
-	hidden: ReadonlySet<string>
-): { twr: Amount | null; twrSince: Day | null } {
-	return shownTwrAt(report, slices, hidden, null);
 }
 
 export function perfCacheKey(

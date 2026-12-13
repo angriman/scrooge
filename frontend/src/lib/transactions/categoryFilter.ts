@@ -49,9 +49,6 @@ export function categoryItemValue(heading: string, name: string): string {
 	return `${heading}${CATEGORY_VALUE_SEP}${name}`;
 }
 
-/** Split `text` into accent-folded tokens across whitespace and `/`, `&`, `-` separators. */
-export const tokenizeCategoryText = tokenizeText;
-
 function groupSearchTerms(side: CategorySide, heading: string, label: string): string[] {
 	const candidates = [label, heading];
 	if (side === 'income') candidates.push('Income');
@@ -164,14 +161,14 @@ export function searchCategoryFilter(
 ): CategoryFilterEntry[] {
 	const foldedQuery = fold(rawQuery);
 	if (!foldedQuery) return [];
-	const queryTokens = tokenizeCategoryText(rawQuery);
+	const queryTokens = tokenizeText(rawQuery);
 	const effectiveTokens = queryTokens.length > 0 ? queryTokens : [foldedQuery];
 
 	const tiers: CategoryFilterEntry[][] = [[], [], [], [], [], []];
 	for (const group of groups) {
 		for (const entry of group.entries) {
 			const foldedName = fold(entry.name);
-			const nameTokens = tokenizeCategoryText(entry.name);
+			const nameTokens = tokenizeText(entry.name);
 			const tier = rankCategoryHit(
 				foldedName,
 				nameTokens,

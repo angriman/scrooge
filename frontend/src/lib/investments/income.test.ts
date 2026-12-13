@@ -6,7 +6,6 @@ import Income from './Income.svelte';
 import {
 	change,
 	firstStatementMonth,
-	highest,
 	INTEREST_COLOR,
 	isTrailing,
 	kindsOf,
@@ -103,8 +102,6 @@ describe('what investments paid', () => {
 			{ dividends: '90', interest: '10', tax: '0' },
 			{ dividends: '0', interest: '-4', tax: '0' }
 		];
-		expect(highest(months)).toBe(100);
-		expect(highest([])).toBe(1);
 		expect(stack(months[0], 2)).toEqual({ dividends: 180, interest: 20 });
 		expect(stack(months[1], 2)).toEqual({ dividends: 0, interest: 0 });
 		expect(monthLabel('2026-03')).toBe('Mar');

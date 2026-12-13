@@ -2,14 +2,14 @@
 // Single click (or Enter/Space) toggles one series; double click (or Shift+Click /
 // Shift+Enter / Shift+Space) isolates a series, or restores all when already isolated.
 
-export const DEFAULT_DOUBLE_CLICK_MS = 600;
+const DEFAULT_DOUBLE_CLICK_MS = 600;
 
-export interface LegendClickEvent {
+interface LegendClickEvent {
 	detail: number;
 	shiftKey: boolean;
 }
 
-export interface LegendKeyEvent {
+interface LegendKeyEvent {
 	key: string;
 	shiftKey: boolean;
 	ctrlKey?: boolean;
@@ -18,7 +18,7 @@ export interface LegendKeyEvent {
 	preventDefault(): void;
 }
 
-export interface LegendInteractionOptions {
+interface LegendInteractionOptions {
 	getKeys: () => readonly string[];
 	getHidden: () => ReadonlySet<string>;
 	onchange: (hidden: ReadonlySet<string>) => void;
@@ -26,7 +26,7 @@ export interface LegendInteractionOptions {
 	now?: () => number;
 }
 
-export interface LegendInteraction {
+interface LegendInteraction {
 	onclick: (key: string, event: LegendClickEvent) => void;
 	ondblclick: (key: string) => void;
 	onkeydown: (key: string, event: LegendKeyEvent) => void;

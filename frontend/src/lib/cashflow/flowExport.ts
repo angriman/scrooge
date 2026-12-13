@@ -4,14 +4,14 @@
 // direct canvas rendering preserves the active `@fontsource-variable/ibm-plex-sans` webfont and
 // Alpine/Night CSS theme tokens.
 
-export const EXPORT_SCALE = 2;
-export const EXPORT_PADDING = 16;
+const EXPORT_SCALE = 2;
+const EXPORT_PADDING = 16;
 
 const SRGB_COLOR =
 	/^color\(\s*srgb\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)(?:\s*\/\s*([0-9.eE+-]+%?))?\s*\)$/i;
 const TRANSLATE_TRANSFORM = /translate\(\s*([0-9.eE+-]+)(?:[\s,]+([0-9.eE+-]+))?\s*\)/g;
 
-export interface TextRun {
+interface TextRun {
 	text: string;
 	fill: string;
 	font: string;
@@ -19,7 +19,7 @@ export interface TextRun {
 	opacity: number;
 }
 
-export interface RenderSvgOptions {
+interface RenderSvgOptions {
 	scale?: number;
 	padding?: number;
 	background?: string;

@@ -12,20 +12,16 @@ import PerformancePending from './PerformancePending.svelte';
 import {
 	absolutePlot,
 	benchmarkDelta,
-	compared,
 	cumulativeGain,
 	described,
 	direction,
 	formatCurrencyTick,
 	formatReturnTick,
-	instead,
 	missingBenchmarksNote,
 	mwrPer,
 	nearest,
-	netFlowsToDate,
 	niceTicks,
 	over,
-	plot,
 	rangeOf,
 	rangeOptions,
 	rangeYears,
@@ -111,68 +107,6 @@ describe('which way a figure went', () => {
 });
 
 describe('the chart', () => {
-	const frame = {
-		width: 110,
-		height: 120,
-		top: 10,
-		right: 0,
-		bottom: 10,
-		left: 10
-	};
-	const series: InvestedDay[] = [
-		{
-			day: '2026-09-01',
-			value: '0.00',
-			invested: '0.00',
-			benchmarks: [],
-			twr: '0.00',
-			benchmark_returns: []
-		},
-		{
-			day: '2026-09-02',
-			value: '1000.00',
-			invested: '1000.00',
-			benchmarks: [],
-			twr: '0.00',
-			benchmark_returns: []
-		},
-		{
-			day: '2026-09-11',
-			value: '1100.00',
-			invested: '1000.00',
-			benchmarks: [],
-			twr: '10.00',
-			benchmark_returns: []
-		}
-	];
-
-	it('runs across by day and up by amount, both lines on one scale', () => {
-		const drawn = plot(series, frame)!;
-		expect(drawn.xs).toEqual([10, 20, 110]);
-		// From nothing: the plot starts at zero and leaves a little room above the highest.
-		expect([drawn.low, drawn.high]).toEqual([0, 1188]);
-		expect(drawn.y(0)).toBe(110);
-		expect(drawn.y(1188)).toBe(10);
-		expect(drawn.value).toBe('M10,110L20,25.8L110,17.4');
-		expect(drawn.invested).toBe('M10,110L20,25.8L110,25.8');
-		expect(drawn.area).toBe('M10,110L20,25.8L110,17.4L110,110L10,110Z');
-	});
-
-	it('draws each benchmark on the same scale, higher than the rest if it went higher', () => {
-		const beside = series.map((point, index) => ({
-			...point,
-			benchmarks: [['0.00', '1000.00', '1250.00'][index]]
-		}));
-		const drawn = plot(beside, frame)!;
-		expect([drawn.low, drawn.high]).toEqual([0, 1350]);
-		expect(drawn.benchmarks).toEqual(['M10,110L20,35.9L110,17.4']);
-		expect(plot(series, frame)!.benchmarks).toEqual([]);
-	});
-
-	it('draws nothing without two days', () => {
-		expect(plot(series.slice(0, 1), frame)).toBeNull();
-	});
-
 	it('finds the day nearest the pointer', () => {
 		expect(nearest([10, 20, 110], 14)).toBe(0);
 		expect(nearest([10, 20, 110], 70)).toBe(2);
@@ -216,34 +150,6 @@ describe('the money-weighted return', () => {
 });
 
 describe('the benchmarks', () => {
-	const vt = { symbol: 'VT', return: '12.34' };
-	const voo = { symbol: 'VOO', return: '-3.05' };
-
-	it('are set beside the time-weighted return over the same days', () => {
-		expect(compared('10.00', [vt, voo])).toBe('VT +12.3%, VOO −3.1% over the same period');
-		expect(compared('10.00', [vt])).toBe('VT +12.3% over the same period');
-		expect(
-			compared('10.00', [
-				{ symbol: 'sp500', return: '14.20' },
-				{ symbol: '60_40', return: '8.50' }
-			])
-		).toBe('S&P 500 +14.2%, 60/40 Global +8.5% over the same period');
-	});
-
-	it('are not set beside a return there is not, nor said when there are none', () => {
-		expect(compared(null, [vt])).toBeNull();
-		expect(compared('10.00', [])).toBeNull();
-	});
-
-	it('are named in the caption of the chart', () => {
-		const worth = 'what that money would be worth had it gone into';
-		expect(instead([])).toBe('');
-		expect(instead([vt])).toBe(` In VT is ${worth} VT instead, on the same days.`);
-		expect(instead([vt, voo, { symbol: 'ACWI', return: '1' }])).toBe(
-			` In VT, in VOO and in ACWI are ${worth} each instead, on the same days.`
-		);
-	});
-
 	it('names missing benchmarks in one quiet note without terminal commands', () => {
 		expect(missingBenchmarksNote([])).toBeNull();
 		expect(missingBenchmarksNote(['VT'])).toBe('VT will show once its prices are fetched.');
@@ -267,10 +173,6 @@ describe('the benchmarks', () => {
 				'Il periodo inizia il 5 Lug 2026; prima del 31 Ago 2026 non risultavano capitali investiti rilevanti.'
 			);
 			expect(mwrPer({ mwr_a_year: true })).toBe('annuo');
-			expect(compared('10.00', [vt])).toBe('VT +12.3% nello stesso periodo');
-			expect(instead([vt, voo, { symbol: 'ACWI', return: '1' }])).toBe(
-				' Le linee VT, VOO e ACWI mostrano quanto varrebbe lo stesso capitale investito in ciascun indice negli stessi giorni.'
-			);
 			expect(missingBenchmarksNote([])).toBeNull();
 			expect(missingBenchmarksNote(['VT'])).toBe(
 				'VT apparirà non appena i suoi prezzi verranno scaricati.'
@@ -541,11 +443,9 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		}
 	});
 
-	it('computes exact cumulative gain, net flows to date, and benchmark deltas', () => {
+	it('computes exact cumulative gain and benchmark deltas', () => {
 		expect(cumulativeGain({ value: '15070.00', invested: '15000.00' })).toBe('70.00');
 		expect(cumulativeGain({ value: '9500.25', invested: '10000.00' })).toBe('-499.75');
-		expect(netFlowsToDate({ invested: '17500.00' }, '12500.00')).toBe('5000.00');
-		expect(netFlowsToDate({ invested: '8000.00' }, '10000.00')).toBe('-2000.00');
 		expect(benchmarkDelta('12.50', '10.00')).toBe('2.50');
 		expect(benchmarkDelta('8.00', '10.25')).toBe('-2.25');
 		expect(benchmarkDelta(null, '10.00')).toBeNull();
@@ -630,7 +530,7 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(legendBox).not.toContain('benchmarkPriceNote');
 		expect(heroSource).toContain("t('investments.portfolioValueLegend')");
 		expect(heroSource).toContain("t('investments.netInvestedLegend')");
-		expect(pickerSource).toContain('if (disabled && open) open = false;');
+		expect(pickerSource).toContain('open={!disabled && open}');
 		expect(pickerSource).toContain('baselines.rebalanceNote');
 		expect(accountsPickerSource).toContain(
 			"aria-checked={state === 'mixed' ? 'mixed' : state === 'checked'}"

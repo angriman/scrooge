@@ -62,12 +62,7 @@
 	);
 
 	const remaining = $derived(availableCurrencies(settings.currencies, settings.table_currencies));
-
-	$effect(() => {
-		if (!remaining.includes(toAdd)) {
-			toAdd = remaining[0] ?? '';
-		}
-	});
+	const effectiveToAdd = $derived(remaining.includes(toAdd) ? toAdd : (remaining[0] ?? ''));
 
 	function openAdd() {
 		if (!remaining.length || savingCurrency || busy) return;
@@ -160,8 +155,8 @@
 
 	async function submitAdd(event: SubmitEvent) {
 		event.preventDefault();
-		if (!toAdd || busy) return;
-		const next = addCurrency(settings.table_currencies, toAdd);
+		if (!effectiveToAdd || busy) return;
+		const next = addCurrency(settings.table_currencies, effectiveToAdd);
 		const ok = await updateCurrencies({ table_currencies: next }, true);
 		if (ok) modal = null;
 	}
@@ -318,7 +313,12 @@
 	{#if modal?.kind === 'add'}
 		<form onsubmit={submitAdd} class="flex flex-col gap-4">
 			<Field label={t('settings.currencyAddLabel')}>
-				<select bind:value={toAdd} disabled={busy} class={controlClass({ className: 'w-full' })}>
+				<select
+					value={effectiveToAdd}
+					onchange={(event) => (toAdd = event.currentTarget.value)}
+					disabled={busy}
+					class={controlClass({ className: 'w-full' })}
+				>
 					{#each remaining as code (code)}
 						<option value={code}>{code}</option>
 					{/each}
@@ -333,7 +333,7 @@
 				<Button variant="secondary" disabled={busy} onclick={closeModal}>
 					{t('accounts.cancel')}
 				</Button>
-				<Button type="submit" variant="primary" disabled={busy || !toAdd}>
+				<Button type="submit" variant="primary" disabled={busy || !effectiveToAdd}>
 					{busy ? t('settings.saving') : t('settings.currencyAddButton')}
 				</Button>
 			</div>

@@ -55,7 +55,7 @@ export const DEFAULT_ASSET_SLOTS: Readonly<Record<AssignableAsset, PaletteSlot>>
 	Options: 8
 };
 
-export interface PaletteMeta {
+interface PaletteMeta {
 	id: AssetPalette;
 	nameKey: MessageKey;
 	noteKey: MessageKey;
@@ -80,7 +80,7 @@ export const PALETTE_META: readonly PaletteMeta[] = [
 
 /** Localized swatch names for every preset and slot (`1`–`8`), used as accessible labels and
  * tooltips in Settings -> Appearance. */
-export const PALETTE_SWATCH_NAME_KEYS: Readonly<
+const PALETTE_SWATCH_NAME_KEYS: Readonly<
 	Record<AssetPalette, Readonly<Record<PaletteSlot, MessageKey>>>
 > = {
 	classic: {

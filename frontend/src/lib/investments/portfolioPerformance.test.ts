@@ -18,7 +18,6 @@ import {
 	parseTop,
 	sanitizeAccountsParam,
 	selectedLeafKeys,
-	shownTwr,
 	shownTwrAt,
 	sliceColors,
 	sliceLabel,
@@ -495,15 +494,15 @@ describe('portfolioPerformance helpers', () => {
 
 		const built = toChartSeries(report, 'holding', 5);
 		expect(built.series.parts).toHaveLength(3);
-		expect(shownTwr(report, built.slices, new Set()).twr).toBe('28.00');
+		expect(shownTwrAt(report, built.slices, new Set(), null).twr).toBe('28.00');
 		expect(shownTwrAt(report, built.slices, new Set(), 1).twr).toBe('14.50');
-		expect(shownTwr(report, built.slices, new Set(['trading', 'h2'])).twr).toBe('12.40');
+		expect(shownTwrAt(report, built.slices, new Set(['trading', 'h2']), null).twr).toBe('12.40');
 		expect(shownTwrAt(report, built.slices, new Set(['trading', 'h2']), 0).twr).toBeNull();
 		expect(shownTwrAt(report, built.slices, new Set(['trading', 'h2']), 1).twr).toBe('6.00');
 		// Multi-slice partial filtering has no combined TWR.
 		expect(shownTwrAt(report, built.slices, new Set(['trading']), 1).twr).toBeNull();
 		// Single slice without TWR returns (e.g. Trading) resolves to null.
-		expect(shownTwr(report, built.slices, new Set(['h1', 'h2'])).twr).toBeNull();
+		expect(shownTwrAt(report, built.slices, new Set(['h1', 'h2']), null).twr).toBeNull();
 		expect(shownTwrAt(report, built.slices, new Set(['h1', 'h2']), 1).twr).toBeNull();
 	});
 

@@ -33,7 +33,6 @@ import {
 	shortYear,
 	shouldShowMonthSublabel,
 	showAlignSwitcher,
-	sortSpendingCategories,
 	sortSpendingRows,
 	yearColorMap
 } from './compare.js';
@@ -419,37 +418,22 @@ describe('sorting, canonical colors, chart model, and CSV export', () => {
 		// Travel: 2500 vs 5000 (-2500, -50%)
 		// Food: 5000 vs 4000 (+1000, +25%)
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'largest'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'largest').map(
+				(c) => c.key
+			)
 		).toEqual(['home', 'food', 'travel']);
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'increase'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'increase').map(
+				(c) => c.key
+			)
 		).toEqual(['food', 'home', 'travel']);
 		expect(
-			sortSpendingCategories(
-				report.spending_categories,
-				2026,
-				2025,
-				months,
-				'total',
-				'decrease'
-			).map((c) => c.key)
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'decrease').map(
+				(c) => c.key
+			)
 		).toEqual(['travel', 'home', 'food']);
 		expect(
-			sortSpendingCategories(report.spending_categories, 2026, 2025, months, 'total', 'pct').map(
+			sortSpendingRows(report.spending_categories, 2026, 2025, months, 'total', 'pct').map(
 				(c) => c.key
 			)
 		).toEqual(['travel', 'food', 'home']);

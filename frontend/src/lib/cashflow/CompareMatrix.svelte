@@ -39,7 +39,6 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 		isRoundedZero,
 		shortYear,
 		shouldShowMonthSublabel,
-		sortSpendingCategories,
 		sortSpendingRows,
 		type CompareDelta,
 		type CompareSpendingSort,
@@ -123,7 +122,7 @@ Section 3 of Cash Flow Compare: Income sources Ã— year and Spending categories Ã
 	);
 	const sortedSpending = $derived(
 		side === 'expenses'
-			? sortSpendingCategories(
+			? sortSpendingRows(
 					report.spending_categories,
 					focusYear,
 					baselineYear,

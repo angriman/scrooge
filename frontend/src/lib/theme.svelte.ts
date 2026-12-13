@@ -5,9 +5,9 @@ export const THEME_STORAGE_KEY = 'scrooge-theme';
 export const LIGHT_MEDIA_QUERY = '(prefers-color-scheme: light)';
 
 export type ThemePreference = 'system' | 'dark' | 'light';
-export type ResolvedTheme = 'night' | 'alpine';
+type ResolvedTheme = 'night' | 'alpine';
 
-export const THEME_COLORS: Readonly<Record<ResolvedTheme, string>> = {
+const THEME_COLORS: Readonly<Record<ResolvedTheme, string>> = {
 	night: '#0d1017',
 	alpine: '#f6f7f9'
 };
@@ -68,7 +68,7 @@ function defaultMatchMedia(): MatchMediaFn | null {
 		: null;
 }
 
-export function systemPrefersLight(
+function systemPrefersLight(
 	matchMediaFn: MatchMediaFn | null | undefined = defaultMatchMedia()
 ): boolean {
 	if (!matchMediaFn) return false;

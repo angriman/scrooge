@@ -18,9 +18,6 @@ import type { Amount, PayingHolding, Payout, PayoutsReport, Person } from '#lib/
 export const DIVIDENDS_COLOR = 'var(--gain)';
 export const INTEREST_COLOR = 'var(--data-3)';
 
-export const PAYOUT_SERIES = ['dividends', 'interest'] as const;
-export type PayoutSeries = (typeof PAYOUT_SERIES)[number];
-
 /** Dividends and interest, before tax. */
 export function paid(payout: Payout): string {
 	return sum([payout.dividends, payout.interest]);
@@ -51,7 +48,7 @@ export function change(
 
 export type PayoutChangeTone = 'gain' | 'loss' | 'neutral';
 
-export interface PayoutChange {
+interface PayoutChange {
 	/** Formatted percent change (`+28.6%`, `−17.6%`, `0.0%`). */
 	formatted: string;
 	tone: PayoutChangeTone;
@@ -168,11 +165,6 @@ export function niceCeiling(maxVal: number): number {
 												? 8
 												: 10;
 	return Math.ceil(nice * mag);
-}
-
-/** The highest column of `months`; 1 when nothing was paid, so that nothing is divided by 0. */
-export function highest(months: readonly Payout[]): number {
-	return Math.max(1, maxGross(months));
 }
 
 /** Next focused month index for keyboard navigation on the Month-by-month chart. Returns

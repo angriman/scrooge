@@ -25,11 +25,6 @@ export function isBill(holding: Pick<NamedHolding, 'asset' | 'type'>): boolean {
 	return holding.asset === 'Bills' || holding.type === 'bill' || holding.type === 'bond';
 }
 
-/** Whether `holding` is an option contract. */
-export function isOption(holding: Pick<NamedHolding, 'asset' | 'type' | 'option'>): boolean {
-	return holding.asset === 'Options' || holding.type === 'option' || Boolean(holding.option);
-}
-
 /** Localized Put/Call label for an option contract. */
 export function optionPutCall(option: OptionMetadata): string {
 	return option.put_call === 'call' ? t('holdings.optionCall') : t('holdings.optionPut');

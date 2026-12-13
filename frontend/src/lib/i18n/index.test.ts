@@ -15,8 +15,6 @@ describe('i18n', () => {
 		expect(
 			t('cashflow.rangeWithDates', { period: 'Year to date', dates: '1 Jan – 31 Dec 2026' })
 		).toBe('Year to date · 1 Jan – 31 Dec 2026');
-		expect(t('nav.statementsUpTo', { date: '30 Sep 2026' })).toBe('Statements up to 30 Sep 2026');
-		expect(t('nav.statementsCompleteTitle')).toContain('market valuations');
 		expect(t('overview.statementsUpTo', { date: '30 Sep 2026' })).toBe(
 			' · statements up to 30 Sep 2026'
 		);
@@ -35,8 +33,6 @@ describe('i18n', () => {
 		expect(
 			t('cashflow.rangeWithDates', { period: 'Da inizio anno', dates: '1 Gen – 31 Dic 2026' })
 		).toBe('Da inizio anno · 1 Gen – 31 Dic 2026');
-		expect(t('nav.statementsUpTo', { date: '30 Set 2026' })).toBe('Estratti fino al 30 Set 2026');
-		expect(t('nav.statementsCompleteTitle')).toContain('valutazioni di mercato');
 		expect(t('overview.statementsUpTo', { date: '30 Set 2026' })).toBe(
 			' · estratti fino al 30 Set 2026'
 		);
@@ -55,7 +51,6 @@ describe('i18n', () => {
 		expect('costs.noteWithInterest' in it).toBe(false);
 
 		setLanguage('en');
-		expect(t('overview.incomeLink')).toBe('Payouts');
 		expect(t('investments.viewIncome')).toBe('Payouts');
 		expect(t('investments.pageTitlePayouts')).toBe('Payouts · scrooge');
 		expect(t('investments.householdPayoutsTitle')).toBe('Household payouts');
@@ -65,7 +60,6 @@ describe('i18n', () => {
 		);
 
 		setLanguage('it');
-		expect(t('overview.incomeLink')).toBe('Proventi');
 		expect(t('investments.viewIncome')).toBe('Proventi');
 		expect(t('investments.pageTitlePayouts')).toBe('Proventi · scrooge');
 		expect(t('investments.householdPayoutsTitle')).toBe('Proventi familiari');
@@ -838,7 +832,6 @@ describe('i18n', () => {
 			'Food in Jul 2025: open details'
 		);
 		expect(t('cashflow.customRangeBack', { range: '2025' })).toBe('Back to 2025');
-		expect(t('cashflow.customRangeAria', { period: 'Jul 2025' })).toBe('Focused period: Jul 2025');
 		expect(t('cashflow.tableFocusPeriodAria', { period: 'Jul 2025' })).toBe(
 			'Jul 2025: focus on Cash flow'
 		);
@@ -858,9 +851,6 @@ describe('i18n', () => {
 			'Alimentari in Lug 2025: apri dettagli'
 		);
 		expect(t('cashflow.customRangeBack', { range: '2025' })).toBe('Torna a 2025');
-		expect(t('cashflow.customRangeAria', { period: 'Lug 2025' })).toBe(
-			'Periodo selezionato: Lug 2025'
-		);
 		expect(t('cashflow.tableFocusPeriodAria', { period: 'Lug 2025' })).toBe(
 			'Lug 2025: mostra in Flussi di cassa'
 		);

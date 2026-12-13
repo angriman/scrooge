@@ -6,7 +6,6 @@ import {
 	holdingMetaTokens,
 	holdingName,
 	isBill,
-	isOption,
 	mapLabel,
 	optionDirection,
 	optionExpiry,
@@ -181,8 +180,6 @@ describe('holding names and bill maturity formatting', () => {
 			positions: [{ quantity: '2' }]
 		};
 
-		expect(isOption(shortPut)).toBe(true);
-		expect(isOption(stock)).toBe(false);
 		expect(optionPutCall(shortPut.option)).toBe('Put');
 		expect(optionPutCall(longCall.option)).toBe('Call');
 		expect(optionName(shortPut)).toBe('NQ 21’500 Put');

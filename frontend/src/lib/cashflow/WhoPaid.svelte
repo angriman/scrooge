@@ -6,12 +6,13 @@ other is not spending of the household, so it is said apart: the net that went f
 other, and each person's share after settling up.
 -->
 <script lang="ts">
+	import { personColorMap } from '#lib/design/data.js';
 	import { money, percent } from '#lib/format/number.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import type { PaidBy, Person } from '#lib/types.js';
 	import Amount from '#lib/ui/Amount.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
-	import { personColors, split, type Part } from './paidBy.js';
+	import { split, type Part } from './paidBy.js';
 
 	interface Props {
 		paidBy: PaidBy;
@@ -24,7 +25,7 @@ other, and each person's share after settling up.
 
 	const names = $derived(paidBy.people.map((person) => person.name));
 	const colors = $derived(
-		personColors(
+		personColorMap(
 			people.map((person) => person.name),
 			names
 		)

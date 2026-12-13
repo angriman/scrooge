@@ -23,14 +23,7 @@ import {
 import { joinList, t } from '#lib/i18n/index.svelte.js';
 import { daysBack, rangeOptions, rangeYears } from '#lib/overview/range.js';
 import { isYearRange, parseRange, type Range } from '#lib/period.js';
-import type {
-	Amount,
-	BenchmarkReturn,
-	Day,
-	InvestedDay,
-	Measured,
-	MeasuredAccount
-} from '#lib/types.js';
+import type { Amount, Day, InvestedDay, Measured, MeasuredAccount } from '#lib/types.js';
 import { baselineLabel } from './baselines.js';
 
 export { rangeOptions, rangeYears, type Range };
@@ -114,92 +107,13 @@ export function direction(value: Amount | null, places = 0): 'up' | 'down' | 'fl
 }
 
 /** Where the chart draws: its size, and the room left at each side. */
-export interface Frame {
+interface Frame {
 	width: number;
 	height: number;
 	top: number;
 	right: number;
 	bottom: number;
 	left: number;
-}
-
-export interface Plot {
-	/** The paths of the two lines, in the frame's coordinates. */
-	value: string;
-	invested: string;
-	/** The path of each benchmark's line, in the order of the series' `benchmarks`. */
-	benchmarks: string[];
-	/** The value line closed down to the bottom of the plot, to fill under it. */
-	area: string;
-	/** The lowest and highest amounts the plot spans. */
-	low: number;
-	high: number;
-	/** Where each day of the series is across. */
-	xs: number[];
-	y: (amount: number) => number;
-}
-
-/** The lines of `series` in `frame`, across by day (the first, the day before the range, at
- * the left edge) and up by amount, every line on one scale with a little room above and below.
- * Null without two days to draw between. */
-export function plot(series: readonly InvestedDay[], frame: Frame): Plot | null {
-	if (series.length < 2) return null;
-	const values = series.map((point) => approximate(point.value));
-	const invested = series.map((point) => approximate(point.invested));
-	const benchmarks = series[0].benchmarks.map((_, index) =>
-		series.map((point) => approximate(point.benchmarks[index]))
-	);
-	const every = [...values, ...invested, ...benchmarks.flat()];
-	let [low, high] = [Math.min(...every), Math.max(...every)];
-	const room = (high - low) * 0.08 || Math.abs(high) * 0.08 || 1;
-	[low, high] = [low - room, high + room];
-	if (Math.min(...every) >= 0) low = Math.max(0, low);
-	const span = daysBetween(series[0].day, series.at(-1)!.day) || 1;
-	const across = frame.width - frame.left - frame.right;
-	const down = frame.height - frame.top - frame.bottom;
-	const xs = series.map(
-		(point) => frame.left + (daysBetween(series[0].day, point.day) / span) * across
-	);
-	const y = (amount: number) => frame.top + ((high - amount) / (high - low)) * down;
-	const line = (amounts: number[]) =>
-		amounts
-			.map((amount, index) => `${index ? 'L' : 'M'}${round(xs[index])},${round(y(amount))}`)
-			.join('');
-	const bottom = round(frame.top + down);
-	const value = line(values);
-	return {
-		value,
-		invested: line(invested),
-		benchmarks: benchmarks.map(line),
-		area: `${value}L${round(xs.at(-1)!)},${bottom}L${round(xs[0])},${bottom}Z`,
-		low,
-		high,
-		xs,
-		y
-	};
-}
-
-export function compared(
-	twr: Amount | null,
-	benchmarks: readonly BenchmarkReturn[]
-): string | null {
-	if (twr === null || !benchmarks.length) return null;
-	const each = benchmarks.map(
-		(benchmark) => `${baselineLabel(benchmark.symbol)} ${signedPercent(benchmark.return)}`
-	);
-	return t('investments.benchmarksCompared', { list: each.join(', ') });
-}
-
-export function instead(benchmarks: readonly BenchmarkReturn[]): string {
-	const symbols = benchmarks.map((benchmark) => baselineLabel(benchmark.symbol));
-	if (!symbols.length) return '';
-	if (symbols.length === 1) return t('investments.benchmarkSingle', { symbol: symbols[0] });
-	const rest = symbols.slice(1).map((symbol) => t('investments.inSymbolPhrase', { symbol }));
-	const items = [symbols[0], ...rest];
-	return t('investments.benchmarkMulti', {
-		first: items.slice(0, -1).join(', '),
-		last: items[items.length - 1]
-	});
 }
 
 export function missingBenchmarksNote(missing: readonly string[]): string | null {
@@ -510,11 +424,6 @@ export function formatReturnTick(value: number): string {
 /** Exact cumulative gain on a point: worth minus invested (`start + net_flows`). */
 export function cumulativeGain(point: Pick<InvestedDay, 'value' | 'invested'>): Amount {
 	return difference(point.value, point.invested);
-}
-
-/** Exact net flows from range start through a point: invested minus `start`. */
-export function netFlowsToDate(point: Pick<InvestedDay, 'invested'>, start: Amount): Amount {
-	return difference(point.invested, start);
 }
 
 /** Exact portfolio TWR minus benchmark return in percentage points; null if either is missing. */

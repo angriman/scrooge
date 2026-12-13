@@ -19,7 +19,7 @@ export const BREAKDOWNS = ['asset', 'owner', 'liquidity', 'total'] as const;
 export type Breakdown = (typeof BREAKDOWNS)[number];
 export type LazyBreakdown = Exclude<Breakdown, 'asset' | 'total'>;
 
-export const RECAP_MODES = ['month', 'ytd'] as const;
+const RECAP_MODES = ['month', 'ytd'] as const;
 export type RecapMode = (typeof RECAP_MODES)[number];
 export const YTD_KEY = 'ytd';
 
@@ -43,14 +43,14 @@ export function recapQueryParam(mode: RecapMode, month: string): RecapMode | nul
 
 export type LazyResult<V> = { cached: true; value: V } | { cached: false; promise: Promise<V> };
 
-export interface LazyCacheOptions<K, V> {
+interface LazyCacheOptions<K, V> {
 	/** Extra keys to cache a resolved value under (e.g. the month string returned by `/api/month`). */
 	aliasesOf?: (key: K, value: V) => readonly K[];
 	/** Whether to store a resolved value in the cache (defaults to always caching). */
 	shouldCache?: (value: V) => boolean;
 }
 
-export interface LazyCache<K, V> {
+interface LazyCache<K, V> {
 	peek(key: K): V | undefined;
 	seed(key: K, value: V, aliases?: readonly K[]): void;
 	load(key: K): LazyResult<V>;
@@ -184,7 +184,7 @@ export function createMonthLoader(
 	return { peek: cache.peek, load: cache.load };
 }
 
-export interface LatestRunnerCallbacks<K, V> {
+interface LatestRunnerCallbacks<K, V> {
 	subject: () => string;
 	onImmediate: (key: K, value: V) => void;
 	onLoading: (key: K) => void;
