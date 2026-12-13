@@ -115,10 +115,65 @@ def test_a_broker_is_closed_and_opened_again_in_every_currency(site: Site) -> No
     assert site.client.get("/api/statements").json()["accounts"][0]["closed"] == END
     assert _post(site, "reopen", owner=OWNER, account="ACME").status_code == 200
     assert _closed(site) == [("ACME CHF", None), ("ACME USD", None)]
-    # one currency closed alone: the broker opens again whole all the same
+    # Closing one currency moves it out of the 2-currency group; reopening it reunites the broker.
     assert _post(site, "close", owner=OWNER, account="ACME USD", day=END).status_code == 200
-    assert _post(site, "reopen", owner=OWNER, account="ACME").status_code == 200
+    listed = site.client.get("/api/statements").json()["accounts"]
+    assert [(a["account"], a["closed"], a["parts"]) for a in listed] == [
+        ("ACME CHF", None, ["ACME CHF"]),
+        ("ACME USD", END, ["ACME USD"]),
+    ]
+    assert _post(site, "reopen", owner=OWNER, account="ACME USD").status_code == 200
     assert _closed(site) == [("ACME CHF", None), ("ACME USD", None)]
+    [reunited] = site.client.get("/api/statements").json()["accounts"]
+    assert (reunited["account"], reunited["parts"]) == ("ACME", ["ACME CHF", "ACME USD"])
+
+
+def test_closing_one_sub_account_of_three_currency_broker_splits_and_allows_parent_close(
+    site: Site,
+) -> None:
+    balances = [
+        CashBalance("IBKR CHF", "CHF", D("0"), D("0")),
+        CashBalance("IBKR EUR", "EUR", D("0"), D("0")),
+        CashBalance("IBKR JPY", "JPY", D("0"), D("0")),
+    ]
+    made = statement("ibkr", (), balances, filename="IBKR 2026-09.csv", month=SEPTEMBER)
+    conn = db.connect(site.database)
+    rate(conn, "EUR", date(2026, 9, 1), "0.95")
+    rate(conn, "JPY", date(2026, 9, 1), "0.006")
+    close(conn, made)
+    conn.close()
+
+    # Closing IBKR JPY moves it out of open IBKR's parts/sub_accounts into Closed accounts.
+    early = "2026-09-20"
+    assert _post(site, "close", owner=OWNER, account="IBKR JPY", day=early).status_code == 200
+    listed = site.client.get("/api/statements").json()["accounts"]
+    assert [(a["account"], a["closed"], a["parts"]) for a in listed] == [
+        ("IBKR", None, ["IBKR CHF", "IBKR EUR"]),
+        ("IBKR JPY", early, ["IBKR JPY"]),
+    ]
+    assert [s["account"] for s in listed[0]["sub_accounts"]] == ["IBKR CHF", "IBKR EUR"]
+    assert listed[1]["sub_accounts"] == []
+
+    # Reopening IBKR JPY returns it to the active IBKR group.
+    assert _post(site, "reopen", owner=OWNER, account="IBKR JPY").status_code == 200
+    [reopened] = site.client.get("/api/statements").json()["accounts"]
+    assert reopened["parts"] == ["IBKR CHF", "IBKR EUR", "IBKR JPY"]
+
+    # Closing open IBKR while IBKR JPY is already closed closes only the remaining open parts
+    # and groups all three under one closed IBKR parent row.
+    assert _post(site, "close", owner=OWNER, account="IBKR JPY", day=early).status_code == 200
+    assert _post(site, "close", owner=OWNER, account="IBKR", day=END).status_code == 200
+    assert _closed(site) == [
+        ("IBKR CHF", date(2026, 9, 30)),
+        ("IBKR EUR", date(2026, 9, 30)),
+        ("IBKR JPY", date(2026, 9, 20)),
+    ]
+    [closed_parent] = site.client.get("/api/statements").json()["accounts"]
+    assert (closed_parent["account"], closed_parent["closed"], closed_parent["parts"]) == (
+        "IBKR",
+        END,
+        ["IBKR CHF", "IBKR EUR", "IBKR JPY"],
+    )
 
 
 def test_separate_file_revolut_closes_whole_parent_or_individual_sub_account(site: Site) -> None:
@@ -132,17 +187,19 @@ def test_separate_file_revolut_closes_whole_parent_or_individual_sub_account(sit
     )
     conn.close()
 
-    # Closing individual sub-account closes only that sub-account; parent remains open.
+    # Closing individual sub-account moves it out into a standalone closed row; the sole remaining
+    # open currency stays standalone open until the closed currency is reopened.
     assert _post(site, "close", owner=OWNER, account="Revolut EUR", day=END).status_code == 200
     assert _closed(site) == [("Revolut CHF", None), ("Revolut EUR", date(2026, 9, 30))]
-    rev = site.client.get("/api/statements").json()["accounts"][0]
-    assert (rev["account"], rev["closed"]) == ("Revolut", None)
-    assert [(s["account"], s["closed"]) for s in rev["sub_accounts"]] == [
-        ("Revolut CHF", None),
-        ("Revolut EUR", END),
+    listed = site.client.get("/api/statements").json()["accounts"]
+    assert [(a["account"], a["closed"], a["parts"], a["sub_accounts"]) for a in listed] == [
+        ("Revolut CHF", None, ["Revolut CHF"], []),
+        ("Revolut EUR", END, ["Revolut EUR"], []),
     ]
     assert _post(site, "reopen", owner=OWNER, account="Revolut EUR").status_code == 200
     assert _closed(site) == [("Revolut CHF", None), ("Revolut EUR", None)]
+    [reunited] = site.client.get("/api/statements").json()["accounts"]
+    assert (reunited["account"], reunited["parts"]) == ("Revolut", ["Revolut CHF", "Revolut EUR"])
 
     # Closing parent closes all currencies atomically; reopening parent reopens all.
     assert _post(site, "close", owner=OWNER, account="Revolut", day=END).status_code == 200

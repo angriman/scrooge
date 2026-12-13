@@ -149,3 +149,45 @@ def test_broker_currencies_and_staged_only_accounts_round_total_once(tmp_path: P
     assert by_name["Migros"]["balance"] is None
     assert sent["total"] == "8.51"
     assert client.get("/api/overview").json()["overview"]["total"] == "8.51"
+
+
+def test_zero_balance_currency_cash_line_is_omitted_from_parent_and_kept_when_empty(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    db.migrate(conn, NOW)
+    broker = statement(
+        "ibkr",
+        (),
+        [
+            CashBalance("IBKR CHF", "CHF", Decimal(500), Decimal(500)),
+            CashBalance("IBKR USD", "USD", Decimal(1000), Decimal(1000)),
+            CashBalance("IBKR JPY", "JPY", Decimal(0), Decimal(0)),
+        ],
+        filename="IBKR 2026-09.csv",
+    )
+    close(conn, broker, account("migros", "Migros", "CHF", "0"))
+    rate(conn, "USD", day(1), "0.8")
+    rate(conn, "JPY", day(1), "0.006")
+    conn.close()
+
+    client = TestClient(webapp.create_app(path, currency="CHF"), base_url=SITE)
+    sent = client.get("/api/statements").json()
+    by_name = {a["account"]: a for a in sent["accounts"]}
+
+    # Open IBKR parent omits Cash in JPY: ¥0 even before closing IBKR JPY.
+    ibkr = by_name["IBKR"]
+    assert ibkr["holds"]["cash"] == [
+        {"asset": "Cash", "currency": "USD", "amount": "1000.00", "converted": "800.00"},
+        {"asset": "Cash", "currency": "CHF", "amount": "500.00", "converted": "500.00"},
+    ]
+    # Inspecting the empty IBKR JPY sub-account on its own still shows its 0.00 JPY currency.
+    jpy_sub = next(s for s in ibkr["sub_accounts"] if s["account"] == "IBKR JPY")
+    assert jpy_sub["holds"]["cash"] == [
+        {"asset": "Cash", "currency": "JPY", "amount": "0.00", "converted": "0.00"}
+    ]
+    # An empty standalone single-currency bank account keeps its 0.00 native cash line.
+    assert by_name["Migros"]["holds"]["cash"] == [
+        {"asset": "Cash", "currency": "CHF", "amount": "0.00", "converted": "0.00"}
+    ]
