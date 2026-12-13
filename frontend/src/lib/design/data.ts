@@ -45,6 +45,13 @@ export const LIQUIDITY_COLORS: Readonly<Record<string, string>> = {
 	Frozen: 'var(--liquidity-frozen)'
 };
 
+/** The income groups of `income.GROUPS`. */
+export const INCOME_SLOTS: Readonly<Record<string, Slot>> = {
+	Work: 4,
+	Investments: 1,
+	Other: 6
+};
+
 /** The benchmarks the investments are set beside (`benchmarks` in scrooge.yaml), in the order
  * the config names them: sky for the first (VT), amber for the second (VOO), then lime and
  * coral. Never the brand's indigo: that is the investments' own line. */
