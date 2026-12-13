@@ -773,3 +773,58 @@ class TestAccountLabelsFrozenBenchmarks:
         for bad_owner in ("", "   ", 123):
             with pytest.raises(ConfigError, match="must be a non-empty person name"):
                 configfile.parse_owner({"owner": bad_owner}, cfg)
+
+
+def test_prices_config_parsing_validation_and_atomic_updates(tmp_path: Path) -> None:
+    cfg = tmp_path / "scrooge.yaml"
+    original = (
+        "# Setup header comment\ndatabase: scrooge.db\n# Keep currency comment\ncurrency: CHF\n"
+    )
+    cfg.write_text(original, encoding="utf-8")
+
+    # Omitted or null `prices` returns defaults.
+    assert configfile.parse_prices({}, cfg) == configfile.PricesConfig()
+    assert configfile.parse_prices({"prices": None}, cfg) == configfile.PricesConfig()
+    assert configfile.read_prices(cfg) == configfile.PricesConfig(
+        auto_refresh=True, refresh_interval="6h", auto_logos=True
+    )
+
+    # Validation errors on malformed `prices` values.
+    with pytest.raises(ConfigError, match="must be a mapping"):
+        configfile.parse_prices({"prices": "6h"}, cfg)
+    with pytest.raises(ConfigError, match="unknown key"):
+        configfile.parse_prices({"prices": {"bogus": True}}, cfg)
+    with pytest.raises(ConfigError, match="auto_refresh"):
+        configfile.parse_prices({"prices": {"auto_refresh": "yes"}}, cfg)
+    with pytest.raises(ConfigError, match="auto_logos"):
+        configfile.parse_prices({"prices": {"auto_logos": 1}}, cfg)
+    with pytest.raises(ConfigError, match="refresh_interval"):
+        configfile.parse_prices({"prices": {"refresh_interval": "1h"}}, cfg)
+
+    # Atomic partial update writes `prices:` while preserving comments and other keys.
+    updated = configfile.update_prices_config(cfg, refresh_interval="12h", auto_logos=False)
+    assert updated == configfile.PricesConfig(
+        auto_refresh=True, refresh_interval="12h", auto_logos=False
+    )
+    text = cfg.read_text(encoding="utf-8")
+    assert "# Setup header comment" in text
+    assert "# Keep currency comment" in text
+    assert "prices:" in text
+    assert configfile.read_prices(cfg) == updated
+
+    # Partial update preserves untouched fields.
+    second = configfile.update_prices_config(cfg, auto_refresh=False)
+    assert second == configfile.PricesConfig(
+        auto_refresh=False, refresh_interval="12h", auto_logos=False
+    )
+    assert configfile.read_prices(cfg) == second
+
+    # Reverting all fields to defaults omits the `prices:` block cleanly.
+    reverted = configfile.update_prices_config(
+        cfg, auto_refresh=True, refresh_interval="6h", auto_logos=True
+    )
+    assert reverted == configfile.PricesConfig()
+    final_text = cfg.read_text(encoding="utf-8")
+    assert "prices:" not in final_text
+    assert "# Setup header comment" in final_text
+    assert "currency: CHF" in final_text

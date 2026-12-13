@@ -2564,3 +2564,70 @@ def test_cost_cli_lists_sets_views_and_clears_manual_cost_basis(run: Run) -> Non
         == dbcli.FAILED
     )
     assert run("position", "--remove", "Typed Broker", "2026-09-20", "ACME") == dbcli.FAILED
+
+
+def test_cli_prices_records_market_refresh_state(run: Run) -> None:
+    assert run("balance", "Cash", "2026-09-30", "1000", "CHF") == dbcli.OK
+    run.source = FakeSource(
+        {
+            "VT": [(date(2026, 9, 30), "100")],
+            "EURCHF=X": [(date(2026, 9, 30), "0.95")],
+            "USDCHF=X": [(date(2026, 9, 30), "0.85")],
+            "GBPCHF=X": [(date(2026, 9, 30), "1.10")],
+            "JPYCHF=X": [(date(2026, 9, 30), "0.006")],
+        }
+    )
+    run.config.write_text(
+        f"database: {run.database}\nbenchmarks: [VT]\n",
+        encoding="utf-8",
+    )
+    assert run("prices") == dbcli.OK
+    with db.reading(run.database) as conn:
+        state = store.read_market_refresh_state(conn)
+    assert state is not None
+    assert state.last_checked_at == "2026-10-06T12:00:00Z"
+    assert state.last_succeeded_at == "2026-10-06T12:00:00Z"
+    assert state.last_error is None
+    assert state.last_closes == 1
+    assert state.last_rates == 4
+
+
+def test_serve_parses_prices_config_and_refuses_malformed_prices(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served: list[Starlette] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **_: served.append(app))
+
+    # Defaults when `prices` is omitted.
+    run.config.write_text(f"database: {run.database}\n", encoding="utf-8")
+    assert run("serve") == dbcli.OK
+    assert served[-1].state.prices_config == configfile.PricesConfig()
+
+    # Explicit `prices` block parsed into app state.
+    run.config.write_text(
+        f"database: {run.database}\n"
+        "prices:\n"
+        "  auto_refresh: false\n"
+        "  refresh_interval: 24h\n"
+        "  auto_logos: false\n",
+        encoding="utf-8",
+    )
+    assert run("serve") == dbcli.OK
+    assert served[-1].state.prices_config == configfile.PricesConfig(
+        auto_refresh=False, refresh_interval="24h", auto_logos=False
+    )
+
+    # Without a config file (`--db`), defaults apply.
+    run.config.unlink()
+    assert run("serve", "--db", str(run.database)) == dbcli.OK
+    assert served[-1].state.prices_config == configfile.PricesConfig()
+
+    # Malformed `prices` section is refused before starting uvicorn.
+    before_count = len(served)
+    run.config.write_text(
+        f"database: {run.database}\nprices:\n  refresh_interval: 3h\n",
+        encoding="utf-8",
+    )
+    assert run("serve") == dbcli.FAILED
+    assert "refresh_interval" in run.output
+    assert len(served) == before_count

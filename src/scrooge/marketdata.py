@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -111,6 +111,7 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and loca
     rates = _rates(conn, source, through, currencies, problems)
     stamp, name = db.timestamp(now), f"fetched:{source.name}"
     added = [0, 0, 0, 0]
+    error = _summarize_problems(problems)
     with db.transaction(conn):
         for item in fetched:
             instrument = _instrument_of(conn, item)
@@ -131,7 +132,25 @@ def refresh(  # noqa: PLR0913  # what to fetch, from where, up to when, and loca
             store.set_asked_from(conn, _rate_series(currency), name, asked)
             for day, rate in history.closes:
                 added[1] += store.add_rate(conn, day, currency, rate, source=name, fetched_at=stamp)
+        store.record_market_refresh_state(
+            conn,
+            checked_at=now,
+            error=error,
+            closes=added[0],
+            rates=added[1],
+            splits=added[2],
+            dividends=added[3],
+        )
     return Refreshed(added[0], added[1], added[2], tuple(problems), added[3])
+
+
+def _summarize_problems(problems: Sequence[str]) -> str | None:
+    """Concise error summary stored in `market_refresh_state.last_error`."""
+    if not problems:
+        return None
+    if len(problems) == 1:
+        return problems[0]
+    return f"{problems[0]} (+{len(problems) - 1} more)"
 
 
 def stale(

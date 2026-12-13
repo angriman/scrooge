@@ -832,3 +832,59 @@ def test_freshness_tracks_newest_market_day_stale_missing_and_unpriced(
     )
     assert opted_out == marketdata.Freshness(latest_day=date(2026, 9, 30), problems=())
     assert opted_out.stale is False
+
+
+def test_refresh_persists_market_refresh_state_for_empty_success_and_errors(
+    conn: sqlite3.Connection,
+) -> None:
+    # Empty DB records zero counts and no error.
+    marketdata.refresh(conn, FakeSource(), through=END, now=NOW)
+    assert store.read_market_refresh_state(conn) == store.MarketRefreshState(
+        last_checked_at="2026-10-06T12:00:00Z",
+        last_succeeded_at="2026-10-06T12:00:00Z",
+        last_error=None,
+        last_closes=0,
+        last_rates=0,
+        last_splits=0,
+        last_dividends=0,
+    )
+
+    # Full success records closes, rates, splits, and dividends.
+    hold(conn, bought("WIDG", "10", day(15)))
+    ok_source = FakeSource(
+        {"WIDG": WEEK, "USDCHF=X": USD},
+        splits={"WIDG": [Split(day(20), 2, 1)]},
+        dividends={"WIDG": [Dividend(day(25), D("0.50"))]},
+    )
+    marketdata.refresh(conn, ok_source, through=END, now=NOW)
+    assert store.read_market_refresh_state(conn) == store.MarketRefreshState(
+        last_checked_at="2026-10-06T12:00:00Z",
+        last_succeeded_at="2026-10-06T12:00:00Z",
+        last_error=None,
+        last_closes=4,
+        last_rates=2,
+        last_splits=1,
+        last_dividends=1,
+    )
+
+    # Single-problem failure records exact error and preserves prior last_succeeded_at.
+    marketdata.refresh(conn, FakeSource(), through=END, now=LATER, currencies=["EUR"])
+    state_one = store.read_market_refresh_state(conn)
+    assert state_one == store.MarketRefreshState(
+        last_checked_at="2026-10-09T08:00:00Z",
+        last_succeeded_at="2026-10-06T12:00:00Z",
+        last_error="EUR: no rates (EURCHF=X: No data found)",
+        last_closes=0,
+        last_rates=0,
+        last_splits=0,
+        last_dividends=0,
+    )
+
+    # Multi-problem failure stores a concise summary with "(+N more)".
+    later2 = datetime(2026, 10, 10, 9, 0, tzinfo=UTC)
+    marketdata.refresh(conn, FakeSource(), through=END, now=later2, currencies=["EUR", "GBP"])
+    state_multi = store.read_market_refresh_state(conn)
+    assert state_multi is not None
+    assert state_multi.last_checked_at == "2026-10-10T09:00:00Z"
+    assert state_multi.last_succeeded_at == "2026-10-06T12:00:00Z"
+    assert state_multi.last_error == "EUR: no rates (EURCHF=X: No data found) (+1 more)"

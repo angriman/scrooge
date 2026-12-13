@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import re
+import time
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -29,7 +30,7 @@ from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
 from scrooge.web import wire
 from tests.fakes import FakeSource
-from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, migros, statement, txn
+from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, migros, statement, trade, txn
 from tests.test_income import SALARY, salaries
 from tests.test_networth import (
     NOW,
@@ -3232,3 +3233,106 @@ def test_configured_owners_ignores_malformed_config_file(tmp_path: Path) -> None
         base_url=SITE,
     )
     assert app_client.get("/api/session").json()["people"] == []
+
+
+def test_prices_status_check_and_session_summary(tmp_path: Path) -> None:
+    clock_now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
+    path = tmp_path / "scrooge.db"
+    conn = db.connect(path)
+    try:
+        db.migrate(conn, clock_now)
+        bought_row = trade(
+            "0", "WIDG", "10", date=date(2026, 9, 15), asset_tab="Stocks", source_ref="w1"
+        )
+        staging.stage(
+            conn,
+            batch(
+                statement(
+                    "ibkr", [bought_row], [CashBalance("IBKR USD", "USD", Decimal(0), Decimal(0))]
+                )
+            ),
+            clock_now,
+        )
+        staging.commit(conn, owner=OWNER, now=clock_now)
+    finally:
+        conn.close()
+
+    cfg = tmp_path / "scrooge.yaml"
+    cfg.write_text(f"database: {path}\n", encoding="utf-8")
+    fx = {
+        rate_symbol(cur, "CHF"): [(date(2026, 10, 5), "0.90")]
+        for cur in networth.CURRENCIES
+        if cur != "CHF"
+    }
+    source = FakeSource({"WIDG": [(date(2026, 10, 5), "55")], **fx})
+    app = webapp.create_app(
+        path,
+        clock=lambda: clock_now,
+        config_path=cfg,
+        price_source=source,
+        prices_config=configfile.PricesConfig(auto_refresh=False, refresh_interval="12h"),
+    )
+    with TestClient(app, base_url=SITE) as app_client:
+        session = app_client.get("/api/session").json()
+        token = str(session["token"])
+        assert session["prices_status"] == {
+            "refreshing": False,
+            "auto_refresh": False,
+            "refresh_interval": "12h",
+            "auto_logos": True,
+            "last_checked_at": None,
+            "last_succeeded_at": None,
+            "last_error": None,
+        }
+
+        status_before = app_client.get("/api/prices/status").json()
+        assert status_before == {
+            "refreshing": False,
+            "auto_refresh": False,
+            "refresh_interval": "12h",
+            "auto_logos": True,
+            "editable": True,
+            "can_fetch": True,
+            "latest_day": None,
+            "stale": True,
+            "last_checked_at": None,
+            "last_succeeded_at": None,
+            "last_error": None,
+            "last_updated": {"closes": 0, "rates": 0, "splits": 0, "dividends": 0},
+            "errors": [],
+        }
+
+        # POST /api/prices/check enforces CSRF and skips while auto_refresh=False.
+        assert app_client.post("/api/prices/check").status_code == 403
+        skipped = app_client.post("/api/prices/check", headers={"x-token": token})
+        assert skipped.status_code == 200
+        assert skipped.json()["started"] is False
+        assert source.asked == []
+
+        # Enable auto_refresh at runtime, then POST /api/prices/check starts a background fetch.
+        app.state.prices_config = configfile.PricesConfig(auto_refresh=True, refresh_interval="6h")
+        started = app_client.post("/api/prices/check", headers={"x-token": token})
+        assert started.status_code == 200
+        assert started.json()["started"] is True
+
+        # Wait for completion and verify persisted status + session summary.
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and app.state.refresher.refreshing:
+            time.sleep(0.01)
+
+        status_after = app_client.get("/api/prices/status").json()
+        assert status_after["refreshing"] is False
+        assert status_after["latest_day"] == "2026-10-05"
+        assert status_after["stale"] is False
+        assert status_after["last_checked_at"] == "2026-10-06T12:00:00Z"
+        assert status_after["last_succeeded_at"] == "2026-10-06T12:00:00Z"
+        assert status_after["last_error"] is None
+        assert status_after["last_updated"] == {
+            "closes": 1,
+            "rates": 4,
+            "splits": 0,
+            "dividends": 0,
+        }
+        assert app_client.get("/api/session").json()["prices_status"]["last_succeeded_at"] == (
+            "2026-10-06T12:00:00Z"
+        )

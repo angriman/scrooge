@@ -15,7 +15,7 @@ import secrets
 import sqlite3
 from collections.abc import Callable, Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import TypeVar
@@ -343,6 +343,26 @@ def price_freshness(
     )
 
 
+def prices_status_payload(
+    request: Request,
+    conn: sqlite3.Connection,
+    *,
+    stamp: tuple[object, ...] | None = None,
+) -> wire.JSON:
+    """Full market-data status payload shared across `/api/prices/status` and system settings."""
+    state = request.app.state
+    fresh = price_freshness(request, conn, stamp=stamp)
+    refresh_state = store.read_market_refresh_state(conn)
+    return wire.prices_status(
+        config=state.prices_config,
+        fresh=fresh,
+        state=refresh_state,
+        refreshing=bool(state.refresher.refreshing),
+        editable=state.config_path is not None and not state.read_only,
+        can_fetch=can_fetch_prices(request),
+    )
+
+
 def configured_owners(state: State) -> frozenset[str]:
     """People configured in `scrooge.yaml` (even before any statement is imported), or empty
     when running without config (e.g. a bare DB-only read-only replica)."""
@@ -401,6 +421,7 @@ def _session(request: Request) -> Response:
         people = _session_people(conn, configured, lines)
         has_data = query.has_data(conn)
         fresh = price_freshness(request, conn, stamp=stamp)
+        refresh_state = store.read_market_refresh_state(conn)
     prices_enabled = can_fetch_prices(request)
     return JSONResponse(
         {
@@ -419,6 +440,11 @@ def _session(request: Request) -> Response:
             # Whether missing closes, splits and exchange rates can be fetched from here.
             "prices": prices_enabled,
             "price_freshness": wire.price_freshness(fresh, can_fetch=prices_enabled),
+            "prices_status": wire.prices_status_summary(
+                config=state.prices_config,
+                state=refresh_state,
+                refreshing=bool(state.refresher.refreshing),
+            ),
             # Whose figures can be typed (`/api/accounts/typed`): the people the config names,
             # none over a copy or without the import page.
             "typing": [] if state.imports is None else list(state.imports.people),
@@ -1757,6 +1783,14 @@ def _allow_uncategorized(sent: dict[str, object]) -> bool:
     return raw
 
 
+def _defer_background(sent: dict[str, object]) -> bool:
+    """Optional `defer_background` boolean suppressing post-commit price and logo refreshes."""
+    raw = sent.get("defer_background", False)
+    if not isinstance(raw, bool):
+        raise _RefusedError("Send defer_background as a boolean.")
+    return raw
+
+
 def _choices(
     sent: dict[str, object], staged: months.Draft, conn: sqlite3.Connection
 ) -> list[staging.Choice]:
@@ -1823,11 +1857,12 @@ async def _categorize_staged(request: Request) -> Response:
         return _refused(("Send whose rows they are and the categories chosen, as JSON.",))
     owner = str(sent["owner"])
 
-    def apply() -> tuple[int, int | None, list[str]]:
+    def apply() -> tuple[int, int | None, list[str], bool]:
         conn = db.connect(state.database)
         try:
             selected = _file_ids(sent)
             allow_uncat = _allow_uncategorized(sent)
+            defer_bg = _defer_background(sent)
             made = _choices(sent, months.draft(conn, owner), conn)
             remember = None if state.rules is None else state.rules.of(owner)
             changed = (
@@ -1839,7 +1874,7 @@ async def _categorize_staged(request: Request) -> Response:
             )
             by_hand = [row for c in made if c.change and not c.rule for row in c.ids]
             if sent.get("commit") is not True:
-                return changed, None, by_hand
+                return changed, None, by_hand, defer_bg
             try:
                 files, _ = staging.commit_with_copy(
                     conn,
@@ -1856,7 +1891,7 @@ async def _categorize_staged(request: Request) -> Response:
                 store.UnknownCategoryError,
             ) as exc:
                 raise _CommitRefusedError(f"Not committed: {wire.sentence(exc)}") from exc
-            return changed, len(files), by_hand
+            return changed, len(files), by_hand, defer_bg
         finally:
             conn.close()
 
@@ -1867,12 +1902,14 @@ async def _categorize_staged(request: Request) -> Response:
             return _offered(conn, state, owner, ids, language)
 
     try:
-        changed, committed, by_hand = await run_in_threadpool(apply)
+        changed, committed, by_hand, defer_bg = await run_in_threadpool(apply)
     except (_RefusedError, _CommitRefusedError) as exc:
         return JSONResponse({"errors": [str(exc)]}, 409)
     except (staging.StagingError, store.UnknownCategoryError) as exc:
         return JSONResponse({"errors": [f"No category was set: {wire.sentence(exc)}"]}, 409)
     offered, unoffered = await run_in_threadpool(offer, by_hand)
+    if committed and not defer_bg:
+        state.refresher.schedule_post_commit()
     return JSONResponse(
         {
             "changed": changed,
@@ -2167,6 +2204,9 @@ async def _type_figure(request: Request) -> Response:
     instruments = state.imports.instruments
     position = sent["what"] == "position"
     removing = sent.get("remove") is True
+    defer_bg = sent.get("defer_background", False)
+    if not isinstance(defer_bg, bool):
+        return _refused(('Send "defer_background" as true or false.',))
     inline_cost: costbasis.InlineCost | None = None
     if position and not removing:
         try:
@@ -2214,6 +2254,8 @@ async def _type_figure(request: Request) -> Response:
         symbol, cost_entry = await run_in_threadpool(act)
     except uploads_.REFUSED as exc:
         return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    if not removing and not defer_bg:
+        state.refresher.schedule_post_commit()
     body: wire.JSON = {"symbol": symbol or None, "errors": []}
     if cost_entry is not None:
         body["cost"] = wire.cost_entry(cost_entry)
@@ -2591,37 +2633,8 @@ async def _fetch_prices(request: Request) -> Response:
         if isinstance(raw_compare, list)
         else ()
     )
-
-    def fetch() -> marketdata.Refreshed:
-        typed_instruments = (
-            classification.read_instruments(state.instruments_path)
-            if state.instruments_path is not None
-            else {}
-        )
-        symbols = {symbol: entry.price_symbol for symbol, entry in typed_instruments.items()}
-        unpriced = classification.unpriced_symbols(typed_instruments)
-        now = state.clock()
-        through = now.date() - timedelta(days=1)
-        conn = db.connect(state.database)
-        try:
-            validated = benchmark.validate_requested(conn, asked_compare, state.benchmarks)
-            extra_syms = [sym for key in validated for sym in benchmark.resolve(key).symbols]
-            wanted_benchmarks = tuple(dict.fromkeys((*state.benchmarks, *extra_syms)))
-            return marketdata.refresh(
-                conn,
-                state.price_source,
-                through=through,
-                now=now,
-                symbols=symbols,
-                currencies=networth.CURRENCIES,
-                benchmarks=wanted_benchmarks,
-                unpriced=unpriced,
-            )
-        finally:
-            conn.close()
-
     try:
-        refreshed = await run_in_threadpool(fetch)
+        refreshed = await state.refresher.manual_refresh(asked_compare)
     except query.QueryError as exc:
         return _refused((wire.sentence(exc),))
     except (ConfigError, yaml.YAMLError) as exc:
@@ -2635,6 +2648,22 @@ async def _fetch_prices(request: Request) -> Response:
             "errors": [wire.sentence(Exception(problem)) for problem in refreshed.problems],
         }
     )
+
+
+def _prices_status(request: Request) -> Response:
+    """Read-only market-data refresh settings, freshness, and persisted last-check status."""
+    with db.reading(request.app.state.database) as conn:
+        payload = prices_status_payload(request, conn)
+    return JSONResponse({**payload, "errors": []})
+
+
+async def _check_prices(request: Request) -> Response:
+    """Trigger a non-blocking background refresh if enabled, stale/due, and past cooldown."""
+    _writable(request, request.headers.get("x-token", ""))
+    started = await request.app.state.refresher.check_and_schedule()
+    with db.reading(request.app.state.database) as conn:
+        payload = prices_status_payload(request, conn)
+    return JSONResponse({**payload, "started": started, "errors": []})
 
 
 def _costs(request: Request) -> Response:
@@ -2961,6 +2990,8 @@ routes = [
     Route("/performance", _performance, name="api_performance"),
     Route("/portfolio-performance", _portfolio_performance, name="api_portfolio_performance"),
     Route("/prices", _fetch_prices, methods=["POST"], name="api_prices"),
+    Route("/prices/status", _prices_status, methods=["GET"], name="api_prices_status"),
+    Route("/prices/check", _check_prices, methods=["POST"], name="api_prices_check"),
     Route("/costs", _costs, name="api_costs"),
     Route("/debt", _debt, name="api_debt"),
     Route("/recurring", _recurring, name="api_recurring"),

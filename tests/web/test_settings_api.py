@@ -16,6 +16,7 @@ from scrooge import (
     benchmark,
     categories,
     classification,
+    configfile,
     costbasis,
     networth,
     settings,
@@ -2911,3 +2912,100 @@ def test_settings_rules_and_pattern_test_allow_configured_but_empty_owner(site: 
         ).status_code
         == 400
     )
+
+
+def test_system_market_data_get_and_post_settings_and_degraded_fallback(folder: Path) -> None:
+    site = Site(folder)
+    cfg = folder / "scrooge.yaml"
+    cfg.write_text(f"# keep comment\ndatabase: {site.database}\ncurrency: CHF\n", encoding="utf-8")
+
+    # Without config_path: POST /api/settings/system/market-data returns 409 with clear error.
+    no_cfg = _app(site)
+    no_cfg_token = str(no_cfg.get("/api/session").json()["token"])
+    assert no_cfg.get("/api/settings/system").json()["market_data"]["editable"] is False
+    missing_cfg = no_cfg.post(
+        "/api/settings/system/market-data",
+        json={"auto_refresh": False},
+        headers={"x-token": no_cfg_token},
+    )
+    assert missing_cfg.status_code == 409
+    assert missing_cfg.json()["errors"]
+
+    # With config_path: validates input (400), persists atomically, updates live state, omits
+    # `prices:` when reverted to defaults.
+    app = webapp.create_app(
+        site.database,
+        clock=lambda: CLICKED,
+        imports=site.setup,
+        rules=webapp.Rules(site.folder / "rules.yaml", PEOPLE),
+        config_path=cfg,
+        price_source=FakeSource(),
+    )
+    client = TestClient(app, base_url=SITE)
+    token = str(client.get("/api/session").json()["token"])
+    headers = {"x-token": token}
+
+    # CSRF check.
+    no_csrf = client.post("/api/settings/system/market-data", json={"auto_refresh": False})
+    assert no_csrf.status_code == 403
+
+    # Invalid payloads -> 400.
+    for bad in (
+        {},
+        {"unknown": True},
+        {"auto_refresh": "yes"},
+        {"auto_logos": 1},
+        {"refresh_interval": "2h"},
+    ):
+        resp = client.post("/api/settings/system/market-data", json=bad, headers=headers)
+        assert resp.status_code == 400, bad
+        assert resp.json()["errors"]
+    assert (
+        client.post(
+            "/api/settings/system/market-data",
+            content=b"not-json",
+            headers={**headers, "content-type": "application/json"},
+        ).status_code
+        == 400
+    )
+
+    # Valid update persists to scrooge.yaml and updates app.state.prices_config immediately.
+    saved = client.post(
+        "/api/settings/system/market-data",
+        json={"auto_refresh": False, "refresh_interval": "12h", "auto_logos": False},
+        headers=headers,
+    )
+    assert saved.status_code == 200
+    md = saved.json()["market_data"]
+    assert (md["auto_refresh"], md["refresh_interval"], md["auto_logos"], md["editable"]) == (
+        False,
+        "12h",
+        False,
+        True,
+    )
+    assert app.state.prices_config == configfile.PricesConfig(
+        auto_refresh=False, refresh_interval="12h", auto_logos=False
+    )
+    assert "# keep comment" in cfg.read_text(encoding="utf-8")
+    assert "prices:" in cfg.read_text(encoding="utf-8")
+
+    # GET /api/settings/system mirrors market_data alongside prices.
+    sys_body = client.get("/api/settings/system").json()
+    assert sys_body["market_data"] == md
+
+    # Reverting all fields to defaults removes `prices:` from scrooge.yaml.
+    reverted = client.post(
+        "/api/settings/system/market-data",
+        json={"auto_refresh": True, "refresh_interval": "6h", "auto_logos": True},
+        headers=headers,
+    )
+    assert reverted.status_code == 200
+    assert "prices:" not in cfg.read_text(encoding="utf-8")
+    assert app.state.prices_config == configfile.PricesConfig()
+
+    # Degraded DB (corrupt file) still serves GET /api/settings/system with market_data fallback.
+    site.database.write_text("not sqlite" * 20, encoding="utf-8")
+    degraded = client.get("/api/settings/system")
+    assert degraded.status_code == 200
+    assert degraded.json()["market_data"]["can_fetch"] is False
+    assert degraded.json()["market_data"]["last_checked_at"] is None

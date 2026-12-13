@@ -53,6 +53,7 @@ from scrooge.web.api import (
     language_of,
     logos,
     price_freshness,
+    prices_status_payload,
 )
 
 # What a change refused answers: what was asked cannot be done as it is.
@@ -1424,17 +1425,41 @@ def _backup_entries(database: Path) -> list[wire.JSON]:
     ]
 
 
-def _system_prices(request: Request, checks: tuple[doctor.Check, ...]) -> wire.JSON:
-    """Structured market-data freshness for Settings -> System; skipped when DB/schema failed."""
+def _system_market_data(
+    request: Request, checks: tuple[doctor.Check, ...]
+) -> tuple[wire.JSON, wire.JSON]:
+    """Structured market-data freshness and refresh settings for Settings -> System; skipped
+    safely when DB/schema checks failed."""
+    state = request.app.state
     prices_check = next((item for item in checks if item.name == "prices"), None)
     if prices_check is None or prices_check.said.startswith("not looked at:"):
-        return wire.price_freshness(
-            marketdata.Freshness(latest_day=None, problems=()),
-            can_fetch=False,
+        empty_fresh = marketdata.Freshness(latest_day=None, problems=())
+        return (
+            wire.price_freshness(empty_fresh, can_fetch=False),
+            wire.prices_status(
+                config=state.prices_config,
+                fresh=empty_fresh,
+                state=None,
+                refreshing=bool(state.refresher.refreshing),
+                editable=_config_editable(request),
+                can_fetch=False,
+            ),
         )
-    with db.reading(request.app.state.database) as conn:
+    with db.reading(state.database) as conn:
         fresh = price_freshness(request, conn)
-    return wire.price_freshness(fresh, can_fetch=can_fetch_prices(request))
+        refresh_state = store.read_market_refresh_state(conn)
+    can_fetch = can_fetch_prices(request)
+    return (
+        wire.price_freshness(fresh, can_fetch=can_fetch),
+        wire.prices_status(
+            config=state.prices_config,
+            fresh=fresh,
+            state=refresh_state,
+            refreshing=bool(state.refresher.refreshing),
+            editable=_config_editable(request),
+            can_fetch=can_fetch,
+        ),
+    )
 
 
 def _system(request: Request) -> Response:
@@ -1453,10 +1478,12 @@ def _system(request: Request) -> Response:
         currencies=networth.CURRENCIES,
     )
     read_only = bool(state.read_only)
+    prices_body, market_data_body = _system_market_data(request, checks)
     return JSONResponse(
         {
             "checks": [wire.doctor_check(item) for item in checks],
-            "prices": _system_prices(request, checks),
+            "prices": prices_body,
+            "market_data": market_data_body,
             "backups": _backup_entries(state.database),
             "retention": {
                 "daily": backups.DAILY,
@@ -1469,6 +1496,84 @@ def _system(request: Request) -> Response:
             "errors": errors,
         }
     )
+
+
+_MARKET_DATA_KEYS = frozenset({"auto_refresh", "refresh_interval", "auto_logos"})
+
+
+def _parse_market_data_updates(
+    sent: dict[str, object],
+) -> tuple[
+    bool | configfile.UnsetType,
+    configfile.RefreshInterval | configfile.UnsetType,
+    bool | configfile.UnsetType,
+]:
+    if not sent:
+        msg = "Send at least one market-data setting to update."
+        raise _UnreadableError(msg)
+    unknown = sorted(key for key in sent if key not in _MARKET_DATA_KEYS)
+    if unknown:
+        msg = f"Unknown market-data setting(s): {', '.join(unknown)}."
+        raise _UnreadableError(msg)
+    auto_refresh = _optional_bool(sent, "auto_refresh")
+    auto_logos = _optional_bool(sent, "auto_logos")
+    refresh_interval: configfile.RefreshInterval | configfile.UnsetType = configfile.UNSET
+    if "refresh_interval" in sent:
+        try:
+            refresh_interval = configfile.normalize_refresh_interval(
+                sent["refresh_interval"], where="refresh_interval"
+            )
+        except ConfigError as exc:
+            raise _UnreadableError(wire.sentence(exc)) from None
+    return auto_refresh, refresh_interval, auto_logos
+
+
+async def _update_market_data(request: Request) -> Response:
+    """Update `prices` background refresh settings in `scrooge.yaml` and live app state."""
+    sent = await _sent(request)
+    state = request.app.state
+    config_path: Path | None = state.config_path
+    if config_path is None:
+        return JSONResponse({"errors": ["No scrooge.yaml config file is configured."]}, 409)
+    if sent is None:
+        return _refused(("Send the market-data settings to update as JSON.",))
+    try:
+        auto_refresh, refresh_interval, auto_logos = _parse_market_data_updates(sent)
+    except _UnreadableError as exc:
+        return _refused((str(exc),))
+
+    def act() -> tuple[configfile.PricesConfig, configfile.PricesConfig]:
+        with yamlfiles.LOCK:
+            previous: configfile.PricesConfig = state.prices_config
+            updated = configfile.update_prices_config(
+                config_path,
+                auto_refresh=auto_refresh,
+                refresh_interval=refresh_interval,
+                auto_logos=auto_logos,
+            )
+            state.prices_config = updated
+            return previous, updated
+
+    try:
+        previous, updated = await run_in_threadpool(act)
+    except ConfigError as exc:
+        return JSONResponse({"errors": [wire.sentence(exc)]}, 409)
+    state.refresher.notify_config_changed(
+        auto_refresh_enabled=not previous.auto_refresh and updated.auto_refresh
+    )
+    try:
+        with db.reading(state.database) as conn:
+            market_data = prices_status_payload(request, conn)
+    except sqlite3.Error:
+        market_data = wire.prices_status(
+            config=updated,
+            fresh=marketdata.Freshness(latest_day=None, problems=()),
+            state=None,
+            refreshing=bool(state.refresher.refreshing),
+            editable=_config_editable(request),
+            can_fetch=can_fetch_prices(request),
+        )
+    return JSONResponse({"market_data": market_data, "errors": []})
 
 
 async def _take_backup(request: Request) -> Response:
@@ -1601,5 +1706,11 @@ routes = [
         name="api_settings_preferences_update",
     ),
     Route("/system", _system, methods=["GET"], name="api_settings_system"),
+    Route(
+        "/system/market-data",
+        _update_market_data,
+        methods=["POST"],
+        name="api_settings_system_market_data",
+    ),
     Route("/system/backup", _take_backup, methods=["POST"], name="api_settings_system_backup"),
 ]

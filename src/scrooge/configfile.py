@@ -227,11 +227,15 @@ def _parse_currency_display(raw: object, path: Path) -> CurrencyDisplay:
     raise ConfigError(msg)
 
 
-def _parse_bool(raw: object, field: str, path: Path) -> bool:
+def _parse_section_bool(raw: object, section: str, field: str, path: Path) -> bool:
     if not isinstance(raw, bool):
-        msg = f"{path}: ui: {field}: expected true or false, not {raw!r}"
+        msg = f"{path}: {section}: {field}: expected true or false, not {raw!r}"
         raise ConfigError(msg)
     return raw
+
+
+def _parse_bool(raw: object, field: str, path: Path) -> bool:
+    return _parse_section_bool(raw, "ui", field, path)
 
 
 def _load_yaml(text: str, path: Path) -> dict[str, object]:
@@ -1021,3 +1025,118 @@ def update_benchmarks(path: Path, symbols: Sequence[str] | None) -> tuple[str, .
 
 def _validate_benchmarks_section(config: dict[str, object], path: Path) -> None:
     parse_benchmarks(config, path)
+
+
+RefreshInterval = Literal["6h", "12h", "24h"]
+REFRESH_INTERVALS: tuple[RefreshInterval, ...] = ("6h", "12h", "24h")
+_REFRESH_INTERVAL_MAP: dict[str, RefreshInterval] = {name: name for name in REFRESH_INTERVALS}
+_PRICES_KEYS = frozenset({"auto_refresh", "refresh_interval", "auto_logos"})
+
+
+@dataclass(frozen=True, slots=True)
+class PricesConfig:
+    """Automatic market-data refresh settings stored under `prices` in `scrooge.yaml`."""
+
+    auto_refresh: bool = True
+    refresh_interval: RefreshInterval = "6h"
+    auto_logos: bool = True
+
+    def is_default(self) -> bool:
+        return self == PricesConfig()
+
+    def to_yaml(self) -> dict[str, object]:
+        return {
+            "auto_refresh": self.auto_refresh,
+            "refresh_interval": self.refresh_interval,
+            "auto_logos": self.auto_logos,
+        }
+
+
+def normalize_refresh_interval(raw: object, *, where: str) -> RefreshInterval:
+    """Validate a `prices.refresh_interval` value (`6h`, `12h`, or `24h`)."""
+    if isinstance(raw, str) and raw in _REFRESH_INTERVAL_MAP:
+        return _REFRESH_INTERVAL_MAP[raw]
+    allowed = ", ".join(REFRESH_INTERVALS)
+    msg = f"{where}: expected one of {allowed}, not {raw!r}"
+    raise ConfigError(msg)
+
+
+def parse_prices(config: Mapping[str, object], path: Path) -> PricesConfig:
+    """Parse and validate the optional `prices` section of `scrooge.yaml`."""
+    raw = config.get("prices")
+    if raw is None:
+        return PricesConfig()
+    if not isinstance(raw, Mapping):
+        msg = f"{path}: 'prices' must be a mapping"
+        raise ConfigError(msg)
+    unknown = sorted(str(key) for key in raw if key not in _PRICES_KEYS)
+    if unknown:
+        allowed = ", ".join(sorted(_PRICES_KEYS))
+        msg = f"{path}: 'prices' has unknown key(s) {', '.join(unknown)} (allowed: {allowed})"
+        raise ConfigError(msg)
+    auto_refresh = _parse_section_bool(
+        raw.get("auto_refresh", True), "prices", "auto_refresh", path
+    )
+    refresh_interval = normalize_refresh_interval(
+        raw.get("refresh_interval", "6h"),
+        where=f"{path}: prices: refresh_interval",
+    )
+    auto_logos = _parse_section_bool(raw.get("auto_logos", True), "prices", "auto_logos", path)
+    return PricesConfig(
+        auto_refresh=auto_refresh,
+        refresh_interval=refresh_interval,
+        auto_logos=auto_logos,
+    )
+
+
+def read_prices(path: Path) -> PricesConfig:
+    """Read and parse `prices` from `path` under `yamlfiles.LOCK`."""
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        return parse_prices(_load_yaml(text, path), path)
+
+
+def update_prices_config(
+    path: Path,
+    *,
+    auto_refresh: bool | UnsetType = UNSET,
+    refresh_interval: str | UnsetType = UNSET,
+    auto_logos: bool | UnsetType = UNSET,
+) -> PricesConfig:
+    """Merge partial changes into `prices` in `path` and persist atomically.
+
+    Removes the `prices` section when all fields match `PricesConfig()` defaults.
+    """
+    with yamlfiles.LOCK:
+        _, text = _read_config_text(path)
+        current = parse_prices(_load_yaml(text, path), path)
+        merged: dict[str, object] = {
+            "auto_refresh": (
+                current.auto_refresh if isinstance(auto_refresh, UnsetType) else auto_refresh
+            ),
+            "refresh_interval": (
+                current.refresh_interval
+                if isinstance(refresh_interval, UnsetType)
+                else refresh_interval
+            ),
+            "auto_logos": (current.auto_logos if isinstance(auto_logos, UnsetType) else auto_logos),
+        }
+        updated = parse_prices({"prices": merged}, path)
+        if updated.is_default():
+            remove_section(
+                path,
+                "prices",
+                validate=lambda cfg: _validate_prices_section(cfg, path),
+            )
+            return updated
+        update_section(
+            path,
+            "prices",
+            updated.to_yaml(),
+            validate=lambda cfg: _validate_prices_section(cfg, path),
+        )
+        return updated
+
+
+def _validate_prices_section(config: dict[str, object], path: Path) -> None:
+    parse_prices(config, path)

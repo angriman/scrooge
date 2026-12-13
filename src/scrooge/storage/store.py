@@ -8,7 +8,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from scrooge import categories
@@ -1928,4 +1928,91 @@ def list_position_costs(
             account_closed=bool(r[11]),
         )
         for r in rows
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MarketRefreshState:
+    """Persisted status of the last market-data refresh attempt (single-row table)."""
+
+    last_checked_at: str | None
+    last_succeeded_at: str | None
+    last_error: str | None
+    last_closes: int
+    last_rates: int
+    last_splits: int
+    last_dividends: int
+
+
+def _utc_iso(moment: datetime) -> str:
+    """Format a timezone-aware datetime as canonical UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`)."""
+    if moment.tzinfo is None:
+        msg = "timestamps must be timezone-aware"
+        raise ValueError(msg)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read_market_refresh_state(conn: sqlite3.Connection) -> MarketRefreshState | None:
+    """Return the persisted market refresh state, or None before any refresh has run."""
+    row = conn.execute(
+        "SELECT last_checked_at, last_succeeded_at, last_error, "
+        "last_closes, last_rates, last_splits, last_dividends "
+        "FROM market_refresh_state WHERE id = 1"
+    ).fetchone()
+    if row is None:
+        return None
+    return MarketRefreshState(
+        last_checked_at=None if row[0] is None else str(row[0]),
+        last_succeeded_at=None if row[1] is None else str(row[1]),
+        last_error=None if row[2] is None else str(row[2]),
+        last_closes=int(row[3]),
+        last_rates=int(row[4]),
+        last_splits=int(row[5]),
+        last_dividends=int(row[6]),
+    )
+
+
+def record_market_refresh_state(  # noqa: PLR0913  # one argument per column
+    conn: sqlite3.Connection,
+    *,
+    checked_at: datetime,
+    error: str | None = None,
+    closes: int = 0,
+    rates: int = 0,
+    splits: int = 0,
+    dividends: int = 0,
+) -> MarketRefreshState:
+    """Persist the outcome of a market-data refresh attempt.
+
+    When `error` is None, updates both `last_checked_at` and `last_succeeded_at` and clears
+    `last_error`. When `error` is set, preserves any prior `last_succeeded_at` timestamp.
+    """
+    checked = _utc_iso(checked_at)
+    succeeded = checked if error is None else None
+    row = conn.execute(
+        "INSERT INTO market_refresh_state "
+        "(id, last_checked_at, last_succeeded_at, last_error, "
+        "last_closes, last_rates, last_splits, last_dividends) "
+        "VALUES (1, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (id) DO UPDATE SET "
+        "last_checked_at = excluded.last_checked_at, "
+        "last_succeeded_at = coalesce(excluded.last_succeeded_at, "
+        "market_refresh_state.last_succeeded_at), "
+        "last_error = excluded.last_error, "
+        "last_closes = excluded.last_closes, "
+        "last_rates = excluded.last_rates, "
+        "last_splits = excluded.last_splits, "
+        "last_dividends = excluded.last_dividends "
+        "RETURNING last_succeeded_at",
+        (checked, succeeded, error, closes, rates, splits, dividends),
+    ).fetchone()
+    last_succeeded = None if row[0] is None else str(row[0])
+    return MarketRefreshState(
+        last_checked_at=checked,
+        last_succeeded_at=last_succeeded,
+        last_error=error,
+        last_closes=closes,
+        last_rates=rates,
+        last_splits=splits,
+        last_dividends=dividends,
     )
