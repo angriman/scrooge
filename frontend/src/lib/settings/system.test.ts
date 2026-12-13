@@ -14,6 +14,7 @@ import {
 	formatBytes,
 	marketDataRefreshDetails,
 	marketDataSummary,
+	mergeMarketData,
 	systemHealthSummary
 } from './system.js';
 
@@ -409,6 +410,66 @@ describe('system settings helpers', () => {
 			lastUpdated: 'Ultimo aggiornamento 12 Ott 2026, 09:55 · Aggiunti: 2 chiusure',
 			lastError: null
 		});
+	});
+
+	it('merges live priceSync state cleanly so 0-row completion never sticks refreshing true or pairs stale counts', () => {
+		const staleInFlightBase = makeMarketData({
+			refreshing: true,
+			last_checked_at: '2026-10-10T09:00:00Z',
+			last_succeeded_at: '2026-10-10T09:00:00Z',
+			last_updated: { closes: 4, rates: 1, splits: 0, dividends: 0 }
+		});
+
+		// Live poll finished with 0 new rows: refreshing must immediately turn false and counts must update.
+		const mergedZero = mergeMarketData(
+			staleInFlightBase,
+			{
+				status: {
+					refreshing: false,
+					auto_refresh: true,
+					refresh_interval: '24h',
+					auto_logos: true,
+					last_checked_at: '2026-10-12T10:00:00Z',
+					last_succeeded_at: '2026-10-12T10:00:00Z',
+					last_error: null
+				},
+				lastUpdated: { closes: 0, rates: 0, splits: 0, dividends: 0 },
+				refreshing: false
+			},
+			{ refresh_interval: '6h' }
+		);
+		expect(mergedZero.refreshing).toBe(false);
+		expect(mergedZero.last_checked_at).toBe('2026-10-12T10:00:00Z');
+		expect(mergedZero.last_succeeded_at).toBe('2026-10-12T10:00:00Z');
+		expect(mergedZero.last_updated).toEqual({ closes: 0, rates: 0, splits: 0, dividends: 0 });
+		expect(mergedZero.refresh_interval).toBe('6h');
+
+		// When sync.lastUpdated is null (e.g. from /api/session summary) and last_succeeded_at advanced,
+		// stale base.last_updated counts must not be paired with the newer timestamp.
+		const mergedFromSummary = mergeMarketData(staleInFlightBase, {
+			status: {
+				refreshing: false,
+				auto_refresh: true,
+				refresh_interval: '24h',
+				auto_logos: true,
+				last_checked_at: '2026-10-12T10:00:00Z',
+				last_succeeded_at: '2026-10-12T10:00:00Z',
+				last_error: 'Timeout'
+			},
+			lastUpdated: null,
+			refreshing: false
+		});
+		expect(mergedFromSummary.refreshing).toBe(false);
+		expect(mergedFromSummary.last_error).toBe('Timeout');
+		expect(mergedFromSummary.last_updated).toEqual({
+			closes: 0,
+			rates: 0,
+			splits: 0,
+			dividends: 0
+		});
+
+		// Without priceSync context, base.refreshing is preserved.
+		expect(mergeMarketData(staleInFlightBase, null).refreshing).toBe(true);
 	});
 });
 

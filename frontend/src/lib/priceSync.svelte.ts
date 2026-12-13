@@ -1,13 +1,20 @@
 import { getContext, setContext } from 'svelte';
 import { invalidateAll } from '$app/navigation';
 import { createPriceSync, type PriceSyncController, type PriceSyncSnapshot } from '#lib/prices.js';
-import type { Day, PricesStatus, PricesStatusSummary, Session } from '#lib/types.js';
+import type {
+	Day,
+	PricesStatus,
+	PricesStatusSummary,
+	PricesUpdatedCounts,
+	Session
+} from '#lib/types.js';
 
 const PRICE_SYNC_KEY = Symbol('scrooge.priceSync');
 
 export interface ReactivePriceSync {
 	readonly status: PricesStatusSummary | null;
 	readonly latestDay: Day | null;
+	readonly lastUpdated: PricesUpdatedCounts | null;
 	readonly refreshing: boolean;
 	readonly updatedNotice: boolean;
 	syncFromSession: (session: Session) => void;
@@ -15,6 +22,7 @@ export interface ReactivePriceSync {
 	markManualRefresh: (active: boolean) => void;
 	handleVisibilityChange: (visible: boolean) => void;
 	onBackgroundData: (listener: () => Promise<void> | void) => () => void;
+	onBackgroundComplete: (listener: (addedData: boolean) => Promise<void> | void) => () => void;
 	dismissUpdatedNotice: () => void;
 	dispose: () => void;
 }
@@ -35,6 +43,9 @@ export function createReactivePriceSync(
 		get latestDay() {
 			return snapshot.latestDay;
 		},
+		get lastUpdated() {
+			return snapshot.lastUpdated;
+		},
 		get refreshing() {
 			return snapshot.refreshing;
 		},
@@ -46,6 +57,7 @@ export function createReactivePriceSync(
 		markManualRefresh: (active) => controller.markManualRefresh(active),
 		handleVisibilityChange: (visible) => controller.handleVisibilityChange(visible),
 		onBackgroundData: (listener) => controller.onBackgroundData(listener),
+		onBackgroundComplete: (listener) => controller.onBackgroundComplete(listener),
 		dismissUpdatedNotice: () => controller.dismissUpdatedNotice(),
 		dispose() {
 			unsubscribe();

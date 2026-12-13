@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { invalidate, invalidateAll } from '$app/navigation';
 	import { clearGetCache, errorMessage, send } from '#lib/api.js';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -10,7 +11,11 @@
 	} from '#lib/prices.js';
 	import { getPriceSync } from '#lib/priceSync.svelte.js';
 	import SystemSettings from '#lib/settings/SystemSettings.svelte';
-	import { backupSuccessSummary, type SystemFeedback } from '#lib/settings/system.js';
+	import {
+		backupSuccessSummary,
+		mergeMarketData,
+		type SystemFeedback
+	} from '#lib/settings/system.js';
 	import type { MarketDataSettingsPatch, PricesStatus, SystemBackupResult } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
@@ -30,26 +35,41 @@
 	let pendingMarketPatch = $state<MarketDataSettingsPatch>({});
 	let queuedMarketPatch: MarketDataSettingsPatch | null = null;
 
-	const effectiveMarketData = $derived.by<PricesStatus>(() => {
-		const base = data.system.market_data;
-		const live = priceSync?.status;
-		return {
-			...base,
-			refreshing: Boolean(base.refreshing || priceSync?.refreshing),
-			last_checked_at: live?.last_checked_at ?? base.last_checked_at,
-			last_succeeded_at: live?.last_succeeded_at ?? base.last_succeeded_at,
-			last_error: live ? live.last_error : base.last_error,
-			...pendingMarketPatch
-		};
-	});
+	const effectiveMarketData = $derived<PricesStatus>(
+		mergeMarketData(
+			data.system.market_data,
+			priceSync
+				? {
+						status: priceSync.status,
+						lastUpdated: priceSync.lastUpdated,
+						refreshing: priceSync.refreshing
+					}
+				: null,
+			pendingMarketPatch
+		)
+	);
 
 	const effectiveSystem = $derived({
 		...data.system,
 		market_data: effectiveMarketData
 	});
 
+	// If `/api/session` came from the 60s GET cache with `refreshing: false` while `/api/settings/system`
+	// reports a live background refresh, sync into `priceSync` once per fresh load to start polling.
+	$effect(() => {
+		const marketData = data.system.market_data;
+		untrack(() => {
+			if (marketData.refreshing && priceSync && !priceSync.refreshing) {
+				priceSync.syncFromStatus(marketData);
+			}
+		});
+	});
+
 	$effect(() =>
-		priceSync?.onBackgroundData(async () => {
+		priceSync?.onBackgroundComplete(async (addedData) => {
+			// When `addedData` is true, `createPriceSync` already cleared `getCache` and ran `invalidateAll()`.
+			if (addedData) return;
+			clearGetCache();
 			await invalidate('api:settings:system');
 		})
 	);
@@ -61,6 +81,9 @@
 		try {
 			clearGetCache();
 			await invalidate('api:settings:system');
+			if (priceSync && !priceSync.refreshing) {
+				priceSync.syncFromStatus(data.system.market_data);
+			}
 		} catch {
 			recheckError = t('settings.systemRecheckError');
 		} finally {

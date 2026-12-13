@@ -68,6 +68,7 @@ export const SESSION_NUDGE_STORAGE_KEY = 'scrooge.prices.lastCheckAt';
 export interface PriceSyncSnapshot {
 	status: PricesStatusSummary | null;
 	latestDay: Day | null;
+	lastUpdated: PricesUpdatedCounts | null;
 	refreshing: boolean;
 	updatedNotice: boolean;
 }
@@ -90,6 +91,7 @@ export interface PriceSyncController {
 	getSnapshot: () => PriceSyncSnapshot;
 	subscribe: (listener: (snapshot: PriceSyncSnapshot) => void) => () => void;
 	onBackgroundData: (listener: () => Promise<void> | void) => () => void;
+	onBackgroundComplete: (listener: (addedData: boolean) => Promise<void> | void) => () => void;
 	syncFromSession: (session: Session) => void;
 	syncFromStatus: (status: PricesStatus, options?: { checkAfterMs?: number }) => void;
 	markManualRefresh: (active: boolean) => void;
@@ -376,6 +378,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 
 	let status: PricesStatusSummary | null = null;
 	let latestDay: Day | null = null;
+	let lastUpdated: PricesUpdatedCounts | null = null;
 	let canFetch = false;
 	let hasData = false;
 	let token = '';
@@ -396,6 +399,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 
 	const subscribers = new Set<(snapshot: PriceSyncSnapshot) => void>();
 	const dataListeners = new Set<() => Promise<void> | void>();
+	const completeListeners = new Set<(addedData: boolean) => Promise<void> | void>();
 
 	function readStoredNudgeAt(): number | null {
 		if (!storage) return lastNudgeAt;
@@ -423,6 +427,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		return {
 			status,
 			latestDay,
+			lastUpdated,
 			refreshing: Boolean(status?.refreshing) || manualInFlight,
 			updatedNotice
 		};
@@ -510,6 +515,13 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		showUpdatedNotice();
 	}
 
+	async function notifyBackgroundComplete(addedData: boolean) {
+		for (const listener of completeListeners) {
+			if (disposed) return;
+			await listener(addedData);
+		}
+	}
+
 	async function pollOnce() {
 		if (disposed || !polling || !canFetch || manualInFlight || pollInFlight || !isVisible()) {
 			return;
@@ -535,6 +547,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			const next = res.sent;
 			status = toSummary(next);
 			latestDay = next.latest_day;
+			lastUpdated = next.last_updated;
 			if (next.refreshing) {
 				emit();
 				scheduleNextPoll();
@@ -543,8 +556,12 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			const prior = baseline;
 			stopPolling();
 			emit();
-			if (didBackgroundRefreshAddData(prior, next)) {
+			const added = didBackgroundRefreshAddData(prior, next);
+			if (added) {
 				await notifyBackgroundDataArrived();
+			}
+			if (!disposed) {
+				await notifyBackgroundComplete(added);
 			}
 		} finally {
 			pollInFlight = false;
@@ -578,14 +595,21 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 				: null;
 			status = toSummary(next);
 			latestDay = next.latest_day;
+			lastUpdated = next.last_updated;
 			if (next.refreshing) {
 				startPolling(prior ?? next);
 				emit();
 				return;
 			}
 			emit();
-			if (next.started && didBackgroundRefreshAddData(prior, next)) {
-				await notifyBackgroundDataArrived();
+			if (next.started) {
+				const added = didBackgroundRefreshAddData(prior, next);
+				if (added) {
+					await notifyBackgroundDataArrived();
+				}
+				if (!disposed) {
+					await notifyBackgroundComplete(added);
+				}
 			}
 		} finally {
 			nudgeInFlight = false;
@@ -607,7 +631,12 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			latestDay = session.price_freshness.latest_price_date;
 		}
 		if (session.prices_status) {
-			status = toSummary(session.prices_status);
+			const incoming = toSummary(session.prices_status);
+			if (incoming.last_succeeded_at !== status?.last_succeeded_at) {
+				lastUpdated = null;
+			}
+			// Keep polling state intact if a cached /api/session payload lags behind live polling.
+			status = polling ? { ...incoming, refreshing: true } : incoming;
 		}
 		if (!canFetch) {
 			stopPolling();
@@ -633,6 +662,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		if (disposed) return;
 		canFetch = next.can_fetch;
 		latestDay = next.latest_day;
+		lastUpdated = next.last_updated;
 		const prior = status
 			? {
 					last_succeeded_at: status.last_succeeded_at,
@@ -658,7 +688,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			delayedStatusTimer = setTimeout(() => {
 				delayedStatusTimer = null;
 				if (disposed || polling || manualInFlight || !canFetch) return;
-				void doFetchStatus().then((res) => {
+				void doFetchStatus().then(async (res) => {
 					if (disposed || !res.ok || !res.sent) return;
 					const polled = res.sent;
 					const beforePoll = status
@@ -669,14 +699,19 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 						: null;
 					status = toSummary(polled);
 					latestDay = polled.latest_day;
+					lastUpdated = polled.last_updated;
 					if (polled.refreshing) {
 						startPolling(beforePoll ?? polled);
 						emit();
 						return;
 					}
 					emit();
-					if (didBackgroundRefreshAddData(beforePoll, polled)) {
-						void notifyBackgroundDataArrived();
+					const added = didBackgroundRefreshAddData(beforePoll, polled);
+					if (added) {
+						await notifyBackgroundDataArrived();
+					}
+					if (!disposed && (added || polled.last_checked_at !== beforePoll?.last_checked_at)) {
+						await notifyBackgroundComplete(added);
 					}
 				});
 			}, options.checkAfterMs);
@@ -723,6 +758,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		clearNoticeTimer();
 		subscribers.clear();
 		dataListeners.clear();
+		completeListeners.clear();
 	}
 
 	return {
@@ -737,6 +773,12 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			dataListeners.add(listener);
 			return () => {
 				dataListeners.delete(listener);
+			};
+		},
+		onBackgroundComplete(listener) {
+			completeListeners.add(listener);
+			return () => {
+				completeListeners.delete(listener);
 			};
 		},
 		syncFromSession,

@@ -321,6 +321,11 @@ describe('Settings UX architecture invariants', () => {
 		expect(routePage).toContain('invalidateAll()');
 		expect(routePage).toContain('fetchLatestPrices');
 		expect(routePage).toContain('updateMarketDataSettings');
+		expect(routePage).toContain('mergeMarketData(');
+		expect(routePage).toContain('onBackgroundComplete(');
+		expect(routePage).toContain('priceSync.syncFromStatus(marketData)');
+		expect(routePage).toContain('untrack(');
+		expect(routePage).not.toContain('base.refreshing || priceSync?.refreshing');
 		expect(routePage).toContain('/api/settings/system/backup');
 
 		const systemView = read('lib/settings/SystemSettings.svelte');

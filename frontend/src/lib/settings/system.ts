@@ -2,9 +2,11 @@
 
 import { day, formatRelativeAge, formatTimestamp } from '#lib/format/date.js';
 import { getLanguage, t, type Language, type MessageKey } from '#lib/i18n/index.svelte.js';
-import { addedPricesCount, pricesFetchedSummary } from '#lib/prices.js';
+import { addedPricesCount, pricesFetchedSummary, type PriceSyncSnapshot } from '#lib/prices.js';
 import type {
+	MarketDataSettingsPatch,
 	PricesStatus,
+	PricesUpdatedCounts,
 	SettingsSystem,
 	SystemBackup,
 	SystemBackupResult,
@@ -247,5 +249,43 @@ export function marketDataRefreshDetails(
 		lastCheckedTitle,
 		lastUpdated,
 		lastError: trimmedError
+	};
+}
+
+const ZERO_UPDATED_COUNTS: PricesUpdatedCounts = {
+	closes: 0,
+	rates: 0,
+	splits: 0,
+	dividends: 0
+};
+
+/** Merge server-loaded `market_data`, live `priceSync` state, and optimistic settings patches.
+ * When `priceSync` has live status, its `refreshing` flag is authoritative so a 0-row or errored
+ * background completion immediately clears a stale `base.refreshing === true` and never pairs
+ * stale `base.last_updated` counts with a newer `last_succeeded_at`. */
+export function mergeMarketData(
+	base: PricesStatus,
+	sync: Pick<PriceSyncSnapshot, 'status' | 'lastUpdated' | 'refreshing'> | null,
+	pendingPatch: MarketDataSettingsPatch = {}
+): PricesStatus {
+	const live = sync?.status ?? null;
+	if (!live) {
+		return {
+			...base,
+			refreshing: Boolean(sync ? sync.refreshing || base.refreshing : base.refreshing),
+			...pendingPatch
+		};
+	}
+	const lastUpdated =
+		sync?.lastUpdated ??
+		(live.last_succeeded_at === base.last_succeeded_at ? base.last_updated : ZERO_UPDATED_COUNTS);
+	return {
+		...base,
+		refreshing: Boolean(sync?.refreshing),
+		last_checked_at: live.last_checked_at,
+		last_succeeded_at: live.last_succeeded_at,
+		last_error: live.last_error,
+		last_updated: lastUpdated,
+		...pendingPatch
 	};
 }

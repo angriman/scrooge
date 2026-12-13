@@ -776,4 +776,81 @@ describe('createPriceSync background lifecycle', () => {
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect(fetchStatusMock.mock.calls.length).toBe(callsAfterStop);
 	});
+
+	it('notifies onBackgroundComplete on 0-row completion, starts polling from syncFromStatus despite cached session, and tracks lastUpdated', async () => {
+		vi.useFakeTimers();
+		const invalidateAll = vi.fn();
+		const onComplete = vi.fn();
+		const fetchStatusMock = vi.fn().mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			sent: {
+				...makeStatus({
+					refreshing: false,
+					last_checked_at: '2026-10-12T10:05:00Z',
+					last_succeeded_at: '2026-10-12T10:05:00Z',
+					last_updated: { closes: 0, rates: 0, splits: 0, dividends: 0 }
+				}),
+				errors: []
+			},
+			errors: []
+		});
+
+		const sync = createPriceSync({
+			checkPrices: vi.fn().mockResolvedValue({
+				ok: true,
+				status: 200,
+				sent: { ...makeStatus({ refreshing: false }), started: false, errors: [] },
+				errors: []
+			}),
+			fetchStatus: fetchStatusMock,
+			invalidateAll,
+			storage: null,
+			isVisible: () => true
+		});
+		sync.onBackgroundComplete(onComplete);
+
+		// Simulate cached /api/session with refreshing: false (auto_refresh off to isolate syncFromStatus).
+		sync.syncFromSession(
+			makeSession({
+				prices_status: { ...makeSession().prices_status!, auto_refresh: false, refreshing: false }
+			})
+		);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+
+		// Settings -> System loads fresh market_data with refreshing: true and syncs into priceSync.
+		sync.syncFromStatus(
+			makeStatus({
+				refreshing: true,
+				last_checked_at: '2026-10-10T09:00:00Z',
+				last_succeeded_at: '2026-10-10T09:00:00Z',
+				last_updated: { closes: 5, rates: 2, splits: 0, dividends: 0 }
+			})
+		);
+		expect(sync.getSnapshot().refreshing).toBe(true);
+
+		// A stale cached /api/session arriving mid-poll must not cancel or clobber refreshing: true.
+		sync.syncFromSession(
+			makeSession({
+				prices_status: { ...makeSession().prices_status!, auto_refresh: false, refreshing: false }
+			})
+		);
+		expect(sync.getSnapshot().refreshing).toBe(true);
+
+		// Poll finishes with 0 rows added: refreshing clears, lastUpdated becomes zeros, onBackgroundComplete(false) fires.
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(fetchStatusMock).toHaveBeenCalledTimes(1);
+		expect(sync.getSnapshot().refreshing).toBe(false);
+		expect(sync.getSnapshot().lastUpdated).toEqual({
+			closes: 0,
+			rates: 0,
+			splits: 0,
+			dividends: 0
+		});
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith(false);
+		expect(invalidateAll).not.toHaveBeenCalled();
+
+		sync.dispose();
+	});
 });
