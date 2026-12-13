@@ -27,6 +27,7 @@ READS = [  # in francs, the one currency of these rows: no exchange rate is need
     "/api/statements",
     "/api/transactions",
     "/api/sources",
+    "/api/prices/status",
     "/api/settings/system",
     "/transactions.csv",
     "/static/login.css",
@@ -411,6 +412,18 @@ def test_a_copy_allows_system_health_and_blocks_backup_creation_and_download(
         client.post("/api/settings/system/backup", json={}, headers={"x-token": token}).status_code
         == 403
     )
+    assert (
+        client.post(
+            "/api/settings/system/market-data",
+            json={"auto_refresh": False},
+            headers={"x-token": token},
+        ).status_code
+        == 403
+    )
+    assert client.post("/api/prices/check", json={}, headers={"x-token": token}).status_code == 403
+    assert client.get("/api/prices/status").status_code == 200
+    assert client.get("/api/prices/status").json()["can_fetch"] is False
+    assert client.get("/api/prices/status").json()["editable"] is False
     assert client.get(f"/system/backups/{made.path.name}").status_code == 403
 
     # Behind a password, unauthenticated backup download redirects to /login before 403.

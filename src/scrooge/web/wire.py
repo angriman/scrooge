@@ -60,6 +60,7 @@ from scrooge.context import Context, PeriodSummary
 from scrooge.extractors.source import CertificateSource, Source
 from scrooge.merchants import Merchants
 from scrooge.models import Kind, OptionContract
+from scrooge.storage import store
 
 JSON = dict[str, object]
 _T = TypeVar("_T")
@@ -122,6 +123,55 @@ def price_freshness(fresh: marketdata.Freshness, *, can_fetch: bool) -> JSON:
         "missing_count": len(fresh.problems),
         "problems": list(fresh.problems),
         "can_fetch": can_fetch,
+    }
+
+
+def prices_status(  # noqa: PLR0913  # explicit status components
+    *,
+    config: configfile.PricesConfig,
+    fresh: marketdata.Freshness,
+    state: store.MarketRefreshState | None,
+    refreshing: bool,
+    editable: bool,
+    can_fetch: bool,
+) -> JSON:
+    """Market-data auto-refresh settings, freshness, and persisted last-check status."""
+    return {
+        "refreshing": refreshing,
+        "auto_refresh": config.auto_refresh,
+        "refresh_interval": config.refresh_interval,
+        "auto_logos": config.auto_logos,
+        "editable": editable,
+        "can_fetch": can_fetch,
+        "latest_day": day(fresh.latest_day),
+        "stale": fresh.stale,
+        "last_checked_at": None if state is None else state.last_checked_at,
+        "last_succeeded_at": None if state is None else state.last_succeeded_at,
+        "last_error": None if state is None else state.last_error,
+        "last_updated": {
+            "closes": 0 if state is None else state.last_closes,
+            "rates": 0 if state is None else state.last_rates,
+            "splits": 0 if state is None else state.last_splits,
+            "dividends": 0 if state is None else state.last_dividends,
+        },
+    }
+
+
+def prices_status_summary(
+    *,
+    config: configfile.PricesConfig,
+    state: store.MarketRefreshState | None,
+    refreshing: bool,
+) -> JSON:
+    """Lightweight market-data refresh summary included on `/api/session`."""
+    return {
+        "refreshing": refreshing,
+        "auto_refresh": config.auto_refresh,
+        "refresh_interval": config.refresh_interval,
+        "auto_logos": config.auto_logos,
+        "last_checked_at": None if state is None else state.last_checked_at,
+        "last_succeeded_at": None if state is None else state.last_succeeded_at,
+        "last_error": None if state is None else state.last_error,
     }
 
 

@@ -20,7 +20,8 @@ import html
 import io
 import re
 import secrets
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,7 +61,7 @@ from scrooge import (
 from scrooge import build as build_
 from scrooge.prices import LogoSource, MaturitySource, PriceSource
 from scrooge.storage import db, originals, store
-from scrooge.web import api, auth, cache, forms, settings_api, wire
+from scrooge.web import api, auth, cache, forms, refresher, settings_api, wire
 
 HOST = "127.0.0.1"  # where the app is served unless `scrooge.yaml` names another address
 _HOSTS = (HOST, "localhost")
@@ -200,6 +201,12 @@ class Rules:
         return staging.Remember(self.shared, own, everyone, others)
 
 
+@asynccontextmanager
+async def _lifespan(app: Starlette) -> AsyncIterator[None]:
+    async with app.state.refresher.lifespan(app):
+        yield
+
+
 def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per key of `serve`
     database: Path,
     clock: Callable[[], datetime] = _utc_now,
@@ -219,6 +226,8 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     config_path: Path | None = None,
     instruments_path: Path | None = None,
     ui: configfile.UIPreferences | None = None,
+    prices_config: configfile.PricesConfig | None = None,
+    background_refresh: bool = True,
     default_owner: str = "",
     spa: Path | None = None,
     build: build_.Info | None = None,
@@ -278,6 +287,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
             query.QueryError: _unknown_name,
             staging.NothingStagedError: _unknown_name,
         },
+        lifespan=_lifespan,
     )
     app.state.database = database
     app.state.clock = clock
@@ -301,6 +311,7 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     )
     app.state.account_labels = dict(imports.labels) if imports is not None else {}
     app.state.ui = configfile.UIPreferences() if ui is None else ui
+    app.state.prices_config = configfile.PricesConfig() if prices_config is None else prices_config
     app.state.default_owner = default_owner
     app.state.held = {}
     app.state.cache = cache.ReadCache()
@@ -313,6 +324,8 @@ def create_app(  # noqa: PLR0913  # the database, a clock, and one argument per 
     # Sent back by every mutating request: a page of another site cannot read it, so it
     # cannot make the browser change anything here.
     app.state.token = secrets.token_urlsafe(32)
+    market_refresher = refresher.MarketRefresher(app, enabled=background_refresh and not read_only)
+    app.state.refresher = market_refresher
     return app
 
 

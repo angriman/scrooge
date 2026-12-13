@@ -842,6 +842,7 @@ def _run(args: argparse.Namespace, console: _Console, now: datetime) -> int:
             _benchmarks(config, args.config),
             config_path=args.config if args.config.is_file() else None,
             ui=configfile.parse_ui(config, args.config),
+            prices_config=configfile.parse_prices(config, args.config),
             default_owner=configfile.parse_owner(config, args.config),
         )
         return _serve(path, args.port, pages, reach, out)
@@ -1291,6 +1292,7 @@ class _Pages:
     benchmarks: tuple[str, ...]  # the symbols of what the investments are compared with
     config_path: Path | None  # `scrooge.yaml` on disk when one is in use
     ui: configfile.UIPreferences  # UI display preferences from `scrooge.yaml`
+    prices_config: configfile.PricesConfig  # `prices` in `scrooge.yaml`
     default_owner: str = ""  # default `owner` from `scrooge.yaml`
 
 
@@ -1319,6 +1321,7 @@ def _serve(database: Path, port: int, pages: _Pages, reach: _Reach, out: TextIO)
         benchmarks=pages.benchmarks,
         config_path=pages.config_path,
         ui=pages.ui,
+        prices_config=pages.prices_config,
         default_owner=pages.default_owner,
         spa=webapp.SPA,
     )
