@@ -2146,6 +2146,86 @@ export const it: Messages = {
 		'Sono presenti solo contratti d’opzione. Attivali in Impostazioni → Aspetto per mostrarli qui.',
 	'overview.loadingHoldingDetails': 'Caricamento dettagli titolo…',
 	'overview.seePensionsOnInvestments': 'Vedi previdenza in Investimenti',
+	'overview.openSetupGuide': 'Apri guida iniziale',
+
+	'settings.setupGuide': 'Guida iniziale',
+
+	'welcome.pageTitle': 'Guida iniziale · scrooge',
+	'welcome.heading': 'Benvenuto in scrooge',
+	'welcome.subtitle':
+		'Verifica la configurazione, aggiungi i primi estratti o saldi e, se vuoi, scarica i prezzi di mercato.',
+	'welcome.skip': 'Salta',
+	'welcome.skipping': 'Chiusura…',
+	'welcome.skipForNow': 'Salta per ora',
+	'welcome.back': 'Indietro',
+	'welcome.continue': 'Continua',
+	'welcome.goToOverview': 'Vai alla Home',
+	'welcome.finishing': 'Salvataggio…',
+	'welcome.stepsAria': 'Passaggi di configurazione',
+	'welcome.step1Label': 'Configura',
+	'welcome.step2Label': 'Primi dati',
+	'welcome.step3Label': 'Prezzi',
+	'welcome.readOnlyBanner':
+		'Questo server è in sola lettura. Puoi consultare la guida iniziale, ma modifiche, importazioni e aggiornamenti dei prezzi sono disattivati.',
+
+	'welcome.displayTitle': 'Valuta e lingua',
+	'welcome.displayNote': 'Scegli la valuta principale dei report e la lingua dell’interfaccia.',
+	'welcome.peopleTitle': 'Famiglia e nomi sugli estratti',
+	'welcome.peopleNote': 'Nomi e IBAN aiutano a riconoscere i trasferimenti tra i tuoi conti.',
+	'welcome.peopleNoConfigHint':
+		'Le impostazioni di persone e valute sono in sola lettura senza file di configurazione.',
+	'welcome.trackingTitle': 'Modalità di monitoraggio',
+	'welcome.trackingNote': 'Scegli come gestire gli esercenti sconosciuti durante l’importazione.',
+	'welcome.trackingAria': 'Modalità di monitoraggio',
+	'welcome.recommendedBadge': 'Consigliata',
+	'welcome.modeNetWorthTitle': 'Prima il patrimonio',
+	'welcome.modeNetWorthDesc':
+		'Conferma subito gli estratti. Le spese senza regola finiscono in Non classificato per rivederle più avanti.',
+	'welcome.modeExpensesTitle': 'Traccia ogni spesa',
+	'welcome.modeExpensesDesc':
+		'Metti in pausa gli esercenti sconosciuti in bozza per assegnare categorie e regole prima di confermare.',
+	'welcome.trackingNoConfigHint':
+		'La modalità di monitoraggio può essere modificata solo con un file di configurazione attivo.',
+
+	'welcome.dataTitle': 'Aggiungi i primi dati',
+	'welcome.dataNote':
+		'Trascina uno o più estratti bancari, broker o previdenziali, oppure registra un saldo manuale per iniziare subito.',
+	'welcome.ownerLabel': 'Dati per',
+	'welcome.orRecordBalance': 'Oppure registra un saldo manuale',
+	'welcome.dataNoConfigHint':
+		'L’importazione di estratti e la registrazione di saldi manuali richiedono una configurazione attiva.',
+	'welcome.dataReadOnlyHint':
+		'Importazioni e saldi manuali sono disattivati su un server in sola lettura.',
+	'welcome.dataReadyOne': '1 estratto confermato. Puoi passare al passaggio successivo.',
+	'welcome.dataReadyMany': '{count} estratti confermati. Puoi passare al passaggio successivo.',
+	'welcome.dataReadyManual': 'Saldo manuale registrato. Puoi passare al passaggio successivo.',
+	'welcome.dataReadyExisting':
+		'Il database contiene già dati. Puoi aggiungerne altri o continuare.',
+	'welcome.switchOwnerTitle': 'Scartare le categorie non salvate?',
+	'welcome.switchOwnerMessage':
+		'Hai scelte di categoria non salvate per {owner}. Cambiare persona senza salvarle?',
+	'welcome.switchOwnerConfirm': 'Cambia persona',
+
+	'welcome.pricesTitle': 'Scarica prezzi di mercato e cambi',
+	'welcome.pricesNote':
+		'Scrooge resta offline per impostazione predefinita. Scarica chiusure giornaliere e tassi di cambio da Yahoo Finance solo su richiesta, o a cadenza programmata in Docker.',
+	'welcome.fetchPricesButton': 'Scarica prezzi e tassi di cambio',
+	'welcome.fetchingPrices': 'Scaricamento prezzi…',
+	'welcome.pricesUnavailable': 'Lo scaricamento dei prezzi non è disponibile su questo server.',
+	'welcome.pricesReadOnly':
+		'Lo scaricamento dei prezzi è disattivato su un server in sola lettura.',
+	'welcome.readyTitle': 'Cosa è pronto',
+	'welcome.readySetupLabel': 'Configurazione',
+	'welcome.readySetupValue': '{currency} · {mode}',
+	'welcome.readyPeopleOne': '1 persona ({name})',
+	'welcome.readyPeopleMany': '{count} persone',
+	'welcome.readyDataLabel': 'Dati',
+	'welcome.readyDataPresent': 'Estratti o saldi manuali registrati',
+	'welcome.readyDataEmpty': 'Nessuno ancora — importa quando vuoi da Importa o Conti',
+	'welcome.readyPricesLabel': 'Prezzi di mercato',
+	'welcome.readyPricesFetched': 'Aggiornati ora',
+	'welcome.readyPricesStored': 'Archiviati fino al {date}',
+	'welcome.readyPricesEmpty': 'Non ancora scaricati — aggiorna quando vuoi da Home o Impostazioni',
 
 	'sources.ibkr': 'Rendiconto attività IBKR',
 	'sources.migros': 'Estratto conto Banca Migros',

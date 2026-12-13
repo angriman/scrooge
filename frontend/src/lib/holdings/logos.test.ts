@@ -10,6 +10,7 @@ import { assetOfInstrumentType, logoMonogram } from './logos.js';
 
 const SESSION: Session = {
 	people: [],
+	has_data: true,
 	currencies: ['CHF', 'EUR', 'USD'],
 	currency: 'CHF',
 	table_currencies: ['CHF', 'EUR'],
@@ -31,6 +32,7 @@ const SESSION: Session = {
 		investments_compare: [],
 		asset_palette: 'classic',
 		asset_colors: {},
+		onboarding_completed: false,
 		editable: true
 	}
 };

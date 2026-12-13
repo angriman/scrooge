@@ -29,7 +29,7 @@ from scrooge.storage import logos as store_logos
 from scrooge.web import app as webapp
 from scrooge.web import wire
 from tests.fakes import FakeSource
-from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, statement, txn
+from tests.storage.helpers import OCTOBER, OWNER, PARTNER, batch, migros, statement, txn
 from tests.test_income import SALARY, salaries
 from tests.test_networth import (
     NOW,
@@ -81,6 +81,8 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
     assert sent["token"]
     assert set(sent["build"]) == {"version", "sha", "date"}
     assert sent["build"]["version"] is not None
+    assert sent["people"]
+    assert sent["has_data"] is True
     assert sent["ui"] == {
         "currency_display": "symbol",
         "top_bar_selectors": False,
@@ -89,6 +91,7 @@ def test_the_session_names_the_people_and_the_currencies(client: TestClient) -> 
         "investments_compare": [],
         "asset_palette": "classic",
         "asset_colors": {},
+        "onboarding_completed": False,
         "editable": False,
     }
 
@@ -122,12 +125,17 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "investments_compare": ["sp500", "VTI"],
         "asset_palette": "nordic",
         "asset_colors": {"ETFs": 3},
+        "onboarding_completed": False,
         "editable": True,
     }
 
     updated = app_client.post(
         "/api/settings/preferences",
-        json={"currency_display": "symbol", "top_bar_selectors": False},
+        json={
+            "currency_display": "symbol",
+            "top_bar_selectors": False,
+            "onboarding_completed": True,
+        },
         headers={"x-token": session["token"]},
     )
     assert updated.status_code == 200
@@ -140,6 +148,7 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         "investments_compare": [],
         "asset_palette": "classic",
         "asset_colors": {},
+        "onboarding_completed": True,
         "editable": True,
     }
 
@@ -148,6 +157,47 @@ def test_the_session_exposes_ui_preferences_and_reflects_updates(
         base_url=SITE,
     )
     assert ro.get("/api/session").json()["ui"]["editable"] is False
+
+
+def test_the_session_has_data_tracks_empty_staged_committed_and_manual_dbs(tmp_path: Path) -> None:
+    empty_db = tmp_path / "empty.db"
+    db.create(empty_db, now=NOW)
+    app_client = TestClient(webapp.create_app(empty_db, currency="CHF"), base_url=SITE)
+    assert app_client.get("/api/session").json()["has_data"] is False
+
+    # Staged statement alone keeps has_data False until committed.
+    conn = db.connect(empty_db)
+    staging.stage(
+        conn,
+        batch(migros("100", "-10.00", category=categories.GROCERIES), owner=OWNER),
+        NOW,
+    )
+    conn.close()
+    assert app_client.get("/api/session").json()["has_data"] is False
+
+    # Recording a manual balance flips has_data to True even with zero committed statements.
+    conn = db.connect(empty_db)
+    staging.type_balance(
+        conn,
+        owner=OWNER,
+        account="Manual Cash",
+        day=date(2026, 7, 15),
+        amount=Decimal(250),
+        currency="CHF",
+    )
+    conn.close()
+    assert app_client.get("/api/session").json()["has_data"] is True
+
+    # Removing the manual balance reverts has_data to False; committing flips it back to True.
+    conn = db.connect(empty_db)
+    staging.remove_typed(conn, owner=OWNER, account="Manual Cash", day=date(2026, 7, 15))
+    conn.close()
+    assert app_client.get("/api/session").json()["has_data"] is False
+
+    conn = db.connect(empty_db)
+    staging.commit(conn, owner=OWNER, now=NOW)
+    conn.close()
+    assert app_client.get("/api/session").json()["has_data"] is True
 
 
 def test_the_session_exposes_build_info_across_read_only_and_auth_boundaries(

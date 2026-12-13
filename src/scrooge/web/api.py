@@ -399,11 +399,13 @@ def _session(request: Request) -> Response:
     with db.reading(state.database) as conn:
         lines = together.lines(conn)
         people = _session_people(conn, configured, lines)
+        has_data = query.has_data(conn)
         fresh = price_freshness(request, conn, stamp=stamp)
     prices_enabled = can_fetch_prices(request)
     return JSONResponse(
         {
             "people": people,
+            "has_data": has_data,
             "currencies": list(networth.CURRENCIES),
             "currency": state.currency,
             "table_currencies": list(state.currencies),

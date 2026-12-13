@@ -144,6 +144,7 @@ def ui_preferences(prefs: configfile.UIPreferences, *, editable: bool) -> JSON:
         "investments_compare": list(prefs.investments_compare),
         "asset_palette": prefs.asset_palette,
         "asset_colors": dict(prefs.asset_colors),
+        "onboarding_completed": prefs.onboarding_completed,
         "editable": editable,
     }
 

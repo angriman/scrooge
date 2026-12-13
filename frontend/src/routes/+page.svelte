@@ -605,6 +605,8 @@
 		body={t('overview.emptyBody')}
 		importCta={!data.session.read_only}
 		{importHref}
+		secondaryHref={!data.session.read_only ? resolve('/welcome') : undefined}
+		secondaryLabel={!data.session.read_only ? t('overview.openSetupGuide') : undefined}
 	/>
 {:else}
 	<div class="grid grid-cols-1 gap-5">

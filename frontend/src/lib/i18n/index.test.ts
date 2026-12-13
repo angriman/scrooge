@@ -1029,6 +1029,44 @@ describe('i18n', () => {
 		setLanguage('en');
 	});
 
+	test('localizes /welcome onboarding wizard and re-entry copy in EN and IT', () => {
+		const welcomeKeys = Object.keys(en).filter((key) =>
+			key.startsWith('welcome.')
+		) as (keyof typeof en)[];
+		expect(welcomeKeys.length).toBeGreaterThanOrEqual(35);
+		for (const key of welcomeKeys) {
+			expect(en[key], key).not.toContain('scrooge init');
+			expect(en[key], key).not.toContain('scrooge prices');
+			expect(en[key], key).not.toContain("'");
+			expect(it[key], key).not.toContain("'");
+		}
+
+		setLanguage('en');
+		expect(t('overview.openSetupGuide')).toBe('Open setup guide');
+		expect(t('settings.setupGuide')).toBe('Setup guide');
+		expect(t('welcome.heading')).toBe('Welcome to scrooge');
+		expect(t('welcome.modeNetWorthTitle')).toBe('Net worth first');
+		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
+		expect(t('welcome.modeExpensesTitle')).toBe('Track every expense');
+		expect(t('welcome.orRecordBalance')).toBe('Or record a manual balance');
+		expect(t('welcome.fetchPricesButton')).toBe('Fetch market prices & FX rates');
+		expect(t('welcome.goToOverview')).toBe('Go to Overview');
+
+		setLanguage('it');
+		expect(t('overview.openSetupGuide')).toBe('Apri guida iniziale');
+		expect(t('settings.setupGuide')).toBe('Guida iniziale');
+		expect(t('welcome.heading')).toBe('Benvenuto in scrooge');
+		expect(t('welcome.modeNetWorthTitle')).toBe('Prima il patrimonio');
+		expect(t('welcome.modeNetWorthDesc')).toContain(t('notices.uncategorisedFallback'));
+		expect(t('welcome.modeNetWorthDesc')).not.toContain('Non categorizzato');
+		expect(t('welcome.modeExpensesTitle')).toBe('Traccia ogni spesa');
+		expect(t('welcome.orRecordBalance')).toBe('Oppure registra un saldo manuale');
+		expect(t('welcome.fetchPricesButton')).toBe('Scarica prezzi e tassi di cambio');
+		expect(t('welcome.goToOverview')).toBe('Vai alla Home');
+
+		setLanguage('en');
+	});
+
 	test('keeps English and Italian message keys and placeholders in sync', () => {
 		expect(Object.keys(it).sort()).toEqual(Object.keys(en).sort());
 		const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

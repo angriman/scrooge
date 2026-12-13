@@ -1379,6 +1379,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "investments_compare": [],
             "asset_palette": "classic",
             "asset_colors": {},
+            "onboarding_completed": False,
             "editable": True,
         },
         "errors": [],
@@ -1400,6 +1401,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "investments_compare": [],
             "asset_palette": "classic",
             "asset_colors": {},
+            "onboarding_completed": False,
             "editable": True,
         },
         "errors": [],
@@ -1413,6 +1415,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
             "investments_compare": ["SP500", "vti", "sp500"],
             "asset_palette": "mineral",
             "asset_colors": {"ETFs": 3, "Cash": 1},
+            "onboarding_completed": True,
         },
         headers={"x-token": token},
     )
@@ -1425,9 +1428,16 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "investments_compare": ["sp500", "VTI"],
         "asset_palette": "mineral",
         "asset_colors": {"ETFs": 3},
+        "onboarding_completed": True,
         "editable": True,
     }
     assert second.json() == {"ui": expected_ui, "errors": []}
+    bad_onboarding = client.post(
+        "/api/settings/preferences",
+        json={"onboarding_completed": "yes"},
+        headers={"x-token": token},
+    )
+    assert bad_onboarding.status_code == 400
     assert client.get("/api/settings/preferences").json()["ui"] == expected_ui
     assert client.get("/api/session").json()["ui"] == expected_ui
     raw = cfg.read_text(encoding="utf-8")
@@ -1440,6 +1450,7 @@ def test_settings_preferences_read_update_validation_and_guards(site: Site) -> N
         "investments_compare": ["sp500", "VTI"],
         "asset_palette": "mineral",
         "asset_colors": {"ETFs": 3},
+        "onboarding_completed": True,
     }
 
     # Resetting asset_colors to {} clears overrides while keeping the chosen palette.

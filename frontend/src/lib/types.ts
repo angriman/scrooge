@@ -34,6 +34,7 @@ export interface UIPreferences {
 	investments_compare: string[];
 	asset_palette: AssetPalette;
 	asset_colors: Record<string, number>;
+	onboarding_completed: boolean;
 	editable: boolean;
 }
 
@@ -47,6 +48,8 @@ export interface PriceFreshness {
 
 export interface Session {
 	people: Person[];
+	/** True when any committed statement or manually recorded balance/position exists. */
+	has_data: boolean;
 	currencies: string[];
 	currency: string;
 	table_currencies: string[];

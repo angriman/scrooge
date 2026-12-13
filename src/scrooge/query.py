@@ -181,6 +181,16 @@ class Person:
     transactions: int  # of committed statements
 
 
+def has_data(conn: sqlite3.Connection) -> bool:
+    """Whether any committed statement or manual balance/position exists in the database."""
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM statement_files WHERE committed_at IS NOT NULL) "
+        "OR EXISTS (SELECT 1 FROM balances WHERE source = 'manual') "
+        "OR EXISTS (SELECT 1 FROM positions WHERE source = 'manual')"
+    ).fetchone()
+    return bool(row and row[0])
+
+
 def people(conn: sqlite3.Connection) -> tuple[Person, ...]:
     """Everyone in the database, by name."""
     found = conn.execute(

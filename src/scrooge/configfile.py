@@ -60,6 +60,7 @@ _UI_KEYS = frozenset(
         "investments_compare",
         "asset_palette",
         "asset_colors",
+        "onboarding_completed",
     }
 )
 
@@ -82,6 +83,7 @@ class UIPreferences:
     investments_compare: tuple[str, ...] = ()
     asset_palette: AssetPalette = DEFAULT_ASSET_PALETTE
     asset_colors: tuple[tuple[str, int], ...] = ()
+    onboarding_completed: bool = False
 
     def to_yaml(self) -> dict[str, object]:
         """Serialize preferences into a plain mapping suitable for `yaml.safe_dump`."""
@@ -97,6 +99,8 @@ class UIPreferences:
             data["asset_palette"] = self.asset_palette
         if self.asset_colors:
             data["asset_colors"] = dict(self.asset_colors)
+        if self.onboarding_completed:
+            data["onboarding_completed"] = True
         return data
 
 
@@ -197,6 +201,11 @@ def parse_ui(config: Mapping[str, object], path: Path) -> UIPreferences:
         raw.get("asset_colors", {}),
         where=f"{path}: ui: asset_colors",
     )
+    onboarding_completed = _parse_bool(
+        raw.get("onboarding_completed", False),
+        "onboarding_completed",
+        path,
+    )
     return UIPreferences(
         currency_display=display,
         top_bar_selectors=top_bar,
@@ -205,6 +214,7 @@ def parse_ui(config: Mapping[str, object], path: Path) -> UIPreferences:
         investments_compare=compare,
         asset_palette=palette,
         asset_colors=colors,
+        onboarding_completed=onboarding_completed,
     )
 
 
@@ -418,6 +428,7 @@ class UIUpdate:
     investments_compare: Sequence[str] | UnsetType = UNSET
     asset_palette: AssetPalette | UnsetType = UNSET
     asset_colors: Mapping[str, int] | UnsetType = UNSET
+    onboarding_completed: bool | UnsetType = UNSET
 
 
 def update_ui(path: Path, changes: UIUpdate) -> UIPreferences:
@@ -460,6 +471,11 @@ def update_ui(path: Path, changes: UIUpdate) -> UIPreferences:
                 dict(current.asset_colors)
                 if isinstance(changes.asset_colors, UnsetType)
                 else dict(changes.asset_colors)
+            ),
+            "onboarding_completed": (
+                current.onboarding_completed
+                if isinstance(changes.onboarding_completed, UnsetType)
+                else changes.onboarding_completed
             ),
         }
         updated = parse_ui({"ui": merged}, path)

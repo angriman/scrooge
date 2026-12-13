@@ -217,6 +217,7 @@ function sampleSession(): Session {
 				covered: '2026-08-31'
 			}
 		],
+		has_data: true,
 		currencies: ['CHF', 'USD', 'EUR'],
 		currency: 'CHF',
 		table_currencies: ['CHF', 'USD', 'EUR'],
@@ -238,6 +239,7 @@ function sampleSession(): Session {
 			investments_compare: [],
 			asset_palette: 'classic',
 			asset_colors: {},
+			onboarding_completed: false,
 			editable: true
 		}
 	};
@@ -619,5 +621,40 @@ describe('Overview recap default and URL routing', () => {
 				(req) => new URL(req, 'http://127.0.0.1').searchParams.get('owner') === 'Anna'
 			)
 		).toBe(true);
+	});
+
+	it('redirects / to /welcome only for empty, writable, non-completed setups', async () => {
+		const emptyWritable: Session = {
+			...sampleSession(),
+			people: [],
+			has_data: false,
+			read_only: false,
+			ui: { ...sampleSession().ui, onboarding_completed: false, editable: true }
+		};
+		let thrown: unknown = null;
+		try {
+			await runOverviewLoad('/app', emptyWritable);
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown).toMatchObject({ status: 307, location: '/app/welcome' });
+
+		// Read-only replica never redirects even when empty.
+		const emptyReadOnly: Session = { ...emptyWritable, read_only: true };
+		const ro = await runOverviewLoad('/app', emptyReadOnly);
+		expect(ro.requested.some((req) => req.includes('/api/overview'))).toBe(true);
+
+		// Already completed never redirects.
+		const completed: Session = {
+			...emptyWritable,
+			ui: { ...emptyWritable.ui, onboarding_completed: true }
+		};
+		const done = await runOverviewLoad('/app', completed);
+		expect(done.requested.some((req) => req.includes('/api/overview'))).toBe(true);
+
+		// Has data never redirects.
+		const withData: Session = { ...emptyWritable, has_data: true };
+		const populated = await runOverviewLoad('/app', withData);
+		expect(populated.requested.some((req) => req.includes('/api/overview'))).toBe(true);
 	});
 });

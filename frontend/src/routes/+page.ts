@@ -20,6 +20,7 @@ import type {
 	Overview
 } from '#lib/types.js';
 import { oneOf, pick } from '#lib/view.js';
+import { shouldAutoRedirectToWelcome } from '#lib/welcome/onboarding.js';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
@@ -35,6 +36,9 @@ export const load: PageLoad = async ({ fetch, url, parent, untrack }) => {
 	}
 
 	const { session } = await parent();
+	if (shouldAutoRedirectToWelcome(session)) {
+		redirect(307, resolve('/welcome'));
+	}
 	// Only owner and currency reload the page; by, month, and range switch in place via shallow
 	// URL updates and lazy per-scope caches.
 	const whose = pick(url, ['owner', 'currency']);

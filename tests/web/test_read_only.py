@@ -133,12 +133,14 @@ def test_a_copy_refuses_settings_preferences_updates_and_leaves_config_untouched
         base_url=SITE,
     )
     session = with_cfg.get("/api/session").json()
+    assert session["has_data"] is True
+    assert session["ui"]["onboarding_completed"] is False
     assert session["ui"]["editable"] is False
     assert with_cfg.get("/api/settings/preferences").json()["ui"]["editable"] is False
     assert (
         with_cfg.post(
             "/api/settings/preferences",
-            json={"currency_display": "code"},
+            json={"currency_display": "code", "onboarding_completed": True},
             headers={"x-token": session["token"]},
         ).status_code
         == 403

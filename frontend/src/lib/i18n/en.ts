@@ -2107,6 +2107,82 @@ export const en = {
 		'Only option contracts are held. Show options in Settings → Appearance to list them here.',
 	'overview.loadingHoldingDetails': 'Loading holding details…',
 	'overview.seePensionsOnInvestments': 'View pensions on Investments',
+	'overview.openSetupGuide': 'Open setup guide',
+
+	'settings.setupGuide': 'Setup guide',
+
+	'welcome.pageTitle': 'Setup guide · scrooge',
+	'welcome.heading': 'Welcome to scrooge',
+	'welcome.subtitle':
+		'Confirm your setup, bring in your first statements or balances, and optionally fetch market prices.',
+	'welcome.skip': 'Skip',
+	'welcome.skipping': 'Skipping…',
+	'welcome.skipForNow': 'Skip for now',
+	'welcome.back': 'Back',
+	'welcome.continue': 'Continue',
+	'welcome.goToOverview': 'Go to Overview',
+	'welcome.finishing': 'Finishing…',
+	'welcome.stepsAria': 'Setup steps',
+	'welcome.step1Label': 'Setup',
+	'welcome.step2Label': 'First data',
+	'welcome.step3Label': 'Market prices',
+	'welcome.readOnlyBanner':
+		'This server is read-only. You can review the setup guide, but changes, imports, and price refreshes are disabled.',
+
+	'welcome.displayTitle': 'Display & language',
+	'welcome.displayNote': 'Choose your default reporting currency and interface language.',
+	'welcome.peopleTitle': 'Household & statement names',
+	'welcome.peopleNote':
+		'Counterparty names and IBANs help recognize transfers between your own accounts.',
+	'welcome.peopleNoConfigHint': 'People and currency settings are read-only without a config file.',
+	'welcome.trackingTitle': 'Tracking mode',
+	'welcome.trackingNote': 'Choose how unknown merchants behave when you import statements.',
+	'welcome.trackingAria': 'Tracking mode',
+	'welcome.recommendedBadge': 'Recommended',
+	'welcome.modeNetWorthTitle': 'Net worth first',
+	'welcome.modeNetWorthDesc':
+		'Commit statements right away. Unmatched expenses land in Uncategorized so you can review them later.',
+	'welcome.modeExpensesTitle': 'Track every expense',
+	'welcome.modeExpensesDesc':
+		'Pause unknown merchants in staging so you assign categories and build rules before committing.',
+	'welcome.trackingNoConfigHint': 'Tracking mode can only be changed when a config file is active.',
+
+	'welcome.dataTitle': 'Bring in your first data',
+	'welcome.dataNote':
+		'Drop one or more bank, broker, or pension statements, or record a manual balance to start right away.',
+	'welcome.ownerLabel': 'Adding data for',
+	'welcome.orRecordBalance': 'Or record a manual balance',
+	'welcome.dataNoConfigHint':
+		'Importing statements and recording manual balances requires a configured setup.',
+	'welcome.dataReadOnlyHint': 'Imports and manual balances are disabled on a read-only server.',
+	'welcome.dataReadyOne': '1 statement committed. You’re ready for the next step.',
+	'welcome.dataReadyMany': '{count} statements committed. You’re ready for the next step.',
+	'welcome.dataReadyManual': 'Manual balance recorded. You’re ready for the next step.',
+	'welcome.dataReadyExisting': 'Your database already has data. You can add more or continue.',
+	'welcome.switchOwnerTitle': 'Discard unsaved category choices?',
+	'welcome.switchOwnerMessage':
+		'You have unsaved category choices for {owner}. Switch person without saving them?',
+	'welcome.switchOwnerConfirm': 'Switch person',
+
+	'welcome.pricesTitle': 'Fetch market prices & FX rates',
+	'welcome.pricesNote':
+		'Scrooge stays offline by default. Fetch daily closes and exchange rates from Yahoo Finance only when you ask, or on a schedule in Docker.',
+	'welcome.fetchPricesButton': 'Fetch market prices & FX rates',
+	'welcome.fetchingPrices': 'Fetching market prices…',
+	'welcome.pricesUnavailable': 'Market price fetching is unavailable on this server.',
+	'welcome.pricesReadOnly': 'Market price fetching is disabled on a read-only server.',
+	'welcome.readyTitle': 'What’s ready',
+	'welcome.readySetupLabel': 'Setup',
+	'welcome.readySetupValue': '{currency} · {mode}',
+	'welcome.readyPeopleOne': '1 person ({name})',
+	'welcome.readyPeopleMany': '{count} people',
+	'welcome.readyDataLabel': 'Data',
+	'welcome.readyDataPresent': 'Statements or manual balances recorded',
+	'welcome.readyDataEmpty': 'None yet — import anytime from Import or Accounts',
+	'welcome.readyPricesLabel': 'Market prices',
+	'welcome.readyPricesFetched': 'Updated just now',
+	'welcome.readyPricesStored': 'Stored up to {date}',
+	'welcome.readyPricesEmpty': 'Not fetched yet — fetch anytime from Overview or Settings',
 
 	'sources.ibkr': 'IBKR activity statement',
 	'sources.migros': 'Migros Bank account statement',

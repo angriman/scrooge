@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Coins from '@lucide/svelte/icons/coins';
+	import Compass from '@lucide/svelte/icons/compass';
 	import Image from '@lucide/svelte/icons/image';
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Layers from '@lucide/svelte/icons/layers';
@@ -115,10 +116,32 @@
 					{/each}
 				</div>
 			{/each}
+			{#if !data.session.read_only}
+				<div class="border-t border-line pt-4">
+					<a
+						href={resolve('/welcome')}
+						class="flex items-center gap-2 rounded-control px-3 py-2 text-body text-ink-secondary transition-colors hover:bg-sunken hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
+					>
+						<Compass class="size-4 shrink-0" aria-hidden="true" />
+						<span class="truncate">{t('settings.setupGuide')}</span>
+					</a>
+				</div>
+			{/if}
 		</nav>
 
 		<div class="min-w-0">
 			{@render children()}
+			{#if !data.session.read_only}
+				<div class="mt-6 border-t border-line pt-4 md:hidden">
+					<a
+						href={resolve('/welcome')}
+						class="inline-flex min-h-11 items-center gap-2 rounded-control px-2 text-body font-medium text-ink-secondary transition-colors hover:bg-sunken hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
+					>
+						<Compass class="size-4 shrink-0" aria-hidden="true" />
+						<span>{t('settings.setupGuide')}</span>
+					</a>
+				</div>
+			{/if}
 		</div>
 	</div>
 </div>
