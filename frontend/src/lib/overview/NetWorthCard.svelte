@@ -21,6 +21,7 @@ dialog.
 	import { joinList, t } from '#lib/i18n/index.svelte.js';
 	import type { NetWorthMonths, Series } from '#lib/types.js';
 	import HeroHeader from '#lib/ui/HeroHeader.svelte';
+	import Notice, { type NoticeAction } from '#lib/ui/Notice.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
@@ -61,6 +62,8 @@ dialog.
 		loading?: boolean;
 		/** Inline error message when a lazy breakdown fetch failed. */
 		error?: string | null;
+		/** Optional inline action shown alongside the lazy breakdown error (e.g. Fetch prices). */
+		errorAction?: NoticeAction;
 		/** Whether the month-ends table dialog is open. */
 		tableOpen: boolean;
 		ontableopen: (open: boolean) => void;
@@ -83,6 +86,7 @@ dialog.
 		onby,
 		loading = false,
 		error = null,
+		errorAction,
 		tableOpen,
 		ontableopen,
 		months
@@ -294,13 +298,15 @@ dialog.
 			<div class="h-[clamp(220px,38vh,360px)]" data-chart-box>
 				{#if error}
 					<div class="flex h-full items-center justify-center px-4">
-						<p
-							class="flex max-w-md items-start gap-2 rounded-panel border border-caution/40 bg-caution-soft px-3 py-2 text-small text-ink"
+						<Notice
+							tone="caution"
+							icon={CircleAlert}
 							role="alert"
+							action={errorAction}
+							class="max-w-md"
 						>
-							<CircleAlert class="mt-0.5 size-4 shrink-0 text-caution" aria-hidden="true" />
 							{error}
-						</p>
+						</Notice>
 					</div>
 				{:else}
 					<NetWorthChart

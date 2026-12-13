@@ -151,6 +151,7 @@ export interface Overview {
 	checks: Check[];
 	logos: Record<string, string>;
 	errors: string[];
+	missing_rates?: boolean;
 }
 
 /** What came into view on a day, by the index of the day: an account's worth on the day it
@@ -169,6 +170,7 @@ export interface Series {
 export interface NetWorth {
 	series: Series | null;
 	errors: string[];
+	missing_rates?: boolean;
 }
 
 /** An account a source feeds, its cadence, and the last day committed of it. */
@@ -236,6 +238,7 @@ export interface MonthRecap {
 export interface Month {
 	month: MonthRecap | null;
 	errors: string[];
+	missing_rates?: boolean;
 }
 
 export interface Attention {
