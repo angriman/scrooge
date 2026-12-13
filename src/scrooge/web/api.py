@@ -2657,10 +2657,40 @@ def _prices_status(request: Request) -> Response:
     return JSONResponse({**payload, "errors": []})
 
 
+_CHECK_PRICES_KEYS = frozenset({"prices", "logos", "deferred"})
+
+
+def _parse_check_prices(raw: bytes) -> tuple[bool, bool, bool] | str:
+    if not raw.strip():
+        return True, False, False
+    try:
+        sent = json.loads(raw)
+    except ValueError:
+        return 'Send {"prices"?, "logos"?, "deferred"?} as JSON.'
+    if not isinstance(sent, dict):
+        return 'Send {"prices"?, "logos"?, "deferred"?} as JSON.'
+    unknown = sorted(key for key in sent if key not in _CHECK_PRICES_KEYS)
+    if unknown:
+        return f"Unknown check option(s): {', '.join(unknown)}."
+    values: list[bool] = []
+    for key, default in (("prices", True), ("logos", False), ("deferred", False)):
+        val = sent.get(key, default)
+        if not isinstance(val, bool):
+            return f'Send "{key}" as true or false.'
+        values.append(val)
+    return values[0], values[1], values[2]
+
+
 async def _check_prices(request: Request) -> Response:
     """Trigger a non-blocking background refresh if enabled, stale/due, and past cooldown."""
     _writable(request, request.headers.get("x-token", ""))
-    started = await request.app.state.refresher.check_and_schedule()
+    parsed = _parse_check_prices(await request.body())
+    if isinstance(parsed, str):
+        return _refused((parsed,))
+    want_prices, want_logos, deferred = parsed
+    started = await request.app.state.refresher.check_and_schedule(
+        prices=want_prices, logos=want_logos, deferred=deferred
+    )
     with db.reading(request.app.state.database) as conn:
         payload = prices_status_payload(request, conn)
     return JSONResponse({**payload, "started": started, "errors": []})

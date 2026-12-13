@@ -4,6 +4,9 @@
 	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { t } from '#lib/i18n/index.svelte.js';
+	import { updateMarketDataSettings } from '#lib/prices.js';
+	import { getPriceSync } from '#lib/priceSync.svelte.js';
+	import type { MarketDataSettingsPatch, PricesStatus } from '#lib/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -13,20 +16,36 @@
 	import WelcomeStepPrices from '#lib/welcome/WelcomeStepPrices.svelte';
 	import WelcomeStepSetup from '#lib/welcome/WelcomeStepSetup.svelte';
 	import WelcomeStepper from '#lib/welcome/WelcomeStepper.svelte';
-	import { persistOnboardingCompleted, type WelcomeStep } from '#lib/welcome/onboarding.js';
+	import {
+		persistOnboardingCompleted,
+		resolveWelcomeMarketData,
+		type WelcomeStep
+	} from '#lib/welcome/onboarding.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const priceSync = getPriceSync();
 
 	let step = $state<WelcomeStep>(1);
 	let maxVisited = $state<WelcomeStep>(1);
 	let committedCount = $state(0);
 	let manualAdded = $state(false);
+	let pricesFetchedNow = $state(false);
 	let pendingChoices = $state(0);
+
+	let savingMarketData = $state(false);
+	let marketDataError = $state<string | null>(null);
+	let pendingMarketPatch = $state<MarketDataSettingsPatch>({});
+	let queuedMarketPatch: MarketDataSettingsPatch | null = null;
+	let marketDataFlushPromise: Promise<boolean> | null = null;
 
 	let completing = $state(false);
 	let completeError = $state<string | null>(null);
 	const wideStep = $derived(step === 2 && (data.staged?.files.length ?? 0) > 0);
+	const effectiveMarketData = $derived(
+		resolveWelcomeMarketData(data.session, priceSync?.status ?? null, pendingMarketPatch)
+	);
 
 	type LeaveTarget =
 		| { kind: 'route'; targetUrl: URL }
@@ -49,6 +68,59 @@
 		}
 	}
 
+	async function flushMarketDataSettings(): Promise<boolean> {
+		savingMarketData = true;
+		marketDataError = null;
+		let synced: PricesStatus | null = null;
+		let dirtyServer = false;
+		try {
+			while (queuedMarketPatch) {
+				while (queuedMarketPatch) {
+					const batch = queuedMarketPatch;
+					queuedMarketPatch = null;
+					const result = await updateMarketDataSettings(batch, data.session.token);
+					if (!result.ok || !result.sent) {
+						queuedMarketPatch = null;
+						marketDataError = result.errors[0] ?? t('api.changeRefused');
+						if (dirtyServer && synced) {
+							pendingMarketPatch = {
+								auto_refresh: synced.auto_refresh,
+								refresh_interval: synced.refresh_interval,
+								auto_logos: synced.auto_logos
+							};
+							priceSync?.syncFromStatus(synced);
+							await invalidateAll();
+						}
+						pendingMarketPatch = {};
+						return false;
+					}
+					synced = result.sent.market_data;
+					dirtyServer = true;
+				}
+				if (dirtyServer && synced) {
+					priceSync?.syncFromStatus(synced);
+					await invalidateAll();
+					dirtyServer = false;
+				}
+			}
+			pendingMarketPatch = {};
+			return true;
+		} finally {
+			savingMarketData = false;
+		}
+	}
+
+	function handleUpdateMarketData(patch: MarketDataSettingsPatch) {
+		if (!effectiveMarketData.editable) return;
+		marketDataError = null;
+		pendingMarketPatch = { ...pendingMarketPatch, ...patch };
+		queuedMarketPatch = queuedMarketPatch ? { ...queuedMarketPatch, ...patch } : { ...patch };
+		if (marketDataFlushPromise) return;
+		marketDataFlushPromise = flushMarketDataSettings().finally(() => {
+			marketDataFlushPromise = null;
+		});
+	}
+
 	async function completeOnboarding() {
 		if (completing) return;
 		if (step === 2 && pendingChoices > 0 && !allowLeave) {
@@ -67,6 +139,10 @@
 		}
 		completing = true;
 		try {
+			while (marketDataFlushPromise) {
+				const saved = await marketDataFlushPromise;
+				if (!saved) return;
+			}
 			const result = await persistOnboardingCompleted(data.session.token, data.session.ui.editable);
 			if (!result.ok) {
 				completeError = result.error;
@@ -74,6 +150,29 @@
 			}
 			allowLeave = true;
 			await invalidateAll();
+			const hasAnyData = data.session.has_data || committedCount > 0 || manualAdded;
+			const step2DataAdded = committedCount > 0 || manualAdded;
+			const canFetch = data.session.prices && !data.session.read_only;
+			const { auto_refresh: autoRefresh, auto_logos: autoLogos } = effectiveMarketData;
+			priceSync?.syncFromSession(data.session, { suppressNudge: true });
+			if (autoRefresh && hasAnyData && canFetch) {
+				if (!pricesFetchedNow) {
+					void priceSync?.triggerOnboardingCheck({
+						prices: true,
+						logos: autoLogos && step2DataAdded,
+						deferred: step2DataAdded
+					});
+				} else {
+					priceSync?.markSessionNudged();
+					if (autoLogos && step2DataAdded) {
+						void priceSync?.triggerOnboardingCheck({
+							prices: false,
+							logos: true,
+							deferred: false
+						});
+					}
+				}
+			}
 			await goto(resolve('/'));
 		} finally {
 			completing = false;
@@ -94,8 +193,19 @@
 		await invalidateAll();
 	}
 
+	function handleCommitted(count: number) {
+		committedCount += count;
+		pricesFetchedNow = false;
+	}
+
 	async function handleManualDone() {
 		manualAdded = true;
+		pricesFetchedNow = false;
+		await invalidateAll();
+	}
+
+	async function handlePricesFetched(updated: boolean) {
+		if (updated) pricesFetchedNow = true;
 		await invalidateAll();
 	}
 
@@ -189,7 +299,7 @@
 			{manualAdded}
 			onselectowner={handleSelectOwner}
 			onrefresh={handleRefresh}
-			oncommitted={(count) => (committedCount += count)}
+			oncommitted={handleCommitted}
 			onmanualdone={handleManualDone}
 			onpendingchange={(count) => (pendingChoices = count)}
 			onback={() => goToStep(1)}
@@ -203,10 +313,15 @@
 			categories={data.categories}
 			{committedCount}
 			{manualAdded}
+			marketData={effectiveMarketData}
+			{savingMarketData}
+			{marketDataError}
+			{pricesFetchedNow}
 			finishing={completing}
 			finishError={completeError}
 			onback={() => goToStep(2)}
-			onpricesfetched={handleRefresh}
+			onupdatemarketdata={handleUpdateMarketData}
+			onpricesfetched={handlePricesFetched}
 			onfinish={completeOnboarding}
 		/>
 	{/if}

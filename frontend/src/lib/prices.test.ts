@@ -853,4 +853,149 @@ describe('createPriceSync background lifecycle', () => {
 
 		sync.dispose();
 	});
+
+	it('sends optional prices/logos/deferred check options and suppresses auto-nudges while on /welcome', async () => {
+		vi.useFakeTimers();
+		let nowMs = 2_000_000;
+		const storeMap = new Map<string, string>();
+		const storage = {
+			getItem: (key: string) => storeMap.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				storeMap.set(key, value);
+			}
+		};
+
+		// checkPrices serializes optional flags only when supplied.
+		const fetchSpy = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ ...makeStatus(), started: true, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ ...makeStatus(), started: true, errors: [] }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+		await checkPrices('tok-a');
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			1,
+			'/api/prices/check',
+			expect.objectContaining({ body: '{}' })
+		);
+		await checkPrices('tok-a', { prices: true, logos: true, deferred: true });
+		expect(fetchSpy).toHaveBeenNthCalledWith(
+			2,
+			'/api/prices/check',
+			expect.objectContaining({
+				body: JSON.stringify({ prices: true, logos: true, deferred: true })
+			})
+		);
+
+		const checkMock = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			sent: { ...makeStatus({ refreshing: false }), started: true, errors: [] },
+			errors: []
+		});
+		const sync = createPriceSync({
+			checkPrices: checkMock,
+			fetchStatus: vi.fn(),
+			now: () => nowMs,
+			storage,
+			isVisible: () => true
+		});
+
+		// While on /welcome (suppressNudge: true), neither mount nor visibility changes fire a check.
+		sync.syncFromSession(makeSession(), { suppressNudge: true });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).not.toHaveBeenCalled();
+
+		nowMs += 20 * 60_000;
+		sync.handleVisibilityChange(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).not.toHaveBeenCalled();
+
+		// Pre-record a recent nudge within the 15m visibility window: triggerOnboardingCheck still runs.
+		storeMap.set(SESSION_NUDGE_STORAGE_KEY, String(nowMs - 1_000));
+		await sync.triggerOnboardingCheck({ prices: true, logos: true, deferred: true });
+		expect(checkMock).toHaveBeenCalledTimes(1);
+		expect(checkMock).toHaveBeenCalledWith('tok-sync', {
+			prices: true,
+			logos: true,
+			deferred: true
+		});
+
+		// Leaving /welcome after triggerOnboardingCheck does not fire a duplicate mount check.
+		sync.syncFromSession(makeSession(), { suppressNudge: false });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(checkMock).toHaveBeenCalledTimes(1);
+
+		sync.dispose();
+	});
+
+	it('resumes mount nudge after leaving /welcome, respects markSessionNudged, and gates onboarding checks on auto settings', async () => {
+		const checkMock = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			sent: { ...makeStatus({ refreshing: false }), started: false, errors: [] },
+			errors: []
+		});
+
+		// 1. Leaving /welcome without finishing via triggerOnboardingCheck resumes normal auto-nudge.
+		const syncLeave = createPriceSync({
+			checkPrices: checkMock,
+			fetchStatus: vi.fn(),
+			storage: null,
+			isVisible: () => true
+		});
+		syncLeave.syncFromSession(makeSession(), { suppressNudge: true });
+		expect(checkMock).not.toHaveBeenCalled();
+		syncLeave.syncFromSession(makeSession(), { suppressNudge: false });
+		await Promise.resolve();
+		expect(checkMock).toHaveBeenCalledTimes(1);
+		syncLeave.dispose();
+
+		// 2. markSessionNudged prevents auto-nudge on subsequent Overview sync; logos-only respects auto_logos.
+		checkMock.mockClear();
+		const syncManual = createPriceSync({
+			checkPrices: checkMock,
+			fetchStatus: vi.fn(),
+			storage: null,
+			isVisible: () => true
+		});
+		syncManual.syncFromSession(makeSession(), { suppressNudge: true });
+		syncManual.markSessionNudged();
+		syncManual.syncFromSession(makeSession(), { suppressNudge: false });
+		await Promise.resolve();
+		expect(checkMock).not.toHaveBeenCalled();
+
+		await syncManual.triggerOnboardingCheck({ prices: false, logos: true, deferred: false });
+		expect(checkMock).toHaveBeenCalledTimes(1);
+		expect(checkMock).toHaveBeenCalledWith('tok-sync', {
+			prices: false,
+			logos: true,
+			deferred: false
+		});
+
+		// Opted out of both auto_refresh and auto_logos -> onboarding checks send zero requests.
+		checkMock.mockClear();
+		syncManual.syncFromSession(
+			makeSession({
+				prices_status: {
+					...makeSession().prices_status!,
+					auto_refresh: false,
+					auto_logos: false
+				}
+			}),
+			{ suppressNudge: true }
+		);
+		await syncManual.triggerOnboardingCheck({ prices: true, logos: true, deferred: true });
+		await syncManual.triggerOnboardingCheck({ prices: false, logos: true, deferred: false });
+		expect(checkMock).not.toHaveBeenCalled();
+		syncManual.dispose();
+	});
 });

@@ -370,7 +370,7 @@ inline manual balance/position dialog, and the expanded SupportedSources export 
 		if (fileIds !== undefined) payload.file_ids = fileIds;
 		if (allowUncategorized) payload.allow_uncategorized = true;
 		try {
-			const done = await saveOrCommitStaged(payload, token);
+			const done = await saveOrCommitStaged(payload, token, { deferBackground: true });
 			if (done.ok) {
 				own = {};
 				chosen = {};
@@ -650,6 +650,7 @@ inline manual balance/position dialog, and the expanded SupportedSources export 
 			{today}
 			{token}
 			showRemove={false}
+			deferBackground={true}
 			ondone={handleManualDone}
 			onbusy={(state) => (typingBusy = state)}
 		/>

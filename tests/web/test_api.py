@@ -3336,3 +3336,35 @@ def test_prices_status_check_and_session_summary(tmp_path: Path) -> None:
         assert app_client.get("/api/session").json()["prices_status"]["last_succeeded_at"] == (
             "2026-10-06T12:00:00Z"
         )
+
+
+def test_check_prices_validates_optional_json_flags(tmp_path: Path) -> None:
+    path = tmp_path / "scrooge.db"
+    db.create(path, datetime(2026, 10, 6, 12, 0, tzinfo=UTC))
+    app = webapp.create_app(
+        path,
+        clock=lambda: datetime(2026, 10, 6, 12, 0, tzinfo=UTC),
+        price_source=FakeSource({}),
+    )
+    with TestClient(app, base_url=SITE) as app_client:
+        token = str(app_client.get("/api/session").json()["token"])
+        headers = {"x-token": token}
+
+        assert (
+            app_client.post(
+                "/api/prices/check",
+                content=b"{not-json",
+                headers={**headers, "content-type": "application/json"},
+            ).status_code
+            == 400
+        )
+        for bad_payload in (["bad"], {"unknown": True}, {"prices": "yes"}, {"deferred": 1}):
+            assert (
+                app_client.post("/api/prices/check", json=bad_payload, headers=headers).status_code
+                == 400
+            )
+        noop = app_client.post(
+            "/api/prices/check", json={"prices": False, "logos": False}, headers=headers
+        )
+        assert noop.status_code == 200
+        assert noop.json()["started"] is False

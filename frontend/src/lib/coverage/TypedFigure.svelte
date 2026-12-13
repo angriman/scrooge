@@ -57,6 +57,8 @@ brand-new or unlisted accounts.
 		defaultCurrency?: string;
 		/** Whether to offer the Remove typed button (false when a list already has remove buttons). */
 		showRemove?: boolean;
+		/** Defer post-save background price and logo fetches (used in `/welcome` Step 2). */
+		deferBackground?: boolean;
 		/** Notifies parent while a request is in flight (e.g. Dialog dismissible state). */
 		onbusy?: (busy: boolean) => void;
 	}
@@ -75,6 +77,7 @@ brand-new or unlisted accounts.
 		initialWhat = 'balance',
 		defaultCurrency = '',
 		showRemove = true,
+		deferBackground = false,
 		onbusy
 	}: Props = $props();
 
@@ -241,6 +244,7 @@ brand-new or unlisted accounts.
 			currency: submittedCurrency,
 			...(what === 'balance' ? { amount: figure } : { quantity: figure }),
 			...(tab ? { tab } : {}),
+			...(deferBackground ? { defer_background: true } : {}),
 			...(costPayload ?? {})
 		};
 		const answer = await send<{ symbol: string | null }>('/api/accounts/typed', body, token);

@@ -73,8 +73,14 @@ export interface PriceSyncSnapshot {
 	updatedNotice: boolean;
 }
 
+export interface PricesCheckOptions {
+	prices?: boolean;
+	logos?: boolean;
+	deferred?: boolean;
+}
+
 export interface PriceSyncDeps {
-	checkPrices?: (token: string) => Promise<PricesCheckFetchResult>;
+	checkPrices?: (token: string, options?: PricesCheckOptions) => Promise<PricesCheckFetchResult>;
 	fetchStatus?: () => Promise<PricesStatusFetchResult>;
 	clearCache?: () => void;
 	invalidateAll?: () => Promise<void> | void;
@@ -92,8 +98,10 @@ export interface PriceSyncController {
 	subscribe: (listener: (snapshot: PriceSyncSnapshot) => void) => () => void;
 	onBackgroundData: (listener: () => Promise<void> | void) => () => void;
 	onBackgroundComplete: (listener: (addedData: boolean) => Promise<void> | void) => () => void;
-	syncFromSession: (session: Session) => void;
+	syncFromSession: (session: Session, options?: { suppressNudge?: boolean }) => void;
 	syncFromStatus: (status: PricesStatus, options?: { checkAfterMs?: number }) => void;
+	triggerOnboardingCheck: (options?: PricesCheckOptions) => Promise<void>;
+	markSessionNudged: () => void;
 	markManualRefresh: (active: boolean) => void;
 	handleVisibilityChange: (visible: boolean) => void;
 	dismissUpdatedNotice: () => void;
@@ -307,14 +315,19 @@ export function fetchPricesStatus(
 /** Lightweight `POST /api/prices/check` nudge; avoids clearing `getCache` when `started` is false. */
 export function checkPrices(
 	token: string,
+	options: PricesCheckOptions = {},
 	fetchFn: typeof globalThis.fetch = globalThis.fetch
 ): Promise<PricesCheckFetchResult> {
+	const payload: Record<string, boolean> = {};
+	if (options.prices !== undefined) payload.prices = options.prices;
+	if (options.logos !== undefined) payload.logos = options.logos;
+	if (options.deferred !== undefined) payload.deferred = options.deferred;
 	return rawJsonRequest<PricesCheckResult>(
 		'/api/prices/check',
 		{
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'x-token': token },
-			body: '{}'
+			body: JSON.stringify(payload)
 		},
 		fetchFn
 	);
@@ -362,7 +375,7 @@ function toSummary(status: PricesStatusSummary): PricesStatusSummary {
  * chained `GET /api/prices/status` polling while `refreshing === true`, and in-place route
  * invalidation when newly fetched prices arrive. */
 export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
-	const doCheck = deps.checkPrices ?? ((token) => checkPrices(token));
+	const doCheck = deps.checkPrices ?? ((token, options) => checkPrices(token, options));
 	const doFetchStatus = deps.fetchStatus ?? (() => fetchPricesStatus());
 	const doClearCache = deps.clearCache ?? clearGetCache;
 	const doInvalidateAll = deps.invalidateAll ?? (() => {});
@@ -389,6 +402,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 	let consecutivePollErrors = 0;
 	let lastNudgeAt: number | null = null;
 	let sessionNudged = false;
+	let nudgeSuppressed = false;
 	let updatedNotice = false;
 	let disposed = false;
 	let baseline: Pick<PricesStatusSummary, 'last_succeeded_at' | 'last_checked_at'> | null = null;
@@ -568,23 +582,11 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		}
 	}
 
-	async function nudge() {
-		if (
-			disposed ||
-			nudgeInFlight ||
-			manualInFlight ||
-			polling ||
-			!canFetch ||
-			!hasData ||
-			!token ||
-			!status?.auto_refresh
-		) {
-			return;
-		}
+	async function runCheck(options?: PricesCheckOptions) {
 		nudgeInFlight = true;
 		recordNudgeAt(now());
 		try {
-			const res = await doCheck(token);
+			const res = options ? await doCheck(token, options) : await doCheck(token);
 			if (disposed || !res.ok || !res.sent) return;
 			const next = res.sent;
 			const prior = status
@@ -616,14 +618,56 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		}
 	}
 
+	async function nudge() {
+		if (
+			disposed ||
+			nudgeSuppressed ||
+			nudgeInFlight ||
+			manualInFlight ||
+			polling ||
+			!canFetch ||
+			!hasData ||
+			!token ||
+			!status?.auto_refresh
+		) {
+			return;
+		}
+		await runCheck();
+	}
+
+	async function triggerOnboardingCheck(options: PricesCheckOptions = {}) {
+		if (disposed || nudgeInFlight || manualInFlight || !canFetch || !hasData || !token) {
+			return;
+		}
+		const wantPrices = options.prices ?? true;
+		const wantLogos = options.logos ?? false;
+		if (!wantPrices && !wantLogos) return;
+		if (wantPrices && !status?.auto_refresh) return;
+		if (!wantPrices && wantLogos && !status?.auto_logos) return;
+		sessionNudged = true;
+		if (wantPrices && polling) {
+			if (!wantLogos || !status?.auto_logos) return;
+			await runCheck({ prices: false, logos: true, deferred: false });
+			return;
+		}
+		await runCheck(options);
+	}
+
+	function markSessionNudged() {
+		if (disposed) return;
+		sessionNudged = true;
+		recordNudgeAt(now());
+	}
+
 	function shouldNudgeNow(): boolean {
 		const recorded = readStoredNudgeAt();
 		if (recorded === null) return true;
 		return now() - recorded >= visibilityGapMs;
 	}
 
-	function syncFromSession(session: Session) {
+	function syncFromSession(session: Session, options?: { suppressNudge?: boolean }) {
 		if (disposed) return;
+		nudgeSuppressed = Boolean(options?.suppressNudge);
 		token = session.token;
 		hasData = session.has_data;
 		canFetch = !session.read_only && session.prices;
@@ -650,7 +694,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			return;
 		}
 		emit();
-		if (!sessionNudged && hasData && status?.auto_refresh && isVisible()) {
+		if (!nudgeSuppressed && !sessionNudged && hasData && status?.auto_refresh && isVisible()) {
 			sessionNudged = true;
 			if (shouldNudgeNow()) {
 				void nudge();
@@ -739,7 +783,7 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 			scheduleNextPoll();
 			return;
 		}
-		if (hasData && status?.auto_refresh && shouldNudgeNow()) {
+		if (!nudgeSuppressed && hasData && status?.auto_refresh && shouldNudgeNow()) {
 			void nudge();
 		}
 	}
@@ -783,6 +827,8 @@ export function createPriceSync(deps: PriceSyncDeps = {}): PriceSyncController {
 		},
 		syncFromSession,
 		syncFromStatus,
+		triggerOnboardingCheck,
+		markSessionNudged,
 		markManualRefresh,
 		handleVisibilityChange,
 		dismissUpdatedNotice,

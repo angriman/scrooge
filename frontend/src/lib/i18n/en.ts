@@ -2148,7 +2148,7 @@ export const en = {
 	'welcome.pageTitle': 'Setup guide · scrooge',
 	'welcome.heading': 'Welcome to scrooge',
 	'welcome.subtitle':
-		'Confirm your setup, bring in your first statements or balances, and optionally fetch market prices.',
+		'Confirm your setup, bring in your first statements or balances, and choose how market prices update.',
 	'welcome.skip': 'Skip',
 	'welcome.skipping': 'Skipping…',
 	'welcome.skipForNow': 'Skip for now',
@@ -2198,9 +2198,10 @@ export const en = {
 		'You have unsaved category choices for {owner}. Switch person without saving them?',
 	'welcome.switchOwnerConfirm': 'Switch person',
 
-	'welcome.pricesTitle': 'Fetch market prices & FX rates',
+	'welcome.pricesTitle': 'Automatic updates',
 	'welcome.pricesNote':
-		'Scrooge stays offline by default. Fetch daily closes and exchange rates from Yahoo Finance only when you ask, or on a schedule in Docker.',
+		'Scrooge keeps daily closing prices, FX rates, and instrument logos fresh in the background. Switch them off here or anytime in Settings → System for strictly offline use.',
+	'welcome.fetchNowHint': 'Want prices populated before opening Overview? Fetch them now.',
 	'welcome.fetchPricesButton': 'Fetch market prices & FX rates',
 	'welcome.fetchingPrices': 'Fetching market prices…',
 	'welcome.pricesUnavailable': 'Market price fetching is unavailable on this server.',
@@ -2216,6 +2217,9 @@ export const en = {
 	'welcome.readyPricesLabel': 'Market prices',
 	'welcome.readyPricesFetched': 'Updated just now',
 	'welcome.readyPricesStored': 'Stored up to {date}',
+	'welcome.readyPricesAuto': 'Automatic updates on — will catch up on Overview',
+	'welcome.readyPricesAutoNoData': 'Automatic updates on — will update once you add data',
+	'welcome.readyPricesManual': 'Manual updates only — fetch anytime from Overview or Settings',
 	'welcome.readyPricesEmpty': 'Not fetched yet — fetch anytime from Overview or Settings',
 
 	'sources.ibkr': 'IBKR activity statement',
