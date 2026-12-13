@@ -73,6 +73,20 @@ export interface TotalsSummary {
 	items: CurrencySummary[];
 }
 
+export type SummaryView =
+	| { mode: 'grid'; items: [CurrencySummary, CurrencySummary, ...CurrencySummary[]] }
+	| { mode: 'inline'; item: CurrencySummary }
+	| { mode: 'prose'; items: CurrencySummary[] };
+
+export function summaryView(summary: TotalsSummary): SummaryView {
+	if (summary.detailed) {
+		const [first, second, ...rest] = summary.items;
+		if (first && second) return { mode: 'grid', items: [first, second, ...rest] };
+		if (first) return { mode: 'inline', item: first };
+	}
+	return { mode: 'prose', items: summary.items };
+}
+
 /** Whether a decimal text string (`Amount`) has a non-zero value, without using floats. */
 export function hasNonZero(value: Amount): boolean {
 	return /[1-9]/.test(value);

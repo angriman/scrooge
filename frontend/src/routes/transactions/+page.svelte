@@ -316,40 +316,6 @@
 		...Object.fromEntries(FIELDS.map((name) => [name, null])),
 		view: null
 	})}
-	<div class="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-		<Summary count={listed.count} totals={listed.totals} />
-		<div class="flex flex-wrap items-center gap-x-3 gap-y-2 sm:shrink-0 sm:gap-4">
-			{#if cut}
-				<a
-					href={clearHref}
-					class="-my-2 inline-flex min-h-11 items-center text-small font-medium text-brand hover:text-brand-hover sm:my-0 sm:min-h-0"
-				>
-					{t('transactions.clearFilters')}
-				</a>
-			{/if}
-			{#if hasSelectable}
-				<Button
-					variant={inSelectionMode ? 'primary' : 'secondary'}
-					onclick={toggleMobileSelect}
-					aria-pressed={inSelectionMode}
-					class="md:hidden"
-				>
-					{t(inSelectionMode ? 'transactions.doneSelecting' : 'transactions.select')}
-				</Button>
-			{/if}
-			{#if listed.count}
-				<a
-					href={csv}
-					data-sveltekit-reload
-					class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-3 text-small text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
-				>
-					<Download class="size-3.5 text-ink-secondary" aria-hidden="true" />
-					{t('transactions.downloadCsv')}
-				</a>
-			{/if}
-		</div>
-	</div>
-
 	<Filters
 		{values}
 		accounts={listed.choices.accounts}
@@ -358,11 +324,41 @@
 		kinds={listed.kinds}
 		{today}
 		merchants={merchantsShown}
+		clearHref={cut ? clearHref : null}
 		onchange={change}
 	/>
 
+	{#if listed.count > 0}
+		<div class="mt-4">
+			<Summary count={listed.count} totals={listed.totals}>
+				{#snippet actions()}
+					{#if hasSelectable}
+						<Button
+							variant={inSelectionMode ? 'primary' : 'secondary'}
+							onclick={toggleMobileSelect}
+							aria-pressed={inSelectionMode}
+							class="md:hidden"
+						>
+							{t(inSelectionMode ? 'transactions.doneSelecting' : 'transactions.select')}
+						</Button>
+					{/if}
+					<a
+						href={csv}
+						data-sveltekit-reload
+						class="inline-flex h-11 items-center gap-1.5 rounded-control border border-line bg-sunken px-3 text-small text-ink transition-colors motion-reduce:transition-none hover:border-line-strong hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8"
+					>
+						<Download class="size-3.5 text-ink-secondary" aria-hidden="true" />
+						{t('transactions.downloadCsv')}
+					</a>
+				{/snippet}
+			</Summary>
+		</div>
+	{:else}
+		<p class="sr-only" aria-live="polite">{t('transactions.countMany', { count: '0' })}</p>
+	{/if}
+
 	{#if context}
-		<div class="mt-5">
+		<div class="mt-4">
 			<Context
 				{context}
 				merchant={(name) =>
@@ -382,13 +378,13 @@
 	{/if}
 
 	{#if !listed.count}
-		<section class="mt-6 rounded-panel border border-line bg-panel px-6 py-12 text-center">
+		<section class="mt-4 rounded-panel border border-line bg-panel px-6 py-12 text-center">
 			<h2 class="text-title font-medium text-ink">{t('transactions.noMatchHeading')}</h2>
 			<p class="mt-1 text-body text-ink-secondary">{t('transactions.noMatchBody')}</p>
 			{#if cut}
 				<a
 					href={clearHref}
-					class="mt-4 inline-flex h-11 items-center justify-center rounded-control border border-line bg-sunken px-3.5 text-small font-medium text-ink transition-colors hover:border-line-strong hover:bg-raised sm:h-8"
+					class="mt-4 inline-flex h-11 items-center justify-center rounded-control border border-line bg-sunken px-3.5 text-small font-medium text-ink transition-colors motion-reduce:transition-none hover:border-line-strong hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8"
 				>
 					{t('transactions.clearFilters')}
 				</a>

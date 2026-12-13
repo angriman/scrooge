@@ -43,12 +43,23 @@ for each other field. Every change goes in the address, so a filter can be kept 
 		today: string;
 		/** The merchants the Merchant chip offers, loaded as it opens. */
 		merchants: () => Promise<KnownMerchants>;
+		/** Link to clear all active filters, shown inline at the end of the chip bar when set. */
+		clearHref?: string | null;
 		/** `typing`: the search changed as it is typed, and the address need not keep each step. */
 		onchange: (changes: Changes, typing?: boolean) => void;
 	}
 
-	let { values, accounts, accountGroups, categories, kinds, today, merchants, onchange }: Props =
-		$props();
+	let {
+		values,
+		accounts,
+		accountGroups,
+		categories,
+		kinds,
+		today,
+		merchants,
+		clearHref = null,
+		onchange
+	}: Props = $props();
 
 	const resolvedAccountGroups = $derived<AccountGroup[]>(
 		accountGroups && accountGroups.length
@@ -398,5 +409,14 @@ for each other field. Every change goes in the address, so a filter can be kept 
 			{/if}
 			{t('transactions.excludeTransfers')}
 		</button>
+
+		{#if clearHref}
+			<a
+				href={clearHref}
+				class="inline-flex min-h-11 items-center rounded-control px-2 text-small font-medium text-brand transition-colors motion-reduce:transition-none hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-8"
+			>
+				{t('transactions.clearFilters')}
+			</a>
+		{/if}
 	</div>
 </div>

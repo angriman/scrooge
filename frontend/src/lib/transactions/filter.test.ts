@@ -866,4 +866,51 @@ describe('the filter of the transactions page', () => {
 		}).body;
 		expect(filledSearchIt).toContain('aria-label="Cancella ricerca"');
 	});
+
+	it('renders an inline Clear filters link inside the filter chips group only when clearHref is set', () => {
+		const baseProps = {
+			accounts: ['Migros', 'Revolut'],
+			categories: [],
+			kinds: ['expense', 'income'],
+			today: '2026-11-23',
+			merchants: async () => ({
+				currency: 'CHF',
+				since: null,
+				through: null,
+				merchants: [],
+				others: [],
+				errors: []
+			}),
+			onchange: () => {}
+		};
+
+		const omitted = render(Filters, { props: { ...baseProps, values: {} } }).body;
+		expect(omitted).not.toContain('Clear filters');
+
+		const nulled = render(Filters, {
+			props: { ...baseProps, values: { text: 'Coop' }, clearHref: null }
+		}).body;
+		expect(nulled).not.toContain('Clear filters');
+
+		const shownEn = render(Filters, {
+			props: { ...baseProps, values: { text: 'Coop' }, clearHref: '/transactions?owner=Anna' }
+		}).body;
+		const chipGroup =
+			shownEn.match(/<div[^>]*role="group"[^>]*aria-label="Filters"[^>]*>[\s\S]*?<\/div>/)?.[0] ??
+			'';
+		const clearLink =
+			chipGroup.match(/<a[^>]*href="\/transactions\?owner=Anna"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+		expect(clearLink).toContain('Clear filters');
+		expect(clearLink).toContain('min-h-11');
+		expect(clearLink).toContain('sm:min-h-8');
+		expect(clearLink).toContain('focus-visible:ring-2');
+		expect(clearLink).toContain('focus-visible:ring-focus');
+		expect(clearLink).toContain('motion-reduce:transition-none');
+
+		setLanguage('it');
+		const shownIt = render(Filters, {
+			props: { ...baseProps, values: { text: 'Coop' }, clearHref: '/transactions' }
+		}).body;
+		expect(shownIt).toContain('Azzera filtri');
+	});
 });

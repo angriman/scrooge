@@ -1,10 +1,17 @@
+import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCurrencyDisplay } from '#lib/format/currency.svelte.js';
 import { setLanguage } from '#lib/i18n/index.svelte.js';
 import type { CurrencyTotal, Transaction } from '#lib/types.js';
 import Summary from './Summary.svelte';
-import { groupByDay, hasNonZero, hasWideCurrency, summarizeTotals } from './summary.js';
+import {
+	groupByDay,
+	hasNonZero,
+	hasWideCurrency,
+	summarizeTotals,
+	summaryView
+} from './summary.js';
 
 function row(overrides: Partial<Transaction> = {}): Transaction {
 	return {
@@ -218,6 +225,63 @@ describe('transactions summary totals', () => {
 				}
 			]
 		});
+	});
+
+	it('classifies summary presentation mode into grid, inline, or prose', () => {
+		const grid = summaryView(
+			summarizeTotals([
+				totalItem({
+					currency: 'CHF',
+					count: 10,
+					total: '20.00',
+					money_in: '1500.00',
+					money_out: '-1480.00'
+				}),
+				totalItem({
+					currency: 'EUR',
+					count: 1,
+					total: '-30.00',
+					money_in: '0',
+					money_out: '-30.00'
+				})
+			])
+		);
+		expect(grid.mode).toBe('grid');
+		if (grid.mode === 'grid') {
+			expect(grid.items.map((item) => item.currency)).toEqual(['CHF', 'EUR']);
+		}
+
+		const inline = summaryView(
+			summarizeTotals([
+				totalItem({
+					currency: 'CHF',
+					count: 4,
+					total: '20.00',
+					money_in: '100.00',
+					money_out: '-80.00'
+				})
+			])
+		);
+		expect(inline.mode).toBe('inline');
+		if (inline.mode === 'inline') {
+			expect(inline.item.currency).toBe('CHF');
+		}
+
+		const prose = summaryView(
+			summarizeTotals([
+				totalItem({
+					currency: 'CHF',
+					count: 2,
+					total: '-125.20',
+					money_in: '0',
+					money_out: '-125.20'
+				})
+			])
+		);
+		expect(prose.mode).toBe('prose');
+
+		const emptyProse = summaryView(summarizeTotals([]));
+		expect(emptyProse).toEqual({ mode: 'prose', items: [] });
 	});
 
 	it('keeps concise singular/plural prose when all currencies are one-sided, transfer-only, or zero', () => {
@@ -468,9 +532,9 @@ describe('transactions summary totals', () => {
 		);
 	});
 
-	it('stacks multi-currency detailed totals in an aligned table without zero placeholders', () => {
+	it('frames multi-currency detailed totals in side-by-side grid columns for 2, 3, and 4 currencies without zero placeholders', () => {
 		setCurrencyDisplay('code');
-		const mixed: CurrencyTotal[] = [
+		const twoCurrencies: CurrencyTotal[] = [
 			totalItem({
 				currency: 'CHF',
 				count: 5,
@@ -478,55 +542,74 @@ describe('transactions summary totals', () => {
 				money_in: '1500.00',
 				money_out: '-1480.00'
 			}),
-			totalItem({ currency: 'EUR', count: 2, total: '-30.00', money_in: '0', money_out: '-30.00' }),
-			totalItem({ currency: 'USD', count: 1, total: '50.00', money_in: '50.00', money_out: '0' }),
-			totalItem({ currency: 'GBP', count: 1, total: '0', money_in: '0', money_out: '0' })
+			totalItem({ currency: 'EUR', count: 2, total: '-30.00', money_in: '0', money_out: '-30.00' })
 		];
-		const body = render(Summary, { props: { count: 9, totals: mixed } }).body;
+		const twoBody = render(Summary, { props: { count: 7, totals: twoCurrencies } }).body;
+		expect(twoBody).toContain('aria-live="polite"');
+		expect(twoBody).toContain('rounded-panel border border-line bg-panel');
+		expect(twoBody).not.toContain('<table');
 
-		expect(body).toContain('aria-live="polite"');
-		expect(body).toContain('overflow-x-auto');
-		expect(body).toContain('tabular-nums');
-		// Drops noisy rounded pill borders in favor of a clean aligned table.
-		expect(body).not.toContain('bg-sunken');
-		expect(body).not.toContain('rounded-control');
+		const twoList = twoBody.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? '';
+		expect(twoList).toContain('md:grid-cols-2');
+		expect(twoList).toContain('md:divide-x');
+		expect(twoBody.indexOf('7 transactions')).toBeGreaterThan(-1);
+		expect(twoBody.indexOf('7 transactions')).toBeLessThan(twoBody.indexOf('<ul'));
 
-		// Count stays above the table.
-		expect(body.indexOf('9 transactions')).toBeGreaterThan(-1);
-		expect(body.indexOf('9 transactions')).toBeLessThan(body.indexOf('<table'));
+		const twoItems = [...twoList.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => ({
+			html: m[0],
+			text: stripHtml(m[1])
+		}));
+		expect(twoItems).toHaveLength(2);
+		expect(twoItems[0].text).toBe('CHF Net 20 .00 In 1’500 .00 Out 1’480 .00');
+		expect(twoItems[0].html).toContain('text-gain');
+		expect(twoItems[0].html).toContain('md:px-4');
+		expect(twoItems[0].text.match(/\bCHF\b/g)).toHaveLength(1);
 
-		// Header row exposes localized Currency (sr-only), In, Out, Net column headers (no Transfers).
-		const thead = body.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? '';
-		const headerCols = [...thead.matchAll(/<th[^>]*scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
+		expect(twoItems[1].text).toBe('EUR Net −30 .00 Out 30 .00');
+		expect(twoItems[1].text).not.toContain('In ');
+		expect(twoItems[1].html).not.toContain('text-gain');
+
+		const threeCurrencies: CurrencyTotal[] = [
+			...twoCurrencies,
+			totalItem({ currency: 'USD', count: 1, total: '50.00', money_in: '50.00', money_out: '0' })
+		];
+		const threeBody = render(Summary, { props: { count: 8, totals: threeCurrencies } }).body;
+		const threeList = threeBody.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? '';
+		expect(threeList).toContain('md:grid-cols-3');
+		expect(threeList).toContain('md:divide-x');
+		const threeItems = [...threeList.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) =>
 			stripHtml(m[1])
 		);
-		expect(headerCols).toEqual(['Currency', 'In', 'Out', 'Net']);
-		expect(thead).toContain('sr-only');
-
-		// One row per currency with vertically aligned In / Out / Net cells and empty cells when omitted.
-		const tbody = body.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0] ?? '';
-		const rows = [...tbody.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
-			const currency = stripHtml(
-				m[1].match(/<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>/)?.[1] ?? ''
-			);
-			const cells = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => stripHtml(c[1]));
-			return { currency, cells, html: m[1] };
-		});
-
-		expect(rows.map((r) => ({ currency: r.currency, cells: r.cells }))).toEqual([
-			{ currency: 'CHF', cells: ['1’500 .00', '1’480 .00', '20 .00'] },
-			{ currency: 'EUR', cells: ['', '30 .00', ''] },
-			{ currency: 'USD', cells: ['50 .00', '', ''] },
-			{ currency: 'GBP', cells: ['', '', '0 .00'] }
+		expect(threeItems).toEqual([
+			'CHF Net 20 .00 In 1’500 .00 Out 1’480 .00',
+			'EUR Net −30 .00 Out 30 .00',
+			'USD Net 50 .00 In 50 .00'
 		]);
-		// Inflows use text-gain; currency units are not repeated inside individual cells.
-		expect(rows[0].html).toContain('text-gain');
-		expect(rows[2].html).toContain('text-gain');
-		expect(rows[1].html).not.toContain('text-gain');
-		expect(rows[0].cells.join(' ')).not.toContain('CHF');
+
+		const fourCurrencies: CurrencyTotal[] = [
+			...threeCurrencies,
+			totalItem({ currency: 'GBP', count: 1, total: '0', money_in: '0', money_out: '0' })
+		];
+		const fourBody = render(Summary, { props: { count: 9, totals: fourCurrencies } }).body;
+		const fourList = fourBody.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? '';
+		expect(fourList).toContain('md:grid-cols-2');
+		expect(fourList).toContain('lg:grid-cols-3');
+		expect(fourList).toContain('md:gap-x-6');
+		expect(fourList).not.toContain('md:divide-x');
+
+		const fourItems = [...fourList.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => ({
+			html: m[0],
+			text: stripHtml(m[1])
+		}));
+		expect(fourItems).toHaveLength(4);
+		expect(fourItems[0].html).not.toContain('md:px-4');
+		expect(fourItems[3].text).toBe('GBP Net 0 .00');
+		expect(fourItems[3].text).not.toContain('In ');
+		expect(fourItems[3].text).not.toContain('Out ');
+		expect(fourItems[3].text).not.toContain('Transfers');
 	});
 
-	it('adds a Transfers column in multi-currency tables when transfers exist and omits duplicate Net on transfer-only rows', () => {
+	it('renders Transfers in multi-currency grids with explicit signs and omits zero parts', () => {
 		setCurrencyDisplay('code');
 		const mixedWithTransfers: CurrencyTotal[] = [
 			totalItem({
@@ -542,7 +625,6 @@ describe('transactions summary totals', () => {
 				transfers: '-1000.00',
 				transfer_count: 1
 			}),
-			// Transfer-only sibling row renders only Transfers cell (omitting duplicate Net).
 			totalItem({
 				currency: 'EUR',
 				count: 1,
@@ -556,44 +638,40 @@ describe('transactions summary totals', () => {
 				transfers: '300.00',
 				transfer_count: 1
 			}),
-			totalItem({ currency: 'USD', count: 1, total: '50.00', money_in: '50.00', money_out: '0' }),
-			totalItem({ currency: 'GBP', count: 1, total: '0', money_in: '0', money_out: '0' })
+			totalItem({
+				currency: 'USD',
+				count: 3,
+				total: '-500.00',
+				money_in: '1000.00',
+				money_out: '-1500.00',
+				cashflow_in: '0',
+				cashflow_out: '-500.00',
+				transfer_in: '1000.00',
+				transfer_out: '-1000.00',
+				transfers: '0',
+				transfer_count: 2
+			})
 		];
 
-		const enBody = render(Summary, { props: { count: 9, totals: mixedWithTransfers } }).body;
-		const enHead = enBody.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? '';
-		const enHeaders = [...enHead.matchAll(/<th[^>]*scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
-			stripHtml(m[1])
-		);
-		expect(enHeaders).toEqual(['Currency', 'In', 'Out', 'Transfers', 'Net']);
-
-		const enTbody = enBody.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0] ?? '';
-		const enRows = [...enTbody.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
-			const currency = stripHtml(
-				m[1].match(/<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>/)?.[1] ?? ''
-			);
-			const cells = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => stripHtml(c[1]));
-			return { currency, cells, html: m[1] };
-		});
-
-		expect(enRows.map((r) => ({ currency: r.currency, cells: r.cells }))).toEqual([
-			{ currency: 'CHF', cells: ['1’500 .00', '1’480 .00', '−1’000 .00', '−980 .00'] },
-			{ currency: 'EUR', cells: ['', '', '+300 .00', ''] },
-			{ currency: 'USD', cells: ['50 .00', '', '', ''] },
-			{ currency: 'GBP', cells: ['', '', '', '0 .00'] }
+		const enBody = render(Summary, { props: { count: 10, totals: mixedWithTransfers } }).body;
+		const enItems = [...enBody.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => stripHtml(m[1]));
+		expect(enItems).toEqual([
+			'CHF Net −980 .00 In 1’500 .00 Out 1’480 .00 Transfers −1’000 .00',
+			'EUR Net 300 .00 Transfers +300 .00',
+			'USD Net −500 .00 Out 500 .00 Transfers 0 .00'
 		]);
-		expect(enRows[1].html).toContain('text-ink-secondary');
 
 		setLanguage('it');
-		const itBody = render(Summary, { props: { count: 9, totals: mixedWithTransfers } }).body;
-		const itHead = itBody.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? '';
-		const itHeaders = [...itHead.matchAll(/<th[^>]*scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
-			stripHtml(m[1])
-		);
-		expect(itHeaders).toEqual(['Valuta', 'Entrate', 'Uscite', 'Trasferimenti', 'Netto']);
+		const itBody = render(Summary, { props: { count: 10, totals: mixedWithTransfers } }).body;
+		const itItems = [...itBody.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => stripHtml(m[1]));
+		expect(itItems).toEqual([
+			'CHF Netto −980 .00 Entrate 1’500 .00 Uscite 1’480 .00 Trasferimenti −1’000 .00',
+			'EUR Netto 300 .00 Trasferimenti +300 .00',
+			'USD Netto −500 .00 Uscite 500 .00 Trasferimenti 0 .00'
+		]);
 	});
 
-	it('localizes stacked multi-currency headers in Italian and respects symbol vs code display', () => {
+	it('localizes multi-currency grid labels in Italian and respects symbol vs code display', () => {
 		const mixed: CurrencyTotal[] = [
 			totalItem({
 				currency: 'CHF',
@@ -621,22 +699,104 @@ describe('transactions summary totals', () => {
 		setLanguage('it');
 		setCurrencyDisplay('symbol');
 		const symbolBody = render(Summary, { props: { count: 9, totals: mixed } }).body;
-		const thead = symbolBody.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? '';
-		const headerCols = [...thead.matchAll(/<th[^>]*scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
+		const symbolItems = [...symbolBody.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) =>
 			stripHtml(m[1])
 		);
-		expect(headerCols).toEqual(['Valuta', 'Entrate', 'Uscite', 'Netto']);
-
-		const symbolUnits = [...symbolBody.matchAll(/<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>/g)].map(
-			(m) => stripHtml(m[1])
-		);
-		expect(symbolUnits).toEqual(['Fr.', '€', '$']);
+		expect(symbolItems).toEqual([
+			'Fr. Netto 1’192 .94 Entrate 13’369 .81 Uscite 12’176 .87',
+			'€ Netto −250 .54 Entrate 412 .27 Uscite 662 .81',
+			'$ Netto −10’254 .63 Entrate 29’415 .09 Uscite 39’669 .72'
+		]);
 
 		setCurrencyDisplay('code');
 		const codeBody = render(Summary, { props: { count: 9, totals: mixed } }).body;
-		const codeUnits = [...codeBody.matchAll(/<th[^>]*scope="row"[^>]*>([\s\S]*?)<\/th>/g)].map(
-			(m) => stripHtml(m[1])
+		const codeItems = [...codeBody.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) =>
+			stripHtml(m[1])
 		);
-		expect(codeUnits).toEqual(['CHF', 'EUR', 'USD']);
+		expect(codeItems.map((text) => text.split(' ')[0])).toEqual(['CHF', 'EUR', 'USD']);
+	});
+
+	it('renders optional actions snippet in grid, inline, and prose modes inside the framed panel', () => {
+		setCurrencyDisplay('code');
+		const actions = createRawSnippet(() => ({
+			render: () => '<a href="/transactions.csv">Download CSV</a>'
+		}));
+
+		const gridBody = render(Summary, {
+			props: {
+				count: 7,
+				totals: [
+					totalItem({
+						currency: 'CHF',
+						count: 5,
+						total: '20.00',
+						money_in: '1500.00',
+						money_out: '-1480.00'
+					}),
+					totalItem({
+						currency: 'EUR',
+						count: 2,
+						total: '-30.00',
+						money_in: '0',
+						money_out: '-30.00'
+					})
+				],
+				actions
+			}
+		}).body;
+		expect(gridBody).toContain('Download CSV');
+		expect(gridBody.indexOf('Download CSV')).toBeLessThan(gridBody.indexOf('<ul'));
+
+		const inlineBody = render(Summary, {
+			props: {
+				count: 12,
+				totals: [
+					totalItem({
+						currency: 'CHF',
+						count: 12,
+						total: '-20.00',
+						money_in: '1500.00',
+						money_out: '-1520.00'
+					})
+				],
+				actions
+			}
+		}).body;
+		expect(inlineBody).toContain('rounded-panel border border-line bg-panel');
+		expect(inlineBody).toContain('Download CSV');
+
+		const proseBody = render(Summary, {
+			props: {
+				count: 1,
+				totals: [
+					totalItem({
+						currency: 'CHF',
+						count: 1,
+						total: '-45.20',
+						money_in: '0',
+						money_out: '-45.20'
+					})
+				],
+				actions
+			}
+		}).body;
+		expect(proseBody).toContain('rounded-panel border border-line bg-panel');
+		expect(proseBody).toContain('Download CSV');
+
+		const withoutActions = render(Summary, {
+			props: {
+				count: 1,
+				totals: [
+					totalItem({
+						currency: 'CHF',
+						count: 1,
+						total: '-45.20',
+						money_in: '0',
+						money_out: '-45.20'
+					})
+				]
+			}
+		}).body;
+		expect(withoutActions).not.toContain('Download CSV');
 	});
 });
