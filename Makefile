@@ -14,11 +14,14 @@ DEPLOY_DIR ?= scrooge
 DEPLOY_DOCKER ?= docker
 DEPLOY_SUDO ?=
 -include Makefile.local
+# The repository `gh` works on (release, deploy): origin's, whatever other remotes there are.
+GH_REPO ?= $(shell git remote get-url origin 2>/dev/null)
+export GH_REPO
 DEV_DB ?= output/dev
 DEMO_DB ?= output/demo
 
 .DEFAULT_GOAL := help
-.PHONY: all help setup ocr check fix lint type test strict-cover hooks hooks-run sync clean release deploy-update dev-db demo icons web web-dev web-check
+.PHONY: all help setup ocr check fix lint type test strict-cover hooks hooks-run sync clean release deploy deploy-update dev-db demo icons web web-dev web-check
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -94,6 +97,20 @@ release: ## Tag what is pushed to main as VERSION (make release VERSION=v1.2.3),
 		run=$$(gh run list --workflow release.yml --branch $(VERSION) -L 1 --json databaseId -q '.[0].databaseId'); \
 		[ -n "$$run" ] && exec gh run watch --exit-status "$$run"; sleep 2; \
 	done; echo "release: no image run for $(VERSION) yet: see GitHub > Actions"; exit 1
+
+# The same image, of what is on main, without a tag: `sha-<commit>` and `main`, which the app
+# follows with SCROOGE_IMAGE=ghcr.io/<owner>/scrooge:main in its .env.
+deploy: ## Build main's image on GitHub (no tag), wait for it, then deploy-update
+	git fetch --quiet origin main
+	@echo "deploy: building $$(git rev-parse --short origin/main) of main"
+	@before=$$(gh run list --workflow release.yml --branch main --event workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId') || exit 1; \
+	gh workflow run release.yml --ref main || exit 1; \
+	for n in $$(seq 30); do \
+		run=$$(gh run list --workflow release.yml --branch main --event workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId'); \
+		if [ -n "$$run" ] && [ "$$run" != "$$before" ]; then exec gh run watch --exit-status "$$run"; fi; \
+		sleep 2; \
+	done; echo "deploy: no image run for main yet: see GitHub > Actions"; exit 1
+	$(MAKE) deploy-update
 
 deploy-update: ## Run the newest image where the app is (DEPLOY_HOST): pull it, try its migrations on a copy, restart
 	ssh -t $(DEPLOY_HOST) 'cd $(DEPLOY_DIR) && $(DEPLOY_SUDO) $(DEPLOY_DOCKER) compose pull && $(DEPLOY_SUDO) $(DEPLOY_DOCKER) compose run --rm scrooge scrooge migrate --dry-run && $(DEPLOY_SUDO) $(DEPLOY_DOCKER) compose up -d && $(DEPLOY_SUDO) $(DEPLOY_DOCKER) image prune -f'

@@ -8,7 +8,8 @@
 
 # What the services share: the image, the data and how little they may do.
 x-scrooge: &scrooge
-  # `latest` is the newest release; a tag (`:v1.2.3`) keeps that version until it changes.
+  # `latest` is the newest release, `main` the newest build of main (`make deploy`); a tag
+  # (`:v1.2.3`) keeps that version until it changes.
   image: ${SCROOGE_IMAGE:-ghcr.io/angriman/scrooge:latest}
 
   # The user and group that own the data folder, as numbers (`id -u`, `id -g`). Not root. The
