@@ -173,8 +173,8 @@ docker compose up -d
 docker image prune -f      # the image it replaced
 ```
 
-With `:latest` in `SCROOGE_IMAGE` that is the newest release; with a tag, the update is that
-tag changed first. Going back is the same with the older tag.
+With `:latest` in `SCROOGE_IMAGE` that is the newest release; with `:main`, the newest build of
+main (see "For the maintainer"); with a tag, the update is that tag changed first. Going back is the same with the older tag.
 
 `migrate --dry-run` runs the version just pulled, beside the one still serving the pages: it
 reads the database without changing it, copies it into the container's `/tmp`, brings the
@@ -280,6 +280,11 @@ make release VERSION=v1.2.3     # tag main, push the tag, wait for GitHub to bui
 make deploy-update              # where the app runs: pull it, try its migrations on a copy,
                                 # restart, drop the image replaced
 ```
+
+A deployment needs no tag: `make deploy` runs the same workflow by hand on main, which pushes
+`:sha-<commit>` and moves `:main` (`:latest` stays on the newest release), waits for it, then
+runs `deploy-update`. The app follows it with `SCROOGE_IMAGE=ghcr.io/<owner>/scrooge:main` in
+its `.env`; the page footer says which commit it runs.
 
 Then the steps after an update of "A new version", where the app runs: `doctor` first.
 
