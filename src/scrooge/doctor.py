@@ -109,7 +109,8 @@ def _rules(setup: importing.Setup) -> Check:
     except (ConfigError, yaml.YAMLError) as exc:
         problems.append(_said(exc, setup.instruments))
     if problems:
-        return Check("rules", "an import would be refused", tuple(problems))
+        advice = _rules_advice(files, known, setup.unmatched)
+        return Check("rules", "an import would be refused", tuple(problems), advice)
     present = [path for path in dict.fromkeys(files) if path.is_file()]
     count = len(classification.load_rules(present, known))
     default = set(categories.seed())
@@ -123,6 +124,15 @@ def _rules(setup: importing.Setup) -> Check:
     else:
         note = ""
     return Check("rules", f"{_many(count, 'rule')} in {_many(len(present), 'file')}{note}")
+
+
+def _rules_advice(files: Iterable[Path], known: Collection[str], unmatched: str) -> str:
+    unmatched_legacy = bool(
+        unmatched and categories.leaf_key(unmatched, known) != categories.key(unmatched)
+    )
+    if unmatched_legacy or classification.has_legacy_leaf(files, known):
+        return "Run 'scrooge migrate-files --write' to rewrite retired category names."
+    return ""
 
 
 def _originals(conn: sqlite3.Connection, database: Path) -> Check:

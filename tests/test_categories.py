@@ -287,6 +287,54 @@ def test_a_category_is_named_by_its_key_its_english_label_or_its_italian_name() 
         assert categories.key(name) == name  # a key means itself
 
 
+def test_legacy_leaf_aliases_and_leaf_key_resolution() -> None:
+    assert categories.LEGACY_LEAF_ALIASES == {
+        categories.GROUP_INVESTMENTS: categories.INVESTMENTS,
+        categories.TRAINS: categories.PUBLIC_TRANSPORT,
+        categories.LOCAL_TRANSPORT: categories.PUBLIC_TRANSPORT,
+        categories.SIM: categories.PHONE,
+        categories.REVOLUT_METAL: categories.DIGITAL_SUBSCRIPTIONS,
+        categories.BARBER: categories.PERSONAL_CARE,
+    }
+    assert categories.key("Investments") == categories.GROUP_INVESTMENTS
+    assert categories.key("Investimenti") == categories.GROUP_INVESTMENTS
+
+    cases = [
+        ("Investments", categories.INVESTMENTS),
+        ("Investimenti", categories.INVESTMENTS),
+        ("investments", categories.INVESTMENTS),
+        ("Trains", categories.PUBLIC_TRANSPORT),
+        ("Treni", categories.PUBLIC_TRANSPORT),
+        ("trains", categories.PUBLIC_TRANSPORT),
+        ("Local transport", categories.PUBLIC_TRANSPORT),
+        ("Trasporti locali", categories.PUBLIC_TRANSPORT),
+        ("local_transport", categories.PUBLIC_TRANSPORT),
+        ("SIM", categories.PHONE),
+        ("sim", categories.PHONE),
+        ("Revolut Metal", categories.DIGITAL_SUBSCRIPTIONS),
+        ("revolut_metal", categories.DIGITAL_SUBSCRIPTIONS),
+        ("Barber", categories.PERSONAL_CARE),
+        ("Barbiere", categories.PERSONAL_CARE),
+        ("barber", categories.PERSONAL_CARE),
+    ]
+    for raw, expected in cases:
+        assert categories.leaf_key(raw) == expected
+
+    # Kept leaves and missing replacement targets stay unmapped.
+    kept_trains = frozenset({*categories.ALL, categories.TRAINS})
+    assert categories.leaf_key("Trains", kept_trains) == categories.TRAINS
+    assert categories.leaf_key("Treni", kept_trains) == categories.TRAINS
+    without_public = categories.ALL - {categories.PUBLIC_TRANSPORT}
+    assert categories.leaf_key("Trains", without_public) == categories.TRAINS
+    assert categories.leaf_key("Treni", without_public) == categories.TRAINS
+
+    # Non-aliased categories pass through unchanged.
+    assert categories.leaf_key("Groceries") == categories.GROCERIES
+    assert categories.leaf_key("Spesa") == categories.GROCERIES
+    assert categories.leaf_key("Holidays") == "holidays"
+    assert categories.leaf_key("?!") == ""
+
+
 @pytest.mark.parametrize("language", sorted(categories.LABELS))
 def test_every_key_has_a_label_in_every_language(language: str) -> None:
     table = categories.LABELS[language]
