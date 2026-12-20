@@ -288,4 +288,120 @@ describe('RangePicker.svelte rendering', () => {
 		expect(investmentsSource).toContain('customSubRangeLabel(');
 		expect(investmentsSource).toContain('class="justify-start sm:justify-end"');
 	});
+
+	it('omits stepper markup by default and renders opt-in stepper with toggle, bounds, and EN/IT a11y', () => {
+		const withoutStepper = render(RangePicker, {
+			props: {
+				label: 'Range',
+				value: 'ytd',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {}
+			}
+		}).body;
+		expect(withoutStepper).not.toContain('data-range-stepper');
+		expect(withoutStepper).not.toContain('data-range-step-prev');
+		expect(withoutStepper).not.toContain('data-range-step-next');
+
+		const withToggle = render(RangePicker, {
+			props: {
+				label: 'Range',
+				value: '6m',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				stepper: {
+					label: 'Jul–Dec 2026',
+					prevAriaLabel: 'Previous period (6M)',
+					nextAriaLabel: 'Next period (6M)',
+					canPrev: true,
+					canNext: false,
+					showStepToggle: true,
+					stepMode: 'full',
+					stepOptions: [
+						{ value: 'full', label: '6M' },
+						{ value: 'month', label: '1M' }
+					],
+					onprev: () => {},
+					onnext: () => {},
+					onstepmodechange: () => {}
+				}
+			}
+		}).body;
+		expect(withToggle).toContain('data-range-stepper-group');
+		expect(withToggle).toContain('data-range-stepper');
+		expect(withToggle).toContain('data-range-step-toggle');
+		expect(withToggle).toContain('data-range-step-prev');
+		expect(withToggle).toContain('data-range-step-next');
+		expect(withToggle).toContain('Jul–Dec 2026');
+		expect(withToggle).toContain('aria-label="Previous period (6M)"');
+		expect(withToggle).toContain('aria-label="Next period (6M)"');
+		expect(withToggle).toContain('aria-label="Step size"');
+		expect(withToggle).toContain('size-11');
+		expect(withToggle).toContain('sm:w-8');
+		expect(withToggle).toContain('h-11 min-w-11');
+		expect(withToggle).toContain('sm:h-8 sm:p-0.5');
+		expect(withToggle).toContain('tabular-nums');
+		expect(withToggle).toContain('focus-visible:ring-2 focus-visible:ring-focus');
+		expect(withToggle).toContain('motion-reduce:transition-none');
+		expect(withToggle).toMatch(/data-range-step-next[^>]*disabled/);
+		expect(withToggle.indexOf('data-range-stepper-group=""')).toBeLessThan(
+			withToggle.indexOf('data-range-stepper=""')
+		);
+		expect(withToggle.indexOf('data-range-stepper=""')).toBeLessThan(
+			withToggle.indexOf('data-range-step-toggle=""')
+		);
+
+		setLanguage('it');
+		const withoutToggleIt = render(RangePicker, {
+			props: {
+				label: 'Periodo',
+				value: '1m',
+				presets: PRESETS,
+				years: ['2025', '2024'],
+				onchange: () => {},
+				stepper: {
+					label: 'Nov 2026',
+					prevAriaLabel: 'Periodo precedente (1M)',
+					nextAriaLabel: 'Periodo successivo (1M)',
+					canPrev: true,
+					canNext: true,
+					showStepToggle: false,
+					stepMode: 'month',
+					stepOptions: [],
+					onprev: () => {},
+					onnext: () => {},
+					onstepmodechange: () => {}
+				}
+			}
+		}).body;
+		expect(withoutToggleIt).toContain('Nov 2026');
+		expect(withoutToggleIt).toContain('aria-label="Periodo precedente (1M)"');
+		expect(withoutToggleIt).toContain('aria-label="Periodo successivo (1M)"');
+		expect(withoutToggleIt).not.toContain('aria-label="Passo di navigazione"');
+	});
+
+	it('enables RangePicker stepper only on Cash Flow and leaves other callers untouched', () => {
+		const cashflowSource = readFileSync(
+			new URL('../../routes/cashflow/+page.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(cashflowSource).toContain('resolveRangeStepper(');
+		expect(cashflowSource).toContain('stepRangeQuery(');
+		expect(cashflowSource).toContain('stepper={stepperState');
+		expect(cashflowSource).toContain('{ ...changes, detail: null, table: null }');
+
+		const unchangedCallers = [
+			'../overview/NetWorthCard.svelte',
+			'../investments/PerformanceHero.svelte',
+			'../../routes/investments/+page.svelte',
+			'../investments/AccountsBreakdown.svelte',
+			'../coverage/Coverage.svelte'
+		];
+		for (const file of unchangedCallers) {
+			const callerSource = readFileSync(new URL(file, import.meta.url), 'utf8');
+			expect(callerSource).not.toContain('stepper=');
+			expect(callerSource).not.toContain('resolveRangeStepper');
+		}
+	});
 });

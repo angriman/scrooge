@@ -10,17 +10,21 @@ overflow on 390px mobile.
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
-	import { Popover, Select } from 'bits-ui';
+	import { Popover, Select, ToggleGroup } from 'bits-ui';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import DateRangeForm from './DateRangeForm.svelte';
 	import Segmented from './Segmented.svelte';
+	import { encodeSegment, nextSegment } from './segmented.js';
 	import { cn } from './cn.js';
 	import {
 		customTriggerAria,
 		resolveRangeSelection,
 		yearTriggerAria,
-		type RangePickerCustom
+		type RangePickerCustom,
+		type RangePickerStepper
 	} from './rangePicker.js';
 
 	interface Props {
@@ -34,6 +38,8 @@ overflow on 390px mobile.
 		yearLabel?: string;
 		/** Optional custom `from`/`to` date-range popover configuration. */
 		custom?: RangePickerCustom;
+		/** Optional opt-in period stepper (`‹ window ›` plus optional step-size toggle). */
+		stepper?: RangePickerStepper;
 		onchange: (value: T) => void;
 		disabled?: boolean;
 		class?: string;
@@ -46,6 +52,7 @@ overflow on 390px mobile.
 		label,
 		yearLabel,
 		custom,
+		stepper,
 		onchange,
 		disabled = false,
 		class: className
@@ -193,5 +200,73 @@ overflow on 390px mobile.
 				</button>
 			{/if}
 		</span>
+	{/if}
+	{#if stepper}
+		{@const stepperDisabled = disabled || Boolean(stepper.disabled)}
+		<div data-range-stepper-group class="inline-flex max-w-full flex-wrap items-center gap-1.5">
+			<div
+				data-range-stepper
+				class={cn(
+					'inline-flex h-11 max-w-full shrink-0 items-center rounded-control border border-line bg-sunken text-small tabular-nums sm:h-8',
+					stepperDisabled && 'opacity-60'
+				)}
+			>
+				<button
+					type="button"
+					data-range-step-prev
+					aria-label={stepper.prevAriaLabel}
+					disabled={stepperDisabled || !stepper.canPrev}
+					onclick={stepper.onprev}
+					class="-my-px grid size-11 shrink-0 cursor-pointer place-items-center rounded-l-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary sm:my-0 sm:h-full sm:w-8"
+				>
+					<ChevronLeft class="size-3.5" aria-hidden="true" />
+				</button>
+				<span
+					data-range-step-label
+					class="min-w-0 max-w-[12rem] truncate px-2 text-center text-ink whitespace-nowrap sm:max-w-[14rem]"
+				>
+					{stepper.label}
+				</span>
+				<button
+					type="button"
+					data-range-step-next
+					aria-label={stepper.nextAriaLabel}
+					disabled={stepperDisabled || !stepper.canNext}
+					onclick={stepper.onnext}
+					class="-my-px grid size-11 shrink-0 cursor-pointer place-items-center rounded-r-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary sm:my-0 sm:h-full sm:w-8"
+				>
+					<ChevronRight class="size-3.5" aria-hidden="true" />
+				</button>
+			</div>
+			{#if stepper.showStepToggle && stepper.stepOptions.length === 2}
+				<ToggleGroup.Root
+					type="single"
+					disabled={stepperDisabled}
+					data-range-step-toggle=""
+					bind:value={
+						() => encodeSegment(stepper.stepMode),
+						(chosen) => {
+							if (stepperDisabled) return;
+							const next = nextSegment(stepper.stepMode, chosen);
+							if (next === 'full' || next === 'month') stepper.onstepmodechange(next);
+						}
+					}
+					aria-label={t('range.stepSizeAria')}
+					class={cn(
+						'inline-flex h-11 max-w-full shrink-0 items-center rounded-control border border-line bg-sunken sm:h-8 sm:p-0.5',
+						stepperDisabled && 'opacity-60'
+					)}
+				>
+					{#each stepper.stepOptions as option (option.value)}
+						<ToggleGroup.Item
+							value={encodeSegment(option.value)}
+							class="-my-px inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent px-2.5 text-small whitespace-nowrap text-ink-secondary tabular-nums transition-colors motion-reduce:transition-none first:-ml-px last:-mr-px hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:hover:text-ink-secondary data-[state=on]:border-line data-[state=on]:bg-raised data-[state=on]:font-medium data-[state=on]:text-ink sm:m-0 sm:h-full sm:min-w-0 sm:rounded-[calc(var(--radius-control)-2px)] sm:border-0"
+						>
+							{option.label}
+						</ToggleGroup.Item>
+					{/each}
+				</ToggleGroup.Root>
+			{/if}
+		</div>
 	{/if}
 </div>

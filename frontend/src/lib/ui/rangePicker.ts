@@ -1,5 +1,7 @@
 // Pure selection and accessibility helpers for `RangePicker.svelte`.
 
+import type { StepMode, StepOption } from './rangeStepper.js';
+
 export interface RangePickerSelection<T extends string> {
 	/** Active preset value, or `''` when a calendar year or unlisted range is active. */
 	activePreset: T | '';
@@ -37,6 +39,33 @@ export interface RangePickerCustom {
 	onapply: (changes: { from: string | null; to: string | null }) => void;
 	/** Reset the active custom range back to a preset in one click. */
 	onreset?: () => void;
+}
+
+export interface RangePickerStepper {
+	/** Compact label for the currently viewed window (e.g. `Nov 2026`, `Jun–Nov 2026`, `2025`). */
+	label: string;
+	/** Accessible label for the Previous button. */
+	prevAriaLabel: string;
+	/** Accessible label for the Next button. */
+	nextAriaLabel: string;
+	/** Whether stepping backward is enabled. */
+	canPrev: boolean;
+	/** Whether stepping forward is enabled. */
+	canNext: boolean;
+	/** Disable the entire stepper cluster. */
+	disabled?: boolean;
+	/** Whether to show the step-size toggle (`full` vs `1M`). */
+	showStepToggle: boolean;
+	/** Currently active step size. */
+	stepMode: StepMode;
+	/** Step-size segmented options (two options when toggle is shown). */
+	stepOptions: readonly StepOption[];
+	/** Step backward one unit. */
+	onprev: () => void;
+	/** Step forward one unit. */
+	onnext: () => void;
+	/** Switch between full-window and 1-month stepping. */
+	onstepmodechange: (mode: StepMode) => void;
 }
 
 /** Accessible label for the Year trigger that preserves the visible label in its name

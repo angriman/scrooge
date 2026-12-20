@@ -46,7 +46,7 @@
 	import { anyRecurring, merchantRecurrences } from '#lib/cashflow/recurring.js';
 	import { cashflowCsv } from '#lib/cashflow/table.js';
 	import { downloadCsv } from '#lib/format/csv.js';
-	import { todayIso } from '#lib/format/date.js';
+	import { monthStartBack, todayIso } from '#lib/format/date.js';
 	import { t } from '#lib/i18n/index.svelte.js';
 	import ContextPanel from '#lib/transactions/ContextPanel.svelte';
 	import {
@@ -62,6 +62,13 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import Panel from '#lib/ui/Panel.svelte';
 	import RangePicker from '#lib/ui/RangePicker.svelte';
+	import {
+		resolveRangeStepper,
+		stepRangeQuery,
+		type RangeStepperInput,
+		type StepDirection,
+		type StepMode
+	} from '#lib/ui/rangeStepper.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TableButton from '#lib/ui/TableButton.svelte';
 	import TableDialog from '#lib/ui/TableDialog.svelte';
@@ -341,6 +348,44 @@
 	// Overview range controls.
 	const chosen = $derived(flow ? presetOf(flow.ranges, page.url, 'ytd') : 'ytd');
 	const isCustom = $derived(flow ? isCustomRangeActive(flow.ranges, page.url, 'ytd') : false);
+	let stepMode = $state<StepMode>('full');
+	const rawFrom = $derived(page.url.searchParams.get('from') ?? '');
+	const rawTo = $derived(page.url.searchParams.get('to') ?? '');
+	const scopeEarliest = $derived.by(() => {
+		const firsts = data.session.people
+			.filter((person) => person.first !== null && (!owner || person.name === owner))
+			.map((person) => monthStartBack(person.first!, 0));
+		if (firsts.length > 0) return firsts.reduce((min, cur) => (cur < min ? cur : min));
+		const allStart = flow?.ranges.find((item) => item.key === 'all')?.from ?? '';
+		if (/^\d{4}$/.test(allStart)) return `${allStart}-01-01`;
+		return flow?.first ?? null;
+	});
+	const stepperInput = $derived<RangeStepperInput | null>(
+		flow && flow.ranges.length > 0
+			? {
+					offered: flow.ranges,
+					chosen,
+					rawFrom,
+					rawTo,
+					first: flow.first,
+					last: flow.last,
+					through: report?.through ?? null,
+					earliest: scopeEarliest,
+					stepMode,
+					byDefault: 'ytd'
+				}
+			: null
+	);
+	const stepperState = $derived(stepperInput ? resolveRangeStepper(stepperInput) : null);
+
+	function stepRange(direction: StepDirection) {
+		if (!stepperInput) return;
+		const changes = stepRangeQuery(stepperInput, direction);
+		if (!changes) return;
+		returnTarget = null;
+		detailPeriod = null;
+		void show(here(), { ...changes, detail: null, table: null });
+	}
 	const byOptions = $derived([
 		{ value: 'month' as const, label: t('cashflow.byMonth') },
 		{ value: 'quarter' as const, label: t('cashflow.byQuarter') },
@@ -562,6 +607,23 @@
 						void show(here(), { from: null, to: null, range: null, detail: null, table: null });
 					}
 				}}
+				stepper={stepperState
+					? {
+							label: stepperState.label,
+							prevAriaLabel: stepperState.prevAriaLabel,
+							nextAriaLabel: stepperState.nextAriaLabel,
+							canPrev: stepperState.canPrev,
+							canNext: stepperState.canNext,
+							showStepToggle: stepperState.showStepToggle,
+							stepMode: stepperState.effectiveStep,
+							stepOptions: stepperState.stepOptions,
+							onprev: () => stepRange(-1),
+							onnext: () => stepRange(1),
+							onstepmodechange: (mode) => {
+								stepMode = mode;
+							}
+						}
+					: undefined}
 			/>
 		</div>
 	{:else if view === 'compare' && compareReport && compareReport.years.length > 0}
