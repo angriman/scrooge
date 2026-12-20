@@ -185,16 +185,9 @@ def test_options_strategies_reconcile_and_surface_in_holdings_and_performance(
     assert any(p.quantity == Decimal(-2) for p in open_options)
     assert any(p.quantity == Decimal(1) for p in open_options)
     holding_names = {s.name for s in perf.by_holding}
-    assert {
-        "AAPL",
-        "AAPL options",
-        "DAX options",
-        "GOOG",
-        "GOOG options",
-        "MES options",
-        "SAP",
-        "SAP options",
-    } <= holding_names
+    assert {"AAPL", "GOOG", "SAP", "Trading"} <= holding_names
+    assert all(not name.endswith(" options") for name in holding_names)
+    assert all(s.asset != networth.OPTIONS for s in perf.by_holding)
 
 
 def test_to_import_statements_import_and_reconcile_cleanly(tmp_path: Path) -> None:

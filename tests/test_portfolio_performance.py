@@ -636,14 +636,12 @@ def test_calendar_year_bounds_gains_and_trading_and_handles_out_of_history(
     assert y2024.accounts  # account choices remain available even when range has no overlap
 
 
-def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_in_trading(
+def test_options_realised_and_mtm_pnl_fold_into_trading_with_futures(
     conn: sqlite3.Connection,
 ) -> None:
     open_opt = OptionContract("NQ", date(2026, 10, 16), D(21500), "put", D(20))
-    # A broker naming the underlying by its futures contract counts with the root's options.
     closed_opt = OptionContract("/NQZ6", date(2026, 10, 16), D(22000), "put", D(20))
     rows = (
-        # Open short option: +910 credit, marked at 40.25 * 20 = -805 -> +105 MTM gain.
         bought(
             "NQ 16OCT26 21500 P",
             "-1",
@@ -654,7 +652,6 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
             option=open_opt,
             position_effect="open",
         ),
-        # Closed short option: +1710 credit, -805 buy-to-close -> +905 realised gain.
         bought(
             "NQ 16OCT26 22000 P",
             "-1",
@@ -675,7 +672,6 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
             option=closed_opt,
             position_effect="close",
         ),
-        # Futures remain Kind.TRADING -> SLICE_TRADING.
         option_trade("50", day(22), symbol="MESZ6"),
     )
     base = ibkr(*rows)
@@ -695,15 +691,20 @@ def test_options_realised_and_mtm_pnl_attribute_to_holdings_while_futures_stay_i
 
     perf = portfolio_performance.run(conn, currency="USD", range_="all")
     assert perf.totals is not None
-    # +105 open option MTM + +905 closed option realised + +50 futures trading = +1060.00.
     assert perf.totals.gain == D("1060.00")
-    # Both contracts are one slice under their underlying: +105 + +905.
     by_key = {s.key: s for s in perf.by_holding}
-    options = by_key["holding:NQ:USD:Options"]
-    assert (options.name, options.symbol, options.asset) == ("NQ options", "NQ", "Options")
-    assert options.gain == D("1010.00")
-    assert by_key[SLICE_TRADING].gain == D("50.00")
-    assert [s.kind for s in perf.by_holding].count(SLICE_HOLDING) == 1
+    assert set(by_key) == {SLICE_TRADING}
+    trading = by_key[SLICE_TRADING]
+    assert (trading.kind, trading.name, trading.gain) == (SLICE_TRADING, "Trading", D("1060.00"))
+    assert (trading.twr, trading.twr_since, trading.returns) == (None, None, ())
+    assert trading.contributions[-1] == perf.totals.twr
+    assert all(not s.key.endswith(":Options") for s in perf.by_holding)
+    assert SLICE_CASH not in by_key
+    for idx, day_total in enumerate(perf.values):
+        assert sum((s.values[idx] for s in perf.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in perf.by_holding), D(0)) == (
+            perf.returns[idx] or D(0)
+        )
 
 
 def test_options_count_apart_from_the_shares_of_their_underlying_and_its_dividends(
@@ -714,8 +715,6 @@ def test_options_count_apart_from_the_shares_of_their_underlying_and_its_dividen
     close(
         conn,
         ibkr(
-            # Sold for +300 and bought back for -100: +200. Listed first, so the options are
-            # what a dividend of `WIDG` would find first if options were not left out.
             bought("WIDG 16OCT26 90 P", "-1", "300", day(3), position_effect="open", **sold),
             bought("WIDG 16OCT26 90 P", "1", "-100", day(15), position_effect="close", **sold),
             bought("WIDG", "10", "-1000", day(5)),
@@ -736,10 +735,152 @@ def test_options_count_apart_from_the_shares_of_their_underlying_and_its_dividen
     perf = portfolio_performance.run(conn, currency="USD", range_="all")
 
     by_key = {s.key: s for s in perf.by_holding}
-    # The shares: +100 from the price and the +25 dividend; the put only its +200.
+    assert set(by_key) == {f"holding:WIDG:USD:{ETFS}", SLICE_TRADING}
     assert by_key[f"holding:WIDG:USD:{ETFS}"].gain == D("125.00")
-    assert by_key["holding:WIDG:USD:Options"].gain == D("200.00")
-    assert by_key["holding:WIDG:USD:Options"].name == "WIDG options"
+    trading = by_key[SLICE_TRADING]
+    assert (trading.name, trading.gain) == ("Trading", D("200.00"))
+    assert (trading.twr, trading.twr_since, trading.returns) == (None, None, ())
+    for idx, day_total in enumerate(perf.values):
+        assert sum((s.values[idx] for s in perf.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in perf.by_holding), D(0)) == (
+            perf.returns[idx] or D(0)
+        )
+
+
+def test_option_open_across_range_start_attributes_in_range_pnl_to_trading(
+    conn: sqlite3.Connection,
+) -> None:
+    aug = date(2026, 8, 1)
+    short_put = OptionContract("ACME", date(2026, 10, 16), D(100), "put", D(100))
+    long_call = OptionContract("ACME", date(2026, 11, 20), D(120), "call", D(100))
+    expired_call = OptionContract("ZETA", date(2026, 9, 18), D(80), "call", D(100))
+    aug_stmt = ibkr(
+        bought(
+            "ACME 16OCT26 100 P",
+            "-1",
+            "500",
+            day(10, 8),
+            price=D("5"),
+            asset_tab="Options",
+            option=short_put,
+            position_effect="open",
+        ),
+        bought(
+            "ZETA 18SEP26 80 C",
+            "-1",
+            "120",
+            day(15, 8),
+            price=D("1.2"),
+            asset_tab="Options",
+            option=expired_call,
+            position_effect="open",
+        ),
+        opening="5000",
+        month=aug,
+    )
+    aug_held = (
+        Holding(
+            "IBKR USD",
+            "ACME 16OCT26 100 P",
+            "USD",
+            D(-1),
+            D("3.5"),
+            D(-350),
+            "Options",
+            option=short_put,
+        ),
+        Holding(
+            "IBKR USD",
+            "ZETA 18SEP26 80 C",
+            "USD",
+            D(-1),
+            D("0.8"),
+            D(-80),
+            "Options",
+            option=expired_call,
+        ),
+    )
+    close(
+        conn,
+        replace(aug_stmt, extraction=replace(aug_stmt.extraction, holdings=aug_held)),
+        month=aug,
+    )
+
+    transfer_in = SecurityTrade.from_transaction(
+        spent(
+            "0",
+            day(12),
+            account="IBKR USD",
+            currency="USD",
+            kind=Kind.TRANSFER,
+            category=categories.OWN_TRANSFER,
+        ),
+        ticker="ACME 20NOV26 120 C",
+        quantity=D("1"),
+        price=D("4"),
+        cost=D("400"),
+        asset_tab="Options",
+        option=long_call,
+    )
+    sep_stmt = ibkr(
+        bought(
+            "ACME 16OCT26 100 P",
+            "1",
+            "-150",
+            day(10),
+            price=D("1.5"),
+            asset_tab="Options",
+            option=short_put,
+            position_effect="close",
+        ),
+        bought(
+            "ZETA 18SEP26 80 C",
+            "1",
+            "0",
+            day(18),
+            price=D("0"),
+            asset_tab="Options",
+            option=expired_call,
+            position_effect="close",
+        ),
+        transfer_in,
+        option_trade("-30", day(20), symbol="MESZ6"),
+        opening="5620",
+    )
+    sep_held = (
+        Holding(
+            "IBKR USD",
+            "ACME 20NOV26 120 C",
+            "USD",
+            D(1),
+            D("5.2"),
+            D(520),
+            "Options",
+            option=long_call,
+        ),
+    )
+    close(conn, replace(sep_stmt, extraction=replace(sep_stmt.extraction, holdings=sep_held)))
+    price(conn, "ACME 20NOV26 120 C", day(12), "4.0")
+
+    perf = portfolio_performance.run(conn, currency="USD", range_="1m")
+    assert perf.totals is not None
+    # In-range gains:
+    # - Short put marked -350 on Aug 31, closed for -150 on Sep 10 -> +200
+    # - Short call marked -80 on Aug 31, expired at 0 on Sep 18 -> +80
+    # - Long call transferred in at 400 on Sep 12, marked 520 on Sep 30 -> +120
+    # - Futures Kind.TRADING -> -30
+    assert perf.totals.gain == D("370.00")
+    by_key = {s.key: s for s in perf.by_holding}
+    assert set(by_key) == {SLICE_TRADING}
+    trading = by_key[SLICE_TRADING]
+    assert (trading.name, trading.gain) == ("Trading", D("370.00"))
+    assert (trading.twr, trading.twr_since, trading.returns) == (None, None, ())
+    assert SLICE_CASH not in by_key
+    for idx, day_total in enumerate(perf.values):
+        assert sum((s.values[idx] for s in perf.by_holding), D(0)) == day_total
+        assert sum((s.contributions[idx] for s in perf.by_holding), D(0)) == (
+            perf.returns[idx] or D(0)
+        )
 
 
 def test_multi_currency_sub_accounts_selection_slice_naming_and_fx_flows(

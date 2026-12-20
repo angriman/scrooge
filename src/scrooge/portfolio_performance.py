@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
@@ -18,7 +17,6 @@ from scrooge.networth import (
     CARD,
     DEFAULT_CURRENCY,
     ETFS,
-    OPTIONS,
     PENSION,
     PILLAR2,
     STOCKS,
@@ -82,7 +80,6 @@ _ASSET_BY_TYPE = {
     "bill": BILLS,
     "bond": BILLS,
     "fund": PENSION,
-    "option": OPTIONS,
 }
 _INVESTING_KEYS = (categories.GROUP_INVESTMENTS, categories.INVESTMENTS, categories.TRADING)
 
@@ -201,26 +198,6 @@ class _Instrument:
     kind: str
     currency: str
     multiplier: Decimal = Decimal(1)
-    underlying: str | None = None
-
-    @property
-    def holding(self) -> str:
-        """The symbol this instrument counts under in the breakdown by holding: an option under
-        its underlying, so the legs of a spread net out and a lone LEAP still shows on its own."""
-        if self.kind != "option" or not self.underlying:
-            return self.symbol
-        return _future_root(self.underlying)
-
-
-# A futures contract as some brokers name an option's underlying: `/ESZ6` is `ES` for December.
-_FUTURE_CONTRACT = re.compile(r"/([A-Z0-9]+?)[FGHJKMNQUVXZ]\d{1,2}")
-
-
-def _future_root(underlying: str) -> str:
-    """`ES` for `/ESZ6` or `ES`, so options on one future count together whatever the month
-    and whichever broker held them."""
-    contract = _FUTURE_CONTRACT.fullmatch(underlying)
-    return contract.group(1) if contract else underlying.removeprefix("/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1077,8 +1054,10 @@ def _build_holding_slices(  # noqa: PLR0913  # valuation context, kept accounts,
     daily_returns: Sequence[Decimal | None] | None = None,
 ) -> tuple[Slice, ...]:
     instruments = _load_instruments(conn)
-    holding_series, bill_series = _partition_security_series(span, kept_ids, instruments)
-    holding_flows, bill_flows, bill_interest_ids = _security_flows(
+    holding_series, bill_series, option_series = _partition_security_series(
+        span, kept_ids, instruments
+    )
+    holding_flows, bill_flows, option_flows, bill_interest_ids = _security_flows(
         conn, span, kept_ids, instruments, holding_series
     )
     exact_items: list[_ExactSlice] = []
@@ -1093,7 +1072,7 @@ def _build_holding_slices(  # noqa: PLR0913  # valuation context, kept accounts,
             _ExactSlice(
                 key=key,
                 kind=SLICE_HOLDING,
-                name=_instrument_label(instruments, symbol, inst_currency, asset),
+                name=_instrument_label(instruments, symbol, inst_currency),
                 symbol=symbol,
                 asset=asset,
                 currency=inst_currency,
@@ -1116,6 +1095,9 @@ def _build_holding_slices(  # noqa: PLR0913  # valuation context, kept accounts,
     trading_exact, interest_exact, fees_exact = _transaction_gains(
         conn, span, kept_ids, bill_interest_ids
     )
+    if option_series or option_flows:
+        option_exact = _cumulative_gains(_series_days(option_series, option_flows, span))
+        trading_exact = [txn + opt for txn, opt in zip(trading_exact, option_exact, strict=True)]
     for kind, name, exact in (
         (SLICE_TRADING, "Trading", trading_exact),
         (SLICE_INTEREST, "Interest", interest_exact),
@@ -1177,9 +1159,7 @@ def _with_returns(item: _ExactSlice, daily: Days | None, span: _Span) -> _ExactS
 
 
 def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
-    rows = conn.execute(
-        "SELECT id, symbol, name, type, currency, multiplier, underlying FROM instruments"
-    )
+    rows = conn.execute("SELECT id, symbol, name, type, currency, multiplier FROM instruments")
     return {
         int(r[0]): _Instrument(
             int(r[0]),
@@ -1188,17 +1168,14 @@ def _load_instruments(conn: sqlite3.Connection) -> dict[int, _Instrument]:
             str(r[3]),
             str(r[4]),
             Decimal(r[5]) if r[5] is not None else Decimal(1),
-            str(r[6]) if r[6] is not None else None,
         )
         for r in rows
     }
 
 
 def _instrument_label(
-    instruments: Mapping[int, _Instrument], symbol: str, inst_currency: str, asset: str
+    instruments: Mapping[int, _Instrument], symbol: str, inst_currency: str
 ) -> str:
-    if asset == OPTIONS:
-        return f"{symbol} options"
     for inst in instruments.values():
         if inst.symbol == symbol and inst.currency == inst_currency and inst.name:
             return inst.name
@@ -1207,18 +1184,21 @@ def _instrument_label(
 
 def _partition_security_series(
     span: _Span, kept_ids: set[int], instruments: Mapping[int, _Instrument]
-) -> tuple[dict[tuple[str, str, str], list[Series]], list[Series]]:
+) -> tuple[dict[tuple[str, str, str], list[Series]], list[Series], list[Series]]:
     holdings: dict[tuple[str, str, str], list[Series]] = defaultdict(list)
     bills: list[Series] = []
+    options: list[Series] = []
     for each in span.valued.series:
         if each.instrument_id is None or each.account_id not in kept_ids:
             continue
         inst = instruments[each.instrument_id]
         if inst.kind in _BILLS_TYPES:
             bills.append(each)
+        elif inst.kind == "option":
+            options.append(each)
         else:
-            holdings[inst.holding, each.currency, each.asset].append(each)
-    return holdings, bills
+            holdings[inst.symbol, each.currency, each.asset].append(each)
+    return holdings, bills, options
 
 
 def _security_flows(
@@ -1227,7 +1207,7 @@ def _security_flows(
     kept_ids: set[int],
     instruments: Mapping[int, _Instrument],
     holding_series: dict[tuple[str, str, str], list[Series]],
-) -> tuple[dict[tuple[str, str, str], list[_Flow]], list[_Flow], set[str]]:
+) -> tuple[dict[tuple[str, str, str], list[_Flow]], list[_Flow], list[_Flow], set[str]]:
     days = span.valued.days
     encoded_ids = json.dumps(sorted(kept_ids))
     trade_rows = conn.execute(
@@ -1248,6 +1228,7 @@ def _security_flows(
     when_index = {d: idx for idx, d in enumerate(when)}
     holding_flows: dict[tuple[str, str, str], list[_Flow]] = defaultdict(list)
     bill_flows: list[_Flow] = []
+    option_flows: list[_Flow] = []
     for txn_id, account_id, inst_id, day_text, qty, cost_nano, in_kind in trade_rows:
         acct = span.accounts[int(account_id)]
         booked = date.fromisoformat(day_text)
@@ -1263,14 +1244,16 @@ def _security_flows(
         flow = _Flow(booked, inst.currency, worth, bool(in_kind))
         if inst.kind in _BILLS_TYPES:
             bill_flows.append(flow)
+        elif inst.kind == "option":
+            option_flows.append(flow)
         else:
             asset = PENSION if acct.source == _PENSION_SOURCE else _ASSET_BY_TYPE[inst.kind]
-            key = (inst.holding, inst.currency, asset)
+            key = (inst.symbol, inst.currency, asset)
             holding_series.setdefault(key, [])
             holding_flows[key].append(flow)
     buckets = _SecurityBuckets(instruments, holding_series, holding_flows, bill_flows)
     _add_payout_flows(conn, span, kept_ids, buckets, unlotted_bills)
-    return holding_flows, bill_flows, buckets.bill_interest_ids
+    return holding_flows, bill_flows, option_flows, buckets.bill_interest_ids
 
 
 def _unlotted_bill_disposals(
@@ -1383,8 +1366,6 @@ def _holding_lookup(
     by_acct: dict[tuple[int, str], list[tuple[str, str, str]]] = defaultdict(list)
     by_holder: dict[tuple[tuple[str, str], str], list[tuple[str, str, str]]] = defaultdict(list)
     for key, series_list in buckets.holding_series.items():
-        if key[2] == OPTIONS:
-            continue  # a dividend of `ACME` is the shares', never its options'
         symbol_upper = key[0].upper()
         seen_accts = {s.account_id for s in series_list}
         for acct_id in seen_accts:
