@@ -374,6 +374,29 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain('grid-cols-[minmax(0,1fr)]');
 	});
 
+	it('shows per-slice contribution notes in lines layout while keeping total and benchmark TWR percentages', () => {
+		expect(chartSource).toContain(
+			'sliceNoteOf?: (key: string, index: number) => string | undefined;'
+		);
+		expect(chartSource).not.toContain('sliceReturns');
+		expect(chartSource).toContain('note: isLines ? sliceNoteOf?.(part.name, index) : undefined');
+		expect(chartSource).toContain(
+			'const note = isLines ? sliceNoteOf?.(part.name, index) : undefined;'
+		);
+		expect(chartSource).toContain(
+			"segments.push(`${nameOf(part.name)} ${valueText}${note ? ` (${note})` : ''}`);"
+		);
+		expect(chartSource).toContain('{#if row.note}');
+		expect(chartSource).toContain('<span class="text-ink-secondary">{row.note}</span>');
+		expect(chartSource).not.toContain('row.rawReturn');
+		expect(chartSource).toContain(
+			'totalReturnText: totalReturn !== null ? signedPercent(totalReturn) : null'
+		);
+		expect(chartSource).toContain(
+			"{overlay.rawReturn !== null ? signedPercent(overlay.rawReturn) : '–'}"
+		);
+	});
+
 	it('SSR-renders SeriesChart in both stacked and lines layouts with keyboard scrubber and live status', () => {
 		const series = sampleWorth().series;
 		if (!series) throw new Error('expected sample series');
@@ -396,8 +419,10 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 					colors,
 					currency: 'CHF',
 					totalReturns: layout === 'lines' ? ['0.00', '1.00', '2.50'] : undefined,
-					sliceReturns:
-						layout === 'lines' ? new Map([['ETFs', ['0.00', '0.83', '2.50']]]) : undefined,
+					sliceNoteOf:
+						layout === 'lines'
+							? (key, index) => (key === 'ETFs' && index === 2 ? '+2.5 pp' : undefined)
+							: undefined,
 					label
 				}
 			}).body;

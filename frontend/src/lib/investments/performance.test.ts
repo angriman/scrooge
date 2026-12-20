@@ -454,6 +454,11 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(heroSource).toContain('left: 12');
 		expect(heroSource).toContain('x={width - 8}');
 		expect(heroSource).toContain('attributionOverlayColors(baselines, attrColors)');
+		expect(heroSource).toContain('totalReturns={attrActiveTotalReturns}');
+		expect(heroSource).toContain('sliceNoteOf={attrSliceNoteOf}');
+		expect(heroSource).toContain('contributionAt(report, found, index)');
+		expect(heroSource).not.toContain('attrSliceReturns');
+		expect(heroSource).not.toContain('sliceReturns');
 		expect(heroSource).toContain('money(active.value, 0)');
 		expect(heroSource).toContain('signed(cumulativeGain(active), 0)');
 		expect(heroSource).toContain('({mwrPer(totals)})');

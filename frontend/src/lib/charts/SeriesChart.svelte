@@ -73,8 +73,8 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		overlays?: readonly Overlay[];
 		/** Daily cumulative TWR % series for the total (or isolated slice) in `'lines'` layout. */
 		totalReturns?: readonly (string | null)[];
-		/** Daily cumulative TWR % series per slice key in `'lines'` layout, when available. */
-		sliceReturns?: ReadonlyMap<string, readonly (string | null)[]>;
+		/** Per-slice note (such as contribution in percentage points) shown beside the value in `'lines'` layout. */
+		sliceNoteOf?: (key: string, index: number) => string | undefined;
 		/** The day under the pointer or keyboard scrub, null when there is none. */
 		hovered?: Day | null;
 		/** Externally highlighted slice (for example from hovering a legend item). */
@@ -107,7 +107,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		hidden = new Set(),
 		overlays = [],
 		totalReturns = [],
-		sliceReturns,
+		sliceNoteOf,
 		hovered = $bindable(null),
 		highlighted = null,
 		pinned = $bindable(null),
@@ -348,7 +348,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 					label: nameOf(part.name),
 					color: colors.get(part.name) ?? 'var(--data-other)',
 					rawValue: part.rawValues[index] ?? '0',
-					rawReturn: isLines ? (sliceReturns?.get(part.name)?.[index] ?? null) : null,
+					note: isLines ? sliceNoteOf?.(part.name, index) : undefined,
 					numericValue,
 					plotY
 				});
@@ -440,11 +440,9 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			const part = parts.find((item) => item.name === resolvedSlice);
 			if (part) {
 				const raw = part.rawValues[index] ?? '0';
-				const ret = isLines ? (sliceReturns?.get(part.name)?.[index] ?? null) : null;
+				const note = isLines ? sliceNoteOf?.(part.name, index) : undefined;
 				const valueText = isLines ? formatTotalValue(raw) : formatSliceValue(raw);
-				segments.push(
-					`${nameOf(part.name)} ${valueText}${ret !== null ? ` (${signedPercent(ret)})` : ''}`
-				);
+				segments.push(`${nameOf(part.name)} ${valueText}${note ? ` (${note})` : ''}`);
 			}
 		}
 		return segments.join(', ');
@@ -731,15 +729,11 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 								</span>
 							</span>
 							<span class="flex shrink-0 items-baseline gap-1.5">
-								{#if row.rawReturn !== null && row.rawReturn !== undefined}
-									<span class={cn(isActive ? 'font-medium text-ink' : 'text-ink')}>
-										{signedPercent(row.rawReturn)}
-									</span>
-									<span class="text-ink-secondary">{formatSliceValue(row.rawValue)}</span>
-								{:else}
-									<span class={cn(isActive ? 'font-medium text-ink' : 'text-ink')}>
-										{formatSliceValue(row.rawValue)}
-									</span>
+								<span class={cn(isActive ? 'font-medium text-ink' : 'text-ink')}>
+									{formatSliceValue(row.rawValue)}
+								</span>
+								{#if row.note}
+									<span class="text-ink-secondary">{row.note}</span>
 								{/if}
 							</span>
 						</li>

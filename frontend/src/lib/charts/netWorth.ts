@@ -11,7 +11,7 @@ export interface HoverReadoutItem {
 	label: string;
 	color: string;
 	rawValue: string;
-	rawReturn?: string | null;
+	note?: string;
 	numericValue: number;
 	plotY: number;
 }
