@@ -291,6 +291,16 @@ function openRangeLabel(input: RangeStepperInput, language: Language): string {
 	if (rawFrom && !rawTo && input.first) {
 		return t('range.sinceDay', { date: day(input.first, language) });
 	}
+	if (input.first && input.last && input.first <= input.last) {
+		if (isMonthAlignedWindow(input.chosen, rawFrom, rawTo, input.first, input.last)) {
+			return formatMonthSpanLabel(
+				formatYm(ymIndex(input.first)),
+				formatYm(ymIndex(input.last)),
+				language
+			);
+		}
+		return formatDaySpanLabel(input.first, input.last, language);
+	}
 	if (input.first) return t('range.sinceDay', { date: day(input.first, language) });
 	if (input.last) return t('range.upToDay', { date: day(input.last, language) });
 	return '';

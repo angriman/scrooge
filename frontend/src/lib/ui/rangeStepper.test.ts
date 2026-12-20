@@ -286,6 +286,61 @@ describe('rangeStepper 1M and rolling presets', () => {
 		).toBe('Fino al 30 Giu 2025');
 		setLanguage('en');
 
+		const unofferedYear = resolveRangeStepper(
+			makeInput({
+				offered: makeOffered(2026, 12, 2026),
+				chosen: '',
+				rawFrom: '',
+				rawTo: '',
+				first: '2025-01-01',
+				last: '2025-12-31',
+				earliest: '2026-01-01'
+			})
+		);
+		expect(unofferedYear).toMatchObject({
+			kind: 'open',
+			label: '2025',
+			canPrev: false,
+			canNext: false,
+			showStepToggle: false
+		});
+
+		const closedCustomNoThrough = resolveRangeStepper(
+			makeInput({
+				chosen: '',
+				rawFrom: '2026-11',
+				rawTo: '2026-11',
+				first: '2026-11-01',
+				last: '2026-11-30',
+				through: null
+			})
+		);
+		expect(closedCustomNoThrough).toMatchObject({
+			kind: 'open',
+			label: 'Nov 2026',
+			canPrev: false,
+			canNext: false,
+			showStepToggle: false
+		});
+
+		const closedDayNoThrough = resolveRangeStepper(
+			makeInput({
+				chosen: '',
+				rawFrom: '2026-11-10',
+				rawTo: '2026-11-19',
+				first: '2026-11-10',
+				last: '2026-11-19',
+				through: null
+			})
+		);
+		expect(closedDayNoThrough).toMatchObject({
+			kind: 'open',
+			label: '10 Nov – 19 Nov 2026',
+			canPrev: false,
+			canNext: false,
+			showStepToggle: false
+		});
+
 		const missing = resolveRangeStepper(makeInput({ first: null, through: null }));
 		expect(missing).toMatchObject({
 			kind: 'open',
