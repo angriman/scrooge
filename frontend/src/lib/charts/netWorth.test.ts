@@ -79,23 +79,29 @@ describe('stackEdgeValue', () => {
 });
 
 describe('orderHoverReadoutRows', () => {
-	const makeItem = (key: string, numericValue: number, plotY: number): HoverReadoutItem => ({
+	const makeItem = (
+		key: string,
+		numericValue: number,
+		plotY: number,
+		note?: string
+	): HoverReadoutItem => ({
 		key,
 		label: key,
 		color: 'var(--data-1)',
 		rawValue: String(numericValue),
+		note,
 		numericValue,
 		plotY
 	});
 
-	it('orders visible slices top-to-bottom by plotted Y coordinate', () => {
+	it('orders visible slices top-to-bottom by plotted Y coordinate and preserves notes', () => {
 		const items = [
-			makeItem('Cash', 9100, 170),
+			makeItem('Cash', 9100, 170, '+1.2 pp'),
 			makeItem('Bills', 16800, 82),
 			makeItem('Pillar 3a', 1600, 74),
-			makeItem('ETFs', 1500, 66),
+			makeItem('ETFs', 1500, 66, '+3.4 pp'),
 			makeItem('Stocks', 1900, 56),
-			makeItem('Card', -1400, 212)
+			makeItem('Card', -1400, 212, '−0.4 pp')
 		];
 		const ordered = orderHoverReadoutRows(items);
 		expect(ordered.hiddenCount).toBe(0);
@@ -106,6 +112,14 @@ describe('orderHoverReadoutRows', () => {
 			'Bills',
 			'Cash',
 			'Card'
+		]);
+		expect(ordered.rows.map((r) => r.note)).toEqual([
+			undefined,
+			'+3.4 pp',
+			undefined,
+			undefined,
+			'+1.2 pp',
+			'−0.4 pp'
 		]);
 	});
 

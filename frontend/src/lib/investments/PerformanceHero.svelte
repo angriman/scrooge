@@ -219,7 +219,10 @@ with a segmented toggle between:
 		if (attrVisibleSlices.length === 1) return attrVisibleSlices[0].returns;
 		return [];
 	});
-	const attrSliceReturns = $derived(new Map(attrSlices.map((slice) => [slice.key, slice.returns])));
+	const attrSliceNoteOf = $derived((key: string, index: number) => {
+		const found = attrByKey.get(key);
+		return found ? contributionAt(report, found, index) : undefined;
+	});
 	const attrOverlayColors = $derived(attributionOverlayColors(baselines, attrColors));
 	const attrOverlays = $derived(
 		baselines.map((baseline, index) => ({
@@ -1181,7 +1184,7 @@ with a segmented toggle between:
 						hidden={attrHidden}
 						overlays={attrOverlays}
 						totalReturns={attrActiveTotalReturns}
-						sliceReturns={attrSliceReturns}
+						sliceNoteOf={attrSliceNoteOf}
 						{currency}
 						totalLabel={t('investments.viewPerformance')}
 						highlighted={legendHovered}

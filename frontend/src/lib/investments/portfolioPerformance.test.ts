@@ -364,22 +364,57 @@ describe('portfolioPerformance helpers', () => {
 		const slice = makeSlice({
 			key: 'a',
 			kind: 'holding',
+			values: ['0.00', '0.00', '0.00'],
 			contributions: ['0.00', '0.00', '3.25']
 		});
+		const trading = makeSlice({
+			key: 'trading',
+			kind: 'trading',
+			values: ['0.00', '0.00', '0.00'],
+			returns: [],
+			contributions: ['0.00', '0.00', '1.10']
+		});
+		const interest = makeSlice({
+			key: 'interest',
+			kind: 'interest',
+			values: ['0.00', '0.00', '0.00'],
+			returns: [],
+			contributions: ['0.00', '0.00', '0.40']
+		});
+		const fees = makeSlice({
+			key: 'fees',
+			kind: 'fees',
+			values: ['0.00', '0.00', '0.00'],
+			returns: [],
+			contributions: ['0.00', '0.00', '-0.20']
+		});
+		const cash = makeSlice({
+			key: 'c',
+			kind: 'cash',
+			values: ['0.00', '0.00', '0.00'],
+			returns: [],
+			contributions: ['0', '0', '-1.04']
+		});
+		const withOthers = topSlices([slice, trading, interest, fees, cash], 2);
+		const others = withOthers.at(-1)!;
+		expect(others.kind).toBe('others');
 		expect(contributionAt(report, slice, 2)).toBe('+3.2 pp');
+		expect(contributionAt(report, trading, 2)).toBe('+1.1 pp');
+		expect(contributionAt(report, interest, 2)).toBe('+0.4 pp');
+		expect(contributionAt(report, fees, 2)).toBe('−0.2 pp');
+		expect(contributionAt(report, cash, 2)).toBe('−1.0 pp');
+		expect(contributionAt(report, others, 2)).toBe('−0.8 pp');
 		expect(contributionAt(report, slice, 1)).toBe('+0.0 pp');
 		expect(contributionAt(report, slice, 0)).toBeUndefined();
 		expect(contributionAt(report, makeSlice({ key: 'b', kind: 'cash' }), 2)).toBeUndefined();
-		expect(
-			contributionAt(
-				report,
-				makeSlice({ key: 'c', kind: 'cash', contributions: ['0', '0', '-1.04'] }),
-				2
-			)
-		).toBe('−1.0 pp');
 		setLanguage('it');
-		expect(contributionAt(report, slice, 2)).toBe('+3.2 p.p.');
-		setLanguage('en');
+		try {
+			expect(contributionAt(report, slice, 2)).toBe('+3.2 p.p.');
+			expect(contributionAt(report, trading, 2)).toBe('+1.1 p.p.');
+			expect(contributionAt(report, others, 2)).toBe('−0.8 p.p.');
+		} finally {
+			setLanguage('en');
+		}
 	});
 
 	it('builds localized slice labels and resolves headline TWR on legend filtering', () => {
