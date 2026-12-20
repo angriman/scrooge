@@ -441,7 +441,10 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(investmentsPageSource).toContain('pastYears(perfHistoryFirst, perfHistoryLast)');
 		expect(investmentsPageSource).toContain('years={perfYears}');
 		expect(heroSource).toContain('<SeriesChart');
-		expect(heroSource).toContain('layout="lines"');
+		expect(heroSource).toContain('layout="stacked"');
+		expect(heroSource).toContain('zeroLine');
+		expect(heroSource).toContain('signedTicks');
+		expect(heroSource).not.toContain("kind: 'line'");
 		expect(heroSource.match(/role="slider"/g)).toHaveLength(1);
 		expect(heroSource).toContain('<SeriesLegend');
 		expect(heroSource).toContain("t('investments.perfByHolding')");
@@ -708,6 +711,47 @@ describe('single-axis TWR % and Absolute plots and hero metrics', () => {
 		expect(chartHtml).toContain('aria-valuemax="2"');
 		expect(chartHtml).toContain('aria-label="Portfolio attribution"');
 		expect(chartHtml.match(/aria-live="polite"/g)).toHaveLength(1);
+
+		const stackedAttrHtml = render(SeriesChart, {
+			props: {
+				layout: 'stacked',
+				zeroLine: true,
+				signedTicks: true,
+				series: {
+					currency: 'CHF',
+					first: '2026-01-01',
+					total: ['0.00', '120.00', '250.00'],
+					arrived: {},
+					parts: [
+						{ name: 'etf', values: ['0.00', '150.00', '300.00'], arrived: {} },
+						{ name: 'fees', values: ['0.00', '-30.00', '-50.00'], arrived: {} }
+					],
+					notes: []
+				},
+				colors: new Map([
+					['etf', 'var(--data-1)'],
+					['fees', 'var(--data-2)']
+				]),
+				overlays: [
+					{
+						key: 'VT',
+						label: 'VT',
+						color: 'var(--data-3)',
+						values: ['0.00', '100.00', '210.00'],
+						returns: ['0.00', '1.00', '2.10']
+					}
+				],
+				totalReturns: ['0.00', '1.20', '2.50'],
+				sliceNoteOf: (key, index) => (key === 'etf' && index === 2 ? '+3.0 pp' : undefined),
+				currency: 'CHF',
+				label: 'Portfolio attribution stacked'
+			}
+		}).body;
+		expect(stackedAttrHtml).toContain('role="slider"');
+		expect(stackedAttrHtml).toContain('aria-valuemin="0"');
+		expect(stackedAttrHtml).toContain('aria-valuemax="2"');
+		expect(stackedAttrHtml).toContain('aria-label="Portfolio attribution stacked"');
+		expect(stackedAttrHtml.match(/aria-live="polite"/g)).toHaveLength(1);
 	});
 
 	it('enforces focus-visible rings, motion hygiene, and mobile touch targets in AccountsPicker and BaselinePicker', () => {

@@ -374,15 +374,26 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 		expect(chartSource).toContain('grid-cols-[minmax(0,1fr)]');
 	});
 
-	it('shows per-slice contribution notes in lines layout while keeping total and benchmark TWR percentages', () => {
+	it('shows per-slice contribution notes and return percentages whenever provided across layouts', () => {
 		expect(chartSource).toContain(
 			'sliceNoteOf?: (key: string, index: number) => string | undefined;'
 		);
 		expect(chartSource).not.toContain('sliceReturns');
-		expect(chartSource).toContain('note: isLines ? sliceNoteOf?.(part.name, index) : undefined');
+		expect(chartSource).toContain('note: sliceNoteOf?.(part.name, index),');
+		expect(chartSource).toContain('const note = sliceNoteOf?.(part.name, index);');
+		expect(chartSource).toContain('const totalReturn = totalReturns[index] ?? null;');
+		expect(chartSource).toContain('if (isSigned && unit) return `${shortSigned(raw)} ${unit}`;');
 		expect(chartSource).toContain(
-			'const note = isLines ? sliceNoteOf?.(part.name, index) : undefined;'
+			'const valueText = isSigned ? formatTotalValue(raw) : formatSliceValue(raw);'
 		);
+		expect(chartSource).toContain("if (text === '0') return '0';");
+		expect(chartSource).toContain(
+			'const hasRichReadout = $derived(isSigned || totalReturns.length > 0 || Boolean(sliceNoteOf));'
+		);
+		expect(chartSource).toContain('stackedYDomain({');
+		expect(chartSource).toContain('right: isSigned ? LINE_AXIS_PADDING_RIGHT : AXIS_PADDING_RIGHT');
+		expect(chartSource).toContain('dx: isSigned ? LINE_Y_TICK_OFFSET_X : Y_TICK_OFFSET_X');
+		expect(chartSource).toContain('{:else if showZeroLine}');
 		expect(chartSource).toContain(
 			"segments.push(`${nameOf(part.name)} ${valueText}${note ? ` (${note})` : ''}`);"
 		);
@@ -397,7 +408,7 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 		);
 	});
 
-	it('SSR-renders SeriesChart in both stacked and lines layouts with keyboard scrubber and live status', () => {
+	it('SSR-renders SeriesChart in stacked, stacked attribution, and lines layouts with keyboard scrubber and live status', () => {
 		const series = sampleWorth().series;
 		if (!series) throw new Error('expected sample series');
 		const totalOnlySeries = { ...series, parts: [] };
@@ -405,12 +416,23 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 			['Cash', 'var(--data-1)'],
 			['ETFs', 'var(--data-2)']
 		]);
+		const overlays = [
+			{
+				key: 'VT',
+				label: 'VT',
+				color: 'var(--data-3)',
+				values: ['1000', '1005', '1015'],
+				returns: ['0.00', '0.50', '1.50']
+			}
+		];
 
-		for (const [label, layout, targetSeries] of [
-			['Net worth by type', 'stacked', series],
-			['Net worth total', 'stacked', totalOnlySeries],
-			['Portfolio attribution', 'lines', series],
-			['Portfolio total', 'lines', totalOnlySeries]
+		for (const [label, layout, targetSeries, attribution] of [
+			['Net worth by type', 'stacked', series, false],
+			['Net worth total', 'stacked', totalOnlySeries, false],
+			['Portfolio attribution stacked', 'stacked', series, true],
+			['Portfolio attribution total stacked', 'stacked', totalOnlySeries, true],
+			['Portfolio attribution', 'lines', series, true],
+			['Portfolio total', 'lines', totalOnlySeries, true]
 		] as const) {
 			const html = render(SeriesChart, {
 				props: {
@@ -418,11 +440,13 @@ describe('SeriesChart hover, readout, and slice highlight contracts', () => {
 					series: targetSeries,
 					colors,
 					currency: 'CHF',
-					totalReturns: layout === 'lines' ? ['0.00', '1.00', '2.50'] : undefined,
-					sliceNoteOf:
-						layout === 'lines'
-							? (key, index) => (key === 'ETFs' && index === 2 ? '+2.5 pp' : undefined)
-							: undefined,
+					zeroLine: attribution && layout === 'stacked',
+					signedTicks: attribution && layout === 'stacked',
+					overlays: attribution ? overlays : undefined,
+					totalReturns: attribution ? ['0.00', '1.00', '2.50'] : undefined,
+					sliceNoteOf: attribution
+						? (key, index) => (key === 'ETFs' && index === 2 ? '+2.5 pp' : undefined)
+						: undefined,
 					label
 				}
 			}).body;
