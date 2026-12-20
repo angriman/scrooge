@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import shutil
 import stat
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -66,18 +66,32 @@ class _Edit:
     change: Change
 
 
-def plan(path: Path, kind: Kind, labels: categories.Labels) -> Plan | None:
+@dataclass(frozen=True, slots=True)
+class _Scope:
+    path: Path
+    kind: Kind
+    labels: categories.Labels
+    known: Collection[str]
+
+
+def plan(
+    path: Path,
+    kind: Kind,
+    labels: categories.Labels,
+    known: Collection[str] | None = None,
+) -> Plan | None:
     """What `path` would become with today's names; None when there is no such file. A file
     that would mean other categories once written so raises `RefusedError`."""
     if not path.is_file():
         return None
+    scope = _Scope(path, kind, labels, categories.ALL if known is None else known)
     text = path.read_text(encoding="utf-8")
-    edits = sorted(_edits(_compose(text, path), kind, labels, path), key=lambda e: e.start)
+    edits = sorted(_edits(_compose(text, path), scope), key=lambda e: e.start)
     new = text
     for edit in reversed(edits):  # from the end, so that the places before stay right
         new = new[: edit.start] + edit.text + new[edit.end :]
     if edits:
-        _check(text, new, kind, labels, path)
+        _check(text, new, scope)
     return Plan(path, text, new, tuple(edit.change for edit in edits))
 
 
@@ -113,25 +127,33 @@ def _compose(text: str, path: Path) -> Node | None:
     return root
 
 
-def _edits(root: Node | None, kind: Kind, labels: categories.Labels, path: Path) -> list[_Edit]:
+def _edits(root: Node | None, scope: _Scope) -> list[_Edit]:
     """Where `root` names a category by an old name, and what it is written as today."""
     found: dict[int, _Edit] = {}  # by where it starts: an alias is the node it names, once
 
     def name(node: Node | None) -> None:
         if isinstance(node, ScalarNode) and node.tag == _STRING and categories.legacy(node.value):
-            _add(found, node, labels.written(categories.key(node.value)))
+            _add(found, node, scope.labels.written(categories.key(node.value)))
 
-    if kind == "rules":
+    def leaf(node: Node | None) -> None:
+        if not (isinstance(node, ScalarNode) and node.tag == _STRING):
+            return
+        raw_key = categories.key(node.value)
+        resolved = categories.leaf_key(node.value, scope.known)
+        if categories.legacy(node.value) or resolved != raw_key:
+            _add(found, node, scope.labels.written(resolved))
+
+    if scope.kind == "rules":
         listed = _value(root, "rules")
         for rule in listed.value if isinstance(listed, SequenceNode) else ():
-            name(_value(rule, "category"))
-    elif kind == "config":
-        name(_value(root, "unmatched"))
+            leaf(_value(rule, "category"))
+    elif scope.kind == "config":
+        leaf(_value(root, "unmatched"))
     else:
         added = _value(root, "categories")
         if isinstance(added, MappingNode):
             for side, value in added.value:
-                _side(found, added, side, path)
+                _side(found, added, side, scope.path)
                 _each_name(value, name)
     return list(found.values())
 
@@ -186,42 +208,44 @@ def _value(root: Node | None, key: str) -> Node | None:
     )
 
 
-def _check(text: str, new: str, kind: Kind, labels: categories.Labels, path: Path) -> None:
+def _check(text: str, new: str, scope: _Scope) -> None:
     """Refuse `new` unless it means what `text` meant and names nothing by an old name."""
     try:
-        same = _meaning(new, kind, path) == _meaning(text, kind, path)
-        same = same and not _edits(_compose(new, path), kind, labels, path)
+        same = _meaning(new, scope) == _meaning(text, scope)
+        same = same and not _edits(_compose(new, scope.path), scope)
     except (yaml.YAMLError, ConfigError):  # what the new text breaks: an anchor, a block
         same = False
     if not same:
         msg = (
-            f"{path}: today's names cannot be written in it without changing what it says: "
+            f"{scope.path}: today's names cannot be written in it without changing what it says: "
             "change them by hand"
         )
         raise RefusedError(msg)
 
 
-def _meaning(text: str, kind: Kind, path: Path) -> object:
+def _meaning(text: str, scope: _Scope) -> object:
     """The parsed `text` with each category it names by its key."""
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
         return data
-    if kind == "categories":
-        added = categories.parse(text, path)
+    if scope.kind == "categories":
+        added = categories.parse(text, scope.path)
         return {**data, "categories": [(e.side, e.group_key, e.key) for e in added]}
-    if kind == "config":
+    if scope.kind == "config":
         named = data.get("unmatched")
-        return {**data, "unmatched": categories.key(named)} if isinstance(named, str) else data
+        if isinstance(named, str):
+            return {**data, "unmatched": categories.leaf_key(named, scope.known)}
+        return data
     rules = data.get("rules")
     if not isinstance(rules, list):
         return data
-    return {**data, "rules": [_keyed(rule) for rule in rules]}
+    return {**data, "rules": [_keyed(rule, scope.known) for rule in rules]}
 
 
-def _keyed(rule: object) -> object:
+def _keyed(rule: object, known: Collection[str]) -> object:
     if not isinstance(rule, dict) or not isinstance(rule.get("category"), str):
         return rule
-    return {**rule, "category": categories.key(rule["category"])}
+    return {**rule, "category": categories.leaf_key(rule["category"], known)}
 
 
 def files(rules: Iterable[Path], people: Iterable[str], config: Path) -> list[tuple[Path, Kind]]:
@@ -249,11 +273,13 @@ def run(found: Iterable[tuple[Path, Kind]], out: TextIO, *, apply: bool) -> int:
     """Say what each file would become, and with `apply` write it; 1 if a file was refused."""
     places = list(found)
     added = next(path for path, kind in places if kind == "categories")
-    labels = categories.Labels.of(categories.load(added))
+    extras = categories.load(added)
+    labels = categories.Labels.of(extras)
+    known = frozenset(categories.names(extras))
     refused = changed = 0
     for path, kind in places:
         try:
-            found_plan = plan(path, kind, labels)
+            found_plan = plan(path, kind, labels, known)
             if found_plan is None:
                 out.write(f"{path}: not found, skipped\n")
                 continue

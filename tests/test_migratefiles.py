@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scrooge import categories, dbcli, migratefiles
+from scrooge import categories, classification, dbcli, migratefiles
 from scrooge.migratefiles import Change, RefusedError
 
 LABELS = categories.Labels()
@@ -35,9 +35,14 @@ unmatched: Non classificato  # every row
 """
 
 
-def _plan(path: Path, text: str, kind: migratefiles.Kind) -> migratefiles.Plan:
+def _plan(
+    path: Path,
+    text: str,
+    kind: migratefiles.Kind,
+    known: frozenset[str] | None = None,
+) -> migratefiles.Plan:
     path.write_text(text, encoding="utf-8")
-    found = migratefiles.plan(path, kind, LABELS)
+    found = migratefiles.plan(path, kind, LABELS, known)
     assert found is not None
     return found
 
@@ -49,13 +54,13 @@ def test_italian_names_of_rules_are_written_in_english_and_the_rest_is_kept(
     assert found.new == (
         RULES.replace("'Spesa'", "'Groceries'")
         .replace('"Ristoranti e bar"', '"Eating out"')
-        .replace("Treni", "Trains")
+        .replace("Treni", "Public transport")
         .replace("Medico/Farmacia", "Doctor/Pharmacy")
     )
     assert found.changes == (
         Change(4, "Spesa", "Groceries"),
         Change(5, "Ristoranti e bar", "Eating out"),
-        Change(6, "Treni", "Trains"),
+        Change(6, "Treni", "Public transport"),
         Change(8, "Medico/Farmacia", "Doctor/Pharmacy"),
     )
     assert (tmp_path / "rules.yaml").read_text(encoding="utf-8") == RULES  # nothing written
@@ -258,3 +263,226 @@ def test_a_refused_file_is_said_and_the_others_are_written(tmp_path: Path) -> No
     assert not (tmp_path / "categories.yaml.before-migrate-files").exists()
     assert (tmp_path / "rules.yaml.before-migrate-files").exists()
     assert "Every file" not in run.output
+
+
+def test_investments_leaf_is_rewritten_to_securities_while_group_is_preserved(
+    tmp_path: Path,
+) -> None:
+    rules = """# Brokerage rules
+
+rules:
+  - {match: 'ACME FUND', category: 'Investments'}  # single quoted
+  - {match: "BETA ETF", category: "investments"}   # double quoted
+  - match: GAMMA BOND
+    category: Investimenti  # block style
+  - {match: DELTA FEE, category: Fees}
+"""
+    found_rules = _plan(tmp_path / "rules.yaml", rules, "rules")
+    assert found_rules.new == (
+        "# Brokerage rules\n\n"
+        "rules:\n"
+        "  - {match: 'ACME FUND', category: 'Securities'}  # single quoted\n"
+        '  - {match: "BETA ETF", category: "Securities"}   # double quoted\n'
+        "  - match: GAMMA BOND\n"
+        "    category: Securities  # block style\n"
+        "  - {match: DELTA FEE, category: Fees}\n"
+    )
+    assert found_rules.changes == (
+        Change(4, "Investments", "Securities"),
+        Change(5, "investments", "Securities"),
+        Change(7, "Investimenti", "Securities"),
+    )
+
+    for raw in ("Investments", "investments", "Investimenti"):
+        cfg = f"database: scrooge.db\nunmatched: {raw}  # fallback\n"
+        found_cfg = _plan(tmp_path / "scrooge.yaml", cfg, "config")
+        assert found_cfg.new == "database: scrooge.db\nunmatched: Securities  # fallback\n"
+
+    # Expense group Investments stays Investments; Investimenti becomes Investments.
+    cats = "categories:\n  expenses:\n    Investments: [Crypto]\n    Transport: [Trains]\n"
+    found_cats = _plan(tmp_path / "categories.yaml", cats, "categories")
+    assert found_cats.changes == ()
+    assert found_cats.new == cats
+
+    cats_it = "categories:\n  uscite:\n    Investimenti: [Crypto]\n    Trasporti: [Treni]\n"
+    found_cats_it = _plan(tmp_path / "categories_it.yaml", cats_it, "categories")
+    assert found_cats_it.new == (
+        "categories:\n  expenses:\n    Investments: [Crypto]\n    Transport: [Trains]\n"
+    )
+
+
+def test_retired_default_leaves_are_rewritten_in_rules_and_respect_kept_or_removed_targets(
+    tmp_path: Path,
+) -> None:
+    rules = """# Retired leaves
+rules:
+  - {match: 'METRO', category: 'Local transport'}
+  - {match: 'BUS', category: "Trasporti locali"}
+  - {match: 'TRAM', category: local_transport}
+  - {match: 'RAIL', category: Trains}
+  - {match: 'EXPRESS', category: Treni}
+  - {match: 'COMMUTE', category: trains}
+  - {match: 'CLIPPERS', category: Barber}
+  - {match: 'TRIM', category: Barbiere}
+  - {match: 'BUZZ', category: barber}
+  - {match: 'MOBILE', category: SIM}
+  - {match: 'PREPAID', category: sim}
+  - {match: 'PLAN FEE', category: Revolut Metal}
+  - {match: 'CARD PLAN', category: revolut_metal}
+"""
+    found = _plan(tmp_path / "rules.yaml", rules, "rules")
+    assert (
+        found.new
+        == """# Retired leaves
+rules:
+  - {match: 'METRO', category: 'Public transport'}
+  - {match: 'BUS', category: "Public transport"}
+  - {match: 'TRAM', category: Public transport}
+  - {match: 'RAIL', category: Public transport}
+  - {match: 'EXPRESS', category: Public transport}
+  - {match: 'COMMUTE', category: Public transport}
+  - {match: 'CLIPPERS', category: Personal care}
+  - {match: 'TRIM', category: Personal care}
+  - {match: 'BUZZ', category: Personal care}
+  - {match: 'MOBILE', category: Phone}
+  - {match: 'PREPAID', category: Phone}
+  - {match: 'PLAN FEE', category: Digital subscriptions}
+  - {match: 'CARD PLAN', category: Digital subscriptions}
+"""
+    )
+
+    # Additive categories.yaml keeping Trains preserves Trains and rewrites Treni -> Trains.
+    kept_trains = frozenset({*categories.ALL, categories.TRAINS})
+    train_rules = (
+        "rules:\n  - {match: 'RAIL', category: Trains}\n  - {match: 'EXPRESS', category: Treni}\n"
+    )
+    found_kept = _plan(tmp_path / "kept.yaml", train_rules, "rules", kept_trains)
+    assert found_kept.new == (
+        "rules:\n  - {match: 'RAIL', category: Trains}\n  - {match: 'EXPRESS', category: Trains}\n"
+    )
+
+    # Full taxonomy without Public transport refuses to remap Trains to a missing category.
+    without_public = categories.ALL - {categories.PUBLIC_TRANSPORT}
+    found_missing = _plan(tmp_path / "missing.yaml", train_rules, "rules", without_public)
+    assert found_missing.new == (
+        "rules:\n  - {match: 'RAIL', category: Trains}\n  - {match: 'EXPRESS', category: Trains}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        (
+            "rules:\n  - {match: A, category: &c Investments}\n  - {match: B, category: *c}\n",
+            "rules",
+        ),
+        (
+            "rules:\n  - {match: A, category: &t Trains}\n  - {match: B, category: *t}\n",
+            "rules",
+        ),
+        (
+            (
+                "rules:\n  - match: A\n    category: |\n      Investments\n"
+                "  - {match: B, category: X}\n"
+            ),
+            "rules",
+        ),
+        (
+            "rules:\n  - match: A\n    category: |\n      Trains\n  - {match: B, category: X}\n",
+            "rules",
+        ),
+        (
+            "categories:\n  expenses:\n    Investimenti: [Crypto]\n    Investments: [Bonds]\n",
+            "categories",
+        ),
+    ],
+)
+def test_legacy_leaf_and_investments_group_unsafe_rewrites_are_refused(
+    tmp_path: Path, text: str, kind: migratefiles.Kind
+) -> None:
+    path = tmp_path / "file.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(RefusedError, match="change them by hand"):
+        migratefiles.plan(path, kind, LABELS)
+
+
+def test_cli_migrates_additive_setup_with_retired_leaves_and_is_idempotent(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "scrooge.yaml"
+    config.write_text(
+        f"database: {tmp_path / 'scrooge.db'}\n"
+        "owner: Lukas\n"
+        "owners:\n"
+        "  Lukas: {match: ['LUKAS MEIER']}\n"
+        "  Anna: {match: ['ANNA MEIER']}\n"
+        "unmatched: Investments\n",
+        encoding="utf-8",
+    )
+    cats = tmp_path / "categories.yaml"
+    cats.write_text("categories:\n  uscite:\n    Investimenti: [Crypto]\n", encoding="utf-8")
+    shared = tmp_path / "rules.yaml"
+    shared.write_text(
+        "# Shared rules\n"
+        "rules:\n"
+        "  - {match: 'ACME BROKER', category: Investments}\n"
+        "  - {match: 'RAILWAY', category: Trains}\n"
+        "  - {match: 'CITY BUS', category: Local transport}\n"
+        "  - {match: 'BARBERSHOP', category: Barber}\n"
+        "  - {match: 'TELECOM', category: SIM}\n"
+        "  - {match: 'METAL PLAN', category: Revolut Metal}\n",
+        encoding="utf-8",
+    )
+    own = tmp_path / "rules.anna.yaml"
+    own.write_text(
+        "rules:\n  - {match: 'FUND DEPOSIT', category: Investimenti}\n",
+        encoding="utf-8",
+    )
+
+    def invoke(*extra: str) -> tuple[int, str]:
+        out = io.StringIO()
+        code = dbcli.main(
+            ["migrate-files", "--config", str(config), "--rules", str(shared), *extra], out
+        )
+        return code, out.getvalue()
+
+    snapshot = {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()}
+    code, dry_out = invoke()
+    assert code == dbcli.OK
+    assert {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()} == snapshot
+    assert "Investments -> Securities" in dry_out
+    assert "Trains -> Public transport" in dry_out
+    assert "run again with --write to write it." in dry_out
+
+    code, write_out = invoke("--write")
+    assert code == dbcli.OK
+    for name in ("scrooge.yaml", "categories.yaml", "rules.yaml", "rules.anna.yaml"):
+        assert (tmp_path / f"{name}.before-migrate-files").read_text(encoding="utf-8") == snapshot[
+            name
+        ]
+        assert f"written; as it was: {name}.before-migrate-files" in write_out
+    assert "Investments: [Crypto]" in cats.read_text(encoding="utf-8")
+    assert "Securities" not in cats.read_text(encoding="utf-8")
+    assert "unmatched: Securities" in config.read_text(encoding="utf-8")
+    assert "category: Securities" in own.read_text(encoding="utf-8")
+
+    # Rules load cleanly after migration against the active taxonomy.
+    known = categories.names(categories.load(cats))
+    loaded = classification.load_rules([own, shared], known)
+    assert [r.category for r in loaded] == [
+        categories.INVESTMENTS,
+        categories.INVESTMENTS,
+        categories.PUBLIC_TRANSPORT,
+        categories.PUBLIC_TRANSPORT,
+        categories.PERSONAL_CARE,
+        categories.PHONE,
+        categories.DIGITAL_SUBSCRIPTIONS,
+    ]
+
+    # Second run is a no-op.
+    after = {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()}
+    code, second_out = invoke("--write")
+    assert code == dbcli.OK
+    assert {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()} == after
+    assert "nothing to change" in second_out
+    assert second_out.endswith("Every file has today's names already.\n")

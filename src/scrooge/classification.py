@@ -217,6 +217,23 @@ def problems(paths: Iterable[Path], known: Collection[str] = categories.ALL) -> 
     return found
 
 
+def has_legacy_leaf(paths: Iterable[Path], known: Collection[str]) -> bool:
+    """Whether any rule in `paths` names a retired/renamed default leaf whose replacement is in
+    `known`."""
+    for path in paths:
+        try:
+            entries = _entries(path)
+        except (ConfigError, yaml.YAMLError):
+            continue
+        for _, entry in entries:
+            if not isinstance(entry, dict) or "category" not in entry:
+                continue
+            raw = str(entry["category"])
+            if categories.leaf_key(raw, known) != categories.key(raw):
+                return True
+    return False
+
+
 def _entries(path: Path) -> list[tuple[str, object]]:
     """Each rule of the file, named as messages name it; none when the file is not there."""
     if not path.exists():

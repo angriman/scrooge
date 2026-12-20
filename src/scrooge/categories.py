@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from itertools import takewhile
 from pathlib import Path
@@ -185,6 +185,16 @@ LEGACY_KEYS: frozenset[str] = frozenset(
         BARBER,
     }
 )
+# Retired or renamed default leaf keys and the current default leaf each maps to, used by
+# `scrooge migrate-files` and `scrooge doctor` advice (never silently remapped on load).
+LEGACY_LEAF_ALIASES: dict[str, str] = {
+    GROUP_INVESTMENTS: INVESTMENTS,
+    TRAINS: PUBLIC_TRANSPORT,
+    LOCAL_TRANSPORT: PUBLIC_TRANSPORT,
+    SIM: PHONE,
+    REVOLUT_METAL: DIGITAL_SUBSCRIPTIONS,
+    BARBER: PERSONAL_CARE,
+}
 INCOME_LEAVES: tuple[str, ...] = (
     SALARY,
     STOCK_VESTING,
@@ -487,6 +497,18 @@ ORDER: tuple[str, ...] = tuple(
 )
 ALL: frozenset[str] = frozenset(ORDER)
 GROUPS: frozenset[str] = frozenset(EXPENSE_GROUPS)
+
+
+def leaf_key(name: str, known: Collection[str] = ALL) -> str:
+    """The leaf category key `name` resolves to inside `known`: keeps `key(name)` when already
+    present in `known`, otherwise maps a retired/renamed default leaf alias whose replacement is
+    in `known`."""
+    found = key(name)
+    if found in known:
+        return found
+    target = LEGACY_LEAF_ALIASES.get(found)
+    return target if target is not None and target in known else found
+
 
 FILE = "categories.yaml"  # looked for next to the first rules file
 SIDES = ("expenses", "income")  # the flow sides' names (used by context filters)
