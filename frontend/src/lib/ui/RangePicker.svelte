@@ -10,6 +10,8 @@ overflow on 390px mobile.
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
 	import { Popover, Select } from 'bits-ui';
 	import { t } from '#lib/i18n/index.svelte.js';
@@ -20,7 +22,8 @@ overflow on 390px mobile.
 		customTriggerAria,
 		resolveRangeSelection,
 		yearTriggerAria,
-		type RangePickerCustom
+		type RangePickerCustom,
+		type RangePickerStepper
 	} from './rangePicker.js';
 
 	interface Props {
@@ -34,6 +37,8 @@ overflow on 390px mobile.
 		yearLabel?: string;
 		/** Optional custom `from`/`to` date-range popover configuration. */
 		custom?: RangePickerCustom;
+		/** Optional opt-in period stepper (`‹ window ›` plus optional step-size toggle). */
+		stepper?: RangePickerStepper;
 		onchange: (value: T) => void;
 		disabled?: boolean;
 		class?: string;
@@ -46,6 +51,7 @@ overflow on 390px mobile.
 		label,
 		yearLabel,
 		custom,
+		stepper,
 		onchange,
 		disabled = false,
 		class: className
@@ -193,5 +199,53 @@ overflow on 390px mobile.
 				</button>
 			{/if}
 		</span>
+	{/if}
+	{#if stepper}
+		{@const stepperDisabled = disabled || Boolean(stepper.disabled)}
+		<div
+			data-range-stepper
+			class={cn(
+				'inline-flex h-11 max-w-full shrink-0 items-center rounded-control border border-line bg-sunken text-small tabular-nums sm:h-8',
+				stepperDisabled && 'opacity-60'
+			)}
+		>
+			<button
+				type="button"
+				data-range-step-prev
+				aria-label={stepper.prevAriaLabel}
+				disabled={stepperDisabled || !stepper.canPrev}
+				onclick={stepper.onprev}
+				class="-my-px grid size-11 shrink-0 cursor-pointer place-items-center rounded-l-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary sm:my-0 sm:h-full sm:w-8"
+			>
+				<ChevronLeft class="size-3.5" aria-hidden="true" />
+			</button>
+			<span
+				data-range-step-label
+				class="min-w-0 max-w-[12rem] truncate px-2 text-center text-ink whitespace-nowrap sm:max-w-[14rem]"
+			>
+				{stepper.label}
+			</span>
+			<button
+				type="button"
+				data-range-step-next
+				aria-label={stepper.nextAriaLabel}
+				disabled={stepperDisabled || !stepper.canNext}
+				onclick={stepper.onnext}
+				class="-my-px grid size-11 shrink-0 cursor-pointer place-items-center rounded-r-control text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary sm:my-0 sm:h-full sm:w-8"
+			>
+				<ChevronRight class="size-3.5" aria-hidden="true" />
+			</button>
+		</div>
+		{#if stepper.showStepToggle && stepper.stepOptions.length === 2}
+			<Segmented
+				label={t('range.stepSizeAria')}
+				value={stepper.stepMode}
+				options={stepper.stepOptions}
+				disabled={stepperDisabled}
+				onchange={(next) => {
+					if (next === 'full' || next === 'month') stepper.onstepmodechange(next);
+				}}
+			/>
+		{/if}
 	{/if}
 </div>
