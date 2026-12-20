@@ -249,6 +249,7 @@ describe('rangeStepper 1M and rolling presets', () => {
 		);
 		expect(fromOnly).toMatchObject({
 			kind: 'open',
+			label: 'Since 1 Jun 2025',
 			canPrev: false,
 			canNext: false,
 			showStepToggle: false
@@ -265,14 +266,30 @@ describe('rangeStepper 1M and rolling presets', () => {
 		);
 		expect(toOnly).toMatchObject({
 			kind: 'open',
+			label: 'Up to 30 Jun 2025',
 			canPrev: false,
 			canNext: false,
 			showStepToggle: false
 		});
 
+		setLanguage('it');
+		expect(
+			resolveRangeStepper(
+				makeInput({
+					chosen: '',
+					rawFrom: '',
+					rawTo: '2025-06-30',
+					first: '2024-01-01',
+					last: '2025-06-30'
+				})
+			).label
+		).toBe('Fino al 30 Giu 2025');
+		setLanguage('en');
+
 		const missing = resolveRangeStepper(makeInput({ first: null, through: null }));
 		expect(missing).toMatchObject({
 			kind: 'open',
+			label: '',
 			canPrev: false,
 			canNext: false,
 			showStepToggle: false

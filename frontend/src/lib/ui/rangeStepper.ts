@@ -283,6 +283,14 @@ function windowLabel(analyzed: AnalyzedWindow, language: Language): string {
 }
 
 function openRangeLabel(input: RangeStepperInput, language: Language): string {
+	const rawFrom = input.rawFrom.trim();
+	const rawTo = input.rawTo.trim();
+	if (rawTo && !rawFrom && input.last) {
+		return t('range.upToDay', { date: day(input.last, language) });
+	}
+	if (rawFrom && !rawTo && input.first) {
+		return t('range.sinceDay', { date: day(input.first, language) });
+	}
 	if (input.first) return t('range.sinceDay', { date: day(input.first, language) });
 	if (input.last) return t('range.upToDay', { date: day(input.last, language) });
 	return '';

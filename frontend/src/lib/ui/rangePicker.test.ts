@@ -328,7 +328,9 @@ describe('RangePicker.svelte rendering', () => {
 				}
 			}
 		}).body;
+		expect(withToggle).toContain('data-range-stepper-group');
 		expect(withToggle).toContain('data-range-stepper');
+		expect(withToggle).toContain('data-range-step-toggle');
 		expect(withToggle).toContain('data-range-step-prev');
 		expect(withToggle).toContain('data-range-step-next');
 		expect(withToggle).toContain('Jul–Dec 2026');
@@ -337,10 +339,18 @@ describe('RangePicker.svelte rendering', () => {
 		expect(withToggle).toContain('aria-label="Step size"');
 		expect(withToggle).toContain('size-11');
 		expect(withToggle).toContain('sm:w-8');
+		expect(withToggle).toContain('h-11 min-w-11');
+		expect(withToggle).toContain('sm:h-8 sm:p-0.5');
 		expect(withToggle).toContain('tabular-nums');
 		expect(withToggle).toContain('focus-visible:ring-2 focus-visible:ring-focus');
 		expect(withToggle).toContain('motion-reduce:transition-none');
 		expect(withToggle).toMatch(/data-range-step-next[^>]*disabled/);
+		expect(withToggle.indexOf('data-range-stepper-group=""')).toBeLessThan(
+			withToggle.indexOf('data-range-stepper=""')
+		);
+		expect(withToggle.indexOf('data-range-stepper=""')).toBeLessThan(
+			withToggle.indexOf('data-range-step-toggle=""')
+		);
 
 		setLanguage('it');
 		const withoutToggleIt = render(RangePicker, {
