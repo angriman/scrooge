@@ -57,6 +57,17 @@ interface DivergingSeriesPath {
 	line: string;
 }
 
+interface StackedYDomainInput {
+	line: readonly number[];
+	total: readonly number[];
+	parts: readonly { values: readonly number[] }[];
+	hasParts: boolean;
+	overlays?: readonly { numbers: readonly number[] }[];
+	includeZero: boolean;
+	firstIndex: number;
+	lastIndex: number;
+}
+
 function roundCoord(value: number): number {
 	return Math.round(value * 100) / 100;
 }
@@ -224,6 +235,81 @@ export function netWorthChartLabel(
 export function stackEdgeValue(span: readonly [number, number] | null, fallback: number): number {
 	if (!span) return fallback;
 	return span[1] <= 0 ? span[0] : span[1];
+}
+
+export function stackedYDomain({
+	line,
+	total,
+	parts,
+	hasParts,
+	overlays = [],
+	includeZero,
+	firstIndex,
+	lastIndex
+}: StackedYDomainInput): [number, number] | undefined {
+	if (!total.length || lastIndex < firstIndex) return undefined;
+
+	const start = Math.max(0, firstIndex);
+	const end = Math.min(total.length - 1, lastIndex);
+	if (end < start) return undefined;
+
+	if (!includeZero && overlays.length === 0) {
+		let allZero = true;
+		let hasFinite = false;
+		const check = (value: number | undefined) => {
+			if (value === undefined || !Number.isFinite(value)) return;
+			hasFinite = true;
+			if (Math.abs(value) >= 1e-6) allZero = false;
+		};
+		for (let idx = start; idx <= end; ++idx) {
+			if (parts.length > 0) {
+				check(line[idx]);
+				for (const part of parts) check(part.values[idx]);
+			} else if (!hasParts) {
+				check(total[idx]);
+			}
+		}
+		return hasFinite && allZero ? [-1, 1] : undefined;
+	}
+
+	let low = includeZero ? 0 : Infinity;
+	let high = includeZero ? 0 : -Infinity;
+
+	const include = (value: number | undefined) => {
+		if (value === undefined || !Number.isFinite(value)) return;
+		if (value < low) low = value;
+		if (value > high) high = value;
+	};
+
+	for (let idx = start; idx <= end; ++idx) {
+		if (parts.length > 0) {
+			let pos = 0;
+			let neg = 0;
+			let hasPartValue = false;
+			for (const part of parts) {
+				const value = part.values[idx];
+				if (value === undefined || !Number.isFinite(value)) continue;
+				hasPartValue = true;
+				if (value >= 0) pos += value;
+				else neg += value;
+			}
+			if (hasPartValue) {
+				include(neg);
+				include(pos);
+			}
+			include(line[idx]);
+		} else if (!hasParts) {
+			include(total[idx]);
+		}
+		for (const overlay of overlays) {
+			include(overlay.numbers[idx]);
+		}
+	}
+
+	if (!Number.isFinite(low) || !Number.isFinite(high)) return undefined;
+	if (Math.abs(high - low) < 1e-6 && Math.abs(high) < 1e-6) return [-1, 1];
+	const pad = (high - low) * 0.05 || Math.abs(high) * 0.05 || 1;
+	return [includeZero || low < 0 ? low - pad : Math.max(0, low - pad), high + pad];
 }
 
 /**

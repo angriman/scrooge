@@ -2,12 +2,13 @@
 @component
 Daily series chart supporting two layouts:
 - `'stacked'`: diverging stacked areas (positive above zero, negative below) with a total line over
-  them (Net Worth).
+  them (Net Worth, and Portfolio Attribution with `zeroLine` and `signedTicks`).
 - `'lines'`: unstacked gain lines on a shared Y axis around zero with a two-pass haloed total line
-  in breakdown mode and a soft filled area in Total mode (Portfolio Attribution).
+  in breakdown mode and a soft filled area in Total mode.
 
 Both layouts share pointer bisect-x crosshair, keyboard scrubbing, floating non-occluding readout,
-slice hover/pinning synced with SeriesLegend, and optional dashed benchmark overlays.
+slice hover/pinning synced with SeriesLegend, optional attribution return/contribution readouts,
+and optional dashed benchmark overlays.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -35,6 +36,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		placeHoverReadout,
 		pruneSliceKey,
 		resolveActiveSlice,
+		stackedYDomain,
 		stackEdgeValue,
 		togglePinnedSlice,
 		type HoverReadoutItem
@@ -71,9 +73,9 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		/** Parts left out: the others are drawn, and the line is what they add up to. */
 		hidden?: ReadonlySet<string>;
 		overlays?: readonly Overlay[];
-		/** Daily cumulative TWR % series for the total (or isolated slice) in `'lines'` layout. */
+		/** Daily cumulative TWR % series for the total (or isolated slice) shown in the readout. */
 		totalReturns?: readonly (string | null)[];
-		/** Per-slice note (such as contribution in percentage points) shown beside the value in `'lines'` layout. */
+		/** Per-slice note (such as contribution in percentage points) shown beside the value in the readout. */
 		sliceNoteOf?: (key: string, index: number) => string | undefined;
 		/** The day under the pointer or keyboard scrub, null when there is none. */
 		hovered?: Day | null;
@@ -133,6 +135,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 	const isLines = $derived(layout === 'lines');
 	const isSigned = $derived(isLines || signedTicks);
 	const showZeroLine = $derived(isLines || zeroLine);
+	const hasRichReadout = $derived(isSigned || totalReturns.length > 0 || Boolean(sliceNoteOf));
 	const resolvedTotalLabel = $derived(
 		totalLabel ?? (isLines ? t('investments.viewPerformance') : t('chart.netWorth'))
 	);
@@ -265,44 +268,16 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 				lastIndex
 			});
 		}
-		const first = firstIndex;
-		const stop = lastIndex + 1;
-		if (!overlayLines.length) {
-			const visible = parts.length
-				? [...line.slice(first, stop), ...parts.flatMap((part) => part.values.slice(first, stop))]
-				: total.slice(first, stop);
-			return visible.length && visible.every((val) => Math.abs(val) < 1e-6) ? [-1, 1] : undefined;
-		}
-		let low = showZeroLine ? 0 : Infinity;
-		let high = showZeroLine ? 0 : -Infinity;
-		for (let idx = first; idx < stop; ++idx) {
-			if (parts.length) {
-				let pos = 0;
-				let neg = 0;
-				for (const part of parts) {
-					const val = part.values[idx] ?? 0;
-					if (val >= 0) pos += val;
-					else neg += val;
-				}
-				low = Math.min(low, neg, line[idx] ?? 0);
-				high = Math.max(high, pos, line[idx] ?? 0);
-			} else {
-				const val = total[idx] ?? 0;
-				low = Math.min(low, val);
-				high = Math.max(high, val);
-			}
-			for (const overlay of overlayLines) {
-				const val = overlay.numbers[idx];
-				if (val !== undefined) {
-					low = Math.min(low, val);
-					high = Math.max(high, val);
-				}
-			}
-		}
-		if (!Number.isFinite(low) || !Number.isFinite(high)) return undefined;
-		if (Math.abs(high - low) < 1e-6 && Math.abs(high) < 1e-6) return [-1, 1];
-		const pad = (high - low) * 0.05 || Math.abs(high) * 0.05 || 1;
-		return [showZeroLine || low < 0 ? low - pad : Math.max(0, low - pad), high + pad];
+		return stackedYDomain({
+			line,
+			total,
+			parts,
+			hasParts: series.parts.length > 0,
+			overlays: overlayLines,
+			includeZero: showZeroLine,
+			firstIndex,
+			lastIndex
+		});
 	});
 
 	const unit = $derived(currency ? currencySymbol(currency) : '');
@@ -310,6 +285,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 	const formatY = (value: number) => {
 		if (Math.abs(value) < 1e-6) return '0';
 		const text = shortTick(String(value));
+		if (text === '0') return '0';
 		return isSigned && value > 0 ? `+${text}` : text;
 	};
 
@@ -321,7 +297,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 	};
 
 	const formatSliceValue = (raw: string) => {
-		if (isLines && unit) return `${shortSigned(raw)} ${unit}`;
+		if (isSigned && unit) return `${shortSigned(raw)} ${unit}`;
 		return isSigned ? shortSigned(raw) : short(raw);
 	};
 
@@ -348,7 +324,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 					label: nameOf(part.name),
 					color: colors.get(part.name) ?? 'var(--data-other)',
 					rawValue: part.rawValues[index] ?? '0',
-					note: isLines ? sliceNoteOf?.(part.name, index) : undefined,
+					note: sliceNoteOf?.(part.name, index),
 					numericValue,
 					plotY
 				});
@@ -393,7 +369,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		const totalRaw = hidden.size
 			? sum(parts.map((part) => part.rawValues[index] ?? '0'))
 			: (series.total[index] ?? '0');
-		const totalReturn = isLines ? (totalReturns[index] ?? null) : null;
+		const totalReturn = totalReturns[index] ?? null;
 
 		const midPlotY = dotYs.length
 			? (Math.min(...dotYs) + Math.max(...dotYs)) / 2
@@ -401,7 +377,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		const placement = placeHoverReadout({
 			anchorX: context.padding.left + x,
 			anchorY: context.padding.top + midPlotY,
-			width: readoutWidth || (isLines ? 184 : 152),
+			width: readoutWidth || (hasRichReadout ? 184 : 152),
 			height: readoutHeight || 96,
 			plotLeft: context.padding.left,
 			plotRight: context.containerWidth - context.padding.right,
@@ -431,7 +407,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 		const totalRaw = hidden.size
 			? sum(parts.map((part) => part.rawValues[index] ?? '0'))
 			: (series.total[index] ?? '0');
-		const totalReturn = isLines ? (totalReturns[index] ?? null) : null;
+		const totalReturn = totalReturns[index] ?? null;
 		const segments = [
 			day(scrubbedDay.day),
 			`${resolvedTotalLabel} ${formatTotalValue(totalRaw)}${totalReturn !== null ? ` (${signedPercent(totalReturn)})` : ''}`
@@ -440,8 +416,8 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			const part = parts.find((item) => item.name === resolvedSlice);
 			if (part) {
 				const raw = part.rawValues[index] ?? '0';
-				const note = isLines ? sliceNoteOf?.(part.name, index) : undefined;
-				const valueText = isLines ? formatTotalValue(raw) : formatSliceValue(raw);
+				const note = sliceNoteOf?.(part.name, index);
+				const valueText = isSigned ? formatTotalValue(raw) : formatSliceValue(raw);
 				segments.push(`${nameOf(part.name)} ${valueText}${note ? ` (${note})` : ''}`);
 			}
 		}
@@ -579,6 +555,41 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 				class="pointer-events-none fill-none stroke-ink stroke-[2.5] transition-opacity duration-150 motion-reduce:transition-none"
 			/>
 		{/if}
+	{:else if showZeroLine}
+		{#each overlayLines as overlay (overlay.key)}
+			<Spline
+				y={(row: Day) => overlay.numbers[row.index]}
+				stroke={overlay.color}
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				opacity={resolvedSlice !== null ? 0.35 : 0.9}
+				class="pointer-events-none fill-none stroke-[1.75] [stroke-dasharray:6_3] transition-opacity duration-150 motion-reduce:transition-none"
+			/>
+		{/each}
+		{#if parts.length > 0}
+			<Spline
+				y={(row: Day) => line[row.index]}
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				opacity={resolvedSlice !== null ? 0.45 : 1}
+				class="pointer-events-none fill-none stroke-panel stroke-[5] transition-opacity duration-150 motion-reduce:transition-none"
+			/>
+			<Spline
+				y={(row: Day) => line[row.index]}
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				opacity={resolvedSlice !== null ? 0.45 : 1}
+				class="pointer-events-none fill-none stroke-ink stroke-[2.5] transition-opacity duration-150 motion-reduce:transition-none"
+			/>
+		{:else if series.parts.length === 0 && days.length > 0}
+			<Spline
+				y={(row: Day) => total[row.index]}
+				stroke={color}
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				class="pointer-events-none fill-none stroke-[2.25]"
+			/>
+		{/if}
 	{:else}
 		{#if parts.length}
 			<Spline
@@ -665,7 +676,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			data-chart-readout
 			class={cn(
 				'lc-tooltip-root pointer-events-none absolute z-20 rounded-panel border border-line bg-raised/95 px-2 py-1.5 text-caption text-ink shadow-float tabular-nums sm:px-2.5 sm:py-2',
-				isLines ? 'min-w-36 max-w-64 sm:min-w-40' : 'min-w-32 max-w-52 sm:min-w-36'
+				hasRichReadout ? 'min-w-36 max-w-64 sm:min-w-40' : 'min-w-32 max-w-52 sm:min-w-36'
 			)}
 			style:left="{hoverView.placement.left}px"
 			style:top="{hoverView.placement.top}px"
@@ -686,7 +697,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			{#if hoverView.readoutRows.length > 0 || hoverView.overlayItems.length > 0}
 				<div class="mt-1 flex items-center justify-between gap-3 border-b border-line pb-1">
 					<span class="flex min-w-0 items-center gap-1.5">
-						{#if isLines && parts.length > 0}
+						{#if hasRichReadout && parts.length > 0}
 							<span class="inline-block h-0.5 w-2.5 shrink-0 rounded bg-ink" aria-hidden="true"
 							></span>
 						{/if}
@@ -915,7 +926,7 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 			{yDomain}
 			padding={{
 				left: CHART_PADDING_LEFT,
-				right: AXIS_PADDING_RIGHT,
+				right: isSigned ? LINE_AXIS_PADDING_RIGHT : AXIS_PADDING_RIGHT,
 				bottom: CHART_PADDING_BOTTOM,
 				top: CHART_PADDING_TOP
 			}}
@@ -937,7 +948,10 @@ slice hover/pinning synced with SeriesLegend, and optional dashed benchmark over
 					placement: 'right',
 					format: formatY,
 					tickLength: 0,
-					tickLabelProps: { textAnchor: 'end', dx: Y_TICK_OFFSET_X }
+					tickLabelProps: {
+						textAnchor: 'end',
+						dx: isSigned ? LINE_Y_TICK_OFFSET_X : Y_TICK_OFFSET_X
+					}
 				},
 				grid: { class: '[&_line]:stroke-chart-grid' }
 			}}

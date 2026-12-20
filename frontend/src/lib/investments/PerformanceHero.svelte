@@ -239,8 +239,7 @@ with a segmented toggle between:
 			label: attrNameOf(slice.key),
 			color: attrColors.get(slice.key) ?? 'var(--data-other)',
 			value: shortSigned(slice.values[attrAt]),
-			note: contributionAt(report, slice, attrAt),
-			kind: 'line' as const
+			note: contributionAt(report, slice, attrAt)
 		}))
 	);
 
@@ -1176,7 +1175,9 @@ with a segmented toggle between:
 					</div>
 				{:else if mode === 'attribution' && attrSeries.total.length >= 2}
 					<SeriesChart
-						layout="lines"
+						layout="stacked"
+						zeroLine
+						signedTicks
 						series={attrSeries}
 						colors={attrColors}
 						nameOf={attrNameOf}
