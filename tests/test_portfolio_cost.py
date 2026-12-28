@@ -18,7 +18,18 @@ from scrooge.storage import db, holdings, store
 from scrooge.storage.bills import Event, fifo_costs, open_lots
 from scrooge.storage.money import from_nano
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER, take_back
-from tests.test_networth import NOW, account, bill, bought, close, day, ibkr, price, rate
+from tests.test_networth import (
+    NOW,
+    account,
+    bill,
+    bought,
+    close,
+    day,
+    ibkr,
+    marked,
+    price,
+    rate,
+)
 from tests.test_portfolio import agrees_with_net_worth, family
 
 D = Decimal
@@ -399,6 +410,16 @@ def test_the_ladder_is_never_valued_before_the_last_day_committed(
             D("9872.50"),
             D("9872.50"),
         )
+
+
+def test_the_ladder_runs_through_the_statements_marks_as_net_worth_does(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, marked(ibkr(bill("10000", "-9850", day(10)), opening="50000"), ("10000", "9830")))
+    [rung] = agrees_with_net_worth(conn, None, "USD").ladder
+    assert rung.value_native == D(9830)  # what the statement marks it at
+    [rung] = portfolio.run(conn, currency="USD", today=day(13, 11)).ladder
+    assert (rung.days, rung.value_native) == (41, D(9918))  # 2 a day from the mark to its face
 
 
 def test_the_interest_of_a_bill_whose_cost_is_not_known_is_not_known_either(

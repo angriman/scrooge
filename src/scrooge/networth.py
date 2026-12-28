@@ -24,8 +24,10 @@ held at the latest prices, not at those of the last statement.
 - **Shares, ETFs and funds** are the quantity held (`storage.holdings`) times the last close
   on or before the day: typed, then printed by a statement, then fetched. Without any close
   the price of the last trade stands in, and a note says so.
-- **Bills** have no quoted price: each lot runs in a straight line from what it cost on the
-  day it was bought to its face value at maturity.
+- **Bills** have no quoted price: each lot runs in straight lines from what it cost on the
+  day it was bought, through what each committed statement of its account prints for it (the
+  broker's mark), to its face value at maturity (decided 2026-12-28). Without a mark that is
+  one line from cost to face; on the day it was bought a lot is worth its cost, marked or not.
 - **Options** are valued from statement closes (or last trade prices) as
   `quantity x multiplier x price`; short positions carry negative value.
 - **Futures are not assets**: they settle daily as cash, and nothing else is counted.
@@ -377,6 +379,7 @@ class MarketData:
     fx_points: Mapping[str, Sequence[tuple[date, Decimal]]]
     splits: Mapping[int, Sequence[tuple[date, Decimal, Decimal]]]
     lots: Mapping[tuple[int, int], Sequence[LotTrade]]
+    marks: Mapping[tuple[int, int], Sequence[tuple[date, Decimal]]]
     held: tuple[holdings.Holding, ...]
     instruments: Mapping[int, tuple[str, str, str, date | None, Decimal]]
     priced_through: tuple[date, ...]
@@ -394,6 +397,7 @@ def load_market_data(conn: sqlite3.Connection) -> MarketData:
         fx_points=_fx_points(conn),
         splits=_splits(conn),
         lots=lot_trades(conn),
+        marks=bill_marks(conn),
         held=tuple(holdings.held(conn, committed=True)),
         instruments=_instruments(conn),
         priced_through=tuple(_priced_through(conn)),
@@ -686,7 +690,12 @@ def _securities(
                 for trade in market.lots.get((holding.account_id, holding.instrument_id), ())
                 if trade.day <= account.through
             ]
-            values = bill_values(trades, maturity, days)
+            marks = [
+                mark
+                for mark in market.marks.get((holding.account_id, holding.instrument_id), ())
+                if mark[0] <= account.through
+            ]
+            values = bill_values(trades, maturity, days, marks)
             if not trades and any(step.quantity for step in holding.steps):
                 notes.append(f"{symbol} was bought before the history starts: it is not counted.")
         else:
@@ -862,11 +871,43 @@ def lot_trades(conn: sqlite3.Connection) -> dict[tuple[int, int], list[LotTrade]
     }
 
 
+def bill_marks(conn: sqlite3.Connection) -> dict[tuple[int, int], list[tuple[date, Decimal]]]:
+    """(account, instrument) -> what a committed statement prints one unit of face of a bill
+    or bond worth, on its day, oldest first."""
+    rows = conn.execute(
+        "SELECT p.account_id, p.instrument_id, p.date, p.quantity, p.value_nano "  # noqa: S608  # only the fixed condition of `store.committed_or_typed` is interpolated
+        "FROM positions p JOIN instruments i ON i.id = p.instrument_id "
+        "WHERE i.type IN ('bill', 'bond') AND p.value_nano IS NOT NULL "
+        f"AND {committed_or_typed('p.statement_file_id')} "
+        "ORDER BY p.account_id, p.instrument_id, p.date"
+    )
+    marks: dict[tuple[int, int], list[tuple[date, Decimal]]] = defaultdict(list)
+    for account, instrument, day, quantity, nano in rows:
+        if Decimal(quantity) > 0:
+            mark = (date.fromisoformat(day), from_nano(nano) / Decimal(quantity))
+            marks[int(account), int(instrument)].append(mark)
+    return dict(marks)
+
+
+def _on_the_lines(points: Sequence[tuple[date, Decimal]], day: date) -> Decimal:
+    """The value on `day` of straight lines through `points`, the last of them from then on."""
+    if day >= points[-1][0]:
+        return points[-1][1]
+    after = bisect_right([at for at, _ in points], day)
+    (start, was), (end, will) = points[after - 1], points[after]
+    return was + (will - was) * (day - start).days / (end - start).days
+
+
 def bill_values(
-    trades: Sequence[LotTrade], maturity: date | None, days: Sequence[date]
+    trades: Sequence[LotTrade],
+    maturity: date | None,
+    days: Sequence[date],
+    marks: Sequence[tuple[date, Decimal]] = (),
 ) -> list[Decimal]:
-    """What the lots still held are worth each day: from cost towards face, in a straight line."""
+    """What the lots still held are worth each day: from cost towards face in straight lines,
+    through what a statement prints one unit of face worth (`marks`, see `bill_marks`)."""
     bought_on = {trade.event.txn_id: trade.day for trade in trades}
+    lines: dict[tuple[str, Decimal, int], list[tuple[date, Decimal]]] = {}
     values: list[Decimal] = []
     done = 0
     lots: list[tuple[str, Decimal, int]] = []
@@ -882,8 +923,11 @@ def bill_values(
             if maturity is None or maturity <= bought:
                 worth += cost
                 continue
-            elapsed = min((day - bought).days, (maturity - bought).days)
-            worth += cost + (face - cost) * elapsed / (maturity - bought).days
+            lot = (purchase, face, cost_nano)
+            if lot not in lines:
+                marked = [(at, face * unit) for at, unit in marks if bought < at < maturity]
+                lines[lot] = [(bought, cost), *marked, (maturity, face)]
+            worth += _on_the_lines(lines[lot], day)
         values.append(worth)
     return values
 
@@ -1254,7 +1298,7 @@ def checks(
 ) -> tuple[Check, ...]:
     """Each statement's own valuation against what is derived for its accounts that day.
 
-    A difference is expected and small: another close, a bill valued in a straight line,
+    A difference is expected and small: another close, a bill no statement marks that day,
     shares awarded and not yet vested. What the statement counts and these pages do not
     (futures, accruals) has nothing derived next to it, and shows in the total.
     """
