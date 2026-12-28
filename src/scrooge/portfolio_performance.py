@@ -907,7 +907,7 @@ def _add_in_kind_flows(
 ) -> None:
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "
-        "tr.cost_nano, i.multiplier FROM trades tr "
+        "tr.cost_nano, i.multiplier, t.id FROM trades tr "
         "JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN instruments i ON i.id = tr.instrument_id "
         "WHERE t.account_id IN (SELECT value FROM json_each(?)) "
@@ -917,11 +917,17 @@ def _add_in_kind_flows(
         "AND sf.committed_at IS NOT NULL))",
         (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
     ).fetchall()
-    when = sorted({date.fromisoformat(r[1]) for r in moved})
+    # Shares in transit leave when they arrive elsewhere, as net worth counts them.
+    arrives = networth.transit_arrivals(conn, market)
+    moves = [
+        (account, arrives.get(str(txn), date.fromisoformat(day_text)), *rest)
+        for account, day_text, *rest, txn in moved
+    ]
+    moves = [move for move in moves if move[1] <= days[-1]]
+    when = sorted({move[1] for move in moves})
     closes = closes_on(conn, when, market=market) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
-    for account_id, day_text, instrument_id, inst_currency, quantity, cost_nano, mult in moved:
-        booked = date.fromisoformat(day_text)
+    for account_id, booked, instrument_id, inst_currency, quantity, cost_nano, mult in moves:
         on = closes.get(int(instrument_id))
         multiplier = Decimal(mult) if mult is not None else Decimal(1)
         worth = (
@@ -1223,16 +1229,21 @@ def _security_flows(
         (encoded_ids, days[0].isoformat(), days[-1].isoformat()),
     ).fetchall()
     unlotted_bills = _unlotted_bill_disposals(trade_rows, instruments)
-    when = sorted({date.fromisoformat(r[3]) for r in trade_rows if r[6]})
+    arrives = networth.transit_arrivals(conn, span.market)
+    # Shares in transit leave when they arrive elsewhere, as net worth counts them.
+    dated = [
+        (txn, account, inst, arrives.get(str(txn), date.fromisoformat(day_text)), *rest)
+        for txn, account, inst, day_text, *rest in trade_rows
+    ]
+    when = sorted({r[3] for r in dated if r[6]})
     closes = closes_on(conn, when, market=span.market) if when else {}
     when_index = {d: idx for idx, d in enumerate(when)}
     holding_flows: dict[tuple[str, str, str], list[_Flow]] = defaultdict(list)
     bill_flows: list[_Flow] = []
     option_flows: list[_Flow] = []
-    for txn_id, account_id, inst_id, day_text, qty, cost_nano, in_kind in trade_rows:
+    for txn_id, account_id, inst_id, booked, qty, cost_nano, in_kind in dated:
         acct = span.accounts[int(account_id)]
-        booked = date.fromisoformat(day_text)
-        if booked > span.valued.through.get(acct.owner, days[-1]):
+        if booked > min(span.valued.through.get(acct.owner, days[-1]), days[-1]):
             continue
         inst = instruments[int(inst_id)]
         if str(txn_id) in unlotted_bills:
