@@ -1498,6 +1498,11 @@ def _cow_copy_tree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, symlinks=True)
 
 
+def push_run_branch(clone_dir: Path, branch: str) -> None:
+    """Push HEAD to the same-named remote branch, whatever the user's `push.default`."""
+    run_cmd(["git", "push", "-u", "origin", f"HEAD:refs/heads/{branch}"], cwd=clone_dir)
+
+
 def _create_sandbox_clone(
     *,
     main_repo: Path,
@@ -1544,7 +1549,8 @@ def _create_sandbox_clone(
         )
     else:
         run_cmd(
-            ["git", "checkout", "-B", branch_name, f"origin/{base_branch}"],
+            # --no-track: a run branch must never track its base, or a push could land there.
+            ["git", "checkout", "--no-track", "-B", branch_name, f"origin/{base_branch}"],
             cwd=clone_dir,
         )
 
@@ -2382,7 +2388,7 @@ def cmd_publish_pr(args: argparse.Namespace, config: dict[str, Any]) -> dict[str
             result["media_error"] = str(exc)
             result_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
-    run_cmd(["git", "push", "-u", "origin", branch], cwd=clone_dir)
+    push_run_branch(clone_dir, branch)
 
     pr_title = result.get("pr_title") or issue["title"]
     if packet.get("parent_issue"):
@@ -2482,7 +2488,7 @@ def cmd_publish_respond(args: argparse.Namespace, config: dict[str, Any]) -> dic
     marker = config["comment_marker"]
     status = result.get("status", "blocked")
 
-    run_cmd(["git", "push", "origin", branch], cwd=clone_dir)
+    push_run_branch(clone_dir, branch)
 
     replies = result.get("thread_replies") or []
     summary = result.get("summary") or "Addressed PR feedback and CI checks."

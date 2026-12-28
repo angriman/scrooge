@@ -250,6 +250,33 @@ class TestDiffGuardrails(unittest.TestCase):
             self.assertTrue((clone_dir / "pyproject.toml").exists())
             self.assertFalse((clone_dir / "users").exists())
 
+    def test_run_branch_is_pushed_to_its_own_name_never_to_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin, work = _init_temp_repo(root)
+            clone_dir = work / ".agents" / "state" / "scrooge-factory" / "runs" / "issue-2" / "repo"
+            branch = "factory/issue-2-demo"
+            with mock.patch.object(factory_ctl, "find_uv_executable", return_value="nonexistent-uv"):
+                factory_ctl._create_sandbox_clone(
+                    main_repo=work,
+                    workspace=work,
+                    clone_dir=clone_dir,
+                    branch_name=branch,
+                    base_branch="main",
+                )
+            _git(clone_dir, "config", "push.default", "upstream")
+            _git(clone_dir, "config", "user.email", "test@example.com")
+            _git(clone_dir, "config", "user.name", "Test Author")
+            main_before = _git(origin, "rev-parse", "main")
+            (clone_dir / "change.txt").write_text("x\n", encoding="utf-8")
+            _git(clone_dir, "add", "change.txt")
+            _git(clone_dir, "commit", "-m", "Change")
+
+            factory_ctl.push_run_branch(clone_dir, branch)
+
+            self.assertEqual(_git(origin, "rev-parse", "main"), main_before)
+            self.assertEqual(_git(origin, "rev-parse", branch), _git(clone_dir, "rev-parse", "HEAD"))
+
     def test_stage_runtime_copies_helper_and_references(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "issue-7"
