@@ -24,7 +24,19 @@ from scrooge.performance import (
 )
 from scrooge.storage import db
 from tests.storage.helpers import AUGUST, OWNER, PARTNER
-from tests.test_networth import NOW, account, bought, close, day, ibkr, price, rate, spent
+from tests.test_networth import (
+    NOW,
+    account,
+    bought,
+    close,
+    day,
+    ibkr,
+    moved,
+    plan,
+    price,
+    rate,
+    spent,
+)
 
 D = Decimal
 
@@ -309,6 +321,18 @@ def test_shares_moved_in_kind_are_money_put_in_at_the_close_of_their_day(
     assert shown.totals is not None
     assert (shown.totals.net_flows, shown.totals.gain) == (D(520), D(52))
     assert shown.totals.twr == D("10.00")
+
+
+def test_shares_in_transit_between_own_accounts_are_no_flow_and_no_return(
+    conn: sqlite3.Connection,
+) -> None:
+    # 10 of 10.5 WIDG leave the plan on the 20th and arrive at the broker on the 22nd; the
+    # price stands still, so nothing is made; only the opening cash came in from outside.
+    close(conn, plan(moved("-10", day(20), "Stock plan")), ibkr(moved("10", day(22))))
+    price(conn, "WIDG", day(10), "50")
+    shown = performance.run(conn, currency="USD", range_="all")
+    assert shown.totals is not None
+    assert (shown.totals.net_flows, shown.totals.gain, shown.totals.twr) == (D(11000), D(0), D(0))
 
 
 def test_shares_moved_in_on_a_day_they_rise_do_not_hide_what_the_others_made(

@@ -807,6 +807,104 @@ def test_a_bill_a_statement_says_is_held_without_its_purchase_is_not_counted_and
     assert result.notes == ("912797YY2 was bought before the history starts: it is not counted.",)
 
 
+# ------------------------------------------------------------------------ shares in transit
+
+
+def moved(quantity: str, on: date, account_: str = "IBKR USD") -> SecurityTrade:
+    return bought(
+        "WIDG",
+        quantity,
+        "0",
+        on,
+        kind=Kind.TRANSFER,
+        category=categories.OWN_TRANSFER,
+        account=account_,
+        price=None,  # moved in kind: no price
+    )
+
+
+def plan(*rows: Transaction) -> Statement:
+    """A stock plan account that bought 10.5 WIDG at 50 on the 10th."""
+    bought_ = bought("WIDG", "10.5", "-525", day(10), account="Stock plan")
+    return account("ibkr", "Stock plan", "USD", "1000", bought_, *rows)
+
+
+def test_shares_in_transit_count_where_they_left_until_they_arrive(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, plan(moved("-10", day(20), "Stock plan")), ibkr(moved("10", day(22))))
+    price(conn, "WIDG", day(10), "50")
+    valued = networth.value(conn, None)
+    assert valued is not None
+    names = dict(conn.execute("SELECT id, name FROM accounts").fetchall())
+    at = {d: valued.days.index(d) for d in (day(19), day(20), day(21), day(22))}
+    worth = {
+        names[s.account_id]: [s.values[i] for i in at.values()]
+        for s in valued.series
+        if s.asset == ETFS
+    }
+    # 10 of the 10.5 leave the plan on the 20th and reach the broker on the 22nd.
+    assert worth == {
+        "Stock plan": [D(525), D(525), D(525), D(25)],
+        "IBKR USD": [D(0), D(0), D(0), D(500)],
+    }
+
+
+def in_plan(conn: sqlite3.Connection, on: date) -> Decimal:
+    """What the plan's WIDG are worth on `on`."""
+    valued = networth.value(conn, None)
+    assert valued is not None
+    [plan_id] = conn.execute("SELECT id FROM accounts WHERE name = 'Stock plan'").fetchone()
+    [series] = [s for s in valued.series if s.account_id == plan_id and s.asset == ETFS]
+    return series.values[valued.days.index(on)]
+
+
+@pytest.mark.parametrize(
+    ("withdrawn", "arrivals"),
+    [
+        (20, [("9", 22)]),  # another quantity
+        (20, [("10", 22), ("10", 23)]),  # two that could be it
+        (21, [("10", 29)]),  # more than a week later
+        (20, [("10", 20)]),  # the same day: nothing is in transit
+    ],
+)
+def test_shares_withdrawn_without_one_later_arrival_leave_on_their_day(
+    conn: sqlite3.Connection, withdrawn: int, arrivals: list[tuple[str, int]]
+) -> None:
+    rows = [replace(moved(q, day(on)), source_ref=f"in{n}") for n, (q, on) in enumerate(arrivals)]
+    close(conn, plan(moved("-10", day(withdrawn), "Stock plan")), ibkr(*rows))
+    price(conn, "WIDG", day(10), "50")
+    assert in_plan(conn, day(withdrawn)) == D(25)
+
+
+def test_shares_split_while_in_transit_leave_on_their_day(conn: sqlite3.Connection) -> None:
+    close(conn, plan(moved("-10", day(20), "Stock plan")), ibkr(moved("10", day(22))))
+    price(conn, "WIDG", day(10), "50")
+    [widg] = conn.execute("SELECT id FROM instruments WHERE symbol = 'WIDG'").fetchone()
+    store.add_split(conn, widg, day(21), 2, 1)
+    assert in_plan(conn, day(20)) == D(25)
+
+
+def test_a_statement_ending_with_shares_in_transit_agrees_with_its_check(
+    conn: sqlite3.Connection,
+) -> None:
+    # The plan's statement counts the 10 WIDG withdrawn on its last day; they arrive on the
+    # 1st of October, which the broker's statement of October books.
+    values = (
+        PrintedValue("Cash", "USD", D(475)),
+        PrintedValue("Stock", "USD", D(525)),
+        PrintedValue("Total", "USD", D(1000)),
+    )
+    sent = plan(moved("-10", day(30), "Stock plan"))
+    close(conn, replace(sent, extraction=replace(sent.extraction, values=values)))
+    price(conn, "WIDG", day(10), "50")
+    stock = [c for c in networth.checks(conn) if c.label == "Stock"]
+    assert [(c.derived, c.difference) for c in stock] == [(D(25), D(-500))]  # nothing arrived
+    close(conn, ibkr(moved("10", day(1, 10)), month=OCTOBER), month=OCTOBER)
+    stock = [c for c in networth.checks(conn) if c.label == "Stock"]
+    assert [(c.derived, c.difference) for c in stock] == [(D(525), D(0))]
+
+
 # ---------------------------------------------------------------------------- currencies
 
 

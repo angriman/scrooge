@@ -8,11 +8,12 @@ them is what was paid for them and what they were sold for, on the day the trade
 Cash paid for shares comes at the start of its day and earns that day (from the price paid to
 the close); what a sale brings goes at its end. Shares moved in or out in kind are valued at
 the close of their day, or at what the statement says they were worth when no close is
-known, and come at its end, as do the shares held when the history starts. **A dividend**,
-less the tax withheld from it, is taken out of the holding at the end of the day it is
-booked: the return is a total return, dividends included, and not only the change of the
-price. A dividend is the holding's when it is booked in the account that holds it and its
-counterparty names the instrument, as the income view groups them (`payouts`).
+known, and come at its end, as do the shares held when the history starts. Shares in transit
+to another account of the same person leave on the day they arrive, as net worth counts
+them. **A dividend**, less the tax withheld from it, is taken out of the holding at the end of
+the day it is booked: the return is a total return, dividends included, and not only the
+change of the price. A dividend is the holding's when it is booked in the account that holds
+it and its counterparty names the instrument, as the income view groups them (`payouts`).
 
 The return is the time-weighted one, in percent over the range, and the amount the gain:
 the worth at the end, less that at the start, less what was put in. A range other than since
@@ -40,7 +41,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -117,6 +118,41 @@ class _Trade:
     multiplier: Decimal = Decimal(1)
 
 
+def _moves(
+    conn: sqlite3.Connection,
+    trades: Sequence[_Trade],
+    days: Sequence[date],
+    market: networth.MarketData | None,
+) -> Callable[[Sequence[_Trade]], list[tuple[date, Decimal, bool]]]:
+    """What each of a position's trades moved, on its day: its cost, or for shares moved in
+    kind their worth at that day's close. Shares in transit leave when they arrive elsewhere,
+    as net worth counts them; what arrives after `days` is left out."""
+    arrives = networth.transit_arrivals(conn, market)
+
+    def moved_on(trade: _Trade) -> date:
+        return arrives.get(trade.lot.event.txn_id, trade.lot.day)
+
+    when = sorted({moved_on(t) for t in trades if t.in_kind and moved_on(t) <= days[-1]})
+    closes = networth.closes_on(conn, when, market=market) if when else {}
+
+    def of(its: Sequence[_Trade]) -> list[tuple[date, Decimal, bool]]:
+        found = []
+        for trade in its:
+            day = moved_on(trade)
+            if day > days[-1]:
+                continue
+            on = closes.get(trade.instrument) if trade.in_kind else None
+            worth = (
+                Decimal(trade.lot.event.quantity) * trade.multiplier * on[when.index(day)]
+                if on
+                else from_nano(trade.lot.event.cost_nano)
+            )
+            found.append((day, worth, trade.in_kind))
+        return found
+
+    return of
+
+
 def run(
     conn: sqlite3.Connection,
     valued: networth.Valued | None,
@@ -155,8 +191,7 @@ def run(
     for trade in trades:
         if (trade.account, trade.instrument) in ids:
             by_position[ids[trade.account, trade.instrument]].append(trade)
-    when = sorted({t.lot.day for t in trades if t.in_kind and (t.account, t.instrument) in ids})
-    closes = networth.closes_on(conn, when, market=market) if when else {}
+    moves = _moves(conn, [t for t in trades if (t.account, t.instrument) in ids], days, market)
     opening_lots = _opening_lots(valued, ids, store.position_costs(conn))
     extra_days = sorted(
         {
@@ -171,14 +206,7 @@ def run(
     extra = (extra_rates, {d: n for n, d in enumerate(extra_days)})
     for key, its in by_position.items():
         of, native = made_of[key], key[3]
-        for trade in its:
-            on = closes.get(trade.instrument) if trade.in_kind else None
-            worth = (
-                Decimal(trade.lot.event.quantity) * trade.multiplier * on[when.index(trade.lot.day)]
-                if on
-                else from_nano(trade.lot.event.cost_nano)
-            )
-            of.moved.append((trade.lot.day, native, worth, trade.in_kind))
+        of.moved.extend((day, native, worth, in_kind) for day, worth, in_kind in moves(its))
         of.realised, of.sold = _realised(
             its,
             splits[its[0].instrument],

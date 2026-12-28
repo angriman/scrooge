@@ -28,6 +28,9 @@ held at the latest prices, not at those of the last statement.
   day it was bought, through what each committed statement of its account prints for it (the
   broker's mark), to its face value at maturity (decided 2026-12-28). Without a mark that is
   one line from cost to face; on the day it was bought a lot is worth its cost, marked or not.
+- **Shares in transit** between two accounts of a person (withdrawn from one, received by the
+  other up to a week later, the same quantity, one clear match) are counted where they left
+  until the day they arrive (decided 2026-12-29), so net worth has no dip in between.
 - **Options** are valued from statement closes (or last trade prices) as
   `quantity x multiplier x price`; short positions carry negative value.
 - **Futures are not assets**: they settle daily as cash, and nothing else is counted.
@@ -380,6 +383,7 @@ class MarketData:
     splits: Mapping[int, Sequence[tuple[date, Decimal, Decimal]]]
     lots: Mapping[tuple[int, int], Sequence[LotTrade]]
     marks: Mapping[tuple[int, int], Sequence[tuple[date, Decimal]]]
+    transits: Mapping[tuple[int, int], Sequence[Transit]]
     held: tuple[holdings.Holding, ...]
     instruments: Mapping[int, tuple[str, str, str, date | None, Decimal]]
     priced_through: tuple[date, ...]
@@ -398,6 +402,7 @@ def load_market_data(conn: sqlite3.Connection) -> MarketData:
         splits=_splits(conn),
         lots=lot_trades(conn),
         marks=bill_marks(conn),
+        transits=share_transits(conn),
         held=tuple(holdings.held(conn, committed=True)),
         instruments=_instruments(conn),
         priced_through=tuple(_priced_through(conn)),
@@ -424,8 +429,11 @@ def value(
     flows = _flows(conn, through)
     anchors = _anchors(conn, through)
     held = [
-        _carried_from(
-            holding, through[holding.account_id], resolved.splits.get(holding.instrument_id, ())
+        _in_transit(
+            _carried_from(
+                holding, through[holding.account_id], resolved.splits.get(holding.instrument_id, ())
+            ),
+            resolved.transits.get((holding.account_id, holding.instrument_id), ()),
         )
         for holding in resolved.held
         if holding.account_id in accounts
@@ -630,6 +638,89 @@ def _splits(conn: sqlite3.Connection) -> dict[int, list[tuple[date, Decimal, Dec
     ):
         splits[instrument].append((date.fromisoformat(day), Decimal(new), Decimal(old)))
     return splits
+
+
+@dataclass(frozen=True, slots=True)
+class Transit:
+    """Shares withdrawn from an account on `left` that another account of the same person
+    receives on `arrived`, later: they are still counted where they left until then."""
+
+    txn_id: str  # the withdrawal
+    left: date
+    arrived: date
+    quantity: Decimal  # positive
+
+
+_TRANSIT_DAYS = 7  # how long after a withdrawal the shares may arrive
+
+
+def share_transits(conn: sqlite3.Connection) -> dict[tuple[int, int], list[Transit]]:
+    """(account, instrument) -> each withdrawal of shares whose arrival in another account of
+    the same person is booked days later, within `_TRANSIT_DAYS`. A withdrawal pairs with one
+    arrival of the same quantity, only when there is just one to pair with and no split of the
+    shares falls in between. Each arrival pairs once, with the earliest withdrawal that reaches
+    it."""
+    rows = conn.execute(
+        "SELECT t.id, a.owner_id, t.account_id, tr.instrument_id, t.booking_date, tr.quantity "  # noqa: S608  # only the fixed condition of `store.committed_or_typed` is interpolated
+        "FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "JOIN accounts a ON a.id = t.account_id "
+        f"WHERE t.kind = 'transfer' AND {committed_or_typed('t.statement_file_id')} "
+        "ORDER BY t.booking_date, t.id"
+    ).fetchall()
+    moves = [
+        (str(txn), int(owner), int(account), int(instrument), date.fromisoformat(day), Decimal(q))
+        for txn, owner, account, instrument, day, q in rows
+    ]
+    arrivals = [move for move in moves if move[5] > 0]
+    splits = _splits(conn)
+    found: dict[tuple[int, int], list[Transit]] = defaultdict(list)
+    for txn, owner, account, instrument, left, quantity in moves:
+        if quantity >= 0:
+            continue
+        matches = [
+            arrival
+            for arrival in arrivals
+            if arrival[1] == owner
+            and arrival[2] != account
+            and arrival[3] == instrument
+            and arrival[5] == -quantity
+            and 0 <= (arrival[4] - left).days <= _TRANSIT_DAYS
+        ]
+        if len(matches) != 1:
+            continue
+        arrived = matches[0][4]
+        arrivals.remove(matches[0])
+        split = any(left < day <= arrived for day, _, _ in splits.get(instrument, ()))
+        if arrived > left and not split:
+            found[account, instrument].append(Transit(txn, left, arrived, -quantity))
+    return dict(found)
+
+
+def transit_arrivals(conn: sqlite3.Connection, market: MarketData | None = None) -> dict[str, date]:
+    """Each withdrawal of shares in transit (its transaction) -> the day they arrive, when
+    every reader of in-kind moves books it: as net worth counts them."""
+    transits = share_transits(conn) if market is None else market.transits
+    return {t.txn_id: t.arrived for listed in transits.values() for t in listed}
+
+
+def _in_transit(holding: holdings.Holding, transits: Sequence[Transit]) -> holdings.Holding:
+    """`holding` counting the shares withdrawn from it until they arrive elsewhere."""
+    if not transits:
+        return holding
+    days = sorted(
+        {step.day for step in holding.steps}
+        | {t.left for t in transits}
+        | {t.arrived for t in transits}
+    )
+    steps = tuple(
+        holdings.Step(
+            day,
+            holding.on(day)
+            + sum((t.quantity for t in transits if t.left <= day < t.arrived), Decimal(0)),
+        )
+        for day in days
+    )
+    return replace(holding, steps=steps)
 
 
 def _carried_from(

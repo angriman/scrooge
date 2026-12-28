@@ -14,7 +14,19 @@ from scrooge.models import Holding, Kind, OptionContract
 from scrooge.performance import instrument_ranges
 from scrooge.storage import db, store
 from tests.storage.helpers import OCTOBER, OWNER, PARTNER
-from tests.test_networth import NOW, account, bought, close, day, ibkr, price, rate, spent
+from tests.test_networth import (
+    NOW,
+    account,
+    bought,
+    close,
+    day,
+    ibkr,
+    moved,
+    plan,
+    price,
+    rate,
+    spent,
+)
 
 D = Decimal
 USD = {"account": "IBKR USD", "currency": "USD"}
@@ -37,6 +49,21 @@ def returned(conn: sqlite3.Connection, currency: str = "USD") -> holding_returns
 def only(found: holding_returns.Found, symbol: str = "WIDG") -> Returns:
     [returns] = [r for (name, _, _), r in found.holdings.items() if name == symbol]
     return returns
+
+
+def test_shares_in_transit_to_another_account_return_nothing_where_they_left(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, plan(moved("-10", day(20), "Stock plan")), ibkr(moved("10", day(22))))
+    price(conn, "WIDG", day(10), "50")
+    found = returned(conn)
+    # 10 of 10.5 WIDG leave the plan on the 20th and arrive at the broker on the 22nd, the
+    # price standing still: no position made or lost anything.
+    alls = {p.account: r.periods["all"] for p, r in found.positions.items()}
+    assert {a: (q.percent, q.amount) if q else None for a, q in alls.items()} == {
+        "Stock plan": (D(0), D(0)),
+        "IBKR USD": (D(0), D(0)),
+    }
 
 
 def test_a_holding_bought_this_month_has_a_return_since_bought_only(

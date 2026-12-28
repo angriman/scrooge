@@ -44,6 +44,8 @@ from tests.test_networth import (
     close,
     day,
     ibkr,
+    moved,
+    plan,
     price,
     rate,
     spent,
@@ -210,6 +212,18 @@ def test_default_selection_includes_investments_and_pillar3a_and_excludes_bank_c
         "holding:WIDG:USD:ETFs": D("100.00"),
     }
     assert shown.notes == ()
+
+
+def test_shares_in_transit_between_own_accounts_make_no_return_on_any_slice(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, plan(moved("-10", day(20), "Stock plan")), ibkr(moved("10", day(22))))
+    price(conn, "WIDG", day(10), "50")
+    shown = portfolio_performance.run(conn, currency="USD", range_="all")
+    assert shown.totals is not None
+    assert (shown.totals.gain, shown.totals.twr) == (D(0), D(0))
+    slices = [*shown.by_account, *shown.by_holding]
+    assert {s.key: (s.gain, s.twr or D(0)) for s in slices} == {s.key: (D(0), D(0)) for s in slices}
 
 
 def test_holding_and_account_slices_sum_exactly_to_total_every_day(

@@ -19,7 +19,8 @@ from outside them, on the day it was booked, as net worth books it:
   A bill's principal repaid is investing, and stays inside;
 - shares moved in or out in kind (from another broker, a plan's shares withdrawn to IBKR):
   what they are worth at the close they are valued at that day, or what the statement says
-  they were worth when no close is known;
+  they were worth when no close is known. Shares in transit to another account of the person
+  leave on the day they arrive, as net worth counts them;
 - what an account brings when it comes into view: the cash its first statement opens with,
   and the shares held when its history starts (`networth.Series.arrival`). It was not earned
   over the range.
@@ -499,19 +500,27 @@ def external_flows(
         found[account].append(_Flow(date.fromisoformat(day), str(currency), from_nano(nano)))
     moved = conn.execute(
         "SELECT t.account_id, t.booking_date, tr.instrument_id, i.currency, tr.quantity, "  # noqa: S608  # only "?" marks and the fixed conditions above and of `store.committed_or_typed` are interpolated
-        "tr.cost_nano, i.multiplier FROM trades tr JOIN transactions t ON t.id = tr.transaction_id "
+        "tr.cost_nano, i.multiplier, t.id FROM trades tr "
+        "JOIN transactions t ON t.id = tr.transaction_id "
         "JOIN instruments i ON i.id = tr.instrument_id "
         f"WHERE {accounts} AND t.kind = 'transfer' AND {committed_or_typed('t.statement_file_id')}",
         within,
     ).fetchall()
-    when = sorted({date.fromisoformat(row[1]) for row in moved})
+    # Shares in transit leave when they arrive elsewhere, as net worth counts them.
+    arrives = networth.transit_arrivals(conn, market)
+    moves = [
+        (account, arrives.get(txn, date.fromisoformat(day)), *rest)
+        for account, day, *rest, txn in moved
+    ]
+    moves = [move for move in moves if move[1] <= days[-1]]
+    when = sorted({move[1] for move in moves})
     closes = networth.closes_on(conn, when, market=market) if when else {}
-    for account, day, instrument, currency, quantity, cost, mult in moved:
+    for account, day, instrument, currency, quantity, cost, mult in moves:
         on = closes.get(instrument)
-        at = when.index(date.fromisoformat(day))
+        at = when.index(day)
         multiplier = Decimal(mult) if mult is not None else Decimal(1)
         worth = Decimal(quantity) * multiplier * on[at] if on else from_nano(cost)
-        found[account].append(_Flow(date.fromisoformat(day), str(currency), worth, True))
+        found[account].append(_Flow(day, str(currency), worth, True))
     return found
 
 
