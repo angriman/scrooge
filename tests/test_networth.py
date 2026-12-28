@@ -1327,12 +1327,32 @@ def test_a_statement_s_own_valuation_is_set_against_what_is_derived(
         ("Interest Accruals", D(12), None, None, False),  # not counted here
         ("Options", D(-644), D(-644), D(0), False),  # -1 * 20 * 40.25 USD * 0.8 CHF/USD
         ("Stock", D(440), D(440), D(0), False),  # at the close the statement prints
-        ("Total", D(15428), D(15414), D(-14), True),  # -2 on the bill and -12 uncounted accruals
+        ("Total", D(15416), D(15414), D(-2), True),  # less the accruals: -2 on the bill
     ]
     assert {(c.owner, c.accounts, c.day, c.currency) for c in found} == {
         (OWNER, "IBKR USD", day(30), "CHF")
     }
     assert networth.checks(conn, owner=PARTNER) == ()
+
+
+def test_accruals_owed_or_due_are_never_a_difference(conn: sqlite3.Connection) -> None:
+    # Interest due, interest owed and a dividend not paid yet count once they are paid.
+    values = (
+        PrintedValue("Cash", "CHF", D(8000)),
+        PrintedValue("Interest Accruals", "CHF", D("-30.50")),
+        PrintedValue("Dividend Accruals", "CHF", D("4.25")),
+        PrintedValue("Total", "CHF", D("7973.75")),
+    )
+    base = ibkr()
+    close(conn, replace(base, extraction=replace(base.extraction, values=values)))
+    rate(conn, "USD", day(30), "0.8")
+    [total] = [c for c in networth.checks(conn) if c.label == "Total"]
+    assert (total.printed, total.derived, total.difference, total.explained) == (
+        D(8000),
+        D(8000),
+        D(0),
+        False,
+    )
 
 
 def test_checks_distinguish_explained_and_unexplained_differences(conn: sqlite3.Connection) -> None:
