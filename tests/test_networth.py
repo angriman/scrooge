@@ -1187,6 +1187,63 @@ def test_a_bill_goes_on_towards_its_face_after_the_last_day(conn: sqlite3.Connec
     assert [bills[d] for d in (day(30), day(24, 12))] == [D("9872.50"), D(10000)]
 
 
+def marked(statement: Statement, *held: tuple[str, str]) -> Statement:
+    """`statement`, printing bill 912797ZZ1 held: (face, value) on its last day."""
+    holdings = tuple(
+        Holding(
+            "IBKR USD", "912797ZZ1", "USD", D(face), D(value) * 100 / D(face), D(value), "Bonds"
+        )
+        for face, value in held
+    )
+    return replace(statement, extraction=replace(statement.extraction, holdings=holdings))
+
+
+def test_a_bill_runs_through_what_a_statement_marks_it_at(conn: sqlite3.Connection) -> None:
+    # Bought at 9850 on the 10th; the broker marks it at 9830 on the 30th, 85 days before the
+    # face of 10000 is due: 1 down a day until the mark, then 2 up a day until maturity.
+    close(conn, marked(ibkr(bill("10000", "-9850", day(10)), opening="50000"), ("10000", "9830")))
+    rate(conn, "USD", day(24, 12), "1")
+    bills = line(networth.run(conn, currency="USD"), BILLS)
+    assert [bills[d] for d in (day(10), day(20), day(30), day(13, 11), day(24, 12))] == [
+        D(9850),
+        D(9840),
+        D(9830),
+        D(9918),
+        D(10000),
+    ]
+
+
+def test_a_mark_is_for_each_unit_of_face_whichever_lot_it_is_in(
+    conn: sqlite3.Connection,
+) -> None:
+    rows = [
+        bill("10000", "-9850", day(5)),
+        bill("10000", "-9900", day(10)),
+        bill("-5000", "4940", day(20)),  # half of the first lot
+    ]
+    close(conn, marked(ibkr(*rows, opening="30000"), ("15000", "14850")))
+    bills = line(networth.run(conn, currency="USD"), BILLS)
+    assert bills[day(30)] == D(14850)
+
+
+def test_a_mark_counts_only_once_its_statement_is_committed(conn: sqlite3.Connection) -> None:
+    close(conn, ibkr(bill("10000", "-9850", day(10)), opening="50000"))
+    rate(conn, "USD", day(31, 10), "1")
+    before = line(networth.run(conn, currency="USD"), BILLS)
+    october = marked(ibkr(opening="40150", month=OCTOBER), ("10000", "9800"))
+    staging.stage(conn, batch(october, month=OCTOBER), NOW)
+    assert line(networth.run(conn, currency="USD"), BILLS) == before
+    staging.commit(conn, owner=OWNER, now=NOW)
+    assert line(networth.run(conn, currency="USD"), BILLS)[day(31, 10)] == D(9800)
+
+
+def test_a_mark_on_the_day_a_bill_is_bought_leaves_it_at_its_cost(
+    conn: sqlite3.Connection,
+) -> None:
+    close(conn, marked(ibkr(bill("10000", "-9850", day(30))), ("10000", "9845")))
+    assert line(networth.run(conn, currency="USD"), BILLS)[day(30)] == D(9850)
+
+
 @settings(max_examples=25, deadline=None)
 @given(
     st.lists(st.tuples(st.integers(1, 28), st.integers(-5000, 5000)), max_size=6),

@@ -1,9 +1,9 @@
 """Value history and latest committed transactions for one holding: the holding side panel.
 
 All figures are read-only over committed statements. The daily value series reuses `networth.value`
-(including split-adjusted quantities and straight-line bill valuation) converted into the requested
-display currency; if an FX rate is missing, `series_error` says why while the holding's committed
-transactions are still returned.
+(including split-adjusted quantities and bills valued through their statement marks) converted
+into the requested display currency; if an FX rate is missing, `series_error` says why while the
+holding's committed transactions are still returned.
 """
 
 from __future__ import annotations

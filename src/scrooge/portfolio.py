@@ -38,10 +38,11 @@ account are left out, and with them its cash. The pensions are a group of their 
 securities are what is left, and their totals, spread and gain leave 3a out.
 
 **The ladder of bills** lists the bills held on `Portfolio.day`, but counts the days to their
-maturity from the day asked for (today, on the page) and values them on it: in a straight line
-from cost to face as net worth does, at the last exchange rate stored by then. Nothing is
-counted after the last day a person's statements cover (net worth carries what was held
-then), so a bill bought since is not on it, and one that matured since is worth its face.
+maturity from the day asked for (today, on the page) and values them on it: in straight lines
+from cost through the statements' marks to face as net worth does, at the last exchange rate
+stored by then. Nothing is counted after the last day a person's statements cover (net worth
+carries what was held then), so a bill bought since is not on it, and one that matured since is
+worth its face.
 """
 
 from __future__ import annotations
@@ -630,6 +631,7 @@ def _build_portfolio(
         )
     }
     trades = networth.lot_trades(conn) if market is None else market.lots
+    marks = networth.bill_marks(conn) if market is None else market.marks
     splits = splits_through(conn, last[0])
     manual_costs = store.position_costs(conn)
     held_ids = [series.instrument_id for series in held if series.instrument_id is not None]
@@ -661,7 +663,7 @@ def _build_portfolio(
     index = {day: n for n, day in enumerate(bought)}
     rate_bundle = (on_days, last_rates, index)
     positions: list[Position] = []
-    bills: list[tuple[Position, list[networth.LotTrade]]] = []
+    bills: list[_Bill] = []
     for series, instrument, value, made_of, its_lots, override in zip(
         held, held_ids, values, traded, lots, overrides, strict=True
     ):
@@ -722,7 +724,11 @@ def _build_portfolio(
             )
         )
         if kind in _LADDER:
-            bills.append((positions[-1], made_of))
+            through = valued.through[series.owner]
+            its_marks = [
+                m for m in marks.get((series.account_id, instrument), ()) if m[0] <= through
+            ]
+            bills.append((positions[-1], made_of, its_marks))
     positions.sort(
         key=lambda p: (p.owner, networth.ASSETS.index(p.asset), -p.value, p.symbol, p.account)
     )
@@ -747,9 +753,13 @@ def _build_portfolio(
     )
 
 
+# A bill held: its position, the lots it is made of, and what statements mark it at.
+_Bill = tuple[Position, Sequence[networth.LotTrade], Sequence[tuple[date, Decimal]]]
+
+
 def _ladder(
     conn: sqlite3.Connection,
-    bills: Sequence[tuple[Position, Sequence[networth.LotTrade]]],
+    bills: Sequence[_Bill],
     currency: str,
     on: date,
     *,
@@ -761,8 +771,8 @@ def _ladder(
         return (), None
     rates = networth.rates_on(conn, [on], market=market)
     rungs = []
-    for position, trades in bills:
-        [worth] = networth.bill_values(trades, position.maturity, [on])
+    for position, trades, marks in bills:
+        [worth] = networth.bill_values(trades, position.maturity, [on], marks)
         [value] = networth.convert([worth], position.currency, currency, rates)
         days = None if position.maturity is None else (position.maturity - on).days
         rungs.append(Rung(position, days, worth.quantize(_CENT), value.quantize(_CENT)))
