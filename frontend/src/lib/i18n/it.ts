@@ -421,6 +421,7 @@ export const it: Messages = {
 	'checks.lineCash': 'Liquidità',
 	'checks.lineStock': 'Azioni',
 	'checks.lineBonds': 'Obbligazioni',
+	'checks.lineTotal': 'Totale conteggiato',
 
 	'cashflow.inLastMonth': 'nell’ultimo mese',
 	'cashflow.inLast6m': 'negli ultimi 6 mesi',

@@ -414,6 +414,7 @@ export const en = {
 	'checks.lineCash': 'Cash',
 	'checks.lineStock': 'Stock',
 	'checks.lineBonds': 'Bonds',
+	'checks.lineTotal': 'Total counted',
 
 	'cashflow.inLastMonth': 'over the last month',
 	'cashflow.inLast6m': 'over the last 6 months',

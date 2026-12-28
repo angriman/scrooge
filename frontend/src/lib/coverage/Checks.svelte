@@ -13,7 +13,8 @@ worked out here for the same accounts and day. Folded away unless asked for (`#c
 	const CHECK_LINE_KEYS: Readonly<Record<string, MessageKey>> = {
 		Cash: 'checks.lineCash',
 		Stock: 'checks.lineStock',
-		Bonds: 'checks.lineBonds'
+		Bonds: 'checks.lineBonds',
+		Total: 'checks.lineTotal'
 	};
 	const lineLabel = (label: string) =>
 		label in CHECK_LINE_KEYS ? t(CHECK_LINE_KEYS[label]) : label;

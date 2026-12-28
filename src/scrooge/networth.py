@@ -1250,6 +1250,15 @@ def _is_explained_part(check: Check, unvested: Decimal) -> bool:
     return check.label == "Stock" and -unvested - _ROUNDING <= diff <= _ROUNDING
 
 
+def _counted_total(file_checks: list[Check]) -> list[Check]:
+    """The statement's total less the lines it prints that are not counted here (accruals):
+    money counts once it comes in or goes out, so they are never a difference."""
+    uncounted = sum((c.printed for c in file_checks if c.derived is None), Decimal(0))
+    return [
+        replace(c, printed=c.printed - uncounted) if c.label == "Total" else c for c in file_checks
+    ]
+
+
 def _mark_explained(
     conn: sqlite3.Connection,
     file_checks: list[Check],
@@ -1257,7 +1266,7 @@ def _mark_explained(
     day: date,
     that_day: Mapping[str, Sequence[Decimal]],
 ) -> list[Check]:
-    """Mark checks whose difference is explained by rounding, bills, unvested, or uncounted."""
+    """Mark checks whose difference is explained by rounding, bills, or unvested shares."""
     if not any(c.difference for c in file_checks):
         return file_checks
     unvested = (
@@ -1277,12 +1286,8 @@ def _mark_explained(
         ),
         Decimal(0),
     )
-    uncounted = sum((c.printed for c in marked if c.derived is None), Decimal(0))
     return [
-        replace(
-            c,
-            explained=abs(c.difference - explained_parts + uncounted) <= _ROUNDING,
-        )
+        replace(c, explained=abs(c.difference - explained_parts) <= _ROUNDING)
         if c.label == "Total" and c.difference is not None and c.difference != 0
         else c
         for c in marked
@@ -1300,7 +1305,8 @@ def checks(
 
     A difference is expected and small: another close, a bill no statement marks that day,
     shares awarded and not yet vested. What the statement counts and these pages do not
-    (futures, accruals) has nothing derived next to it, and shows in the total.
+    (futures, accruals) has nothing derived next to it, and the total it is set against is the
+    statement's less those lines (decided 2026-12-29): money counts once it moves.
     """
     if valued is None:
         valued = value(conn, owner)
@@ -1359,5 +1365,6 @@ def checks(
         by_file[file_id][2].append(item)
     found: list[Check] = []
     for file_id, (day, that_day, file_checks) in by_file.items():
-        found.extend(_mark_explained(conn, file_checks, accounts[file_id], day, that_day))
+        counted = _counted_total(file_checks)
+        found.extend(_mark_explained(conn, counted, accounts[file_id], day, that_day))
     return tuple(found)
