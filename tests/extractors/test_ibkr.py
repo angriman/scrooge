@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
@@ -1526,3 +1527,88 @@ def test_invalid_or_unsupported_option_splits_raise(
     )
     with pytest.raises(exc, match=match):
         ibkr.extract(_with_corp_action(row), "bad_split.csv")
+
+
+# ------------------------------------------------------------------ combined statements
+
+PERIOD = "September 1, 2026 - September 30, 2026"
+OTHER = CSV.replace("U12345678", "U87654321")
+NAV = ("9042.5", "15732.8")  # the total Net Asset Value the fixture prints, prior and current
+
+
+def combined(
+    *parts: str,
+    summary: tuple[tuple[str, str, str], ...] = (
+        ("U12345678", *NAV),
+        ("U87654321", *NAV),
+    ),
+    period: str = PERIOD,
+) -> str:
+    """A combined statement: a cover listing `summary` (account, prior, current NAV), then
+    `parts` (the fixture as both invented accounts by default)."""
+    rows = "".join(
+        f"Account Summary,Data,CHF,{account},,Lukas Meier,{prior},{current},1%\n"
+        for account, prior, current in summary
+    )
+    cover = (
+        "Statement,Header,Field Name,Field Value\n"
+        f'Statement,Data,Period,"{period}"\n'
+        "Account Summary,Header,Currency,Account,Account Alias,Name,Prior NAV,Current NAV,TWR\n"
+        f"{rows}Account Summary,Data,Total,,,,1,2,\n"
+    )
+    return cover + "".join(parts or (CSV, OTHER))
+
+
+def test_the_statement_of_one_account_is_not_split() -> None:
+    assert ibkr.split(CSV) == ()
+    assert ibkr.SOURCE.splits is ibkr.split
+
+
+def test_a_combined_statement_splits_into_one_whole_statement_per_account() -> None:
+    parts = ibkr.split("\ufeff" + combined())
+    assert parts == (("U12345678", CSV), ("U87654321", OTHER))
+    for account, text in parts:
+        extraction = ibkr.extract(text, f"{account}.csv")
+        assert extraction.account_id == account
+        check_balances(extraction)
+
+
+def test_a_statement_that_prints_no_net_asset_value_has_none_to_check() -> None:
+    lines = OTHER.splitlines(keepends=True)
+    bare = "".join(line for line in lines if "Net Asset Value" not in line)
+    text = combined(CSV, bare, summary=(("U12345678", *NAV), ("U87654321", "1", "2")))
+    assert ibkr.split(text) == (("U12345678", CSV), ("U87654321", bare))
+
+
+def test_a_combined_statement_is_never_read_as_one() -> None:
+    with pytest.raises(ExtractionError, match="several accounts"):
+        ibkr.extract(combined(), "combined.csv")
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (CSV + OTHER, "no Account Summary"),
+        (combined(summary=(("U12345678", *NAV),)), "Account Summary lists U12345678"),
+        (combined(CSV, CSV), "statements of U12345678, U12345678"),
+        (combined(OTHER, CSV), "statements of U87654321, U12345678"),
+        (combined(summary=(("U1", "1", "2"), ("U1", "1", "2"))), "listed twice"),
+        (combined(summary=(("../x", "1", "2"), ("U2", "1", "2"))), "no account number"),
+        (combined(period="sometime"), "cannot read statement period"),
+        (combined(CSV, OTHER.replace("Data,Account,", "Data,Acct,")), "names no account"),
+        (
+            combined(CSV, OTHER.replace("September 30", "September 29")),
+            "statement of U87654321 is not of the period",
+        ),
+        (
+            combined(summary=(("U12345678", *NAV), ("U87654321", "9042.5", "15732.9"))),
+            (
+                "U87654321 prints a Net Asset Value of 9042.5 to 15732.8, its Account Summary "
+                "9042.5 to 15732.9"
+            ),
+        ),
+    ],
+)
+def test_statements_that_do_not_add_up_to_their_cover_are_refused(text: str, problem: str) -> None:
+    with pytest.raises(ExtractionError, match=re.escape(problem)):
+        ibkr.split(text)

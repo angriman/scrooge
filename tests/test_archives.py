@@ -5,13 +5,15 @@ import io
 import sqlite3
 import zipfile
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from scrooge import archives, importing
+from scrooge import archives, importing, router
 from scrooge.storage import db, originals
 from tests.conftest import INSTRUMENTS_YAML, MATURED, write_rules
+from tests.extractors.test_ibkr import NAV, OTHER, combined
 from tests.storage.helpers import OWNER, PEOPLE
 from tests.test_importing import NOW, by_name, files_of
 
@@ -259,3 +261,69 @@ def test_the_zip_is_read_in_memory_whatever_its_header_says(tmp_path: Path) -> N
     lying.write_bytes(bytes(content))
     (entry,) = archives.unpack(lying, "lying.zip", tmp_path / "out", set())
     assert entry.problem.startswith("not a zip that can be opened")
+
+
+ACCOUNTS = ("U12345678", "U87654321")  # the invented accounts of `combined`
+
+
+def test_a_statement_of_several_accounts_is_staged_as_one_statement_each(
+    conn: sqlite3.Connection, folder: Path, setup: importing.Setup, tmp_path: Path
+) -> None:
+    csv = (folder / "IBKR.csv").read_text(encoding="utf-8")
+    first, second = ACCOUNTS
+    both = tmp_path / "ibkr.csv"
+    both.write_text("\ufeff" + combined(), encoding="utf-8")
+    labelled = replace(setup, labels={second: "IBKR 2"})
+    database = tmp_path / "data" / "scrooge.db"
+    found = importing.read(OWNER, [both], labelled, tmp_path / "unpacked")
+    assert found.refused == ()
+    parts = {f.name: f.path.read_text(encoding="utf-8") for f in found.files}
+    assert parts == {f"ibkr.csv/{first}.csv": csv, f"ibkr.csv/{second}.csv": OTHER}
+    assert all(second not in str(f.path) for f in found.files)  # a name of the file only
+    done = importing.stage(conn, database, found, labelled, NOW)
+    assert all(f.staged for f in done.files)
+    stored = conn.execute(
+        "SELECT filename, account_number FROM statement_files ORDER BY filename"
+    ).fetchall()
+    assert [tuple(row) for row in stored] == [
+        (f"ibkr.csv/{first}.csv", first),
+        (f"ibkr.csv/{second}.csv", second),
+    ]
+    accounts = {row[0] for row in conn.execute("SELECT name FROM accounts")}
+    assert {"IBKR USD", "IBKR 2 USD"} <= accounts
+    kept = {path.name for path in originals.folder_of(database).iterdir()}
+    assert kept == {hashlib.sha256(text.encode()).hexdigest() + ".csv" for text in parts.values()}
+
+
+def test_a_statement_of_several_accounts_in_a_zip_is_split_too(
+    setup: importing.Setup, tmp_path: Path
+) -> None:
+    archive = zipped(tmp_path / "aside.zip", {"ibkr.csv": combined().encode()})
+    found = importing.read(OWNER, [archive], setup, tmp_path / "unpacked")
+    assert sorted(f.name for f in found.files) == [
+        f"aside.zip/ibkr.csv/{account}.csv" for account in ACCOUNTS
+    ]
+
+
+def test_a_statement_of_several_accounts_that_does_not_add_up_is_refused_alone(
+    folder: Path, setup: importing.Setup, tmp_path: Path
+) -> None:
+    both = tmp_path / "ibkr.csv"
+    both.write_text(combined(summary=(("U12345678", *NAV),)), encoding="utf-8")
+    found = importing.read(OWNER, [both, folder / "Migros.csv"], setup, tmp_path / "unpacked")
+    assert [f.name for f in found.refused] == ["ibkr.csv"]
+    assert "Account Summary lists U12345678" in found.refused[0].problem
+    assert by_name(found)["Migros.csv"].recognised
+
+
+def test_a_file_of_text_no_source_splits_is_read_as_it_is(tmp_path: Path) -> None:
+    latin = tmp_path / "old.csv"
+    latin.write_bytes("caf\xe9".encode("latin-1"))
+    other = tmp_path / "notes.pdf"
+    other.write_bytes(b"%PDF")
+    single = tmp_path / "single.csv"
+    single.write_text("Statement,Header,\n", encoding="utf-8")
+    unknown = tmp_path / "unknown.csv"
+    unknown.write_text("nothing,known\n", encoding="utf-8")
+    for path in (latin, other, single, unknown):
+        assert router.parts(path) == ()

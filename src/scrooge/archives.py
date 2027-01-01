@@ -9,6 +9,11 @@ A zip that is broken, holds too many files or unpacks to too much is refused as 
 the other files of the import go on. The bytes are counted as they are read, whatever the zip
 says of its sizes. An entry that is a zip itself, or encrypted, is refused on its own.
 Folders, hidden files and what a Mac adds (`__MACOSX/`) are left out.
+
+A file that holds the statements of several accounts (a combined IBKR statement), given on its
+own or in a zip, is opened the same way: each account's statement is written as a file of its
+own, `ibkr.csv/U1234567.csv`, under a name made here, never of the account number. One whose
+statements do not add up to its cover is refused on its own.
 """
 
 from __future__ import annotations
@@ -17,6 +22,9 @@ import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath
+
+from scrooge import router
+from scrooge.errors import ExtractionError
 
 SUFFIX = ".zip"
 ENTRIES = 500  # entries in one zip, folders and files left out included
@@ -56,8 +64,9 @@ def hidden(name: str) -> bool:
 
 
 def unpack_all(named: Mapping[Path, str], folder: Path) -> tuple[dict[Path, str], list[Entry]]:
-    """`named` (path -> name) with each zip replaced by its files, written under `folder`,
-    and the zips and files of zips refused. What `scrooge import` and `scrooge keep` read."""
+    """`named` (path -> name) with each zip replaced by its files and each statement of
+    several accounts by theirs, written under `folder`, and the files refused. What
+    `scrooge import` and `scrooge keep` read."""
     files = {path: name for path, name in named.items() if not is_zip(path)}
     taken = set(named.values())
     refused: list[Entry] = []
@@ -68,7 +77,33 @@ def unpack_all(named: Mapping[Path, str], folder: Path) -> tuple[dict[Path, str]
                 refused.append(entry)
             else:
                 files[entry.path] = entry.name
-    return files, refused
+    return _split_all(files, folder / "accounts", taken, refused), refused
+
+
+def _split_all(
+    files: Mapping[Path, str], folder: Path, taken: set[str], refused: list[Entry]
+) -> dict[Path, str]:
+    """`files` with each that holds the statements of several accounts replaced by them, and
+    each such file that cannot be split added to `refused`."""
+    result: dict[Path, str] = {}
+    for number, (path, name) in enumerate(sorted(files.items(), key=lambda i: i[1]), start=1):
+        try:
+            statements = router.parts(path)
+        except ExtractionError as exc:
+            refused.append(Entry(path, name, str(exc)))
+            continue
+        if not statements:
+            result[path] = name
+            continue
+        suffix = path.suffix.lower()
+        for part, (account, text) in enumerate(statements, start=1):
+            shown = _unique(f"{name}/{account}{suffix}", taken)
+            taken.add(shown)
+            place = folder / str(number) / f"{part}{suffix}"
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_bytes(text.encode("utf-8"))
+            result[place] = shown
+    return result
 
 
 def unpack(path: Path, name: str, folder: Path, taken: set[str]) -> list[Entry]:

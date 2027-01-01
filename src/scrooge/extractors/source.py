@@ -10,7 +10,8 @@ A source recognises a file by its content alone, never by its name. `extract` is
 function of the text: no network, no files, no global state, no `print`; it raises an
 `ExtractionError` for anything it cannot read, never guesses. What a statement's `extract`
 returns has something to reconcile its rows against (`balances`, `controls`, or the accounts
-it prints nothing for in `unreconciled`), or the router refuses it.
+it prints nothing for in `unreconciled`), or the router refuses it. A source whose exports may
+hold the statements of several accounts in one file (IBKR) gives `splits`, pure like `extract`.
 """
 
 from __future__ import annotations
@@ -47,6 +48,10 @@ class Source:
     fallback_encoding: str | None = None
     # Optional i18n caveat key for institution-specific export or reconciliation requirements.
     note_key: str | None = None
+    # The statements of several accounts one of its text exports may hold, each as
+    # (account number, the text of a statement of that account alone); () for the statement
+    # of one account. The import writes each as a file of its own, as it unpacks a zip.
+    splits: Callable[[str], tuple[tuple[str, str], ...]] | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

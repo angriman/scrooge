@@ -187,7 +187,7 @@ scrooge uncommit <id> [--owner <name>]
 scrooge discard <id> [--owner <name>]
 ```
 
-- **Statement recognition & reconciliation**: `import` accepts individual files, directories (recursively, skipping hidden files), and `.zip` archives (unpacking entries with size/entry caps; never storing the zip itself). Files are identified strictly by content, never by filename. Already-committed dates stay untouched; new statements stage from the day after the last committed date, while same-day rows wait for the next import. Scanned second-pillar pension certificates (AXA, Servisa) are read via local Tesseract OCR and their extracted figure is printed for verification. A file that fails recognition, ownership, or reconciliation is refused individually without blocking sibling files (`import` exits `1` if any file was refused, `2` if staged rows still need categories, `0` when ready).
+- **Statement recognition & reconciliation**: `import` accepts individual files, directories (recursively, skipping hidden files), and `.zip` archives (unpacking entries with size/entry caps; never storing the zip itself). A combined IBKR Activity Statement of several accounts is split the same way into one statement per account (`ibkr.csv/U7654321.csv`), each reconciled, kept and named (`account_labels`) on its own; it is refused when its statements do not match the accounts, period and Net Asset Value of its Account Summary. Files are identified strictly by content, never by filename. Already-committed dates stay untouched; new statements stage from the day after the last committed date, while same-day rows wait for the next import. Scanned second-pillar pension certificates (AXA, Servisa) are read via local Tesseract OCR and their extracted figure is printed for verification. A file that fails recognition, ownership, or reconciliation is refused individually without blocking sibling files (`import` exits `1` if any file was refused, `2` if staged rows still need categories, `0` when ready).
 - **Interactive review (`--review`)**: Prompts once per unknown merchant and appends rules to `rules.yaml` (or `rules.<owner>.yaml` when naming either household member). Answer with a category number or name fragment; type `+Loans` to create a top-level category or `+Home:Garden` to create a leaf under `Home` (saved to `categories.yaml`).
 - **Atomic commit**: `commit` writes all staged statements for an owner in a single SQLite transaction only after every row is categorized, every balance chain connects, holdings reconcile across trades and splits, and every credit-card invoice payment matches a bank card debit within a week.
 - **Reversing staged/committed files**: `statements` prints statement IDs (staged first); `uncommit <id>` returns a committed statement to staged status; `discard <id>` deletes a staged statement while keeping its archived copy in `originals/`.
@@ -273,7 +273,8 @@ currencies: [CHF, USD, EUR]
 # Remove this key to review every unknown merchant before committing.
 unmatched: Uncategorized
 
-# Custom names for additional accounts at the same broker (account ID) or bank (IBAN)
+# Custom names for additional accounts at the same broker (account ID) or bank (IBAN), also
+# when one combined IBKR statement holds several accounts
 account_labels:
   U7654321: "IBKR 2"
   CH0000000000000000000: "Savings"
