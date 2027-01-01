@@ -11,6 +11,7 @@ from __future__ import annotations
 import calendar
 import csv
 import io
+import itertools
 import re
 from dataclasses import dataclass, replace
 from datetime import date
@@ -100,11 +101,98 @@ _T_BILL_MATURITY = re.compile(r"Treasury Bill Maturity \((\w+), B (\d\d)/(\d\d)/
 _STOCK_CORP_ACTION = re.compile(r"(Subscribable Rights Issue|Delisted)\b.*\(([^,()]+),[^()]*\)\s*$")
 _OPTION_SPLIT_WORD = re.compile(r"\bSplit\b")
 _OPTION_SPLIT = re.compile(r"\bSplit\s+(\d+)\s+for\s+(\d+)\b.*?\(([^()]+)\)\s*$")
+# Where a statement begins: a combined statement of several accounts holds one per account.
+_STATEMENT_START = re.compile(r"^Statement,Header,", re.MULTILINE)
+_ACCOUNT_NUMBER = re.compile(r"[A-Za-z0-9]+")
+
+
+def split(content: str) -> tuple[tuple[str, str], ...]:
+    """The statements of the accounts a combined Activity Statement holds, as (account number,
+    the text of the statement of that account alone); () for the statement of one account.
+
+    IBKR stacks them after a cover, the file's own Statement section and an Account Summary of
+    one row per account: each is a whole statement, from its `Statement,Header` row to the
+    next. Refused, never guessed, when they are not the statements of the cover's accounts in
+    its order, are of another period than it, or print another Net Asset Value than it.
+    """
+    text = content.removeprefix("\ufeff")
+    starts = [match.start() for match in _STATEMENT_START.finditer(text)]
+    if len(starts) < 2:
+        return ()
+    bounds = [0, *starts[1:], len(text)]
+    cover, *parts = (text[start:end] for start, end in itertools.pairwise(bounds))
+    covered = _read_sections(cover)
+    period = _fields(covered, "Statement").get("Period", "")
+    _period({"Period": period})
+    summary = _account_summary(covered)
+    found: list[tuple[str, str]] = []
+    for part in parts:
+        sections = _read_sections(part)
+        account = _fields(sections, "Account Information").get("Account", "")
+        if _fields(sections, "Statement").get("Period", "") != period:
+            msg = f"the statement of {account or 'an account'} is not of the period {period!r}"
+            raise ExtractionError(msg)
+        if account in summary:
+            _check_net_asset_value(account, sections, summary[account])
+        found.append((account, part))
+    accounts = [account for account, _ in found]
+    if accounts != list(summary):
+        msg = (
+            f"holds the statements of {', '.join(accounts)}, and its Account Summary lists "
+            f"{', '.join(summary)}"
+        )
+        raise ExtractionError(msg)
+    return tuple(found)
+
+
+def _account_summary(cover: _Sections) -> dict[str, tuple[Decimal, Decimal]]:
+    """Account number -> its (prior, current) Net Asset Value, as the cover lists them."""
+    rows = [row for row in cover.get("Account Summary", []) if not row.is_total()]
+    if not rows:
+        msg = "holds several statements and no Account Summary of their accounts"
+        raise ExtractionError(msg)
+    summary: dict[str, tuple[Decimal, Decimal]] = {}
+    for row in rows:
+        account = row["Account"]
+        if not _ACCOUNT_NUMBER.fullmatch(account) or account in summary:
+            msg = f"Account Summary: {account!r} is no account number, or listed twice"
+            raise ExtractionError(msg)
+        summary[account] = (
+            parse_decimal(row["Prior NAV"], "Account Summary Prior NAV"),
+            parse_decimal(row["Current NAV"], "Account Summary Current NAV"),
+        )
+    return summary
+
+
+def _check_net_asset_value(
+    account: str, sections: _Sections, covered: tuple[Decimal, Decimal]
+) -> None:
+    """The total Net Asset Value an account's statement prints is the cover's, when it has one."""
+    for row in sections.get("Net Asset Value", []):
+        if row.get("Asset Class", "").strip() != "Total":
+            continue
+        printed = (
+            parse_decimal(row["Prior Total"], "Net Asset Value Prior Total"),
+            parse_decimal(row["Current Total"], "Net Asset Value Current Total"),
+        )
+        if printed != covered:
+            msg = (
+                f"the statement of {account} prints a Net Asset Value of {printed[0]} to "
+                f"{printed[1]}, its Account Summary {covered[0]} to {covered[1]}"
+            )
+            raise ExtractionError(msg)
 
 
 def extract(content: str, source_file: str) -> Extraction:
     """Parse the text of an IBKR Activity Statement CSV."""
-    sections = _read_sections(content.removeprefix("\ufeff"))
+    text = content.removeprefix("\ufeff")
+    if len(_STATEMENT_START.findall(text)) > 1:
+        msg = (
+            "holds the statements of several accounts: import the file itself, which splits "
+            "it into one statement per account"
+        )
+        raise ExtractionError(msg)
+    sections = _read_sections(text)
     start, end = _period(_fields(sections, "Statement"))
     info_rows = sections.get("Financial Instrument Information", [])
     pos_rows = sections.get("Open Positions", [])
@@ -1336,4 +1424,5 @@ SOURCE = Source(
     formats=("CSV",),
     recognises=starts_with("Statement,Header,"),
     extract=extract,
+    splits=split,
 )

@@ -36,7 +36,7 @@ Offline and deterministic — no bank logins, no LLMs, and no cloud sync; only o
 
 ## Supported institutions
 
-Files are recognized strictly by **content** (never by filename), and `.zip` archives unpack automatically.
+Files are recognized strictly by **content** (never by filename), `.zip` archives unpack automatically, and a combined IBKR statement of several accounts splits into one statement per account.
 
 | Category | Institutions & formats |
 | --- | --- |

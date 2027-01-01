@@ -159,6 +159,27 @@ def load(path: Path, name: str = "") -> tuple[str, Extraction] | None:
     raise ExtractionError(msg)
 
 
+def parts(path: Path) -> tuple[tuple[str, str], ...]:
+    """The statements of several accounts one text export holds, as (account number, text of
+    the statement of that account alone); () for any other file.
+
+    Only the source `load` would run on the file splits it, from its text as it was written:
+    line endings and all, the byte-order mark left out. A file that holds several statements
+    that do not add up to their cover raises, like one that cannot be read.
+    """
+    if path.suffix.lower() not in _TEXT_SUFFIXES | _MAYBE_TEXT_SUFFIXES:
+        return ()
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return ()
+    text = text.removeprefix(_GARBLED_MARK)
+    for source in SOURCES:
+        if source.reads != "pdf" and source.recognises(text):
+            return () if source.splits is None else source.splits(text)
+    return ()
+
+
 def _first_legacy(path: Path, name: str) -> tuple[str, Extraction] | None:
     """What the first source whose `fallback_encoding` reads the file into text it recognises
     extracts from it."""
