@@ -4,6 +4,10 @@ Shared searchable combobox popover shell (Bits UI Popover): renders a control-st
 button, portals content at z-[60] above dialogs/scroll containers, opens via ArrowUp/ArrowDown,
 focuses the search input on desktop without popping touch keyboards, restores focus on selection
 or Escape, and prevents enclosing `<label>` double-toggle clicks.
+
+The content is positioned `fixed`. The list scrolls its highlighted item into view as it opens,
+before the popover is placed; with absolute positioning the unplaced layer sat at the top of the
+page, so the whole page scrolled up to it, away from a trigger far down a long list (/import).
 -->
 <script lang="ts">
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -131,6 +135,7 @@ or Escape, and prevents enclosing `<label>` double-toggle clicks.
 	<Popover.Portal>
 		<Popover.Content
 			bind:ref={contentRef}
+			strategy="fixed"
 			sideOffset={6}
 			collisionPadding={12}
 			align="start"

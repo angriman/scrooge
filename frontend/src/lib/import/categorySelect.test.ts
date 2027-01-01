@@ -110,6 +110,11 @@ describe('CategorySelect.svelte trigger rendering and accessibility', () => {
 		expect(popoverSource).toContain('Popover.Trigger');
 		expect(popoverSource).toContain('Popover.Portal');
 		expect(popoverSource).toContain('Popover.Content');
+		// Fixed, so the list scrolling its highlighted item into view as it opens, before the
+		// popover is placed, never scrolls the page away from the trigger (/import, #527).
+		expect(popoverSource).toMatch(
+			/<Popover\.Content\s[^]*?\bstrategy="fixed"[^]*?<\/Popover\.Content>/
+		);
 		expect(popoverSource).toContain('z-[60]');
 		expect(popoverSource).toContain('max-w-[calc(100vw-1.5rem)]');
 		expect(popoverSource).toContain('isCoarsePointer');
