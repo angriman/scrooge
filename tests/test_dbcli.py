@@ -29,6 +29,7 @@ from tests.conftest import (
     monthly_migros,
     write_rules,
 )
+from tests.extractors.test_ibkr import CSV, OTHER, combined
 from tests.fakes import FakeLogoSource, FakeSource
 from tests.test_networth import bought, close, day, ibkr
 
@@ -2151,6 +2152,26 @@ def test_keep_opens_a_zip_named_or_found_in_a_folder_and_keeps_its_files(run: Ru
         "  refused nested.zip/winter.zip: a zip inside a zip is not opened: unzip it",
     ]
     assert kept(run) == digests
+
+
+def test_keep_splits_a_statement_of_several_accounts_as_import_does(run: Run) -> None:
+    both = run.aside / "ibkr.csv"
+    both.write_text(combined(), encoding="utf-8")
+    with run.config.open("a", encoding="utf-8") as config:
+        config.write("account_labels: {U87654321: IBKR 2}\n")
+    paths = ["--rules", str(run.rules), "--instruments", str(run.instruments)]
+    assert run("import", str(both), *paths) == dbcli.OK
+    digests = sorted(hashlib.sha256(text.encode()).hexdigest() + ".csv" for text in (CSV, OTHER))
+    assert kept(run) == digests
+    shutil.rmtree(run.database.parent / "originals")
+
+    assert run("keep", str(both)) == dbcli.OK
+    assert run.output == f"2 of 2 files kept in {run.database.parent / 'originals'}.\n"
+    assert kept(run) == digests  # one per account, never the whole file
+
+    both.write_text(combined(CSV, CSV), encoding="utf-8")
+    assert run("keep", str(both)) == dbcli.FAILED
+    assert run.output.splitlines()[1].startswith("  refused ibkr.csv: holds the statements of")
 
 
 def test_logo_keeps_an_image_for_an_instrument_and_drops_it(run: Run) -> None:

@@ -129,8 +129,11 @@ def split(content: str) -> tuple[tuple[str, str], ...]:
     for part in parts:
         sections = _read_sections(part)
         account = _fields(sections, "Account Information").get("Account", "")
+        if not account:
+            msg = "one of the statements it holds names no account"
+            raise ExtractionError(msg)
         if _fields(sections, "Statement").get("Period", "") != period:
-            msg = f"the statement of {account or 'an account'} is not of the period {period!r}"
+            msg = f"the statement of {account} is not of the period {period!r}"
             raise ExtractionError(msg)
         if account in summary:
             _check_net_asset_value(account, sections, summary[account])

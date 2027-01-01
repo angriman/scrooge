@@ -1595,6 +1595,7 @@ def test_a_combined_statement_is_never_read_as_one() -> None:
         (combined(summary=(("U1", "1", "2"), ("U1", "1", "2"))), "listed twice"),
         (combined(summary=(("../x", "1", "2"), ("U2", "1", "2"))), "no account number"),
         (combined(period="sometime"), "cannot read statement period"),
+        (combined(CSV, OTHER.replace("Data,Account,", "Data,Acct,")), "names no account"),
         (
             combined(CSV, OTHER.replace("September 30", "September 29")),
             "statement of U87654321 is not of the period",
